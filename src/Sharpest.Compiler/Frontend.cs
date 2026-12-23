@@ -319,7 +319,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -805,6 +805,17 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))
+            {
+                var receiver = BindExpression(conversion.Expression);
+                if (receiver.Type is not ListTypeSymbol list || invocation.ArgumentList.Arguments.Count != 0)
+                {
+                    diagnostics.Report("SHP3016", "IntoArray 需要 List 接收者且不接受实参。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的 List。", invocation);
+                return new HirIntoArray(frontend.ArrayOf(list.ElementType), receiver, SourceLocation.At(invocation));
+            }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Add" } } add && IsValueReceiver(add.Expression))
             {
                 var receiver = BindExpression(add.Expression);

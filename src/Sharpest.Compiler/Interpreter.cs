@@ -309,6 +309,21 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var added = Evaluate(add.Value, frame);
                 AddToList((ListTypeSymbol)add.Receiver.Type, destination, added);
                 return new(TypeSymbol.Void);
+            case HirIntoArray conversion:
+                var consumed = Evaluate(conversion.Receiver, frame);
+                Adopt(consumed);
+                var converted = consumed.List!;
+                if (converted.Count == ListCapacity(converted))
+                    return new(conversion.Type, Fields: converted.Buffer.Fields, Object: converted.Buffer.Object);
+                if (converted.Count == 0)
+                {
+                    Drop(converted.Buffer.Object, 0);
+                    return new(conversion.Type, Fields: []);
+                }
+                var prefix = converted.Buffer.Object!.Fields.Take(converted.Count).ToArray();
+                var exact = Allocate(conversion.Type, prefix, (long)converted.Count * TargetLayout.Get(conversion.ArrayType.ElementType).Size);
+                Drop(converted.Buffer.Object, 0);
+                return exact;
             case HirNewArray creation:
                 var count = Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");

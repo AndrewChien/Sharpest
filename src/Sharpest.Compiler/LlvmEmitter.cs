@@ -10,6 +10,7 @@ internal sealed class LlvmEmitter
     private int guard;
     private readonly Dictionary<SequenceTypeSymbol, int> ownedArrays = [];
     private readonly Dictionary<ListTypeSymbol, int> lists = [];
+    private readonly Dictionary<ListTypeSymbol, int> arrayConversions = [];
     private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
 
@@ -50,6 +51,9 @@ internal sealed class LlvmEmitter
         foreach (var list in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
             .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ListTypeSymbol>().Distinct())
             emitter.lists.Add(list, emitter.lists.Count);
+        foreach (var list in program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
+            .OfType<LirIntoArray>().Select(c => (ListTypeSymbol)c.Source.Type).Distinct())
+            emitter.arrayConversions.Add(list, emitter.arrayConversions.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
@@ -68,6 +72,7 @@ internal sealed class LlvmEmitter
         {
             emitter.EmitHeapRuntime();
             emitter.EmitListAddHelpers();
+            emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
@@ -275,6 +280,40 @@ internal sealed class LlvmEmitter
         }
     }
 
+    private void EmitIntoArrayHelpers()
+    {
+        foreach (var (list, id) in arrayConversions)
+        {
+            Line($"define internal %sharpest.array @sharpest_into_array{id}(%sharpest.list %list) {{");
+            Line("entry:");
+            Line("  %data = extractvalue %sharpest.list %list, 0");
+            Line("  %count = extractvalue %sharpest.list %list, 1");
+            Line("  %capacity = extractvalue %sharpest.list %list, 2");
+            Line("  %full = icmp eq i32 %count, %capacity");
+            Line("  br i1 %full, label %done, label %shrink");
+            Line("shrink:");
+            Line("  %empty = icmp eq i32 %count, 0");
+            Line("  br i1 %empty, label %release, label %relocate");
+            Line("relocate:");
+            Line("  %wide_count = zext i32 %count to i64");
+            Line($"  %bytes = mul i64 %wide_count, {TargetLayout.Get(list.ElementType).Size}");
+            Line("  %allocation = call ptr @sharpest_alloc_uninit(i64 %bytes)");
+            Line("  call void @llvm.memcpy.p0.p0.i64(ptr %allocation, ptr %data, i64 %bytes, i1 false)");
+            Line("  br label %release");
+            Line("release:");
+            Line("  %resized = phi ptr [ null, %shrink ], [ %allocation, %relocate ]");
+            // The live prefix now belongs to the result. Do not drop the transferred elements.
+            Line("  call void @sharpest_drop(ptr %data)");
+            Line("  br label %done");
+            Line("done:");
+            Line("  %result_data = phi ptr [ %data, %entry ], [ %resized, %release ]");
+            Line("  %with_data = insertvalue %sharpest.array poison, ptr %result_data, 0");
+            Line("  %result = insertvalue %sharpest.array %with_data, i32 %count, 1");
+            Line("  ret %sharpest.array %result");
+            Line("}");
+        }
+    }
+
     private void EmitEntry(FunctionSymbol entry)
     {
         Line("define void @sharpest_entry() {");
@@ -386,6 +425,11 @@ internal sealed class LlvmEmitter
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
+            case LirIntoArray conversion:
+                var converted = Register($"call %sharpest.array @sharpest_into_array{arrayConversions[(ListTypeSymbol)conversion.Source.Type]}(%sharpest.list {Read(conversion.Source)})");
+                Clear(conversion.Source.Slot!);
+                Store(conversion.Target, converted);
+                break;
             case LirListCapacity capacity:
                 var listHandle = Register($"load %sharpest.list, ptr {Address(capacity.List)}");
                 Store(capacity.Target, Register($"extractvalue %sharpest.list {listHandle}, 2"));

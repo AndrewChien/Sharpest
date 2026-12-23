@@ -2,6 +2,10 @@
 
 **Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
 
+## 集合消费为数组：2026-12-24
+
+`pwsh -NoProfile -File eng/into-array-codegen.ps1` 直接对照 Rust `Vec::into_boxed_slice()`。full/spare/entries 三个内核覆盖满容量、运行时部分前缀和内嵌拥有 struct；210 个输出、57 项源码/产物指纹由 `eng/verify-into-array-codegen.py` 独立核对。保存真实 DLL、优化 IR、反汇编与布局，并确认八套历史 Sharpest 机器码逐字节不变。满容量不新增分配，缩容当前采用分配/复制/释放；实际 Rust 使用 realloc，不能宣称两者分配路径等价。没有计时或进程内存结论，见 `codegen/2026-12-24-into-array.md`。
+
 ## 拥有赋值结果与堆内聚合：2026-12-24
 
 `pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 比较赋值表达式、显式展开和 Rust。heap_embedded 初批 Sharpest 保留 40、4、4 B 分配点而 Rust 全消除；非 Copy struct 改为逐字段存储后双方该内核均消除实际分配与 alloca。两批各 117 个保存输出与 59 项指纹由 `eng/verify-assignment-expression-codegen.py` 独立核对。失败和修复批次分别保留，详见 `codegen/2026-12-24-assignment-expressions.md`；没有该小函数的计时或独立进程内存结论。

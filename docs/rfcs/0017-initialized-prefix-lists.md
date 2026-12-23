@@ -17,7 +17,7 @@ for(int i=0;i<capacity;i++)
 
 支持 `List<T>` / `System.Collections.Generic.List<T>`、空构造、指定 int 容量、Add、只读 Count/Capacity、索引、整体移动/覆盖、拥有字段、按值参数/返回及 in/ref。元素为 int/bool 或非静态 class/struct；含拥有字段的 struct 直接内嵌。List 自身是不可隐式复制的拥有值，没有额外集合对象、对象头、引用计数或运行时借用表。泛型拼写目前由内建类型处理，不表示用户泛型、BCL 二进制兼容或完整命名空间解析已经实现。
 
-集合初始化器、Capacity 写入、Remove/Clear/Reserve、消费迭代、ToArray/IntoArray、集合视图以及直接嵌套连续存储元素留待后续。普通 named 元素可含集合字段，支持递归树。`ToArray()` 不能在将来被暗中赋予消费而非 C# 克隆/复制语义。没有实现的操作应诊断，不回退到托管 BCL。
+集合初始化器、Capacity 写入、Remove/Clear/Reserve、消费迭代、ToArray 复制、集合视图以及直接嵌套连续存储元素留待后续。普通 named 元素可含集合字段，支持递归树。`ToArray()` 不能在将来被暗中赋予消费而非 C# 克隆/复制语义。没有实现的操作应诊断，不回退到托管 BCL。
 
 ## 表示与不变量
 
@@ -51,4 +51,4 @@ HIR 执行器独立维护缓冲区身份、容量、Count 和资源事件；增�
 
 官方语义参考：Rust Vec 的 guarantees/capacity 描述（https://doc.rust-lang.org/std/vec/struct.Vec.html#guarantees）、.NET List.Add/Capacity API（https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1.add ，https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1.capacity）。本 RFC 自行规定 Sharpest 的所有权、引用与失败行为。
 
-本轮只完成集合逐项构造基础。数组消费转换、失败值表达、消费迭代、集合视图和通用集合继续建设；性能/真实内存/构建时间的全语言门槛保持未通过状态。
+本文完成集合逐项构造基础，后续 RFC 0018 已实现 IntoArray 显式消费转换。失败值表达、消费迭代、集合视图和通用集合继续建设；性能/真实内存/构建时间的全语言门槛保持未通过状态。

@@ -62,6 +62,11 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
+public sealed record LirIntoArray(Slot Target, Operand Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Source];
+}
 public sealed record LirListAdd(Place List, Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -449,6 +454,11 @@ internal sealed class Lowering
                 var listCapacity = Temporary(TypeSymbol.Int, expression.Location);
                 current.Instructions.Add(new LirListCapacity(listCapacity, listPlace, expression.Location));
                 return Operand.From(listCapacity);
+            case HirIntoArray conversion:
+                var convertedList = LowerExpression(conversion.Receiver);
+                var convertedArray = Temporary(conversion.Type, conversion.Location);
+                current.Instructions.Add(new LirIntoArray(convertedArray, convertedList, conversion.Location));
+                return Operand.From(convertedArray);
             case HirListAdd add:
                 var addedTo = LowerBorrowPlace(add.Receiver);
                 var addLoan = $"add{loan++}";

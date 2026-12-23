@@ -49,6 +49,8 @@ public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity,
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
+public sealed record HirIntoArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)
+    : HirExpression(ArrayType, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,

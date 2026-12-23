@@ -59,10 +59,28 @@ public sealed class ArrayResourceTests
             ("Build(1).Add(Make(7)); return 0;", ["a1:8","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
             ("Tree t=new() { Value=1,Children=new(2) }; t.Children.Add(new() { Value=7,Children=new() }); return t.Children.Count;", ["a1:24","a2:16","a3:24","d3","d2","d1"])
         };
+        var conversionCases = new (string Body,string[] Events)[] {
+            ("List<Leaf> a=new(); Leaf[] b=a.IntoArray(); return b.Length;", []),
+            ("List<Leaf> a=new(5); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:40","d1"]),
+            ("List<Leaf> a=Build(2); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Leaf> a=new(5); a.Add(Make(3)); a.Add(Make(5)); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:40","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
+            ("List<Entry> a=new(3); a.Add(MakeEntry(1)); Entry[] b=a.IntoArray(); return b.Length;", ["a1:72","a2:4","a3:4","a4:24","d1","d2","d3","d4"]),
+            ("List<Entry> a=new(1); a.Add(MakeEntry(1)); Entry[] b=a.IntoArray(); return b.Length;", ["a1:24","a2:4","a3:4","d2","d3","d1"]),
+            ("Build(2).IntoArray(); return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Leaf> a=Build(1); Leaf[] b=TakeAndRestore(ref a); return b.Length;", ["a1:8","a2:4","d2","d1"]),
+            ("Shelf h=new() { Values=Build(1) }; Leaf[] b=h.Values.IntoArray(); return b.Length;", ["a1:16","a2:8","a3:4","d3","d2","d1"]),
+            ("List<int> a=new(5); a.Add(7); int[] b=a.IntoArray(); return b.Length;", ["a1:20","a2:4","d1","d2"]),
+            ("List<bool> a=new(5); a.Add(true); bool[] b=a.IntoArray(); return b.Length;", ["a1:5","a2:1","d1","d2"]),
+            ("List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;", ["a1:3","a2:1","d1","d2"]),
+            ("Leaf[] b=Build(2).IntoArray(); b=Build(1).IntoArray(); return b.Length;", ["a1:16","a2:4","a3:4","a4:8","a5:4","d2","d3","d1","d5","d4"]),
+            ("List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());", ["a1:32","a2:4","a3:8","d1","d2","d3"]),
+            ("int n=0; Leaf[] a=GetShelf(ref n).Values.IntoArray(); return n+a.Length;", ["a1:16","a2:8","a3:4","d1","d3","d2"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
             .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
-            .Concat(listCases.Select(c => (Source: ListCases.Source(c.Body),c.Events))))
+            .Concat(listCases.Select(c => (Source: ListCases.Source(c.Body),c.Events)))
+            .Concat(conversionCases.Select(c => (Source: IntoArrayCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
