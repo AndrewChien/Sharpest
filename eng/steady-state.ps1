@@ -29,7 +29,7 @@ try {
     dotnet build src/Sharpest.Cli -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest CLI 构建失败。' }
 
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --export structs=Sharpest.Benchmarks.Kernels.Struct --profile release -o "$nativeDirectory/sharpest.dll"
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library benchmarks/steady-state/Kernels.sp --export integer=Sharpest.Benchmarks.Kernels.Integer --export structs=Sharpest.Benchmarks.Kernels.Struct --profile release -o "$nativeDirectory/sharpest.dll"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 稳态库构建失败。' }
 
     dotnet publish benchmarks/steady-state/aot/NativeAot.csproj -c Release -o "$nativeDirectory/nativeaot" --no-restore
@@ -47,7 +47,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针构建失败。' }
     & "$nativeDirectory/layout-probe.exe" | Set-Content -LiteralPath "$nativeDirectory/codegen/rust.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针执行失败。' }
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/steady-state/Kernels.cs benchmarks/steady-state/layout/Program.cs | Set-Content -LiteralPath "$nativeDirectory/codegen/sharpest.layout.txt" -Encoding utf8
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/steady-state/Kernels.sp benchmarks/steady-state/layout/Program.sp | Set-Content -LiteralPath "$nativeDirectory/codegen/sharpest.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 布局报告失败。' }
 
     dotnet build benchmarks/steady-state/host/Host.csproj -c Release --no-restore
@@ -91,7 +91,7 @@ try {
         SupplementalBaselines = @('JIT', 'NativeAOT')
         Performance = $analysis
         SourceHashes = @{
-            Kernels = (Get-FileHash benchmarks/steady-state/Kernels.cs -Algorithm SHA256).Hash
+            Kernels = (Get-FileHash benchmarks/steady-state/Kernels.sp -Algorithm SHA256).Hash
             Rust = (Get-FileHash benchmarks/steady-state/main.rs -Algorithm SHA256).Hash
             Suite = (Get-FileHash benchmarks/steady-state/suite.json -Algorithm SHA256).Hash
             Host = (Get-FileHash benchmarks/steady-state/host/Program.cs -Algorithm SHA256).Hash
@@ -107,7 +107,7 @@ try {
             Analysis = (Get-FileHash "$PSScriptRoot/analyze-steady-state.ps1" -Algorithm SHA256).Hash
             Inspection = (Get-FileHash "$PSScriptRoot/inspect-codegen.ps1" -Algorithm SHA256).Hash
             RustLayoutProbe = (Get-FileHash benchmarks/steady-state/layout/main.rs -Algorithm SHA256).Hash
-            SharpestLayoutEntry = (Get-FileHash benchmarks/steady-state/layout/Program.cs -Algorithm SHA256).Hash
+            SharpestLayoutEntry = (Get-FileHash benchmarks/steady-state/layout/Program.sp -Algorithm SHA256).Hash
         }
         BinaryHashes = @{
             Compiler = (Get-FileHash src/Sharpest.Cli/bin/Release/net10.0/Sharpest.Compiler.dll -Algorithm SHA256).Hash

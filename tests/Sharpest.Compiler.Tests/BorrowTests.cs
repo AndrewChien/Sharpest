@@ -72,7 +72,7 @@ public sealed class BorrowTests
     [InlineData("ref")]
     public void Borrowed_int_parameters_do_not_silently_enter_the_by_value_external_ABI(string mode)
     {
-        var compilation=Compilation.CreateLibrary(new SourceFile("borrow.cs",$"static class Api {{ public static int Read({mode} int n) => n; }}"));
+        var compilation=Compilation.CreateLibrary(new SourceFile("borrow.sp",$"static class Api {{ public static int Read({mode} int n) => n; }}"));
         Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
         Assert.Throws<ArgumentException>(()=>compilation.EmitLibraryLlvm([new("read","Api.Read")]));
     }
@@ -81,7 +81,7 @@ public sealed class BorrowTests
     [InlineData(true)]
     public void Recursive_readonly_object_borrows_do_not_reload_a_handle_in_release(bool optimize)
     {
-        var compilation=Compilation.CreateLibrary(new SourceFile("recursive.cs","""
+        var compilation=Compilation.CreateLibrary(new SourceFile("recursive.sp","""
             class Node { public int Value; }
             static class Api {
                 static int Read(in Node n,int depth,int salt) {

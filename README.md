@@ -4,7 +4,9 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 **Rust 始终是运行性能、内存占用和代码生成质量的主要参照，.NET JIT/NativeAOT 仅作补充比较。** 按固定代表套件验证 Sharpest/Rust 耗时、布局、分配与存活内存，热点反汇编直接与 Rust 对齐。GC 不再是禁止项；当前主线仍采用原生所有权/借用与确定性释放，可选 GC/混合策略尚未实现。编译器宿主使用 .NET，成本单独计量。完整门槛见根设计第 2.1、17.5 和 17.8 节，目前尚未通过。
 
-**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移已有 C# 代码时，先将源文件改名为 `.sp`，再处理 Sharpest 语义差异。编译器实现、测试宿主及 .NET 对照仍使用 `.cs`。
+
+**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 ## 构建与验证
 
@@ -25,76 +27,76 @@ dotnet test Sharpest.sln --no-restore
 
 ```powershell
 # 检查语法、类型、控制流和确定赋值
-dotnet run --project src/Sharpest.Cli -- check examples/arithmetic/Program.cs
+dotnet run --project src/Sharpest.Cli -- check examples/arithmetic/Program.sp
 
 # 独立 HIR 参考执行器，输出 55
-dotnet run --project src/Sharpest.Cli -- interpret examples/arithmetic/Program.cs
+dotnet run --project src/Sharpest.Cli -- interpret examples/arithmetic/Program.sp
 
 # 生成原生 EXE、输入 .ll、代码生成前 .codegen.ll 和 COFF 对象文件
-dotnet run --project src/Sharpest.Cli -- build examples/arithmetic/Program.cs --profile release -o artifacts/arithmetic.exe
+dotnet run --project src/Sharpest.Cli -- build examples/arithmetic/Program.sp --profile release -o artifacts/arithmetic.exe
 & .\artifacts\arithmetic.exe
 $LASTEXITCODE # 55
 
 # 这个例子成功时退出码为 0
-dotnet run --project src/Sharpest.Cli -- run examples/control-flow/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/control-flow/Program.sp --profile release
 
 # 查看实际 LLVM IR
-dotnet run --project src/Sharpest.Cli -- emit-llvm examples/arithmetic/Program.cs
+dotnet run --project src/Sharpest.Cli -- emit-llvm examples/arithmetic/Program.sp
 
 # 查看结构体大小、对齐与字段偏移，并运行嵌套结构体复制示例
-dotnet run --project src/Sharpest.Cli -- layout examples/structs/Program.cs
-dotnet run --project src/Sharpest.Cli -- run examples/structs/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- layout examples/structs/Program.sp
+dotnet run --project src/Sharpest.Cli -- run examples/structs/Program.sp --profile release
 
 # 唯一对象：按值传参移动、返回和作用域清理
-dotnet run --project src/Sharpest.Cli -- run examples/owned-objects/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/owned-objects/Program.sp --profile release
 
 # 函数借用：in 读取、ref 替换调用者对象、借用结束后消费
-dotnet run --project src/Sharpest.Cli -- run examples/borrowed-objects/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/borrowed-objects/Program.sp --profile release
 
 # 拥有字段：借用并替换子对象、移动父对象、递归释放
-dotnet run --project src/Sharpest.Cli -- run examples/owned-fields/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/owned-fields/Program.sp --profile release
 
 # 拥有型 struct：内嵌拥有字段、整体移动、ref 替换和返回旧值
-dotnet run --project src/Sharpest.Cli -- run examples/owned-structs/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/owned-structs/Program.sp --profile release
 
 # 字段移出和部分初始化：提取子对象、保留兄弟字段、恢复完整值
-dotnet run --project src/Sharpest.Cli -- run examples/partial-owned-fields/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/partial-owned-fields/Program.sp --profile release
 
 # ref 两阶段借用：保留位置，读取旧值，再进入独占调用
-dotnet run --project src/Sharpest.Cli -- run examples/two-phase-borrows/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/two-phase-borrows/Program.sp --profile release
 
 # 字段赋值：兄弟字段移动、自赋值和嵌套 payload 写入
-dotnet run --project src/Sharpest.Cli -- run examples/field-assignments/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/field-assignments/Program.sp --profile release
 
 # 拥有字段赋值结果：链式移动、读取和隐式 in 借用
-dotnet run --project src/Sharpest.Cli -- run examples/assignment-expressions/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/assignment-expressions/Program.sp --profile release
 
 # ref 局部：真实位置别名、字段重借用与最后使用后的权限恢复
-dotnet run --project src/Sharpest.Cli -- run examples/ref-locals/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/ref-locals/Program.sp --profile release
 
 # 数组：连续 Point 缓冲区、元素 ref、拥有字段和正常清理
-dotnet run --project src/Sharpest.Cli -- run examples/arrays/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/arrays/Program.sp --profile release
 
 # Span：可写填充、只读切片返回及求和
-dotnet run --project src/Sharpest.Cli -- run examples/spans/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/spans/Program.sp --profile release
 
 # 拥有元素：内嵌 struct 数组、元素替换和递归清理
-dotnet run --project src/Sharpest.Cli -- run examples/owned-arrays/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/owned-arrays/Program.sp --profile release
 
 # 集合：运行时逐项构造、拥有元素扩容及提前返回清理
-dotnet run --project src/Sharpest.Cli -- run examples/lists/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/lists/Program.sp --profile release
 
 # 显式消费集合，复用或缩容缓冲区得到拥有数组
-dotnet run --project src/Sharpest.Cli -- run examples/into-array/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/into-array/Program.sp --profile release
 
 # 集合借用遍历：保留原集合，显式 ref 修改元素
-dotnet run --project src/Sharpest.Cli -- run examples/borrowed-iteration/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/borrowed-iteration/Program.sp --profile release
 
 # 消费迭代：逐项转交拥有元素，提前返回时清理剩余后缀
-dotnet run --project src/Sharpest.Cli -- run examples/iteration/Program.cs --profile release
+dotnet run --project src/Sharpest.Cli -- run examples/iteration/Program.sp --profile release
 
 # 生成可从 .NET 或其他 C ABI 调用方加载的原生 DLL；库编译不要求 Main
-dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
+dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.sp --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
 ```
 
 目前没有控制台字符串标准库，示例通过 `Main` 的进程退出码报告计算结果；`interpret` 则打印结果并成功退出。`build` 默认开发态，`--profile release` 启用 LLVM O2。两者使用相同的前端规则。

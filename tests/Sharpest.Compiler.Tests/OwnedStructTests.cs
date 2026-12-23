@@ -73,7 +73,7 @@ public sealed class OwnedStructTests
     [Fact]
     public void Inline_kernel_retains_only_leaf_payload_in_the_reference_execution()
     {
-        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.cs"));
+        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.sp"));
         var compilation = FrontendTests.Compile(kernel +
             "\npublic static class Entry { public static int Main() => Kernels.InlineOwned(4,7); }");
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

@@ -73,7 +73,7 @@ public sealed class FieldAssignmentTests
     [Fact]
     public void Transfer_kernel_matches_independent_output_and_resource_counts()
     {
-        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.cs"));
+        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.sp"));
         var compilation = FrontendTests.Compile(kernel +
             "\npublic static class Entry { public static int Main() => Kernels.TransferOwned(4,7); }");
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

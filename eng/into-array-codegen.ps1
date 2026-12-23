@@ -17,7 +17,7 @@ try {
     }
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
-    $source = 'benchmarks/into-array/Kernels.cs'
+    $source = 'benchmarks/into-array/Kernels.sp'
     dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $source --export full=Sharpest.IntoArray.Kernels.Full --export spare=Sharpest.IntoArray.Kernels.Spare --export entries=Sharpest.IntoArray.Kernels.Entries --profile release -o "$native/sharpest.dll"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 库构建失败。' }
     $rustVersion = rustc -vV
@@ -29,13 +29,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针构建失败。' }
     & "$native/layout-probe.exe" | Set-Content -LiteralPath "$native/codegen/rust.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针执行失败。' }
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/into-array/Kernels.cs benchmarks/into-array/Layout.cs | Set-Content -LiteralPath "$native/codegen/sharpest.layout.txt" -Encoding utf8
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/into-array/Kernels.sp benchmarks/into-array/Layout.sp | Set-Content -LiteralPath "$native/codegen/sharpest.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 布局报告失败。' }
     Add-Type -Path benchmarks/into-array/Probe.cs
     $outputs = @([IntoArrayProbe]::Run("$native/sharpest.dll", "Sharpest")) + @([IntoArrayProbe]::Run("$native/rust.dll", "Rust"))
     $outputs | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$output/outputs.json" -Encoding utf8
     $hashes = [ordered]@{}
-    $sources = @($source, 'benchmarks/into-array/main.rs', 'benchmarks/into-array/Probe.cs', 'benchmarks/into-array/Layout.cs',
+    $sources = @($source, 'benchmarks/into-array/main.rs', 'benchmarks/into-array/Probe.cs', 'benchmarks/into-array/Layout.sp',
         'eng/into-array-codegen.ps1', 'eng/inspect-codegen.ps1', 'eng/verify-ref-local-codegen.py', 'eng/verify-into-array-codegen.py',
         'src/Sharpest.Cli/Program.cs', 'Directory.Build.props', 'global.json') +
         @(Get-ChildItem src/Sharpest.Compiler/*.cs, src/Sharpest.Ownership/*.cs, src/*/*.csproj, src/*/packages.lock.json |

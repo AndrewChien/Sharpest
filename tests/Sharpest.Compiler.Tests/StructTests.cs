@@ -66,8 +66,8 @@ public sealed class StructTests
     public void Type_resolution_works_across_files_with_scoped_using()
     {
         var compilation = Compilation.Create(
-            new("main.cs", "namespace App { using Model; static class Program { static int Main() { Value v=new() { Number=23 }; return v.Number; } } }"),
-            new("model.cs", "namespace Model; public struct Value { public int Number; }"));
+            new("main.sp", "namespace App { using Model; static class Program { static int Main() { Value v=new() { Number=23 }; return v.Number; } } }"),
+            new("model.sp", "namespace Model; public struct Value { public int Number; }"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         Assert.Equal(23, compilation.Interpret());
     }
@@ -85,8 +85,8 @@ public sealed class StructTests
     public void Using_scope_does_not_leak_between_files()
     {
         var compilation = Compilation.Create(
-            new("main.cs", "static class Program { static int Main() { Value v=new(); return 0; } }"),
-            new("model.cs", "using Model; namespace Model { struct Value {} }"));
+            new("main.sp", "static class Program { static int Main() { Value v=new(); return 0; } }"),
+            new("model.sp", "using Model; namespace Model { struct Value {} }"));
         Assert.False(compilation.Success);
     }
 

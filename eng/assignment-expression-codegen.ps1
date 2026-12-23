@@ -17,12 +17,12 @@ try {
     }
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
-    $source = 'benchmarks/assignment-expressions/Heap.cs'
+    $source = 'benchmarks/assignment-expressions/Heap.sp'
     $expanded = Get-Content -LiteralPath $source -Raw
     $before = 'Owner result=(holder.Value.Left=Make(seed+7));'
     if (!$expanded.Contains($before)) { throw '缺少待展开的赋值表达式。' }
     $expanded = $expanded.Replace($before, 'holder.Value.Left=Make(seed+7); Owner result=holder.Value.Left;')
-    $expandedPath = Join-Path $native 'expanded.cs'
+    $expandedPath = Join-Path $native 'expanded.sp'
     $expanded | Set-Content -LiteralPath $expandedPath -Encoding utf8
     foreach ($variant in @(@{ Source=$source; Name='sharpest' }, @{ Source=$expandedPath; Name='expanded' })) {
         dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $variant.Source --export heap_embedded=Sharpest.AssignmentExpressions.Kernels.HeapEmbedded --profile release -o "$native/$($variant.Name).dll"

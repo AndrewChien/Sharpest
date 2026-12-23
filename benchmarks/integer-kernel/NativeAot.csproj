@@ -7,4 +7,7 @@
     <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
     <IlcInstructionSet>x86-64</IlcInstructionSet>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.sp" />
+  </ItemGroup>
 </Project>

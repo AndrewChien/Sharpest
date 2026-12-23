@@ -55,7 +55,7 @@ public sealed class FrontendTests
     {
         var compilation = Compile("static class Program\n{\n    static int Main() => unknown;\n}");
         var diagnostic = Assert.Single(compilation.Diagnostics);
-        Assert.Equal("test.cs", diagnostic.Location.Path);
+        Assert.Equal("test.sp", diagnostic.Location.Path);
         Assert.Equal(3, diagnostic.Location.Line);
         Assert.Equal(26, diagnostic.Location.Column);
     }
@@ -74,8 +74,8 @@ public sealed class FrontendTests
     public void Multiple_files_and_namespace_qualified_calls_work()
     {
         var compilation = Compilation.Create(
-            new("main.cs", "namespace App; static class Program { static int Main() => Math.Add(20,22); }"),
-            new("math.cs", "namespace App { static class Math { public static int Add(int a,int b) => a+b; } }"));
+            new("main.sp", "namespace App; static class Program { static int Main() => Math.Add(20,22); }"),
+            new("math.sp", "namespace App { static class Math { public static int Add(int a,int b) => a+b; } }"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         Assert.Equal(42, compilation.Interpret());
     }
@@ -119,5 +119,5 @@ public sealed class FrontendTests
         Assert.Throws<SharpestPanicException>(() => compilation.Interpret(stepLimit: 100));
     }
 
-    internal static Compilation Compile(string source) => Compilation.Create(new SourceFile("test.cs", source));
+    internal static Compilation Compile(string source) => Compilation.Create(new SourceFile("test.sp", source));
 }

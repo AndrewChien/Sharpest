@@ -28,7 +28,7 @@ public sealed class NativeLibraryTests
     [Fact]
     public void Library_has_no_implicit_Main_and_executable_still_requires_it()
     {
-        var source = new SourceFile("library.cs", Source);
+        var source = new SourceFile("library.sp", Source);
         var library = Compilation.CreateLibrary(source);
         Assert.True(library.Success, string.Join("\n", library.Diagnostics));
         Assert.Null(library.Hir!.EntryPoint);
@@ -54,14 +54,14 @@ public sealed class NativeLibraryTests
     [InlineData("valid", "Example.Api.Aggregate")]
     public void Export_contract_is_validated(string name, string function)
     {
-        var library = Compilation.CreateLibrary(new SourceFile("library.cs", Source));
+        var library = Compilation.CreateLibrary(new SourceFile("library.sp", Source));
         Assert.Throws<ArgumentException>(() => library.EmitLibraryLlvm([new(name, function)]));
     }
 
     [Fact]
     public async Task Invalid_exports_do_not_write_outputs()
     {
-        var library = Compilation.CreateLibrary(new SourceFile("library.cs", Source));
+        var library = Compilation.CreateLibrary(new SourceFile("library.sp", Source));
         Assert.Throws<ArgumentException>(() => library.EmitLibraryLlvm([]));
         Assert.Throws<ArgumentException>(() => library.EmitLibraryLlvm([
             new("same", "Example.Api.Zero"), new("same", "Example.Api.Zero")]));
@@ -74,7 +74,7 @@ public sealed class NativeLibraryTests
     [Fact]
     public void Library_checks_bodies_even_without_Main()
     {
-        var library = Compilation.CreateLibrary(new SourceFile("bad.cs", "static class Api { public static int Read() { int x; return x; } }"));
+        var library = Compilation.CreateLibrary(new SourceFile("bad.sp", "static class Api { public static int Read() { int x; return x; } }"));
         Assert.False(library.Success);
         Assert.NotEmpty(library.Diagnostics);
     }
@@ -84,7 +84,7 @@ public sealed class NativeLibraryTests
     [InlineData(true)]
     public async Task Native_exports_use_x64_C_ABI_and_preserve_signed_values(bool optimize)
     {
-        var library = Compilation.CreateLibrary(new SourceFile("library.cs", Source));
+        var library = Compilation.CreateLibrary(new SourceFile("library.sp", Source));
         using var directory = new TestDirectory();
         var build = await NativeBuild.BuildLibraryAsync(library, Path.Combine(directory.Path, "sample.dll"),
             [new("compute", "Example.Api.Compute"), new("zero", "Example.Api.Zero"), new("accept", "Example.Api.Accept")], optimize);

@@ -53,7 +53,7 @@ public sealed class StorageLifetimeTests
     [InlineData(false)]
     public void Parameters_remain_live_until_either_return_path(bool early)
     {
-        var compilation = Compilation.CreateLibrary(new SourceFile("parameters.cs", """
+        var compilation = Compilation.CreateLibrary(new SourceFile("parameters.sp", """
             static class Api
             {
                 public static int Work(int parameter, bool choose)
@@ -77,7 +77,7 @@ public sealed class StorageLifetimeTests
     [Fact]
     public void Implicit_void_return_ends_locals_before_parameters()
     {
-        var compilation = Compilation.CreateLibrary(new SourceFile("void.cs",
+        var compilation = Compilation.CreateLibrary(new SourceFile("void.sp",
             "static class Api { public static void Work(int parameter) { int local=parameter; } }"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         Assert.Equal(["local", "parameter"], Walk(Assert.Single(compilation.Lir!.Functions), []));

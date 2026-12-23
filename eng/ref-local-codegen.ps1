@@ -17,7 +17,7 @@ try {
     }
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
-    $source = 'benchmarks/ref-locals/Kernels.cs'
+    $source = 'benchmarks/ref-locals/Kernels.sp'
     dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $source --export scalar=Sharpest.RefLocals.Kernels.Scalar --export fields=Sharpest.RefLocals.Kernels.Fields --export owned=Sharpest.RefLocals.Kernels.Owned --profile release -o "$native/sharpest.dll"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 库构建失败。' }
     $rustVersion = rustc -vV

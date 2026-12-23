@@ -9,13 +9,13 @@ static async Task<int> MainAsync(string[] args)
     {
         Console.WriteLine("""
             Sharpest 原生编译器原型
-              sharpest check <file.cs> [more.cs ...]
-              sharpest interpret <file.cs> [more.cs ...]
-              sharpest emit-llvm <file.cs> [more.cs ...]
-              sharpest layout <file.cs> [more.cs ...]
-              sharpest build <file.cs> [more.cs ...] [-o path.exe] [--profile dev|release]
-              sharpest build-library <file.cs> [more.cs ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
-              sharpest run <file.cs> [more.cs ...] [-o path.exe] [--profile dev|release]
+              sharpest check <file.sp> [more.sp ...]
+              sharpest interpret <file.sp> [more.sp ...]
+              sharpest emit-llvm <file.sp> [more.sp ...]
+              sharpest layout <file.sp> [more.sp ...]
+              sharpest build <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
+              sharpest build-library <file.sp> [more.sp ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
+              sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
 
             目前支持 int/bool、Copy struct、仅含 Copy 字段的唯一 class、静态函数和基本控制流。
             原生目标：Windows x64。LLVM 20.1.2 随 NuGet 依赖还原；链接需要 MSVC 和 Windows SDK。
@@ -56,12 +56,12 @@ static async Task<int> MainAsync(string[] args)
             else
             {
                 var path = Path.GetFullPath(args[i]);
-                if (!Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException($"输入必须为 .cs 文件：{path}");
+                if (!Path.GetExtension(path).Equals(".sp", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException($"输入必须为 .sp 文件：{path}");
                 sources.Add(new(path, await File.ReadAllTextAsync(path)));
             }
         }
-        if (sources.Count == 0) throw new ArgumentException("至少需要一个 .cs 文件。");
+        if (sources.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件。");
         if (command != "build-library" && exports.Count != 0)
             throw new ArgumentException("--export 只用于 build-library。");
         var stopwatch = Stopwatch.StartNew();

@@ -34,7 +34,7 @@ try {
     dotnet build src/Sharpest.Cli -c Release
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 编译器构建失败。' }
     $sharpestWatch = [Diagnostics.Stopwatch]::StartNew()
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build benchmarks/integer-kernel/Program.cs --profile release -o "$baselineOutput/sharpest.exe"
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build benchmarks/integer-kernel/Program.sp --profile release -o "$baselineOutput/sharpest.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 基线构建失败。' }
     $sharpestWatch.Stop()
     $aotWatch = [Diagnostics.Stopwatch]::StartNew()

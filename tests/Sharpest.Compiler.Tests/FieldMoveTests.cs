@@ -82,7 +82,7 @@ public sealed class FieldMoveTests
     [Fact]
     public void Partial_kernel_matches_independent_output_and_payload_constants()
     {
-        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.cs"));
+        var kernel = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "OwnedObjectKernels.sp"));
         var compilation = FrontendTests.Compile(kernel +
             "\npublic static class Entry { public static int Main() => Kernels.PartialOwned(4,7); }");
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

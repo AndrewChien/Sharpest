@@ -74,7 +74,7 @@ public sealed class RangeAnalysisTests
     [MemberData(nameof(Remainders))]
     public void Instruction_selection_respects_mutation_control_flow_and_overflow(string name, string body, bool unsigned)
     {
-        var compilation = Compilation.CreateLibrary(new SourceFile("range.cs",
+        var compilation = Compilation.CreateLibrary(new SourceFile("range.sp",
             "class Box { public int Number; } struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
             "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
             $"public static int {name}(int input) {{ {body} }} }}"));
@@ -90,7 +90,7 @@ public sealed class RangeAnalysisTests
     [InlineData(true)]
     public async Task Remainder_optimization_matches_actual_csharp_for_signed_boundaries_and_seeded_inputs(bool optimize)
     {
-        var compilation = Compilation.CreateLibrary(new SourceFile("range.cs", Source));
+        var compilation = Compilation.CreateLibrary(new SourceFile("range.sp", Source));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var compiler = CSharpCompilation.Create("RangeReference_" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.CSharp12))],

@@ -109,7 +109,7 @@ public sealed class BorrowReturnTests
     [InlineData("ref readonly", "in")]
     public void Borrowed_results_are_not_exposed_through_the_value_only_C_ABI(string result, string input)
     {
-        var compilation = Compilation.CreateLibrary(new SourceFile("exports.cs",
+        var compilation = Compilation.CreateLibrary(new SourceFile("exports.sp",
             $"static class Api {{ public static {result} int Get({input} int n) => ref n; }}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         Assert.Throws<ArgumentException>(() => compilation.EmitLibraryLlvm([new("get", "Api.Get")]));

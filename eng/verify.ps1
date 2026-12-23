@@ -9,7 +9,7 @@ try {
     dotnet test Sharpest.sln -c $Configuration --no-build --no-restore --logger 'trx;LogFileName=sharpest.trx'
     if ($LASTEXITCODE -ne 0) { throw '测试失败。' }
     foreach ($exampleName in @('control-flow', 'structs', 'owned-objects', 'borrowed-objects', 'owned-fields', 'owned-structs', 'partial-owned-fields', 'two-phase-borrows', 'field-assignments', 'assignment-expressions', 'ref-locals', 'borrow-returns', 'arrays', 'spans', 'owned-arrays', 'lists', 'into-array', 'iteration', 'borrowed-iteration')) {
-        dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build "examples/$exampleName/Program.cs" --profile release -o "artifacts/verify/$exampleName.exe"
+        dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build "examples/$exampleName/Program.sp" --profile release -o "artifacts/verify/$exampleName.exe"
         if ($LASTEXITCODE -ne 0) { throw "原生示例编译失败：$exampleName" }
         & (Join-Path (Get-Location) "artifacts/verify/$exampleName.exe")
         if ($LASTEXITCODE -ne 0) { throw "原生示例结果错误：$exampleName，退出码 $LASTEXITCODE" }

@@ -121,7 +121,7 @@ public sealed class OwnerNativeTests
     private static IEnumerable<object[]> ObservedPrograms()
     {
         foreach (var test in OwnerCases.All().Concat(BorrowCases.All()).Concat(TwoPhaseBorrowCases.All()).Concat(RecursiveOwnerCases.All()).Concat(OwnedStructCases.All()).Concat(FieldMoveCases.All()).Concat(FieldAssignmentCases.All()).Concat(AssignmentExpressionCases.All()).Concat(RefLocalCases.All()).Concat(BorrowReturnCases.All())) yield return test;
-        var kernel=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","OwnedObjectKernels.cs"));
+        var kernel=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","OwnedObjectKernels.sp"));
         yield return ["borrowed-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.Borrowed(4,7); }",16039,4];
         yield return ["nested-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.Nested(4,7); }",53985,16];
         yield return ["inline-owned-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.InlineOwned(4,7); }",53985,12];

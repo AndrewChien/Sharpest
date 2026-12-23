@@ -2,6 +2,8 @@
 
 **Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
 
+现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
+
 ## 集合重分配：2026-12-24
 
 `eng/reallocation-codegen.ps1` 直接对照 Rust Vec 的 int 动态增长和缩容，连同三个集合历史负载重建批次共核对 700 输出。`eng/measure-reallocation.ps1` 对新 Sharpest、真实上一提交编译器生成的同一负载及 Rust 运行 21 个进程，40,320 个计时输出通过核验。65,536 元素 grow/shrink 的 Sharpest/Rust 成对几何耗时比为 0.8266/0.8359，相对旧版为 0.5493/0.7177；257 元素未确认收益。没有新增进程内存结论，见 `codegen/2026-12-24-reallocation.md`。
@@ -127,7 +129,7 @@ pwsh -NoProfile -File eng/steady-state.ps1 -Processes 7 -OutputDirectory benchma
 
 ## 稳态采样和统计含义
 
-每个案例 5,000,000 次迭代，7 个独立宿主进程，每进程每实现 15 个样本。每个实现先调用 48 次，再等待分层编译并额外调用 8 次；输入使用固定种子，计时顺序在各 block 内随机交错。Sharpest 与 .NET 共用 Kernels.cs；Rust 逐项实现相同算法。独立 oracle 使用较宽算术和扁平状态核验每个计时输出，另验证小输入和带符号种子。JIT 采用托管委托调用，三个原生库通过 C ABI 委托调用，边界开销包含在 native 计时内。启动、加载、oracle 和统计开销在窗口外。
+每个案例 5,000,000 次迭代，7 个独立宿主进程，每进程每实现 15 个样本。每个实现先调用 48 次，再等待分层编译并额外调用 8 次；输入使用固定种子，计时顺序在各 block 内随机交错。Sharpest 与 .NET 共用 Kernels.sp（.NET 工程通过显式 Compile 项引用）；Rust 逐项实现相同算法。独立 oracle 使用较宽算术和扁平状态核验每个计时输出，另验证小输入和带符号种子。JIT 采用托管委托调用，三个原生库通过 C ABI 委托调用，边界开销包含在 native 计时内。启动、加载、oracle 和统计开销在窗口外。
 
 以 Sharpest/Rust 为主比较，按进程/block 配对，先计算每进程成对耗时比均值，再以独立进程为单位做 10,000 次 percentile bootstrap。几何均值为各案例成对均值比的几何均值；其重采样对所有案例使用同一组进程索引，保留跨案例相关性。固定套件种子和案例/基线序号，避免进程随机字符串哈希。Rust 两案例与一个几何均值共三项，Bonferroni 家族 alpha=0.05，每项单侧约 98.3333% 分位；几何均值上界 ≤ 1.10 才标记本批探索门槛通过，单项 > 1.25 单独标记审查。
 

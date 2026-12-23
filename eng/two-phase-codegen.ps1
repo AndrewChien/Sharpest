@@ -19,7 +19,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CLI 还原失败。' }
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
-    $source = 'benchmarks/two-phase-borrows/Kernels.cs'
+    $source = 'benchmarks/two-phase-borrows/Kernels.sp'
     $explicitSource = Get-Content -LiteralPath $source -Raw
     foreach ($kind in @('Int', 'Point', 'Node')) {
         $expression = if ($kind -eq 'Int') { '(ReadInt(in value)*17+i)&65535' } else { "(Read$kind(in value)+i)&65535" }
@@ -27,7 +27,7 @@ try {
         if (!$explicitSource.Contains($before)) { throw "缺少待展开的调用：$before" }
         $explicitSource = $explicitSource.Replace($before, "int next=$expression; Set$kind(ref value,next);")
     }
-    $explicitPath = Join-Path $native 'explicit.cs'
+    $explicitPath = Join-Path $native 'explicit.sp'
     $explicitSource | Set-Content -LiteralPath $explicitPath -Encoding utf8
     $exports = @('--export', 'scalar=Sharpest.TwoPhaseBorrows.Kernels.Scalar',
         '--export', 'copy=Sharpest.TwoPhaseBorrows.Kernels.Copy', '--export', 'owned=Sharpest.TwoPhaseBorrows.Kernels.Owned')

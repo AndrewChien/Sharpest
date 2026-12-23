@@ -8,6 +8,6 @@
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Kernels.cs" Link="Kernels.cs" />
+    <Compile Include="../Kernels.sp" Link="Kernels.sp" />
   </ItemGroup>
 </Project>

@@ -21,7 +21,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CLI 还原失败。' }
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library benchmarks/owned-objects/Kernels.cs --export owned=Sharpest.OwnedObjects.Kernels.Owned --export borrowed=Sharpest.OwnedObjects.Kernels.Borrowed --export nested=Sharpest.OwnedObjects.Kernels.Nested --export inline_owned=Sharpest.OwnedObjects.Kernels.InlineOwned --export partial_owned=Sharpest.OwnedObjects.Kernels.PartialOwned --export transfer_owned=Sharpest.OwnedObjects.Kernels.TransferOwned --profile release -o "$native/sharpest.dll"
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library benchmarks/owned-objects/Kernels.sp --export owned=Sharpest.OwnedObjects.Kernels.Owned --export borrowed=Sharpest.OwnedObjects.Kernels.Borrowed --export nested=Sharpest.OwnedObjects.Kernels.Nested --export inline_owned=Sharpest.OwnedObjects.Kernels.InlineOwned --export partial_owned=Sharpest.OwnedObjects.Kernels.PartialOwned --export transfer_owned=Sharpest.OwnedObjects.Kernels.TransferOwned --profile release -o "$native/sharpest.dll"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 对象库构建失败。' }
     $rustVersion = rustc -vV
     if ($LASTEXITCODE -ne 0 -or $rustVersion -notcontains 'release: 1.98.1') { throw '本实验固定 Rust 1.98.1。' }
@@ -32,7 +32,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针构建失败。' }
     & "$native/layout-probe.exe" | Set-Content -LiteralPath "$native/codegen/rust.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Rust 布局探针执行失败。' }
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/owned-objects/Kernels.cs benchmarks/owned-objects/layout/Program.cs | Set-Content -LiteralPath "$native/codegen/sharpest.layout.txt" -Encoding utf8
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout benchmarks/owned-objects/Kernels.sp benchmarks/owned-objects/layout/Program.sp | Set-Content -LiteralPath "$native/codegen/sharpest.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 布局报告失败。' }
     Add-Type -Path benchmarks/owned-objects/Probe.cs
     $probe = [OwnedObjectProbe]::Run("$native/sharpest.dll", "$native/rust.dll")
@@ -43,8 +43,8 @@ try {
     $transferProbe = [OwnedObjectProbe]::RunTransferOwned("$native/sharpest.dll", "$native/rust.dll")
     $hashes = [ordered]@{}
     $sourceFiles = @(
-        'benchmarks/owned-objects/Kernels.cs', 'benchmarks/owned-objects/main.rs',
-        'benchmarks/owned-objects/Probe.cs', 'benchmarks/owned-objects/layout/Program.cs',
+        'benchmarks/owned-objects/Kernels.sp', 'benchmarks/owned-objects/main.rs',
+        'benchmarks/owned-objects/Probe.cs', 'benchmarks/owned-objects/layout/Program.sp',
         'benchmarks/owned-objects/layout/main.rs', 'eng/owned-objects.ps1', 'eng/inspect-codegen.ps1',
         'src/Sharpest.Cli/Program.cs', 'src/Sharpest.Cli/Sharpest.Cli.csproj', 'src/Sharpest.Cli/packages.lock.json',
         'src/Sharpest.Compiler/Sharpest.Compiler.csproj', 'src/Sharpest.Compiler/packages.lock.json',
