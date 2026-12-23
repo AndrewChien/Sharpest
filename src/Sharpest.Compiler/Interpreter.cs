@@ -50,7 +50,9 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         public List<List<int>> Scopes { get; } = [[]];
         public Dictionary<int, RuntimePlace> Places { get; } = [];
         public HashSet<int> Borrowed { get; } = [];
-        public IEnumerable<RuntimeValue> Values => Places.Values.Select(p => p.Read());
+        public HashSet<int> ReferenceLocals { get; } = [];
+        // A local alias adds no root and may outlive its final valid use under NLL.
+        public IEnumerable<RuntimeValue> Values => Places.Where(p => !ReferenceLocals.Contains(p.Key)).Select(p => p.Value.Read());
         public RuntimeValue this[int id]
         {
             get => Places[id].Read();
@@ -141,6 +143,14 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 finally { if (block.CreatesScope) EndScope(frame); }
             case HirDeclare declaration:
+                if (declaration.Initializer is HirBorrowArgument reference)
+                {
+                    frame.Places[declaration.Variable.Id] = BorrowPlace(reference.Value, frame);
+                    frame.Borrowed.Add(declaration.Variable.Id);
+                    frame.ReferenceLocals.Add(declaration.Variable.Id);
+                    frame.Scopes[^1].Add(declaration.Variable.Id);
+                    return default;
+                }
                 // A declaration may execute repeatedly inside a loop; an uninitialized local is not its old value.
                 frame[declaration.Variable.Id] = RuntimeValue.Uninitialized(declaration.Variable.Type);
                 frame.Scopes[^1].Add(declaration.Variable.Id);
@@ -195,6 +205,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         {
             if (!frame.Borrowed.Remove(id)) DropValue(frame[id]);
             frame.Places.Remove(id);
+            frame.ReferenceLocals.Remove(id);
         }
         frame.Scopes.RemoveAt(frame.Scopes.Count - 1);
     }

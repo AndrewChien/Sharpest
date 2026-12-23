@@ -54,22 +54,22 @@ internal static class SourceOwnership
                             throw new InvalidOperationException("拥有值不能用 LirCopy 复制。");
                         case LirLoad load:
                             if (load.Source.Type.IsCopy)
-                                operations.Add(new ReadOwner(Name(load.Source.Root), site, Path(load.Source)));
+                                operations.Add(Access(load.Source, new ReadOwner(Name(load.Source.Root), site, Path(load.Source)), site));
                             else
                             {
                                 if (load.Source.Root.Mode == ParameterMode.In)
                                     diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
-                                operations.Add(new TakeField(Name(load.Source.Root), Path(load.Source), Name(load.Target), site));
+                                operations.Add(Access(load.Source, new TakeField(Name(load.Source.Root), Path(load.Source), Name(load.Target), site), site));
                             }
                             break;
                         case LirStore store:
-                            operations.Add(new InitializeField(Name(store.Target.Root), Path(store.Target), site));
+                            operations.Add(Access(store.Target, new InitializeField(Name(store.Target.Root), Path(store.Target), site), site));
                             if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved)
                                 operations.Add(new ConsumeOwner(Name(moved), site));
                             break;
                         case LirBorrowStart borrow:
                             operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Root),
-                                borrow.Mode == ParameterMode.Ref ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase));
+                                borrow.Mode == ParameterMode.Ref ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, borrow.Source.ThroughLoan));
                             break;
                         case LirBorrowActivate activate:
                             operations.Add(new ActivateLoan(activate.Loan, site));
@@ -146,5 +146,7 @@ internal static class SourceOwnership
     }
 
     private static string Path(Place place) => string.Join('.', place.Fields.Select(f => f.Index));
+    private static OwnershipOperation Access(Place place, OwnershipOperation operation, string site) =>
+        place.ThroughLoan is { } loan ? new AccessThroughLoan(loan, operation, site) : operation;
     private static string Name(Slot slot) => $"{slot.Name}#{slot.Id}";
 }

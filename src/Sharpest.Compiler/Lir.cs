@@ -6,10 +6,10 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
     public bool IsBorrowed => Mode != ParameterMode.Value;
     public bool OwnsValue => !Type.IsCopy && !IsBorrowed;
 }
-public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields)
+public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null)
 {
     public TypeSymbol Type => Fields.Count == 0 ? Root.Type : Fields[^1].Type;
-    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field]);
+    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan);
     public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
 }
 public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
@@ -144,6 +144,7 @@ internal sealed class Lowering
 {
     private readonly List<Slot> slots = [];
     private readonly Dictionary<int, Slot> variables = [];
+    private readonly Dictionary<int, Place> references = [];
     private readonly List<LirBlock> blocks = [];
     private readonly Stack<(int Break, int Continue, int ScopeDepth)> loops = [];
     private readonly List<List<Slot>> scopes = [];
@@ -244,6 +245,14 @@ internal sealed class Lowering
                 if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
                 break;
             case HirDeclare declaration:
+                if (declaration.Variable.Mode != ParameterMode.Value)
+                {
+                    var source = LowerPlace(((HirBorrowArgument)declaration.Initializer!).Value);
+                    var localLoan = $"local{loan++}";
+                    current.Instructions.Add(new LirBorrowStart(localLoan, source, statement.Location, declaration.Variable.Mode));
+                    references.Add(declaration.Variable.Id, source with { ThroughLoan = localLoan });
+                    break;
+                }
                 var variable = AddVariable(declaration.Variable);
                 current.Instructions.Add(new LirStorageLive(variable, statement.Location));
                 if (declaration.Initializer is not null)
@@ -328,6 +337,7 @@ internal sealed class Lowering
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
             case HirVariable variable:
+                if (references.TryGetValue(variable.Variable.Id, out var reference)) return Load(reference, expression.Location);
                 return CopyToTemporary(Operand.From(variables[variable.Variable.Id]), expression.Location);
             case HirField field:
                 return Load(LowerPlace(field), expression.Location);
@@ -429,14 +439,15 @@ internal sealed class Lowering
         }
         var value = LowerExpression(assignment.Value);
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
-        if (target.Fields.Count == 0 && !target.Type.IsCopy) Transfer(target.Root, value, assignment.Location);
+        if (target.Fields.Count == 0 && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
         return target;
     }
 
     private Place LowerPlace(HirExpression expression) => expression switch
     {
-        HirVariable variable => new(variables[variable.Variable.Id], []),
+        HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
+            ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerPlace(field.Receiver).Field(field.Field),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])

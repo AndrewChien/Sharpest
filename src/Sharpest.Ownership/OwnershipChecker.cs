@@ -52,7 +52,7 @@ public static class OwnershipChecker
         var blocks = program.Blocks.ToDictionary(b => b.Id);
         var declarations = program.Blocks.SelectMany(b => b.Operations).OfType<Borrow>()
             .ToDictionary(b => b.Loan, StringComparer.Ordinal);
-        var liveness = ComputeLiveness(program, blocks);
+        var liveness = ComputeLiveness(program, blocks, declarations);
         var shapes = program.Locals.ToDictionary(l => l.Name, l => l.Paths ?? [new OwnerPath("", IsHandle: true)]);
         var incoming = new Dictionary<int, State>();
         var entry = new State();
@@ -94,10 +94,15 @@ public static class OwnershipChecker
 
     private static void Transfer(OwnershipOperation operation, State state, Dictionary<string, Borrow> declarations,
         Dictionary<string, IReadOnlyList<OwnerPath>> shapes,
-        Action<string, string, string> report)
+        Action<string, string, string> report, string? throughLoan = null)
     {
         switch (operation)
         {
+            case AccessThroughLoan access:
+                RequireValueLoan(access.Loan, access.Access is not ReadOwner);
+                Transfer(access.Access, state, declarations, shapes,
+                    (code, message, _) => report(code, message, operation.Site), access.Loan);
+                break;
             case Allocate allocate:
                 CheckConflict(allocate.Owner, writing: true);
                 Set(allocate.Owner, "", Validity.Initialized);
@@ -153,8 +158,11 @@ public static class OwnershipChecker
                 Set(consume.Owner, "", Validity.Moved);
                 break;
             case Borrow borrow:
+                if (borrow.ParentLoan is { } parent)
+                    RequireValueLoan(parent, borrow.Kind == BorrowKind.Exclusive);
                 RequireInitialized(borrow.Owner, borrow.Path, borrow.AddressOnly, includeHandle: !borrow.AddressOnly);
-                CheckConflict(borrow.Owner, writing: borrow.Kind == BorrowKind.Exclusive && !borrow.TwoPhase, borrow.Path);
+                CheckConflict(borrow.Owner, writing: borrow.Kind == BorrowKind.Exclusive && !borrow.TwoPhase,
+                    borrow.Path, except: borrow.ParentLoan);
                 state.Loans[borrow.Loan] = borrow.TwoPhase ? LoanPhase.Reserved : LoanPhase.Active;
                 break;
             case ActivateLoan activate:
@@ -162,16 +170,21 @@ public static class OwnershipChecker
                 if (state.Phase(activate.Loan) != LoanPhase.Reserved)
                     report("OWN2007", $"借用 {activate.Loan} 必须在所有路径处于保留阶段才能激活。", operation.Site);
                 var activating = declarations[activate.Loan];
+                if (activating.ParentLoan is { } activeParent) RequireValueLoan(activeParent, writing: true);
                 CheckConflict(activating.Owner, writing: true, activating.Path, except: activate.Loan);
                 state.Loans[activate.Loan] = LoanPhase.Active;
                 break;
             case ReadLoan read:
-                RequireActiveLoan(read.Loan);
+                RequireValueLoan(read.Loan, writing: false);
+                var reading = declarations[read.Loan];
+                RequireInitialized(reading.Owner, reading.Path);
+                CheckConflict(reading.Owner, writing: false, reading.Path, except: read.Loan);
                 break;
             case WriteLoan write:
-                RequireActiveLoan(write.Loan);
-                if (declarations[write.Loan].Kind != BorrowKind.Exclusive)
-                    report("OWN2003", $"不能通过只读借用 {write.Loan} 修改资源。", operation.Site);
+                RequireValueLoan(write.Loan, writing: true);
+                var writing = declarations[write.Loan];
+                RequireInitialized(writing.Owner, writing.Path);
+                CheckConflict(writing.Owner, writing: true, writing.Path, except: write.Loan);
                 break;
             case EndLoan end:
                 RequireLoan(end.Loan);
@@ -207,11 +220,22 @@ public static class OwnershipChecker
                 report("OWN2007", $"借用 {loan} 尚未在所有路径激活，不能通过它访问资源。", operation.Site);
         }
 
+        void RequireValueLoan(string loan, bool writing)
+        {
+            for (string? name = loan; name is not null; name = declarations[name].ParentLoan)
+                RequireActiveLoan(name);
+            if (writing && declarations[loan].Kind != BorrowKind.Exclusive)
+                report("OWN2003", $"不能通过只读借用 {loan} 修改或移动资源。", operation.Site);
+        }
+
         void CheckConflict(string owner, bool writing, string path = "", string? except = null)
         {
+            var permitted = new HashSet<string>(StringComparer.Ordinal);
+            for (var name = except ?? throughLoan; name is not null; name = declarations[name].ParentLoan)
+                permitted.Add(name);
             foreach (var (name, phase) in state.Loans)
             {
-                if (name == except || (phase & (LoanPhase.Reserved | LoanPhase.Active)) == 0) continue;
+                if (permitted.Contains(name) || (phase & (LoanPhase.Reserved | LoanPhase.Active)) == 0) continue;
                 var loan = declarations[name];
                 if (loan.Owner != owner) continue;
                 // An assignment address depends only on strict ancestor class handles, not their payloads.
@@ -230,7 +254,7 @@ public static class OwnershipChecker
         child.StartsWith(parent + ".", StringComparison.Ordinal);
 
     private static Dictionary<(int Block, int Index), HashSet<string>> ComputeLiveness(
-        OwnershipProgram program, Dictionary<int, OwnershipBlock> blocks)
+        OwnershipProgram program, Dictionary<int, OwnershipBlock> blocks, Dictionary<string, Borrow> declarations)
     {
         var liveIn = program.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(StringComparer.Ordinal));
         var points = new Dictionary<(int, int), HashSet<string>>();
@@ -247,15 +271,25 @@ public static class OwnershipChecker
                 {
                     switch (block.Operations[i])
                     {
-                        case Borrow borrow: live.Remove(borrow.Loan); break;
-                        case ActivateLoan activate: live.Add(activate.Loan); break;
-                        case ReadLoan read: live.Add(read.Loan); break;
-                        case WriteLoan write: live.Add(write.Loan); break;
-                        case EndLoan end: live.Add(end.Loan); break;
+                        case Borrow borrow:
+                            live.Remove(borrow.Loan);
+                            if (borrow.ParentLoan is { } parent) Add(parent);
+                            break;
+                        case ActivateLoan activate: Add(activate.Loan); break;
+                        case ReadLoan read: Add(read.Loan); break;
+                        case WriteLoan write: Add(write.Loan); break;
+                        case EndLoan end: Add(end.Loan); break;
+                        case AccessThroughLoan access: Add(access.Loan); break;
                     }
                     points[(block.Id, i)] = new(live, StringComparer.Ordinal);
                 }
                 if (!live.SetEquals(liveIn[block.Id])) { liveIn[block.Id] = live; changed = true; }
+
+                void Add(string loan)
+                {
+                    for (string? name = loan; name is not null; name = declarations[name].ParentLoan)
+                        live.Add(name);
+                }
             }
         } while (changed);
         return points;
@@ -268,6 +302,7 @@ public static class OwnershipChecker
         var blocks = program.Blocks.Select(b => b.Id).ToHashSet();
         var borrows = program.Blocks.SelectMany(b => b.Operations).OfType<Borrow>().ToArray();
         var loans = borrows.Select(b => b.Loan).ToHashSet(StringComparer.Ordinal);
+        var declarations = borrows.GroupBy(b => b.Loan, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First());
         var stagedLoans = borrows.Where(b => b.TwoPhase).Select(b => b.Loan).ToHashSet(StringComparer.Ordinal);
         var addressLoans = borrows.Where(b => b.AddressOnly).Select(b => b.Loan).ToHashSet(StringComparer.Ordinal);
         if (locals.Count != program.Locals.Count || blocks.Count != program.Blocks.Count ||
@@ -276,13 +311,38 @@ public static class OwnershipChecker
         foreach (var local in program.Locals.Where(l => l.Paths is not null))
             if (local.Paths!.Select(p => p.Path).Distinct(StringComparer.Ordinal).Count() != local.Paths!.Count)
                 diagnostics.Add(new("OWN0001", $"拥有者 {local.Name} 的字段路径必须唯一。", "program"));
+        foreach (var borrow in borrows.Where(b => b.ParentLoan is not null))
+        {
+            if (!declarations.TryGetValue(borrow.ParentLoan!, out var parent) || parent.AddressOnly ||
+                parent.Owner != borrow.Owner || !Contains(parent.Path, borrow.Path))
+                diagnostics.Add(new("OWN0001", "重借用必须来自同一拥有者范围内的值借用。", borrow.Site));
+            var visited = new HashSet<string>(StringComparer.Ordinal) { borrow.Loan };
+            for (var name = borrow.ParentLoan; name is not null && declarations.TryGetValue(name, out var ancestor); name = ancestor.ParentLoan)
+                if (!visited.Add(name))
+                {
+                    diagnostics.Add(new("OWN0001", "借用来源链不能成环。", borrow.Site));
+                    break;
+                }
+        }
         foreach (var block in program.Blocks)
         {
             foreach (var successor in block.Terminator.Successors)
                 if (!blocks.Contains(successor)) diagnostics.Add(new("OWN0001", $"不存在块 {successor}。", $"block:{block.Id}"));
             foreach (var operation in block.Operations)
             {
-                IEnumerable<string> usedOwners = operation switch
+                var access = operation is AccessThroughLoan wrapper ? wrapper.Access : operation;
+                if (operation is AccessThroughLoan through)
+                {
+                    var (owner, path) = through.Access switch
+                    {
+                        ReadOwner r => (r.Owner, r.Path), WriteOwner w => (w.Owner, w.Path),
+                        InitializeField i => (i.Owner, i.Path), TakeField t => (t.Source, t.Path), _ => (null, null)
+                    };
+                    if (owner is null || !declarations.TryGetValue(through.Loan, out var source) || source.AddressOnly ||
+                        source.Owner != owner || !Contains(source.Path, path!))
+                        diagnostics.Add(new("OWN0001", "借用访问必须读写其来源范围内的值位置。", operation.Site));
+                }
+                IEnumerable<string> usedOwners = access switch
                 {
                     Allocate a => [a.Owner], Move m => [m.Source, m.Target], TakeField t => [t.Source, t.Target],
                     InitializeField i => [i.Owner], ReadOwner r => [r.Owner],
@@ -291,7 +351,7 @@ public static class OwnershipChecker
                 };
                 foreach (var owner in usedOwners)
                     if (!locals.Contains(owner)) diagnostics.Add(new("OWN0001", $"不存在拥有者 {owner}。", operation.Site));
-                if (operation is TakeField take && locals.Contains(take.Source) &&
+                if (access is TakeField take && locals.Contains(take.Source) &&
                     (take.Source == take.Target || program.Locals.First(l => l.Name == take.Source).Paths is not { } fields ||
                         !fields.Any(p => Contains(take.Path, p.Path))))
                     diagnostics.Add(new("OWN0001", "字段移动要求已声明的源路径和独立目标拥有者。", operation.Site));
@@ -299,7 +359,7 @@ public static class OwnershipChecker
                     diagnostics.Add(new("OWN0001", "只有独占借用可以分阶段保留和激活。", operation.Site));
                 if (operation is Borrow { AddressOnly: true } address && (address.Kind != BorrowKind.Shared || address.TwoPhase))
                     diagnostics.Add(new("OWN0001", "地址保留必须是没有激活阶段的共享保留。", operation.Site));
-                var usedLoan = operation switch { ActivateLoan a => a.Loan, ReadLoan r => r.Loan, WriteLoan w => w.Loan, EndLoan e => e.Loan, _ => null };
+                var usedLoan = operation switch { ActivateLoan a => a.Loan, ReadLoan r => r.Loan, WriteLoan w => w.Loan, EndLoan e => e.Loan, AccessThroughLoan a => a.Loan, _ => null };
                 if (usedLoan is not null && !loans.Contains(usedLoan))
                     diagnostics.Add(new("OWN0001", $"不存在借用 {usedLoan}。", operation.Site));
                 if (operation is ReadLoan or WriteLoan && usedLoan is not null && addressLoans.Contains(usedLoan))

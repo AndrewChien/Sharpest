@@ -12,6 +12,10 @@ public sealed class RangeAnalysisTests
     private static readonly (string Name, string Body, bool Unsigned)[] Cases =
     [
         ("Reassigned", "int x = 5; x = -5; return x % 31;", false),
+        ("RefLocalWrite", "int x = 5; ref int r = ref x; r = -5; return x % 31;", false),
+        ("RefLocalCall", "int x = 5; ref int r = ref x; SetNegative(ref r); return x % 31;", false),
+        ("RefLocalRead", "int x = 5; ref int r = ref x; r = -5; return r % 31;", false),
+        ("RefLocalGuard", "int x = input; bool positive = x >= 0; ref int r = ref x; r = -5; if (positive) return x % 31; return -17;", false),
         ("Parameter", "return input % 31;", false),
         ("Call", "int x = 5; x = Negative(input); return x % 31;", false),
         ("Branch", "int x = 5; if ((input & 1) == 0) x = -5; return x % 31;", false),
@@ -43,7 +47,7 @@ public sealed class RangeAnalysisTests
     ];
 
     private static string Source => "public struct Value { public int Number; } public static class Api { " +
-        "static int Negative(int value) => -(value & 31) - 1; " +
+        "static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
         string.Join("\n", Cases.Select(item => $"public static int {item.Name}(int input) {{ {item.Body} }}")) + " }";
 
     public static IEnumerable<object[]> Remainders => Cases.Select(item => new object[] { item.Name, item.Body, item.Unsigned });
@@ -53,7 +57,7 @@ public sealed class RangeAnalysisTests
     public void Instruction_selection_respects_mutation_control_flow_and_overflow(string name, string body, bool unsigned)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("range.cs",
-            "struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; " +
+            "struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
             $"public static int {name}(int input) {{ {body} }} }}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var ir = compilation.EmitLibraryLlvm([new("test", "Api." + name)]);

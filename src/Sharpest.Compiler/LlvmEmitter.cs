@@ -235,7 +235,7 @@ internal sealed class LlvmEmitter
                 break;
             case LirStore store:
                 var targetAddress = Address(store.Target);
-                if (!store.IsInitialization && !store.Value.Type.IsCopy && store.Target.Fields.Count > 0)
+                if (!store.IsInitialization && !store.Value.Type.IsCopy)
                 {
                     DropAt((NamedTypeSymbol)store.Value.Type, targetAddress);
                 }

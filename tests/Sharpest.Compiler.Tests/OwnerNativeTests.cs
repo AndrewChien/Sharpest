@@ -14,6 +14,7 @@ public sealed class OwnerNativeTests
     [MemberData(nameof(FieldMoveCases.Native), MemberType = typeof(FieldMoveCases))]
     [MemberData(nameof(FieldAssignmentCases.Native), MemberType = typeof(FieldAssignmentCases))]
     [MemberData(nameof(AssignmentExpressionCases.Native), MemberType = typeof(AssignmentExpressionCases))]
+    [MemberData(nameof(RefLocalCases.Native), MemberType = typeof(RefLocalCases))]
     public async Task Native_owner_programs_match_reference(string name, string source, int expected, int allocations, bool optimize)
     {
         _ = allocations;
@@ -111,7 +112,7 @@ public sealed class OwnerNativeTests
 
     private static IEnumerable<object[]> ObservedPrograms()
     {
-        foreach (var test in OwnerCases.All().Concat(BorrowCases.All()).Concat(TwoPhaseBorrowCases.All()).Concat(RecursiveOwnerCases.All()).Concat(OwnedStructCases.All()).Concat(FieldMoveCases.All()).Concat(FieldAssignmentCases.All()).Concat(AssignmentExpressionCases.All())) yield return test;
+        foreach (var test in OwnerCases.All().Concat(BorrowCases.All()).Concat(TwoPhaseBorrowCases.All()).Concat(RecursiveOwnerCases.All()).Concat(OwnedStructCases.All()).Concat(FieldMoveCases.All()).Concat(FieldAssignmentCases.All()).Concat(AssignmentExpressionCases.All()).Concat(RefLocalCases.All())) yield return test;
         var kernel=File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","OwnedObjectKernels.cs"));
         yield return ["borrowed-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.Borrowed(4,7); }",16039,4];
         yield return ["nested-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.Nested(4,7); }",53985,16];

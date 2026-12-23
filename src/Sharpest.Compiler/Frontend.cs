@@ -316,6 +316,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirStatement BindDeclaration(VariableDeclarationSyntax declaration)
         {
+            if (declaration.Type is RefTypeSyntax reference) return BindReferenceDeclaration(declaration, reference);
             var statements = new List<HirStatement>();
             foreach (var item in declaration.Variables)
             {
@@ -334,6 +335,37 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
                 scope.Locals.TryAdd(name, variable);
                 statements.Add(new HirDeclare(variable, initializer, SourceLocation.At(item)));
+            }
+            return new HirBlock(statements, SourceLocation.At(declaration), CreatesScope: false);
+        }
+
+        private HirStatement BindReferenceDeclaration(VariableDeclarationSyntax declaration, RefTypeSyntax reference)
+        {
+            var statements = new List<HirStatement>();
+            var mode = reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+            foreach (var item in declaration.Variables)
+            {
+                var name = item.Identifier.ValueText;
+                if (item.Initializer?.Value is not RefExpressionSyntax initializer)
+                {
+                    diagnostics.Report("SHP3008", "ref 局部必须用 ref 位置初始化。", item);
+                    continue;
+                }
+                var inferred = reference.Type.IsVar;
+                if (inferred && declaration.Variables.Count != 1)
+                    diagnostics.Report("SHP1004", "ref var 需要单个带初始值的变量。", declaration);
+                var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
+                var source = BindExpression(initializer.Expression, type);
+                if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数或其字段位置。", initializer);
+                if (mode == ParameterMode.Ref && RootVariable(source)?.Mode == ParameterMode.In)
+                    diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
+                type ??= source.Type;
+                RequireType(source, type, initializer);
+                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                    diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
+                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item), mode);
+                scope.Locals.TryAdd(name, variable);
+                statements.Add(new HirDeclare(variable, new HirBorrowArgument(source, mode, SourceLocation.At(initializer)), SourceLocation.At(item)));
             }
             return new HirBlock(statements, SourceLocation.At(declaration), CreatesScope: false);
         }
@@ -488,7 +520,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             var expression = BindExpression(syntax, null);
             if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
             if (RootVariable(expression)?.Mode == ParameterMode.In)
-                diagnostics.Report("SHP3006", "不能通过 in 参数修改其位置或负载，也不能将其再借用为 ref。", syntax);
+                diagnostics.Report("SHP3006", "不能通过只读借用修改其位置或负载，也不能将其再借用为 ref。", syntax);
             return expression;
         }
 
@@ -642,7 +674,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if ((mode == ParameterMode.Ref || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
                     diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量或字段位置。", argument);
                 if (mode == ParameterMode.Ref && RootVariable(value)?.Mode == ParameterMode.In)
-                    diagnostics.Report("SHP3006", "不能将 in 参数或其负载再借用为 ref。", argument);
+                    diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref。", argument);
                 return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
             }).ToArray();
             if (target is null)
