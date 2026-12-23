@@ -15,6 +15,7 @@ public sealed class SourceOwnershipTests
     [MemberData(nameof(AssignmentExpressionCases.All), MemberType = typeof(AssignmentExpressionCases))]
     [MemberData(nameof(RefLocalCases.All), MemberType = typeof(RefLocalCases))]
     [MemberData(nameof(BorrowReturnCases.All), MemberType = typeof(BorrowReturnCases))]
+    [MemberData(nameof(ArrayCases.All), MemberType = typeof(ArrayCases))]
     public void Hir_execution_preserves_values_and_releases_each_resource(string name, string source, int expected, int allocations)
     {
         _ = name;

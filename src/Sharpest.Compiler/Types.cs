@@ -30,6 +30,13 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
     bool IsAccessibleOutsideType, SourceLocation Location);
 
+public sealed class ArrayTypeSymbol(TypeSymbol elementType) : TypeSymbol(elementType + "[]")
+{
+    public TypeSymbol ElementType { get; } = elementType;
+    public override bool IsCopy => false;
+    public override bool HasDefaultValue => false;
+}
+
 public sealed record FieldLayout(FieldSymbol Field, int Offset);
 public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields);
 
@@ -40,6 +47,7 @@ public static class TargetLayout
     {
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Bool) return new(1, 1, []);
+        if (type is ArrayTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, []);
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, []);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));

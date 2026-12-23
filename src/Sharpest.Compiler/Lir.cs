@@ -8,10 +8,11 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
 }
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
 public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
-    ReferenceValue? AddressReference = null, int ReferenceDepth = 0)
+    ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null)
 {
-    public TypeSymbol Type => Fields.Count == 0 ? Root.Type : Fields[^1].Type;
-    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth);
+    public TypeSymbol Type => ElementDepth == Fields.Count ? AddressReference!.Type : Fields.Count == 0 ? Root.Type : Fields[^1].Type;
+    public Place Canonical => ElementDepth is { } depth ? new(Root, Fields.Take(depth).ToArray(), ThroughLoan) : this;
+    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth, ElementDepth);
     public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
 }
 public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
@@ -47,6 +48,21 @@ public sealed record LirMove(Slot Target, Operand Value, SourceLocation Location
     public override IEnumerable<Operand> Inputs => [Value];
 }
 public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Length];
+}
+public sealed record LirElementAddress(ReferenceValue Target, Place Array, Operand Index, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Index];
+}
+public sealed record LirArrayLength(Slot Target, Place Array, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
@@ -359,6 +375,26 @@ internal sealed class Lowering
                 return CopyToTemporary(Operand.From(variables[variable.Variable.Id]), expression.Location);
             case HirField field:
                 return Load(LowerPlace(field), expression.Location);
+            case HirIndex index:
+                return Load(LowerIndex(index), expression.Location);
+            case HirArrayLength length:
+                var arrayPlace = LowerBorrowPlace(length.Receiver);
+                var arrayLength = Temporary(TypeSymbol.Int, expression.Location);
+                current.Instructions.Add(new LirArrayLength(arrayLength, arrayPlace, expression.Location));
+                return Operand.From(arrayLength);
+            case HirNewArray array:
+                var count = LowerExpression(array.Length);
+                var buffer = Temporary(array.Type, expression.Location);
+                current.Instructions.Add(new LirNewArray(buffer, count, expression.Location));
+                for (var i = 0; i < array.Initializers.Count; i++)
+                {
+                    var value = LowerExpression(array.Initializers[i]);
+                    var element = new ReferenceValue(this.reference++, array.ArrayType.ElementType);
+                    var source = new Place(buffer, []);
+                    current.Instructions.Add(new LirElementAddress(element, source, Operand.Int(i), expression.Location));
+                    current.Instructions.Add(new LirStore(source with { AddressReference = element, ElementDepth = 0 }, value, expression.Location, true));
+                }
+                return Operand.From(buffer);
             case HirDefault defaultValue:
                 var zero = Temporary(defaultValue.Type, expression.Location);
                 current.Instructions.Add(new LirDefault(zero, expression.Location));
@@ -478,13 +514,13 @@ internal sealed class Lowering
     {
         var target = LowerPlace(assignment.Target);
         string? reservation = null;
-        if (target.Fields.Count != 0 && !target.Root.Type.IsCopy)
+        if (target.ElementDepth is not null || target.Fields.Count != 0 && !target.Root.Type.IsCopy)
         {
             reservation = $"assign{loan++}";
-            current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: true));
+            current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: target.ElementDepth is null));
         }
         var previous = assignment.CompoundOperator is null ? (Operand?)null :
-            target.Fields.Count == 0 && target.ThroughLoan is null
+            target.Fields.Count == 0 && target.ThroughLoan is null && target.ElementDepth is null
                 ? CopyToTemporary(Operand.From(target.Root), assignment.Location) : Load(target, assignment.Location);
         var value = LowerExpression(assignment.Value);
         if (assignment.CompoundOperator is { } op)
@@ -499,11 +535,24 @@ internal sealed class Lowering
         return target;
     }
 
+    private Place LowerIndex(HirIndex index)
+    {
+        var source = LowerBorrowPlace(index.Receiver);
+        var reservation = $"index{loan++}";
+        current.Instructions.Add(new LirBorrowStart(reservation, source, index.Location));
+        var offset = LowerExpression(index.Index);
+        var address = new ReferenceValue(reference++, index.Type);
+        current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location));
+        current.Instructions.Add(new LirBorrowEnd(reservation, index.Location));
+        return source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count };
+    }
+
     private Place LowerPlace(HirExpression expression) => expression switch
     {
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerPlace(field.Receiver).Field(field.Field),
+        HirIndex index => LowerIndex(index),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
@@ -511,7 +560,7 @@ internal sealed class Lowering
 
     private Place LowerBorrowPlace(HirExpression expression)
     {
-        if (expression is HirVariable or HirField or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirIndex or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

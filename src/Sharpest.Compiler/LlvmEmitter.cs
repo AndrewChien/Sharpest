@@ -46,6 +46,7 @@ internal sealed class LlvmEmitter
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
+        emitter.Line("%sharpest.array = type { ptr, i32 }");
         foreach (var type in program.Types)
         {
             var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
@@ -104,8 +105,14 @@ internal sealed class LlvmEmitter
             }
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {
-                var childType = (NamedTypeSymbol)field.Type;
                 Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
+                if (field.Type is ArrayTypeSymbol)
+                {
+                    Line($"  %child{field.Index} = load ptr, ptr %field{field.Index}");
+                    Line($"  call void @sharpest_drop(ptr %child{field.Index})");
+                    continue;
+                }
+                var childType = (NamedTypeSymbol)field.Type;
                 if (childType.IsStruct)
                     Line($"  call void @sharpest_drop_type{childType.Id}(ptr %field{field.Index})");
                 else
@@ -224,6 +231,20 @@ internal sealed class LlvmEmitter
                 Store(allocation.Target, Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})"));
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
+            case LirNewArray array: EmitArray(array); break;
+            case LirArrayLength length:
+                var handle = Register($"load %sharpest.array, ptr {Address(length.Array)}");
+                Store(length.Target, Register($"extractvalue %sharpest.array {handle}, 1"));
+                break;
+            case LirElementAddress element:
+                var arrayHandle = Register($"load %sharpest.array, ptr {Address(element.Array)}");
+                var count = Register($"extractvalue %sharpest.array {arrayHandle}, 1");
+                var index = Read(element.Index);
+                PanicIf(Register($"icmp uge i32 {index}, {count}"));
+                var data = Register($"extractvalue %sharpest.array {arrayHandle}, 0");
+                var offset = Register($"zext i32 {index} to i64");
+                Line($"  %ref{element.Target.Id} = getelementptr {Type(element.Target.Type)}, ptr {data}, i64 {offset}");
+                break;
             case LirBorrowStart or LirBorrowActivate or LirBorrowEnd: break;
             case LirDefault defaultValue: Store(defaultValue.Target, "zeroinitializer"); break;
             case LirLoad load:
@@ -240,7 +261,7 @@ internal sealed class LlvmEmitter
                 var targetAddress = Address(store.Target);
                 if (!store.IsInitialization && !store.Value.Type.IsCopy)
                 {
-                    DropAt((NamedTypeSymbol)store.Value.Type, targetAddress);
+                    DropAt(store.Value.Type, targetAddress);
                 }
                 StoreAt(store.Value.Type, targetAddress, Read(store.Value));
                 if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved) Clear(moved);
@@ -279,18 +300,56 @@ internal sealed class LlvmEmitter
 
     private void Drop(Slot slot)
     {
-        DropAt((NamedTypeSymbol)slot.Type, $"%v{slot.Id}");
+        DropAt(slot.Type, $"%v{slot.Id}");
         Clear(slot);
     }
 
-    private void DropAt(NamedTypeSymbol type, string address)
+    private void DropAt(TypeSymbol type, string address)
     {
-        var argument = type.IsStruct ? address : Register($"load ptr, ptr {address}");
-        Line($"  call void @sharpest_drop_type{type.Id}(ptr {argument})");
+        if (type is ArrayTypeSymbol)
+        {
+            var data = Register($"load ptr, ptr {address}");
+            Line($"  call void @sharpest_drop(ptr {data})");
+            return;
+        }
+        var named = (NamedTypeSymbol)type;
+        var argument = named.IsStruct ? address : Register($"load ptr, ptr {address}");
+        Line($"  call void @sharpest_drop_type{named.Id}(ptr {argument})");
     }
 
-    private static string Empty(TypeSymbol type) => type is NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
+    private static string Empty(TypeSymbol type) => type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
     private void Clear(Slot slot) => Store(slot, Empty(slot.Type));
+
+    private void PanicIf(string condition)
+    {
+        var id = guard++;
+        Line($"  br i1 {condition}, label %panic{id}, label %ok{id}");
+        Line($"panic{id}:");
+        Line("  call void @ExitProcess(i32 70)");
+        Line("  unreachable");
+        Line($"ok{id}:");
+    }
+
+    private void EmitArray(LirNewArray array)
+    {
+        var length = Read(array.Length);
+        PanicIf(Register($"icmp slt i32 {length}, 0"));
+        var id = guard++;
+        var empty = Register($"icmp eq i32 {length}, 0");
+        Line($"  br i1 {empty}, label %array_empty{id}, label %array_alloc{id}");
+        Line($"array_empty{id}:");
+        Line($"  br label %array_done{id}");
+        Line($"array_alloc{id}:");
+        var wide = Register($"zext i32 {length} to i64");
+        var size = TargetLayout.Get(((ArrayTypeSymbol)array.Target.Type).ElementType).Size;
+        var bytes = Register($"mul i64 {wide}, {size}");
+        var allocation = Register($"call ptr @sharpest_alloc(i64 {bytes})");
+        Line($"  br label %array_done{id}");
+        Line($"array_done{id}:");
+        var data = Register($"phi ptr [ null, %array_empty{id} ], [ {allocation}, %array_alloc{id} ]");
+        var handle = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
+        Store(array.Target, Register($"insertvalue %sharpest.array {handle}, i32 {length}, 1"));
+    }
 
     private void EmitBinary(LirBinary binary)
     {
@@ -373,6 +432,7 @@ internal sealed class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
+        if (type is ArrayTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";
         if (type == TypeSymbol.Bool) return "i1";
         if (type == TypeSymbol.Void) return "void";

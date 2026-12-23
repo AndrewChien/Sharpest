@@ -176,15 +176,17 @@ internal static class RangeAnalysis
                     Write(value.Target, value.Target.Type == TypeSymbol.Int || value.Target.Type == TypeSymbol.Bool
                         ? IntRange.Constant(0) : IntRange.Full);
                     break;
-                case LirLoad load when load.Source.Fields.Count == 0:
+                case LirLoad load when load.Source.Fields.Count == 0 && load.Source.ElementDepth is null:
                     Copy(load.Target, Operand.From(load.Source.Root));
                     break;
                 case LirLoad load: Write(load.Target, IntRange.Full); break;
-                case LirStore store when store.Target.Fields.Count == 0:
+                case LirStore store when store.Target.Fields.Count == 0 && store.Target.ElementDepth is null:
                     Copy(store.Target.Root, store.Value);
                     break;
                 // Field reads stay unknown, so partial and whole aggregate writes cannot leave stale field facts.
                 case LirStore: break;
+                case LirNewArray array: Write(array.Target, IntRange.Full); break;
+                case LirArrayLength length: Write(length.Target, new(0, int.MaxValue)); break;
                 case LirCall call:
                     for (var i = 0; i < call.Arguments.Count; i++)
                         if (call.Function.Parameters[i].Mode == ParameterMode.Ref && call.Arguments[i].Reference is { } reference)

@@ -9,6 +9,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     private readonly Dictionary<string, FunctionSymbol> functions = new(StringComparer.Ordinal);
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
     private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
+    private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
     private readonly List<(NamedTypeSymbol Symbol, TypeDeclarationSyntax Syntax)> typeDeclarations = [];
     private int nextVariable;
 
@@ -70,6 +71,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
             bodies.Add(new(symbol, body));
         }
+        foreach (var array in arrays.Values)
+            if (!array.ElementType.IsCopy || !array.ElementType.HasDefaultValue)
+                diagnostics.Report("SHP3012", $"当前数组元素必须是可默认初始化的 Copy 值：{array.ElementType}。拥有元素和嵌套数组尚未开放。",
+                    declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
     }
 
@@ -174,6 +179,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
     private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
     {
+        if (syntax is ArrayTypeSyntax array)
+        {
+            if (array.RankSpecifiers.Count != 1 || array.RankSpecifiers[0].Sizes.Count != 1)
+                Unsupported(syntax, "多维或嵌套数组");
+            return ArrayOf(BindType(array.ElementType, false, container));
+        }
         if (syntax is PredefinedTypeSyntax predefined)
         {
             if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
@@ -187,6 +198,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         }
         Unsupported(syntax, $"类型 {syntax}");
         return TypeSymbol.Int;
+    }
+
+    private ArrayTypeSymbol ArrayOf(TypeSymbol element)
+    {
+        if (!arrays.TryGetValue(element, out var array)) arrays.Add(element, array = new(element));
+        return array;
     }
 
     private NamedTypeSymbol? ResolveType(string name, string container, SyntaxNode context)
@@ -444,6 +461,31 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindExpression(parentheses.Expression, expectedType);
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
+                case ArrayCreationExpressionSyntax array:
+                    var arrayType = (ArrayTypeSymbol)frontend.BindType(array.Type, false, function.Container);
+                    var size = array.Type.RankSpecifiers[0].Sizes[0];
+                    return BindArray(arrayType, size is OmittedArraySizeExpressionSyntax ? null : size, array.Initializer, array);
+                case ImplicitArrayCreationExpressionSyntax array:
+                    var elements = array.Initializer.Expressions.Select(BindExpression).ToArray();
+                    if (elements.Length == 0) diagnostics.Report("SHP1004", "隐式数组需要至少一个元素。", array);
+                    var inferredArray = frontend.ArrayOf(elements.FirstOrDefault()?.Type ?? TypeSymbol.Int);
+                    foreach (var element in elements) RequireType(element, inferredArray.ElementType, array);
+                    return new HirNewArray(inferredArray, new HirConstant(elements.Length, TypeSymbol.Int, location), elements, location);
+                case InitializerExpressionSyntax initializer when expectedType is ArrayTypeSymbol array:
+                    return BindArray(array, null, initializer, initializer);
+                case ElementAccessExpressionSyntax element:
+                    var receiver = BindExpression(element.Expression);
+                    var indices = element.ArgumentList.Arguments;
+                    if (receiver.Type is not ArrayTypeSymbol || indices.Count != 1)
+                    {
+                        diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
+                        return new HirConstant(0, TypeSymbol.Int, location);
+                    }
+                    var index = BindExpression(indices[0].Expression);
+                    if (indices[0].NameColon is not null || !indices[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                        frontend.Unsupported(indices[0], "带名称或修饰符的数组下标");
+                    RequireType(index, TypeSymbol.Int, indices[0]);
+                    return new HirIndex(receiver, index, location);
                 case ObjectCreationExpressionSyntax creation:
                     return BindNewStruct(frontend.BindType(creation.Type, false, function.Container),
                         creation.ArgumentList, creation.Initializer, creation);
@@ -554,6 +596,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
             HirField field => IsReadOnlyPlace(field.Receiver),
+            HirIndex index => IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             _ => false
         };
@@ -562,6 +605,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable => true,
             HirField field => IsPlace(field.Receiver),
+            HirIndex index => IsPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
@@ -570,6 +614,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable => true,
             HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
+            HirIndex index => IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
@@ -577,6 +622,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
             var receiver = BindExpression(syntax.Expression, null);
+            if (receiver.Type is ArrayTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
+                return new HirArrayLength(receiver, SourceLocation.At(syntax));
             if (receiver.Type is NamedTypeSymbol named && syntax.Name is IdentifierNameSyntax name &&
                 named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
             {
@@ -585,6 +632,21 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
             diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+        }
+
+        private HirExpression BindArray(ArrayTypeSymbol type, ExpressionSyntax? size,
+            InitializerExpressionSyntax? initializer, SyntaxNode context)
+        {
+            var location = SourceLocation.At(context);
+            var values = initializer?.Expressions.Select(value => BindExpression(value, type.ElementType)).ToArray() ?? [];
+            foreach (var value in values) RequireType(value, type.ElementType, context);
+            var length = size is null ? new HirConstant(values.Length, TypeSymbol.Int, location) : BindExpression(size);
+            RequireType(length, TypeSymbol.Int, context);
+            if (size is null && initializer is null)
+                diagnostics.Report("SHP3012", "数组构造必须给出长度或初始化列表。", context);
+            if (size is not null && initializer is not null && (length is not HirConstant constant || constant.Value != values.Length))
+                diagnostics.Report("SHP3012", "带初始化列表的显式长度当前必须是与元素数相同的整数常量。", context);
+            return new HirNewArray(type, length, values, location);
         }
 
         private void CheckFieldAccessibility(FieldSymbol field, SyntaxNode context)

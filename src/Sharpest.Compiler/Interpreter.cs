@@ -65,11 +65,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     }
 
-    private sealed class OwnedObject(int id, NamedTypeSymbol type)
+    private sealed class OwnedObject(int id, TypeSymbol type, RuntimeValue[] fields, long payloadBytes)
     {
         public int Id { get; } = id;
-        public NamedTypeSymbol Type { get; } = type;
-        public RuntimeValue[] Fields { get; } = type.Fields.Select(f => RuntimeValue.Default(f.Type)).ToArray();
+        public TypeSymbol Type { get; } = type;
+        public RuntimeValue[] Fields { get; } = fields;
+        public long PayloadBytes { get; } = payloadBytes;
         public bool Alive { get; set; } = true;
     }
 
@@ -283,6 +284,19 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 if (consume && !field.Type.IsCopy)
                     fieldPlace.Write(RuntimeValue.Uninitialized(field.Type));
                 return takenField;
+            case HirIndex index:
+                return BorrowPlace(index, frame).Read().RequireInitialized();
+            case HirArrayLength length:
+                var array = BorrowPlace(length.Receiver, frame).Read().RequireInitialized();
+                return new(TypeSymbol.Int, array.Object?.Fields.Length ?? array.Fields!.Length);
+            case HirNewArray creation:
+                var count = Evaluate(creation.Length, frame).Scalar;
+                if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");
+                var elements = Enumerable.Range(0, count).Select(_ => RuntimeValue.Default(creation.ArrayType.ElementType)).ToArray();
+                var arrayValue = count == 0 ? new RuntimeValue(creation.Type, Fields: elements)
+                    : Allocate(creation.Type, elements, (long)count * TargetLayout.Get(creation.ArrayType.ElementType).Size);
+                for (var i = 0; i < creation.Initializers.Count; i++) elements[i] = Evaluate(creation.Initializers[i], frame);
+                return arrayValue;
             case HirDefault value: return RuntimeValue.Default(value.Type);
             case HirNewStruct creation:
                 var created = RuntimeValue.Default(creation.Type);
@@ -294,15 +308,9 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 return created;
             case HirNewObject creation:
-                var resource = new OwnedObject(++allocations, creation.ObjectType);
-                events.Add($"allocate:{resource.Type.FullName}#{resource.Id}");
-                peakLive = Math.Max(peakLive, ++live);
-                var payloadBytes = TargetLayout.GetObjectPayload(resource.Type).Size;
-                totalAllocatedPayloadBytes += payloadBytes;
-                livePayloadBytes += payloadBytes;
-                peakLivePayloadBytes = Math.Max(peakLivePayloadBytes, livePayloadBytes);
-                var objectValue = new RuntimeValue(creation.Type, Object: resource);
-                expressionRoots.Peek().Add(objectValue);
+                var objectValue = Allocate(creation.Type, creation.ObjectType.Fields.Select(f => RuntimeValue.Default(f.Type)).ToArray(),
+                    TargetLayout.GetObjectPayload(creation.ObjectType).Size);
+                var resource = objectValue.Object!;
                 foreach (var initializer in creation.Initializers)
                 {
                     var fieldValue = Evaluate(initializer.Value, frame);
@@ -359,10 +367,34 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
+        HirIndex index => ArrayElement(index, frame),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => Invoke(call, frame).Reference!,
         HirAssign { Type.IsCopy: false } assignment => Assign(assignment, frame),
         _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])
     };
+
+    private RuntimePlace ArrayElement(HirIndex index, Frame frame)
+    {
+        var source = BorrowPlace(index.Receiver, frame);
+        var value = source.Read().RequireInitialized();
+        var offset = Evaluate(index.Index, frame).Scalar;
+        var count = value.Object?.Fields.Length ?? value.Fields!.Length;
+        if ((uint)offset >= (uint)count) throw new SharpestPanicException("数组索引越界。");
+        return source.Field(offset);
+    }
+
+    private RuntimeValue Allocate(TypeSymbol type, RuntimeValue[] fields, long bytes)
+    {
+        var resource = new OwnedObject(++allocations, type, fields, bytes);
+        events.Add($"allocate:{type}#{resource.Id}");
+        peakLive = Math.Max(peakLive, ++live);
+        totalAllocatedPayloadBytes += bytes;
+        livePayloadBytes += bytes;
+        peakLivePayloadBytes = Math.Max(peakLivePayloadBytes, livePayloadBytes);
+        var value = new RuntimeValue(type, Object: resource);
+        expressionRoots.Peek().Add(value);
+        return value;
+    }
 
     private RuntimePlace Assign(HirAssign assignment, Frame frame)
     {
@@ -406,8 +438,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         foreach (var field in resource.Fields) DropValue(field);
         drops++;
         live--;
-        livePayloadBytes -= TargetLayout.GetObjectPayload(resource.Type).Size;
-        events.Add($"drop:{resource.Type.FullName}#{resource.Id}");
+        livePayloadBytes -= resource.PayloadBytes;
+        events.Add($"drop:{resource.Type}#{resource.Id}");
     }
 
     private static bool Reaches(RuntimeValue value, OwnedObject target, HashSet<OwnedObject> visited)
@@ -425,14 +457,14 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
-            if (type is NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is null || fields.All(f => f.Initialized));
         }
 
         public static RuntimeValue Uninitialized(TypeSymbol type)
         {
-            if (type is NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Uninitialized(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is not null && fields.All(f => f.Initialized));
         }

@@ -76,6 +76,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirField field => Stable(field.Receiver),
+            HirIndex index => Stable(index.Receiver),
             HirCall { Function.BorrowReturn: { } contract } call => Stable(((HirBorrowArgument)call.Arguments[contract.ParameterIndex]).Value),
             _ => false
         };
@@ -110,6 +111,9 @@ internal static class BorrowReturns
                 case HirCall call: calls.Add(call); foreach (var argument in call.Arguments) Expression(argument); break;
                 case HirBorrowArgument borrowed: Expression(borrowed.Value); break;
                 case HirField field: Expression(field.Receiver); break;
+                case HirIndex index: Expression(index.Receiver); Expression(index.Index); break;
+                case HirArrayLength length: Expression(length.Receiver); break;
+                case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
                 case HirAssign assign: Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;

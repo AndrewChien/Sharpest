@@ -16,6 +16,7 @@ public sealed class OwnerNativeTests
     [MemberData(nameof(AssignmentExpressionCases.Native), MemberType = typeof(AssignmentExpressionCases))]
     [MemberData(nameof(RefLocalCases.Native), MemberType = typeof(RefLocalCases))]
     [MemberData(nameof(BorrowReturnCases.Native), MemberType = typeof(BorrowReturnCases))]
+    [MemberData(nameof(ArrayCases.Native), MemberType = typeof(ArrayCases))]
     public async Task Native_owner_programs_match_reference(string name, string source, int expected, int allocations, bool optimize)
     {
         _ = allocations;
@@ -122,7 +123,7 @@ public sealed class OwnerNativeTests
         yield return ["transfer-owned-kernel",kernel+"\npublic static class ResourceEntry { public static int Main() => Kernels.TransferOwned(4,7); }",27707,8];
     }
 
-    private static string Instrument(string ir)
+    internal static string Instrument(string ir)
     {
         const string allocation = "  ret ptr %object";
         const string release = "  %freed = call i32 @HeapFree(ptr %heap, i32 0, ptr %object)";

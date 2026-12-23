@@ -72,6 +72,10 @@ public static class NativeLlvm
 
     private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<NamedTypeSymbol> types)
     {
+        var array = LLVMGetTypeByName2(context, "sharpest.array");
+        if (array != 0 && (LLVMABISizeOfType(layout, array) != 16 || LLVMABIAlignmentOfType(layout, array) != 8 ||
+            LLVMCountStructElementTypes(array) != 2 || LLVMOffsetOfElement(layout, array, 0) != 0 || LLVMOffsetOfElement(layout, array, 1) != 8))
+            throw new InvalidOperationException("LLVM 与 Sharpest 的数组句柄布局不一致。");
         foreach (var type in types.Where(t => !t.IsStatic))
         {
             var actual = LLVMGetTypeByName2(context, $"t{type.Id}");

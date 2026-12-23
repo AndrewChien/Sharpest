@@ -29,7 +29,7 @@ def oracle(export, rounds, seed):
     return x if export == "scalar" else x ^ y
 
 
-def pe_text(path):
+def pe_text(path, expected_exports=("scalar", "fields", "owned")):
     data = path.read_bytes()
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     machine, count = struct.unpack_from("<HH", data, pe + 4)
@@ -58,17 +58,17 @@ def pe_text(path):
         name = data[offset(name_rva):].split(b"\0", 1)[0].decode("ascii")
         ordinal = struct.unpack_from("<H", data, offset(ordinals) + index * 2)[0]
         exports[name] = struct.unpack_from("<I", data, offset(functions) + ordinal * 4)[0]
-    require(set(exports) == {"scalar", "fields", "owned"}, f"unexpected exports: {exports}")
+    require(set(exports) == set(expected_exports), f"unexpected exports: {exports}")
     _, size, _, _, raw_offset = next(section for section in sections if section[0] == ".text")
     text = data[raw_offset:raw_offset + size]
     return text, {"TextVirtualBytes": size, "TextSHA256": sha256(text),
                   "ExportRVAs": {name: f"0x{rva:X}" for name, rva in exports.items()}}
 
 
-def ir_functions(path, prefix):
+def ir_functions(path, prefix, exports=("scalar", "fields", "owned")):
     ir = path.read_text(encoding="utf-8-sig")
     functions = {}
-    for export in ("scalar", "fields", "owned"):
+    for export in exports:
         match = re.search(r"^define[^\n]*@" + prefix + export + r"\([^\n]*\n(.*?)^\}", ir, re.M | re.S)
         require(match is not None, f"missing optimized function: {export}")
         body = match.group(1)
