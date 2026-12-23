@@ -72,13 +72,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
             bodies.Add(new(symbol, body));
         }
-        foreach (var array in arrays.Values)
-            if (!array.ElementType.IsCopy || !array.ElementType.HasDefaultValue)
-                diagnostics.Report("SHP3012", $"当前数组元素必须是可默认初始化的 Copy 值：{array.ElementType}。拥有元素和嵌套数组尚未开放。",
+        foreach (var sequence in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values))
+            if (sequence.ElementType is SequenceTypeSymbol || sequence.ElementType is NamedTypeSymbol { IsStatic: true })
+                diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
-        foreach (var span in spans.Values)
-            if (!span.ElementType.IsCopy || !span.ElementType.HasDefaultValue)
-                diagnostics.Report("SHP3013", "当前视图元素必须是可默认初始化的 Copy 值。", declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
     }
 
@@ -679,6 +676,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 diagnostics.Report("SHP3012", "数组构造必须给出长度或初始化列表。", context);
             if (size is not null && initializer is not null && (length is not HirConstant constant || constant.Value != values.Length))
                 diagnostics.Report("SHP3012", "带初始化列表的显式长度当前必须是与元素数相同的整数常量。", context);
+            if (!type.ElementType.HasDefaultValue && initializer is null && length is not HirConstant { Value: 0 })
+                diagnostics.Report("SHP3012", "拥有型元素数组必须提供完整初始化列表；不能把未初始化元素暴露为有效值。", context);
             return new HirNewArray(type, length, values, location);
         }
 

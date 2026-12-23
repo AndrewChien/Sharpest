@@ -304,7 +304,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var elements = Enumerable.Range(0, count).Select(_ => RuntimeValue.Default(creation.ArrayType.ElementType)).ToArray();
                 var arrayValue = count == 0 ? new RuntimeValue(creation.Type, Fields: elements)
                     : Allocate(creation.Type, elements, (long)count * TargetLayout.Get(creation.ArrayType.ElementType).Size);
-                for (var i = 0; i < creation.Initializers.Count; i++) elements[i] = Evaluate(creation.Initializers[i], frame);
+                for (var i = 0; i < creation.Initializers.Count; i++)
+                {
+                    var element = Evaluate(creation.Initializers[i], frame);
+                    Adopt(element);
+                    elements[i] = element;
+                }
                 return arrayValue;
             case HirDefault value: return RuntimeValue.Default(value.Type);
             case HirNewStruct creation:

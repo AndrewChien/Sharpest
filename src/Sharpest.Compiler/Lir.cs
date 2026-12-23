@@ -621,7 +621,7 @@ internal sealed class Lowering
             value = Operand.From(combined);
         }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
-        if (target.Fields.Count == 0 && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
+        if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
         return target;
     }

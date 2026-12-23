@@ -29,6 +29,10 @@ public sealed class RangeAnalysisTests
         ("SpanAlias", "int[] a=new int[] { 5 }; System.Span<int> s=a; ref int r=ref s[0]; r=-5; return s[0] % 31;", false),
         ("SpanSlice", "int[] a=new int[] { 5,-5 }; System.Span<int> s=a; var t=s.Slice(1); return t[0] % 31;", false),
         ("SpanLength", "int[] a=new int[input & 7]; System.ReadOnlySpan<int> s=a; return s.Length % 31;", true),
+        ("OwnedArrayField", "Box[] a={ new() { Number=5 },new() { Number=-5 } }; a[0].Number=7; return a[1].Number % 31;", false),
+        ("OwnedArrayRef", "Box[] a={ new() { Number=5 } }; SetNegative(ref a[0].Number); return a[0].Number % 31;", false),
+        ("OwnedSpanField", "Box[] a={ new() { Number=-5 } }; System.ReadOnlySpan<Box> s=a; return s[0].Number % 31;", false),
+        ("OwnedArrayLength", "Box[] a={ new() { Number=-5 } }; return a.Length % 31;", true),
         ("Parameter", "return input % 31;", false),
         ("Call", "int x = 5; x = Negative(input); return x % 31;", false),
         ("Branch", "int x = 5; if ((input & 1) == 0) x = -5; return x % 31;", false),
@@ -59,7 +63,7 @@ public sealed class RangeAnalysisTests
         ("ModuloLoop", "int value = (input & 1023) + 1; int sum = 0; for (int i = 0; i < (input & 127); i++) { value = (value * 17 + i % 31) % 1009; sum = (sum + value) % 65521; } return sum;", true)
     ];
 
-    private static string Source => "public struct Value { public int Number; } public static class Api { " +
+    private static string Source => "public class Box { public int Number; } public struct Value { public int Number; } public static class Api { " +
         "static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
         "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
         string.Join("\n", Cases.Select(item => $"public static int {item.Name}(int input) {{ {item.Body} }}")) + " }";
@@ -71,7 +75,7 @@ public sealed class RangeAnalysisTests
     public void Instruction_selection_respects_mutation_control_flow_and_overflow(string name, string body, bool unsigned)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("range.cs",
-            "struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
+            "class Box { public int Number; } struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
             "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
             $"public static int {name}(int input) {{ {body} }} }}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

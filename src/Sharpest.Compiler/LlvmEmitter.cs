@@ -8,6 +8,7 @@ internal sealed class LlvmEmitter
     private readonly StringBuilder text = new();
     private int register;
     private int guard;
+    private readonly Dictionary<ArrayTypeSymbol, int> ownedArrays = [];
     private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
 
@@ -41,6 +42,10 @@ internal sealed class LlvmEmitter
     private static LlvmEmitter EmitModule(LirProgram program)
     {
         var emitter = new LlvmEmitter();
+        foreach (var array in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
+            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ArrayTypeSymbol>()
+            .Where(a => !a.ElementType.IsCopy).Distinct())
+            emitter.ownedArrays.Add(array, emitter.ownedArrays.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
@@ -55,6 +60,7 @@ internal sealed class LlvmEmitter
         if (program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
             emitter.EmitHeapRuntime();
+            emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
         foreach (var function in program.Functions) emitter.EmitFunction(function);
@@ -106,6 +112,12 @@ internal sealed class LlvmEmitter
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {
                 Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
+                if (field.Type is ArrayTypeSymbol array && !array.ElementType.IsCopy)
+                {
+                    Line($"  %child{field.Index} = load %sharpest.array, ptr %field{field.Index}");
+                    Line($"  call void @sharpest_drop_array{ownedArrays[array]}(%sharpest.array %child{field.Index})");
+                    continue;
+                }
                 if (field.Type is ArrayTypeSymbol)
                 {
                     Line($"  %child{field.Index} = load ptr, ptr %field{field.Index}");
@@ -128,6 +140,37 @@ internal sealed class LlvmEmitter
                 Line("  br label %done");
                 Line("done:");
             }
+            Line("  ret void");
+            Line("}");
+        }
+    }
+
+    private void EmitOwnedArrayDropHelpers()
+    {
+        foreach (var (array, id) in ownedArrays)
+        {
+            var elementType = (NamedTypeSymbol)array.ElementType;
+            Line($"define internal void @sharpest_drop_array{id}(%sharpest.array %array) {{");
+            Line("entry:");
+            Line("  %data = extractvalue %sharpest.array %array, 0");
+            Line("  %length = extractvalue %sharpest.array %array, 1");
+            Line("  %empty = icmp eq ptr %data, null");
+            Line("  br i1 %empty, label %done, label %check");
+            Line("check:");
+            Line("  %index = phi i32 [ 0, %entry ], [ %next, %element ]");
+            Line("  %more = icmp ult i32 %index, %length");
+            Line("  br i1 %more, label %element, label %release");
+            Line("element:");
+            Line("  %offset = zext i32 %index to i64");
+            Line($"  %slot = getelementptr {Type(elementType)}, ptr %data, i64 %offset");
+            if (!elementType.IsStruct) Line("  %value = load ptr, ptr %slot");
+            Line($"  call void @sharpest_drop_type{elementType.Id}(ptr {(elementType.IsStruct ? "%slot" : "%value")})");
+            Line("  %next = add nuw i32 %index, 1");
+            Line("  br label %check");
+            Line("release:");
+            Line("  call void @sharpest_drop(ptr %data)");
+            Line("  br label %done");
+            Line("done:");
             Line("  ret void");
             Line("}");
         }
@@ -157,17 +200,19 @@ internal sealed class LlvmEmitter
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
         var symbol = function.Symbol;
         // Only the checked return source can escape through the result. Writable inputs remain disjoint.
-        var args = symbol.Parameters.Select((p, i) => $"{(p.Mode switch
+        var args = symbol.Parameters.SelectMany((p, i) => symbol.PassesArrayParts(i)
+            ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length" }
+            : new[] { $"{(p.Mode switch
         {
             ParameterMode.In => symbol.BorrowReturn?.ParameterIndex == i ? "ptr readonly" : "ptr nocapture readonly",
             ParameterMode.Ref => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
             _ => Type(p.Type)
-        })} %a{i}");
+        })} %a{i}" });
         Line($"; {symbol.FullName}");
         Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}) {{");
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
-        payloadParameters = parameters.Where((s, i) => symbol.PassesObjectPayload(i)).Select(s => s.Id).ToHashSet();
+        payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i))).Select(s => s.Id).ToHashSet();
         foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || payloadParameters.Contains(s.Id)))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
@@ -177,7 +222,12 @@ internal sealed class LlvmEmitter
             {
                 // An in object freezes both the handle and payload for the call. Passing its
                 // payload directly avoids an extra handle load across non-inlined calls.
-                if (payloadParameters.Contains(parameters[i].Id)) Store(parameters[i], $"%a{i}");
+                if (symbol.PassesArrayParts(i))
+                {
+                    var data = Register($"insertvalue %sharpest.array poison, ptr %a{i}_data, 0");
+                    Store(parameters[i], Register($"insertvalue %sharpest.array {data}, i32 %a{i}_length, 1"));
+                }
+                else if (payloadParameters.Contains(parameters[i].Id)) Store(parameters[i], $"%a{i}");
                 else Line($"  %v{parameters[i].Id} = getelementptr {Type(parameters[i].Type)}, ptr %a{i}, i32 0");
                 continue;
             }
@@ -296,10 +346,11 @@ internal sealed class LlvmEmitter
                 break;
             case LirBinary binary: EmitBinary(binary); break;
             case LirCall call:
-                var arguments = call.Arguments.Select((a, i) => a.Reference is { } reference
+                var arguments = call.Arguments.SelectMany((a, i) => call.Function.PassesArrayParts(i)
+                    ? ArrayParts(a.Reference!) : new[] { a.Reference is { } reference
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
-                    : $"{Type(a.Type)} {Read(a.Value!.Value)}").ToArray();
+                    : $"{Type(a.Type)} {Read(a.Value!.Value)}" }).ToArray();
                 foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false } value && value.Type is not SpanTypeSymbol))
                     Clear(argument.Value!.Value.Slot!);
                 var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
@@ -309,6 +360,14 @@ internal sealed class LlvmEmitter
                 break;
             default: throw new InvalidOperationException($"Unhandled LIR instruction {instruction.GetType().Name}.");
         }
+    }
+
+    private string[] ArrayParts(Place source)
+    {
+        var handle = Register($"load %sharpest.array, ptr {Address(source)}");
+        var data = Register($"extractvalue %sharpest.array {handle}, 0");
+        var length = Register($"extractvalue %sharpest.array {handle}, 1");
+        return [$"ptr {data}", $"i32 {length}"];
     }
 
     private static string ReturnType(FunctionSymbol function) =>
@@ -322,6 +381,12 @@ internal sealed class LlvmEmitter
 
     private void DropAt(TypeSymbol type, string address)
     {
+        if (type is ArrayTypeSymbol owned && !owned.ElementType.IsCopy)
+        {
+            var handle = Register($"load %sharpest.array, ptr {address}");
+            Line($"  call void @sharpest_drop_array{ownedArrays[owned]}(%sharpest.array {handle})");
+            return;
+        }
         if (type is ArrayTypeSymbol)
         {
             var data = Register($"load ptr, ptr {address}");

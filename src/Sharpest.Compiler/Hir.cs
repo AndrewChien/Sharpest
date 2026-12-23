@@ -22,6 +22,8 @@ public sealed record FunctionSymbol(
     public string FullName => $"{Container}.{Name}";
     public BorrowReturnSource? BorrowReturn { get; internal set; }
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;
+    public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
+        BorrowReturn?.ParameterIndex != index;
     public bool PassesObjectPayload(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
         !(BorrowReturn is { Fields.Count: 0 } source && source.ParameterIndex == index);
 }

@@ -69,6 +69,8 @@ internal static class SourceOwnership
                                 operations.Add(Access(load.Source, new ReadOwner(Name(load.Source.Canonical.Root), site, Path(load.Source)), site));
                             else
                             {
+                                if (load.Source.ElementDepth is not null)
+                                    diagnostics.Report("SHP3014", "不能按值移出数组或视图的拥有元素及其拥有字段；请通过正常返回前恢复有效值的 ref 函数替换。", load.Location);
                                 if (load.Source.Root.Mode == ParameterMode.In)
                                     diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
                                 operations.Add(Access(load.Source, new TakeField(Name(load.Source.Canonical.Root), Path(load.Source), Name(load.Target), site), site));

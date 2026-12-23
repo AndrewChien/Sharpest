@@ -33,8 +33,19 @@ public sealed class ArrayResourceTests
             ("int[] a=new int[0]; Span<int> s=a; return s.Slice(0).Length;", []),
             ("return Sum(new int[] { 1,2,7 });", ["a1:12","d1"])
         };
+        var ownedCases = new (string Body,string[] Events)[] {
+            ("Leaf[] a=MakeArray(7); return a[0].Value;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("Leaf[] a=MakeArray(7); a[0]=Make(9); return a[0].Value;", ["a1:16","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
+            ("Leaf[] a=MakeArray(7); Leaf old=Replace(ref a[0],9); return old.Value;", ["a1:16","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
+            ("Entry[] a={ MakeEntry(7) }; return a[0].Left.Value;", ["a1:24","a2:4","a3:4","d2","d3","d1"]),
+            ("Shelf h=new() { Values=MakeArray(7) }; return h.Values.Length;", ["a1:16","a2:16","a3:4","a4:4","d3","d4","d2","d1"]),
+            ("Leaf[] a=new Leaf[0]; Span<Leaf> s=a; return s.Length;", []),
+            ("Leaf[] a=MakeArray(1); Span<Leaf> s=a; Fill(s,7); return Sum(a);", ["a1:16","a2:4","a3:4","a4:4","d2","a5:4","d3","d4","d5","d1"]),
+            ("Tree t=new() { Value=1,Children=new Tree[] { new() { Value=2,Children=new Tree[0] } } }; return t.Children.Length;", ["a1:24","a2:8","a3:24","d3","d2","d1"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
-            .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events))))
+            .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
+            .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
