@@ -46,8 +46,8 @@ public static class Kernels
                 Tag=i&7
             };
             int before=VisitSplit(current.Left,current.Right,5,i,current.Tag);
-            current.Left=current.Right;
-            checksum=(checksum+before+VisitSplit(current.Left,current.Left,5,i,current.Tag))&65535;
+            Leaf retained=current.Left=current.Right;
+            checksum=(checksum+before+VisitSplit(retained,retained,5,i,current.Tag))&65535;
         }
         return checksum;
     }

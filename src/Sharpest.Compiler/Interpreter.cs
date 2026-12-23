@@ -281,11 +281,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 return objectValue;
             case HirAssign assignment:
-                var assignedPlace = BorrowPlace(assignment.Target, frame);
-                var assigned = Evaluate(assignment.Value, frame);
-                Assign(assignedPlace, assigned);
-                if (consume && !assignment.Type.IsCopy && assignment.Target is HirVariable assignedVariable)
-                    frame[assignedVariable.Variable.Id] = RuntimeValue.Uninitialized(assignment.Type);
+                var assignedPlace = Assign(assignment, frame);
+                var assigned = assignedPlace.Read().RequireInitialized();
+                if (consume && !assignment.Type.IsCopy)
+                    assignedPlace.Write(RuntimeValue.Uninitialized(assignment.Type));
                 return assigned;
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
@@ -323,8 +322,17 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
+        HirAssign { Type.IsCopy: false } assignment => Assign(assignment, frame),
         _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])
     };
+
+    private RuntimePlace Assign(HirAssign assignment, Frame frame)
+    {
+        var place = BorrowPlace(assignment.Target, frame);
+        var value = Evaluate(assignment.Value, frame);
+        Assign(place, value);
+        return place;
+    }
 
     private void Assign(RuntimePlace place, RuntimeValue value)
     {

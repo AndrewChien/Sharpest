@@ -129,11 +129,11 @@ public sealed class StructTests
     }
 
     [Fact]
-    public void Owned_field_assignment_cannot_escape_as_an_expression()
+    public void Consuming_an_owned_field_assignment_result_moves_the_target()
     {
-        var compilation = FrontendTests.Compile("class Leaf {} class Node { public Leaf Child; } static class Program { static int Main() { Node n=new() { Child=new() }; Leaf x=(n.Child=new()); return 0; } }");
+        var compilation = FrontendTests.Compile("class Leaf {} class Node { public Leaf Child; } static class Program { static int Main() { Node n=new() { Child=new() }; Leaf x=(n.Child=new()); Leaf again=n.Child; return 0; } }");
         Assert.False(compilation.Success);
-        Assert.Contains(compilation.Diagnostics, d => d.Message.Contains("拥有字段赋值目前只能作为语句使用"));
+        Assert.Contains(compilation.Diagnostics, d => d.Code == "OWN2001");
     }
 
     [Theory]

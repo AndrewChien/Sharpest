@@ -1,6 +1,12 @@
 # 对照工程与结果解释
 
-**Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前有三套实验：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
+**Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
+
+## 拥有赋值结果与堆内聚合：2026-12-24
+
+`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 比较赋值表达式、显式展开和 Rust。heap_embedded 初批 Sharpest 保留 40、4、4 B 分配点而 Rust 全消除；非 Copy struct 改为逐字段存储后双方该内核均消除实际分配与 alloca。两批各 117 个保存输出与 59 项指纹由 `eng/verify-assignment-expression-codegen.py` 独立核对。失败和修复批次分别保留，详见 `codegen/2026-12-24-assignment-expressions.md`；没有该小函数的计时或独立进程内存结论。
+
+owned-objects 的 transfer_owned 现使用 `Leaf retained=current.Left=current.Right`。当前可用于 smoke 比较的结果为 `results/2026-12-24-assignment-expressions-post-verification-win-x64`：六项共 600 个输出正确，transfer_owned 比值 1.0084、borrowed 1.0768；仍无跨进程区间。初次 `2026-12-24-assignment-expressions-win-x64` 与回归重叠，timing-status.json 明确排除其计时结论，原始数据继续保留。Sharpest 此六项 suite 的 .text 与上轮字段赋值批次相同，不能把批间波动归因于新语法或标量存储改动。
 
 ## 唯一对象直接对照：2026-12-23
 

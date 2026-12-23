@@ -239,7 +239,7 @@ internal sealed class LlvmEmitter
                 {
                     DropAt((NamedTypeSymbol)store.Value.Type, targetAddress);
                 }
-                Line($"  store {Type(store.Value.Type)} {Read(store.Value)}, ptr {targetAddress}");
+                StoreAt(store.Value.Type, targetAddress, Read(store.Value));
                 if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved) Clear(moved);
                 break;
             case LirUnary unary:
@@ -351,6 +351,22 @@ internal sealed class LlvmEmitter
         : value.Constant.ToString(CultureInfo.InvariantCulture);
 
     private void Store(Slot destination, string value) => Line($"  store {Type(destination.Type)} {value}, ptr %v{destination.Id}");
+
+    private void StoreAt(TypeSymbol type, string address, string value)
+    {
+        if (type is NamedTypeSymbol { IsStruct: true, IsCopy: false, Fields.Count: > 0 } aggregate)
+        {
+            // Scalar field stores expose embedded pointers to LLVM's allocation elimination.
+            foreach (var field in aggregate.Fields)
+            {
+                var fieldValue = Register($"extractvalue {Type(type)} {value}, {field.Index}");
+                var fieldAddress = Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 {field.Index}");
+                StoreAt(field.Type, fieldAddress, fieldValue);
+            }
+        }
+        else Line($"  store {Type(type)} {value}, ptr {address}");
+    }
+
     internal static string Type(TypeSymbol type)
     {
         if (type == TypeSymbol.Int) return "i32";

@@ -12,6 +12,7 @@ public sealed class SourceOwnershipTests
     [MemberData(nameof(OwnedStructCases.All), MemberType = typeof(OwnedStructCases))]
     [MemberData(nameof(FieldMoveCases.All), MemberType = typeof(FieldMoveCases))]
     [MemberData(nameof(FieldAssignmentCases.All), MemberType = typeof(FieldAssignmentCases))]
+    [MemberData(nameof(AssignmentExpressionCases.All), MemberType = typeof(AssignmentExpressionCases))]
     public void Hir_execution_preserves_values_and_releases_each_resource(string name, string source, int expected, int allocations)
     {
         _ = name;

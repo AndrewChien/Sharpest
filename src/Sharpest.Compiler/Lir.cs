@@ -208,9 +208,15 @@ internal sealed class Lowering
         expressionOwners.Clear();
     }
 
-    private Operand FullExpression(HirExpression expression)
+    private Operand FullExpression(HirExpression expression, bool discard = false)
     {
-        var value = LowerExpression(expression);
+        Operand value;
+        if (discard && expression is HirAssign assignment)
+        {
+            LowerAssignment(assignment);
+            value = new(TypeSymbol.Void, null, 0);
+        }
+        else value = LowerExpression(expression);
         EndExpression(expression.Location);
         return value;
     }
@@ -248,7 +254,7 @@ internal sealed class Lowering
                 }
                 break;
             case HirExpressionStatement expression:
-                FullExpression(expression.Expression);
+                FullExpression(expression.Expression, discard: true);
                 break;
             case HirReturn ret:
                 var value = ret.Value is null ? (Operand?)null : LowerExpression(ret.Value);
@@ -309,7 +315,7 @@ internal sealed class Lowering
         LowerStatement(body);
         Goto(increment, location);
         current = increment;
-        foreach (var expression in incrementors) FullExpression(expression);
+        foreach (var expression in incrementors) FullExpression(expression, discard: true);
         Goto(test, location);
         loops.Pop();
         current = after;
@@ -348,27 +354,7 @@ internal sealed class Lowering
                 }
                 return Operand.From(allocated);
             case HirAssign assignment:
-                var assignedPlace = LowerPlace(assignment.Target);
-                string? reservation = null;
-                if (assignedPlace.Fields.Count != 0 && !assignedPlace.Root.Type.IsCopy)
-                {
-                    reservation = $"assign{loan++}";
-                    current.Instructions.Add(new LirBorrowStart(reservation, assignedPlace, expression.Location, AddressOnly: true));
-                }
-                var assigned = LowerExpression(assignment.Value);
-                if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, expression.Location));
-                if (!assignedPlace.Type.IsCopy && assignedPlace.Fields.Count != 0)
-                {
-                    current.Instructions.Add(new LirStore(assignedPlace, assigned, expression.Location));
-                    return assigned;
-                }
-                if (!assignedPlace.Type.IsCopy)
-                {
-                    Transfer(assignedPlace.Root, assigned, expression.Location);
-                    return Operand.From(assignedPlace.Root);
-                }
-                current.Instructions.Add(new LirStore(assignedPlace, assigned, expression.Location));
-                return assigned;
+                return Load(LowerAssignment(assignment), expression.Location);
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);
@@ -432,16 +418,33 @@ internal sealed class Lowering
         }
     }
 
+    private Place LowerAssignment(HirAssign assignment)
+    {
+        var target = LowerPlace(assignment.Target);
+        string? reservation = null;
+        if (target.Fields.Count != 0 && !target.Root.Type.IsCopy)
+        {
+            reservation = $"assign{loan++}";
+            current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: true));
+        }
+        var value = LowerExpression(assignment.Value);
+        if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
+        if (target.Fields.Count == 0 && !target.Type.IsCopy) Transfer(target.Root, value, assignment.Location);
+        else current.Instructions.Add(new LirStore(target, value, assignment.Location));
+        return target;
+    }
+
     private Place LowerPlace(HirExpression expression) => expression switch
     {
         HirVariable variable => new(variables[variable.Variable.Id], []),
         HirField field => LowerPlace(field.Receiver).Field(field.Field),
+        HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
     };
 
     private Place LowerBorrowPlace(HirExpression expression)
     {
-        if (expression is HirVariable or HirField) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirAssign { Type.IsCopy: false }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

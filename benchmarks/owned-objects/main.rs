@@ -31,8 +31,9 @@ pub extern "C" fn transfer_owned(rounds: i32, seed: i32) -> i32 {
         };
         let before = visit_split(&current.left, &current.right, 5, step, current.tag);
         current.left = current.right;
+        let retained = current.left;
         checksum = checksum.wrapping_add(before)
-            .wrapping_add(visit_split(&current.left, &current.left, 5, step, current.tag)) & 65535;
+            .wrapping_add(visit_split(&retained, &retained, 5, step, current.tag)) & 65535;
     }
     checksum
 }

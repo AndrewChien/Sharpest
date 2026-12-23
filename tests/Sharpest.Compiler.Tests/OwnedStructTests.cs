@@ -19,7 +19,7 @@ public sealed class OwnedStructTests
     [InlineData("Owner a=Make(1); Owner b=(a=Make(2)); return a.Tag;", "OWN2001")]
     [InlineData("Owner o=Make(1); Leaf child=o.Child; return o.Child.Value;", "OWN2001")]
     [InlineData("Bundle b=MakeBundle(1); Owner child=b.Left; return b.Left.Tag;", "OWN2001")]
-    [InlineData("Bundle b=MakeBundle(1); Owner child=(b.Left=Make(2)); return 0;", "SHP0002")]
+    [InlineData("Bundle b=MakeBundle(1); Owner child=(b.Left=Make(2)); return b.Left.Tag;", "OWN2001")]
     [InlineData("Owner o=Make(1); Overlap(ref o,in o.Child); return 0;", "OWN2002")]
     [InlineData("Owner o=Make(1); ParentAndChild(in o,ref o.Child); return 0;", "OWN2002")]
     [InlineData("Bundle b=MakeBundle(1); Overlap(ref b.Left,in b.Left.Child); return 0;", "OWN2002")]

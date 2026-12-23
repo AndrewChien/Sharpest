@@ -66,6 +66,9 @@ dotnet run --project src/Sharpest.Cli -- run examples/two-phase-borrows/Program.
 # 字段赋值：兄弟字段移动、自赋值和嵌套 payload 写入
 dotnet run --project src/Sharpest.Cli -- run examples/field-assignments/Program.cs --profile release
 
+# 拥有字段赋值结果：链式移动、读取和隐式 in 借用
+dotnet run --project src/Sharpest.Cli -- run examples/assignment-expressions/Program.cs --profile release
+
 # 生成可从 .NET 或其他 C ABI 调用方加载的原生 DLL；库编译不要求 Main
 dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
 ```
@@ -88,11 +91,11 @@ in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子�
 
 支持显式 unchecked 块/表达式；整数加减乘回绕，移位计数屏蔽为低 5 位。除零与最小负整数除以/取余 `-1` 进入 panic，原生进程以 70 退出。该退出码是原型约定，尚无带源码位置的完整 panic 运行库。余数指令选择可使用保守 CFG 区间分析，只有证明非负且除数为正整数常量时才使用无符号余数；不确定和可能回绕时保留原有语义，细节见 `docs/rfcs/0002-integer-range-analysis.md`。
 
-class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段（SHP3007）。支持嵌套字段访问、独立语句替换、in/ref 子对象借用和按字段声明顺序递归释放；赋值先算 RHS，再释放旧子树，最后移入新值。拥有字段按值使用会移出，未受影响的兄弟字段仍可使用；部分值离开作用域只释放剩余字段。拥有字段赋值表达式仍暂时拒绝。详见 `docs/rfcs/0006-owned-class-fields.md`、`0008-field-moves-and-partial-initialization.md`。
+class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段（SHP3007）。支持嵌套字段访问、字段替换、in/ref 子对象借用和按字段声明顺序递归释放；赋值先选择目标，再求 RHS、释放目标当前旧值，最后移入新值。拥有字段按值使用会移出，未受影响的兄弟字段仍可使用；部分值离开作用域只释放剩余字段。拥有字段赋值也可以作为表达式：`Leaf r=box.Child=MakeLeaf(7)` 将结果移出到 r，目标 Child 随后须恢复；字段读取及隐式 in 借用结果保持目标有效。详见 `docs/rfcs/0006-owned-class-fields.md`、`0008-field-moves-and-partial-initialization.md`、`0011-owned-assignment-results.md`。
 
 拥有型 struct 已支持完整构造、整体/字段移动、覆盖、参数/返回、字段替换和 in/ref 借用，并可内嵌在 struct/class 中，自身不增加堆对象。局部 struct 可逐字段初始化或在移出后恢复；整体读取前须完整有效，class 不能靠字段赋值隐式分配。它不提供 C# 含引用 struct 的隐式浅复制；new 必须填齐没有默认值的拥有字段，default 拥有值仍拒绝。规格见 `docs/rfcs/0007-owned-structs.md`、`0008-field-moves-and-partial-initialization.md`。
 
-尚未实现拥有字段赋值表达式、用户构造析构及失败构造安全、out/scoped、借用局部/返回、数组、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
+尚未实现用户构造析构及失败构造安全、out/scoped、借用局部/返回、数组、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
 
 所有权检查位于 `src/Sharpest.Ownership`，覆盖根/字段移动状态、借用活跃性、分支与循环不动点和确定存在的借用；编译器通过 SourceOwnership 接入当前 class/struct 子集。HIR 参考执行器另提供 InterpretWithResources，独立核对正常路径的对象图与资源事件。
 
@@ -124,7 +127,9 @@ pwsh -NoProfile -File eng/measure-owned-objects.ps1 -InputDirectory benchmarks/r
 
 ref 实参两阶段借用另有直接 Rust 代码生成对照：`pwsh -NoProfile -File eng/two-phase-codegen.ps1`。标量、Copy struct、唯一 Node 三个循环与 Rust 比较，并用 Sharpest 显式快照版定位语法成本；315 个输出通过，两个 Sharpest DLL 的 .text 相同，双方三个热点均无实际堆分配。本轮没有计时或独立进程内存结论；报告见 `benchmarks/codegen/2026-12-24-two-phase-borrows.md`，独立核验入口为 `eng/verify-two-phase-codegen.py`。
 
-字段赋值新增 transfer_owned / Rust Box 对照：两个 Leaf 递归读取后直接 `Left=Right`，再借用保留的值。双方实际优化产物每轮两次 4 B 分配、无聚合存储，单进程 smoke 中位耗时比为 1.0235，未作显著差异或完整内存结论。同批六项共 600 个输出正确，报告见 `benchmarks/codegen/2026-12-24-field-assignments.md`。完整回归现为 1,662 项通过及九个原生示例通过。
+此前字段赋值的 transfer_owned / Rust Box 对照见 `benchmarks/codegen/2026-12-24-field-assignments.md`。本轮改为 `Leaf retained=current.Left=current.Right`，双方实际优化产物仍每轮两次 4 B 分配、无聚合存储；回归结束后单独运行的单进程 smoke 比值为 1.0084，同批六项共 600 个输出正确。该套件 Sharpest 的整个 .text 与上一轮相同，不能把耗时波动视作新收益。
+
+拥有字段赋值另发现并修复堆内聚合存储阻碍分配消除的问题：`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 直接与 Rust 比较。Sharpest 最初保留 40、4、4 B 分配点，改为非 Copy struct 逐字段存储后，该内核双方均消除实际分配与 alloca；修复前后各 117 个输出独立复核。失败批次、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-assignment-expressions.md`。完整回归现为 1,863 项通过及十个原生示例通过；没有新增跨进程性能或完整内存达标结论。
 
 ## 工程与下一阶段
 
@@ -139,4 +144,4 @@ ref 实参两阶段借用另有直接 Rust 代码生成对照：`pwsh -NoProfile
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段继续借用来源与返回、拥有字段赋值表达式，建设短/长命对象负载、集合、共享图和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段继续借用来源与返回、借用局部及逃逸边界，建设短/长命对象负载、集合、共享图和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。

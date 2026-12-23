@@ -458,8 +458,6 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             var target = BindPlace(assignment.Left);
             var location = SourceLocation.At(assignment);
-            if (!target.Type.IsCopy && target is HirField && assignment.Parent is not ExpressionStatementSyntax)
-                frontend.Unsupported(assignment.Left, "拥有字段赋值目前只能作为语句使用");
             HirExpression value;
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);
             else
