@@ -23,6 +23,8 @@ public sealed class Compilation
         var diagnostics = new DiagnosticBag();
         var hir = new Frontend(diagnostics).Bind(sources, requireEntryPoint);
         if (hir is null) return new(null, null, diagnostics.Items);
+        BorrowReturns.Check(hir, diagnostics);
+        if (diagnostics.HasErrors) return new(hir, null, diagnostics.Items);
         var lir = Lowering.Lower(hir);
         DefiniteAssignment.Check(lir, diagnostics);
         SourceOwnership.Check(lir, diagnostics);

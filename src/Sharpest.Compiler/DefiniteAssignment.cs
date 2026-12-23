@@ -72,6 +72,8 @@ internal static class DefiniteAssignment
                 ApplyWrites(instruction, initialized);
             }
             CheckInputs(block.Terminator.Inputs, initialized, block.Terminator.Location, diagnostics);
+            if (block.Terminator is LirReturn { Reference: { } reference })
+                CheckPlace(reference, initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirMissingReturn)
                 diagnostics.Report("SHP2002", $"{function.Symbol.FullName} 并非所有正常路径都返回值。", block.Terminator.Location);
         }
@@ -80,7 +82,7 @@ internal static class DefiniteAssignment
     private static void ApplyWrites(LirInstruction instruction, HashSet<string> initialized)
     {
         if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
-        else if (instruction is LirStorageDead dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
+        else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
         else if (instruction is LirStore store) initialized.UnionWith(Leaves(store.Target));
         else if (instruction.Destination is { } destination) initialized.UnionWith(Leaves(new Place(destination, [])));
     }

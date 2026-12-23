@@ -8,6 +8,7 @@ internal sealed class LlvmEmitter
     private readonly StringBuilder text = new();
     private int register;
     private int guard;
+    private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
 
     public static string Emit(LirProgram program)
@@ -148,27 +149,28 @@ internal sealed class LlvmEmitter
         guard = 0;
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
         var symbol = function.Symbol;
-        // Borrow addresses cannot escape; call checking excludes overlapping writable arguments.
+        // Only the checked return source can escape through the result. Writable inputs remain disjoint.
         var args = symbol.Parameters.Select((p, i) => $"{(p.Mode switch
         {
-            ParameterMode.In => "ptr nocapture readonly",
-            ParameterMode.Ref => "ptr noalias nocapture",
+            ParameterMode.In => symbol.BorrowReturn?.ParameterIndex == i ? "ptr readonly" : "ptr nocapture readonly",
+            ParameterMode.Ref => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
             _ => Type(p.Type)
         })} %a{i}");
         Line($"; {symbol.FullName}");
-        Line($"define internal {Type(symbol.ReturnType)} @s{symbol.Id}({string.Join(", ", args)}) {{");
+        Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}) {{");
         Line("entry:");
-        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || IsFrozenObject(s.Mode, s.Type)))
+        var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
+        payloadParameters = parameters.Where((s, i) => symbol.PassesObjectPayload(i)).Select(s => s.Id).ToHashSet();
+        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || payloadParameters.Contains(s.Id)))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
-        var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
         for (var i = 0; i < parameters.Length; i++)
         {
             if (parameters[i].IsBorrowed)
             {
                 // An in object freezes both the handle and payload for the call. Passing its
                 // payload directly avoids an extra handle load across non-inlined calls.
-                if (IsFrozenObject(parameters[i].Mode, parameters[i].Type)) Store(parameters[i], $"%a{i}");
+                if (payloadParameters.Contains(parameters[i].Id)) Store(parameters[i], $"%a{i}");
                 else Line($"  %v{parameters[i].Id} = getelementptr {Type(parameters[i].Type)}, ptr %a{i}, i32 0");
                 continue;
             }
@@ -186,6 +188,7 @@ internal sealed class LlvmEmitter
                 case LirBranch branch:
                     Line($"  br i1 {Read(branch.Condition)}, label %b{branch.WhenTrue}, label %b{branch.WhenFalse}");
                     break;
+                case LirReturn { Reference: { } reference }: Line($"  ret ptr {Address(reference)}"); break;
                 case LirReturn { Value: { } value }: Line($"  ret {Type(value.Type)} {Read(value)}"); break;
                 case LirReturn: Line("  ret void"); break;
                 case LirMissingReturn: Line("  unreachable"); break;
@@ -257,21 +260,22 @@ internal sealed class LlvmEmitter
             case LirBinary binary: EmitBinary(binary); break;
             case LirCall call:
                 var arguments = call.Arguments.Select((a, i) => a.Reference is { } reference
-                    ? $"ptr {(IsFrozenObject(call.Function.Parameters[i].Mode, a.Type)
+                    ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
                     : $"{Type(a.Type)} {Read(a.Value!.Value)}").ToArray();
                 foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false }))
                     Clear(argument.Value!.Value.Slot!);
-                var invocation = $"call {Type(call.Function.ReturnType)} @s{call.Function.Id}({string.Join(", ", arguments)})";
-                if (call.Target is { } target) Store(target, Register(invocation));
+                var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
+                if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
+                else if (call.Target is { } target) Store(target, Register(invocation));
                 else Line($"  {invocation}");
                 break;
             default: throw new InvalidOperationException($"Unhandled LIR instruction {instruction.GetType().Name}.");
         }
     }
 
-    private static bool IsFrozenObject(ParameterMode mode, TypeSymbol type) =>
-        mode == ParameterMode.In && type is NamedTypeSymbol { IsStruct: false };
+    private static string ReturnType(FunctionSymbol function) =>
+        function.ReturnMode == ParameterMode.Value ? Type(function.ReturnType) : "ptr";
 
     private void Drop(Slot slot)
     {
@@ -378,19 +382,17 @@ internal sealed class LlvmEmitter
 
     private string Address(Place place)
     {
-        if (place.Fields.Count == 0) return $"%v{place.Root.Id}";
-        var owner = (NamedTypeSymbol)place.Root.Type;
-        var pointer = owner.IsStruct ? $"%v{place.Root.Id}" : Read(Operand.From(place.Root));
-        string address = pointer;
-        for (var i = 0; i < place.Fields.Count; i++)
+        var address = place.AddressReference is { } reference ? $"%ref{reference.Id}" : $"%v{place.Root.Id}";
+        var type = place.AddressReference?.Type ?? place.Root.Type;
+        for (var i = place.AddressReference is null ? 0 : place.ReferenceDepth; i < place.Fields.Count; i++)
         {
+            var owner = (NamedTypeSymbol)type;
+            var pointer = owner.IsStruct ? address : Register($"load ptr, ptr {address}");
             var field = place.Fields[i];
             address = Register($"getelementptr %t{owner.Id}, ptr {pointer}, i32 0, i32 {field.Index}");
-            if (i + 1 == place.Fields.Count) return address;
-            owner = (NamedTypeSymbol)field.Type;
-            pointer = owner.IsStruct ? address : Register($"load ptr, ptr {address}");
+            type = field.Type;
         }
-        throw new InvalidOperationException("Empty field path.");
+        return address;
     }
 
     private string Register(string instruction)

@@ -51,6 +51,7 @@ public static class ResourceTrace
                         }
                         break;
                     case ReadOwner read: _ = Get(read.Owner); break;
+                    case CheckInitialized checkInitialized: _ = Get(checkInitialized.Owner); break;
                     case WriteOwner write: _ = Get(write.Owner); break;
                     case DisposeOwner dispose: _ = Get(dispose.Owner); Drop(dispose.Owner); break;
                     case DropOwner drop: Drop(drop.Owner); break;

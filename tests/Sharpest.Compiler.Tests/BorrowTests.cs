@@ -40,7 +40,7 @@ public sealed class BorrowTests
     [InlineData("static Node Bad(ref Node n) => n;", "OWN2001")]
     [InlineData("static void Bad(ref Node n,bool flag) { Node old=n; if(flag) n=Make(2); }", "OWN2001")]
     [InlineData("static void Bad(out int n) { n=3; }", "SHP0002")]
-    [InlineData("static ref int Bad(ref int n) => ref n;", "SHP0002")]
+    [InlineData("static ref int Bad(ref int n) { int copy=n; return ref copy; }", "SHP3010")]
     public void Borrowed_parameter_contracts_are_checked_in_the_body(string declaration,string code)
     {
         var compilation = FrontendTests.Compile(BorrowCases.Source("return 0;",declaration));

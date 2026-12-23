@@ -137,6 +137,10 @@ public static class OwnershipChecker
                 RequireInitialized(write.Owner, write.Path);
                 CheckConflict(write.Owner, writing: true, write.Path);
                 break;
+            case CheckInitialized check:
+                // A borrowed parameter's scope ends without accessing or destroying caller storage.
+                RequireInitialized(check.Owner);
+                break;
             case DisposeOwner dispose:
                 RequireInitialized(dispose.Owner);
                 CheckConflict(dispose.Owner, writing: true);
@@ -345,7 +349,7 @@ public static class OwnershipChecker
                 IEnumerable<string> usedOwners = access switch
                 {
                     Allocate a => [a.Owner], Move m => [m.Source, m.Target], TakeField t => [t.Source, t.Target],
-                    InitializeField i => [i.Owner], ReadOwner r => [r.Owner],
+                    InitializeField i => [i.Owner], ReadOwner r => [r.Owner], CheckInitialized c => [c.Owner],
                     WriteOwner w => [w.Owner], DisposeOwner d => [d.Owner], Borrow b => [b.Owner],
                     DropOwner d => [d.Owner], ResetOwner r => [r.Owner], ConsumeOwner c => [c.Owner], _ => []
                 };

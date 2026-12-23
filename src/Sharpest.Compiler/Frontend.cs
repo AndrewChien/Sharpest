@@ -53,7 +53,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol.FullName);
         if (diagnostics.HasErrors) return null;
-        var entries = functions.Values.Where(f => f.Name == "Main" && f.Parameters.Count == 0 &&
+        var entries = functions.Values.Where(f => f.Name == "Main" && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
             (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
         if (requireEntryPoint && entries.Length != 1)
         {
@@ -141,7 +141,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             Unsupported(method, "泛型、属性、外部方法或显式接口实现");
             return;
         }
-        var resultType = BindType(method.ReturnType, allowVoid: true, container);
+        var returnReference = method.ReturnType as RefTypeSyntax;
+        var returnMode = returnReference is null ? ParameterMode.Value :
+            returnReference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+        var resultType = BindType(returnReference?.Type ?? method.ReturnType, allowVoid: returnReference is null, container);
         var parameters = new List<VariableSymbol>();
         foreach (var parameter in method.ParameterList.Parameters)
         {
@@ -157,7 +160,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         }
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
-            method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword));
+            method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode);
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else declarations.Add((symbol, method));
@@ -250,6 +253,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         public HirBlock BindExpressionBody(ExpressionSyntax expression)
         {
+            if (function.ReturnMode != ParameterMode.Value)
+                return new([BindReturn(expression, expression)], SourceLocation.At(expression));
             var value = BindExpression(expression, function.ReturnType);
             RequireType(value, function.ReturnType, expression);
             HirStatement statement = function.ReturnType == TypeSymbol.Void
@@ -274,11 +279,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
-                    var value = ret.Expression is null ? null : BindExpression(ret.Expression, function.ReturnType);
-                    if ((value?.Type ?? TypeSymbol.Void) != function.ReturnType ||
-                        (function.ReturnType == TypeSymbol.Void && value is not null))
-                        diagnostics.Report("SHP1004", "返回值类型与函数签名不一致。", ret);
-                    return new HirReturn(value, location);
+                    return BindReturn(ret.Expression, ret);
                 case IfStatementSyntax branch:
                     return new HirIf(BindCondition(branch.Condition), BindEmbedded(branch.Statement),
                         branch.Else is null ? null : BindEmbedded(branch.Else.Statement), location);
@@ -312,6 +313,30 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             var result = BindStatement(syntax);
             PopScope();
             return result;
+        }
+
+        private HirReturn BindReturn(ExpressionSyntax? expression, SyntaxNode context)
+        {
+            var location = SourceLocation.At(context);
+            if (function.ReturnMode != ParameterMode.Value)
+            {
+                if (expression is not RefExpressionSyntax reference)
+                {
+                    diagnostics.Report("SHP3009", "借用返回必须使用 return ref 位置或 => ref 位置。", context);
+                    return new(null, location, function.ReturnMode);
+                }
+                var place = BindExpression(reference.Expression, function.ReturnType);
+                RequireType(place, function.ReturnType, context);
+                if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
+                if (function.ReturnMode == ParameterMode.Ref && IsReadOnlyPlace(place))
+                    diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
+                return new(place, location, function.ReturnMode);
+            }
+            var value = expression is null ? null : BindExpression(expression, function.ReturnType);
+            if ((value?.Type ?? TypeSymbol.Void) != function.ReturnType ||
+                (function.ReturnType == TypeSymbol.Void && value is not null))
+                diagnostics.Report("SHP1004", "返回值类型与函数签名不一致。", context);
+            return new(value, location);
         }
 
         private HirStatement BindDeclaration(VariableDeclarationSyntax declaration)
@@ -356,8 +381,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     diagnostics.Report("SHP1004", "ref var 需要单个带初始值的变量。", declaration);
                 var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
                 var source = BindExpression(initializer.Expression, type);
-                if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数或其字段位置。", initializer);
-                if (mode == ParameterMode.Ref && RootVariable(source)?.Mode == ParameterMode.In)
+                if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数、字段或合法借用调用位置。", initializer);
+                if (mode == ParameterMode.Ref && IsReadOnlyPlace(source))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
                 RequireType(source, type, initializer);
@@ -512,29 +537,32 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     BindExpression(assignment.Right), assignment);
             }
             RequireType(value, target.Type, assignment);
-            return new HirAssign(target, value, location);
+            return !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && value is HirBinary binary
+                ? new HirAssign(target, binary.Right, location, binary.Operator) : new HirAssign(target, value, location);
         }
 
         private HirExpression BindPlace(ExpressionSyntax syntax)
         {
             var expression = BindExpression(syntax, null);
             if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
-            if (RootVariable(expression)?.Mode == ParameterMode.In)
+            if (IsReadOnlyPlace(expression))
                 diagnostics.Report("SHP3006", "不能通过只读借用修改其位置或负载，也不能将其再借用为 ref。", syntax);
             return expression;
         }
 
-        private static VariableSymbol? RootVariable(HirExpression expression) => expression switch
+        private static bool IsReadOnlyPlace(HirExpression expression) => expression switch
         {
-            HirVariable variable => variable.Variable,
-            HirField field => RootVariable(field.Receiver),
-            _ => null
+            HirVariable variable => variable.Variable.Mode == ParameterMode.In,
+            HirField field => IsReadOnlyPlace(field.Receiver),
+            HirCall call => call.Function.ReturnMode == ParameterMode.In,
+            _ => false
         };
 
         private static bool IsPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
             HirField field => IsPlace(field.Receiver),
+            HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
 
@@ -542,6 +570,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable => true,
             HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
+            HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
 
@@ -672,8 +701,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
                 var value = BindExpression(argument.Expression, parameter?.Type);
                 if ((mode == ParameterMode.Ref || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
-                    diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量或字段位置。", argument);
-                if (mode == ParameterMode.Ref && RootVariable(value)?.Mode == ParameterMode.In)
+                    diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量、字段或借用调用位置。", argument);
+                if (mode == ParameterMode.Ref && IsReadOnlyPlace(value))
                     diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref。", argument);
                 return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
             }).ToArray();

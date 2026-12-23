@@ -1,0 +1,123 @@
+namespace Sharpest.Compiler;
+
+// Whole-source inference for the current single-input, fixed-path return contract.
+internal static class BorrowReturns
+{
+    public static void Check(HirProgram program, DiagnosticBag diagnostics)
+    {
+        if (!program.Functions.Any(f => f.Symbol.ReturnMode != ParameterMode.Value)) return;
+        var aliases = new Dictionary<int, HirExpression>();
+        var returns = new Dictionary<int, List<HirReturn>>();
+        var calls = new List<HirCall>();
+        foreach (var function in program.Functions)
+        {
+            returns[function.Symbol.Id] = [];
+            Statement(function.Body, returns[function.Symbol.Id]);
+            if (function.Symbol.ReturnMode != ParameterMode.Value && function.Symbol.Parameters.Count(p => p.Mode != ParameterMode.Value) != 1)
+                diagnostics.Report("SHP3010", "当前借用返回必须有且只有一个 in/ref 输入来源；多来源契约尚未开放。", function.Symbol.Location);
+        }
+
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var function in program.Functions.Where(f => f.Symbol.ReturnMode != ParameterMode.Value && f.Symbol.BorrowReturn is null))
+                foreach (var ret in returns[function.Symbol.Id])
+                    if (ret.Value is not null && Origin(ret.Value, function.Symbol) is { } source)
+                    {
+                        function.Symbol.BorrowReturn = source;
+                        changed = true;
+                        break;
+                    }
+        } while (changed);
+
+        foreach (var function in program.Functions.Where(f => f.Symbol.ReturnMode != ParameterMode.Value))
+        {
+            if (function.Symbol.BorrowReturn is null)
+                diagnostics.Report("SHP3010", "不能证明返回地址来自唯一借用输入；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
+            foreach (var ret in returns[function.Symbol.Id])
+                if (ret.Value is not null)
+                {
+                    var source = Origin(ret.Value, function.Symbol);
+                    if (source is null)
+                        diagnostics.Report("SHP3010", "返回地址必须来自借用输入或它的固定字段路径，不能返回本函数拥有的存储。", ret.Location);
+                    else if (function.Symbol.BorrowReturn is { } expected &&
+                        (source.ParameterIndex != expected.ParameterIndex || !source.Fields.SequenceEqual(expected.Fields)))
+                        diagnostics.Report("SHP3011", "当前借用返回的所有路径必须指向同一输入的同一固定字段；动态路径尚未开放。", ret.Location);
+                }
+        }
+        foreach (var call in calls.Where(c => c.Function.ReturnMode != ParameterMode.Value && c.Function.BorrowReturn is not null))
+        {
+            var input = ((HirBorrowArgument)call.Arguments[call.Function.BorrowReturn!.ParameterIndex]).Value;
+            if (!Stable(input))
+                diagnostics.Report("SHP3010", "借用返回调用的来源必须是已有局部、参数、字段或同样稳定的借用调用，不能依赖临时存储。", input.Location);
+        }
+
+        BorrowReturnSource? Origin(HirExpression expression, FunctionSymbol function)
+        {
+            switch (expression)
+            {
+                case HirVariable variable:
+                    if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origin(source, function);
+                    for (var i = 0; i < function.Parameters.Count; i++)
+                        if (function.Parameters[i].Id == variable.Variable.Id && variable.Variable.Mode != ParameterMode.Value)
+                            return new(i, []);
+                    return null;
+                case HirField field:
+                    return Origin(field.Receiver, function) is { } owner ? owner with { Fields = [.. owner.Fields, field.Field] } : null;
+                case HirCall { Function.BorrowReturn: { } contract } call:
+                    return Origin(((HirBorrowArgument)call.Arguments[contract.ParameterIndex]).Value, function) is { } input
+                        ? input with { Fields = [.. input.Fields, .. contract.Fields] } : null;
+                default: return null;
+            }
+        }
+
+        bool Stable(HirExpression expression) => expression switch
+        {
+            HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
+            HirField field => Stable(field.Receiver),
+            HirCall { Function.BorrowReturn: { } contract } call => Stable(((HirBorrowArgument)call.Arguments[contract.ParameterIndex]).Value),
+            _ => false
+        };
+
+        void Statement(HirStatement statement, List<HirReturn> result)
+        {
+            switch (statement)
+            {
+                case HirBlock block: foreach (var child in block.Statements) Statement(child, result); break;
+                case HirDeclare declaration:
+                    if (declaration.Initializer is HirBorrowArgument borrowed) aliases.Add(declaration.Variable.Id, borrowed.Value);
+                    if (declaration.Initializer is not null) Expression(declaration.Initializer);
+                    break;
+                case HirReturn ret: result.Add(ret); if (ret.Value is not null) Expression(ret.Value); break;
+                case HirExpressionStatement expression: Expression(expression.Expression); break;
+                case HirIf branch:
+                    Expression(branch.Condition); Statement(branch.Then, result); if (branch.Else is not null) Statement(branch.Else, result);
+                    break;
+                case HirWhile loop: Expression(loop.Condition); Statement(loop.Body, result); break;
+                case HirFor loop:
+                    if (loop.Initializer is not null) Statement(loop.Initializer, result);
+                    if (loop.Condition is not null) Expression(loop.Condition);
+                    foreach (var incrementor in loop.Incrementors) Expression(incrementor);
+                    Statement(loop.Body, result); break;
+            }
+        }
+
+        void Expression(HirExpression expression)
+        {
+            switch (expression)
+            {
+                case HirCall call: calls.Add(call); foreach (var argument in call.Arguments) Expression(argument); break;
+                case HirBorrowArgument borrowed: Expression(borrowed.Value); break;
+                case HirField field: Expression(field.Receiver); break;
+                case HirAssign assign: Expression(assign.Target); Expression(assign.Value); break;
+                case HirIncrement increment: Expression(increment.Target); break;
+                case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
+                case HirUnary unary: Expression(unary.Operand); break;
+                case HirConditional conditional: Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
+                case HirNewStruct created: foreach (var field in created.Initializers) Expression(field.Value); break;
+                case HirNewObject created: foreach (var field in created.Initializers) Expression(field.Value); break;
+            }
+        }
+    }
+}

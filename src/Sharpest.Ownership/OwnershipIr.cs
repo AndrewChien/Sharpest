@@ -10,6 +10,7 @@ public sealed record Move(string Source, string Target, string Site = "move") : 
 public sealed record TakeField(string Source, string Path, string Target, string Site = "take-field") : OwnershipOperation(Site);
 public sealed record InitializeField(string Owner, string Path, string Site = "initialize-field") : OwnershipOperation(Site);
 public sealed record ReadOwner(string Owner, string Site = "read", string Path = "") : OwnershipOperation(Site);
+public sealed record CheckInitialized(string Owner, string Site = "check-initialized") : OwnershipOperation(Site);
 public sealed record WriteOwner(string Owner, string Site = "write", string Path = "") : OwnershipOperation(Site);
 public sealed record DisposeOwner(string Owner, string Site = "dispose") : OwnershipOperation(Site);
 public sealed record DropOwner(string Owner, string Site = "drop-if-present") : OwnershipOperation(Site);

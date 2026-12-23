@@ -4,7 +4,7 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 **Rust 始终是运行性能、内存占用和代码生成质量的主要参照，.NET JIT/NativeAOT 仅作补充比较。** 按固定代表套件验证 Sharpest/Rust 耗时、布局、分配与存活内存，热点反汇编直接与 Rust 对齐。GC 不再是禁止项；当前主线仍采用原生所有权/借用与确定性释放，可选 GC/混合策略尚未实现。编译器宿主使用 .NET，成本单独计量。完整门槛见根设计第 2.1、17.5 和 17.8 节，目前尚未通过。
 
-**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct 及其混合内嵌字段。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct 及其混合内嵌字段。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 ## 构建与验证
 
@@ -90,7 +90,7 @@ dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/K
 
 in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子集，借用保持到调用结束；不相交字段可分别借用。in 冻结位置和负载，不能修改或移出拥有值；ref 可以替换调用者拥有值，暂时移出后须在每条正常返回路径恢复。调用点可省略 in 并借用临时值，ref 必须显式且要求位置。ref 实参支持两阶段借用，`Replace(ref n,n.Value+1)` 与 `Replace(ref n,Read(in n)+1)` 可直接编译；求其他实参期间仍禁止重叠写入和移动，同一调用的 ref/ref 或 ref/in 不得重叠。内部 in class 直接传 payload，ref class 传句柄位置，struct 借用传聚合地址；规格见 `docs/rfcs/0005-borrowed-parameters.md`、`0007-owned-structs.md`、`0009-two-phase-ref-arguments.md`。
 
-`ref T alias=ref source` 和 `ref readonly T alias=ref source` 支持局部、参数及其字段的静态来源，也支持单变量 ref var 推断。别名绑定原位置，按 CFG 最后使用结束借用，并跟踪父子来源与字段冲突；不增加运行时 alias 槽或资源拥有者。可以从 ref 局部再借用不相交字段，readonly 子树不能修改或移出。借用返回、条件来源和 ref 重新绑定尚未开放，见 `docs/rfcs/0012-ref-locals.md`。
+`ref T alias=ref source` 和 `ref readonly T alias=ref source` 支持局部、参数及其字段的静态来源，也支持单变量 ref var 推断。别名绑定原位置，按 CFG 最后使用结束借用，并跟踪父子来源与字段冲突；不增加运行时 alias 槽或资源拥有者。可以从 ref 局部再借用不相交字段，readonly 子树不能修改或移出。RFC 0013 后续开放单一 in/ref 输入的固定路径借用返回；结果可继续绑定局部、访问字段或作为 in/ref 实参，返回真实指针并保持来源保护。局部/临时地址逃逸、多输入与动态返回路径仍拒绝。见 `docs/rfcs/0012-ref-locals.md`、`0013-borrow-returns.md`。
 
 可执行程序的 `Main` 必须唯一、无参数，返回 int 或 void；库编译不要求入口。当前 DLL 导出采用 Windows x64 C ABI，导出方法须可访问、参数限按值 int、返回值限 int/void；导出名须是唯一的 ASCII 标识符。借用、bool 和 struct 的外部 ABI 尚未开放，不能把内部调用布局视为稳定互操作契约。
 
@@ -100,7 +100,7 @@ class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段
 
 拥有型 struct 已支持完整构造、整体/字段移动、覆盖、参数/返回、字段替换和 in/ref 借用，并可内嵌在 struct/class 中，自身不增加堆对象。局部 struct 可逐字段初始化或在移出后恢复；整体读取前须完整有效，class 不能靠字段赋值隐式分配。它不提供 C# 含引用 struct 的隐式浅复制；new 必须填齐没有默认值的拥有字段，default 拥有值仍拒绝。规格见 `docs/rfcs/0007-owned-structs.md`、`0008-field-moves-and-partial-initialization.md`。
 
-尚未实现用户构造析构及失败构造安全、out/scoped、借用返回/动态来源/ref 重新绑定、数组、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
+尚未实现用户构造析构及失败构造安全、out/scoped、多来源/动态路径借用返回及 ref 重新绑定、数组、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
 
 所有权检查位于 `src/Sharpest.Ownership`，覆盖根/字段移动状态、借用活跃性、分支与循环不动点和确定存在的借用；编译器通过 SourceOwnership 接入当前 class/struct 子集。HIR 参考执行器另提供 InterpretWithResources，独立核对正常路径的对象图与资源事件。
 
@@ -134,9 +134,11 @@ ref 实参两阶段借用另有直接 Rust 代码生成对照：`pwsh -NoProfile
 
 此前字段赋值的 transfer_owned / Rust Box 对照见 `benchmarks/codegen/2026-12-24-field-assignments.md`。随后改为 `Leaf retained=current.Left=current.Right`，双方实际优化产物仍每轮两次 4 B 分配、无聚合存储；回归结束后单独运行的单进程 smoke 比值为 1.0084，同批六项共 600 个输出正确。该套件 Sharpest 的整个 .text 与上一轮相同，不能把耗时波动视作新收益。
 
-拥有字段赋值另发现并修复堆内聚合存储阻碍分配消除的问题：`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 直接与 Rust 比较。Sharpest 最初保留 40、4、4 B 分配点，改为非 Copy struct 逐字段存储后，该内核双方均消除实际分配与 alloca；修复前后各 117 个输出独立复核。失败批次、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-assignment-expressions.md`。完整回归现为 2,095 项通过及十一个原生示例通过；没有新增跨进程性能或完整内存达标结论。
+拥有字段赋值另发现并修复堆内聚合存储阻碍分配消除的问题：`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 直接与 Rust 比较。Sharpest 最初保留 40、4、4 B 分配点，改为非 Copy struct 逐字段存储后，该内核双方均消除实际分配与 alloca；修复前后各 117 个输出独立复核。失败批次、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-assignment-expressions.md`。完整回归现为 2,358 项通过及十二个原生示例通过；没有新增跨进程性能或完整内存达标结论。
 
 ref/ref readonly 局部已加入 Rust 主对照：`pwsh -NoProfile -File eng/ref-local-codegen.ps1`。整数、Copy struct 不相交字段、混合拥有对象字段三个内核共 210 个输出及 50 项源码/产物指纹独立核验。双方三个热点均无 alloca、load/store 或实际堆分配，仍有循环展开、寄存器分配和 Rust allocator shim 差异；没有新增计时或完整内存结论。实际 DLL、反汇编和限制见 `benchmarks/codegen/2026-12-24-ref-locals.md`。
+
+借用返回继续直接与 Rust 对齐：`pwsh -NoProfile -File eng/borrow-return-codegen.ps1`。标量、Copy struct 字段 accessor 和混合拥有对象转发三个内核共 210 个输出、52 项指纹通过独立核验，双方优化热点都消除临时存储与实际堆分配。实际函数代码 Sharpest/Rust 分别为 100/104、176/303、175/194 B；循环展开不同，不能据此认定性能或应用内存达标。52 个新增共用语义案例通过 C#、HIR、native O0/O2，既有数值/结构体、对象和 ref 局部套件的 .text 与历史产物一致；报告见 `benchmarks/codegen/2026-12-24-borrow-returns.md`。
 
 ## 工程与下一阶段
 
@@ -151,4 +153,4 @@ ref/ref readonly 局部已加入 Rust 主对照：`pwsh -NoProfile -File eng/ref
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在静态来源局部基础上继续借用返回来源契约及逃逸边界，建设短/长命对象负载、集合、共享图和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在单一输入固定路径借用返回基础上建设短/长命对象及数组/Span 的存储与失效规则，继续完善来源契约、真实分配和独立内存报告，再扩展集合、共享图及真实迁移模块。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。

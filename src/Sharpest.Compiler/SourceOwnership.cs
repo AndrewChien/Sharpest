@@ -39,7 +39,7 @@ internal static class SourceOwnership
                                 : new ResetOwner(Name(live.Slot), site));
                             break;
                         case LirStorageDead dead:
-                            if (dead.Slot.IsBorrowed) operations.Add(new ReadOwner(Name(dead.Slot), site));
+                            if (dead.Slot.IsBorrowed) operations.Add(new CheckInitialized(Name(dead.Slot), site));
                             else operations.Add(new DropOwner(Name(dead.Slot), site));
                             break;
                         case LirDrop drop:
@@ -94,6 +94,10 @@ internal static class SourceOwnership
                 }
                 var endSite = $"{block.Id}:return";
                 locations.Add(endSite, block.Terminator.Location);
+                if (block.Terminator is LirReturn { Reference: { } reference })
+                    operations.Add(Access(reference, function.Symbol.ReturnMode == ParameterMode.Ref
+                        ? new WriteOwner(Name(reference.Root), endSite, Path(reference))
+                        : new ReadOwner(Name(reference.Root), endSite, Path(reference)), endSite));
                 foreach (var value in block.Terminator.Inputs)
                     if (value.Slot is { } source)
                         operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), endSite) : new ConsumeOwner(Name(source), endSite));
@@ -109,7 +113,8 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source, _ => null })
-                .OfType<Place>().ToLookup(p => p.Root);
+                .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
+                    .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
             foreach (var diagnostic in result.Diagnostics)
                 diagnostics.Report(diagnostic.Code, diagnostic.Message, locations[diagnostic.Site]);

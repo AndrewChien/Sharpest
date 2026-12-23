@@ -12,11 +12,17 @@ public enum ParameterMode { Value, In, Ref }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
     ParameterMode Mode = ParameterMode.Value);
 
+public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields);
+
 public sealed record FunctionSymbol(
     int Id, string Name, string Container, TypeSymbol ReturnType,
-    IReadOnlyList<VariableSymbol> Parameters, SourceLocation Location, bool IsAccessibleOutsideContainer = false)
+    IReadOnlyList<VariableSymbol> Parameters, SourceLocation Location, bool IsAccessibleOutsideContainer = false,
+    ParameterMode ReturnMode = ParameterMode.Value)
 {
     public string FullName => $"{Container}.{Name}";
+    public BorrowReturnSource? BorrowReturn { get; internal set; }
+    public bool PassesObjectPayload(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
+        !(BorrowReturn is { Fields.Count: 0 } source && source.ParameterIndex == index);
 }
 
 public abstract record HirNode(SourceLocation Location);
@@ -37,7 +43,8 @@ public sealed record HirNewStruct(NamedTypeSymbol StructType, IReadOnlyList<HirF
     SourceLocation Location) : HirExpression(StructType, Location);
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location) : HirExpression(ObjectType, Location);
-public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location)
+public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
+    BinaryOperator? CompoundOperator = null)
     : HirExpression(Target.Type, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);
@@ -59,7 +66,7 @@ public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatem
 public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
 public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
     IReadOnlyList<HirExpression> Incrementors, HirStatement Body, SourceLocation Location) : HirStatement(Location);
-public sealed record HirReturn(HirExpression? Value, SourceLocation Location) : HirStatement(Location);
+public sealed record HirReturn(HirExpression? Value, SourceLocation Location, ParameterMode Mode = ParameterMode.Value) : HirStatement(Location);
 public sealed record HirBreak(SourceLocation Location) : HirStatement(Location);
 public sealed record HirContinue(SourceLocation Location) : HirStatement(Location);
 public sealed record HirEmpty(SourceLocation Location) : HirStatement(Location);

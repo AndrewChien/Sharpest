@@ -73,7 +73,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         public bool Alive { get; set; } = true;
     }
 
-    public int Run() => Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Scalar;
+    public int Run() => Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Value!.Scalar;
 
     public InterpretationResult RunWithResources()
     {
@@ -87,7 +87,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         if (--remaining < 0) throw new SharpestPanicException("参考执行器达到步数限制。");
     }
 
-    private RuntimeValue Call(FunctionSymbol function, RuntimeArgument[] arguments)
+    private RuntimeArgument Call(FunctionSymbol function, RuntimeArgument[] arguments)
     {
         Step();
         if (++depth > 256) throw new SharpestPanicException("参考执行器达到递归深度限制。");
@@ -112,7 +112,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 frame.Scopes[0].Add(id);
             }
             var body = program.Functions.Single(f => f.Symbol.Id == function.Id).Body;
-            return Execute(body, frame).Value ?? RuntimeValue.Default(TypeSymbol.Void);
+            var result = Execute(body, frame);
+            return new(result.Value ?? RuntimeValue.Default(TypeSymbol.Void), result.Reference);
         }
         finally
         {
@@ -123,7 +124,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     }
 
     private enum Flow { Normal, Return, Break, Continue }
-    private readonly record struct Completion(Flow Flow, RuntimeValue? Value = null);
+    private readonly record struct Completion(Flow Flow, RuntimeValue? Value = null, RuntimePlace? Reference = null);
 
     private Completion Execute(HirStatement statement, Frame frame)
     {
@@ -145,7 +146,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirDeclare declaration:
                 if (declaration.Initializer is HirBorrowArgument reference)
                 {
-                    frame.Places[declaration.Variable.Id] = BorrowPlace(reference.Value, frame);
+                    frame.Places[declaration.Variable.Id] = FullBorrowExpression(reference.Value, frame);
                     frame.Borrowed.Add(declaration.Variable.Id);
                     frame.ReferenceLocals.Add(declaration.Variable.Id);
                     frame.Scopes[^1].Add(declaration.Variable.Id);
@@ -164,6 +165,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirExpressionStatement expression:
                 FullExpression(expression.Expression, frame, consume: false);
                 return default;
+            case HirReturn { Mode: not ParameterMode.Value } ret:
+                return new(Flow.Return, Reference: FullBorrowExpression(ret.Value!, frame));
             case HirReturn ret: return new(Flow.Return, ret.Value is null ? null : FullExpression(ret.Value, frame, escape: true));
             case HirBreak: return new(Flow.Break);
             case HirContinue: return new(Flow.Continue);
@@ -225,18 +228,34 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         finally
         {
             expressionRoots.Pop();
-            foreach (var value in roots.AsEnumerable().Reverse()) DropTemporary(value);
+            DropTemporaries(roots, escape ? result : null);
+        }
+    }
 
-            void DropTemporary(RuntimeValue value)
+    private RuntimePlace FullBorrowExpression(HirExpression expression, Frame frame)
+    {
+        var roots = new List<RuntimeValue>();
+        expressionRoots.Push(roots);
+        try { return BorrowPlace(expression, frame); }
+        finally
+        {
+            expressionRoots.Pop();
+            DropTemporaries(roots);
+        }
+    }
+
+    private void DropTemporaries(List<RuntimeValue> roots, RuntimeValue? escaping = null)
+    {
+        foreach (var value in roots.AsEnumerable().Reverse()) DropTemporary(value);
+        void DropTemporary(RuntimeValue value)
+        {
+            if (value.Object is { } resource)
             {
-                if (value.Object is { } resource)
-                {
-                    if ((!escape || result is null || !Reaches(result, resource, [])) &&
-                        !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource);
-                }
-                else if (value.Fields is { } fields)
-                    foreach (var field in fields) DropTemporary(field);
+                if ((escaping is null || !Reaches(escaping, resource, [])) &&
+                    !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource);
             }
+            else if (value.Fields is { } fields)
+                foreach (var field in fields) DropTemporary(field);
         }
     }
 
@@ -304,9 +323,11 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
             case HirCall call:
-                return Call(call.Function, call.Arguments.Select(a => a is HirBorrowArgument borrowed
-                    ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
-                    : new RuntimeArgument(Evaluate(a, frame))).ToArray());
+                var called = Invoke(call, frame);
+                if (called.Reference is not { } returnedPlace) return called.Value!;
+                var returnedValue = returnedPlace.Read().RequireInitialized();
+                if (consume && !call.Type.IsCopy) returnedPlace.Write(RuntimeValue.Uninitialized(call.Type));
+                return returnedValue;
             case HirConditional conditional:
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
@@ -329,10 +350,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         }
     }
 
+    private RuntimeArgument Invoke(HirCall call, Frame frame) =>
+        Call(call.Function, call.Arguments.Select(a => a is HirBorrowArgument borrowed
+            ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
+            : new RuntimeArgument(Evaluate(a, frame))).ToArray());
+
     private RuntimePlace BorrowPlace(HirExpression expression, Frame frame) => expression switch
     {
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
+        HirCall { Function.ReturnMode: not ParameterMode.Value } call => Invoke(call, frame).Reference!,
         HirAssign { Type.IsCopy: false } assignment => Assign(assignment, frame),
         _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])
     };
@@ -340,7 +367,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private RuntimePlace Assign(HirAssign assignment, Frame frame)
     {
         var place = BorrowPlace(assignment.Target, frame);
+        var previous = assignment.CompoundOperator is null ? null : place.Read().RequireInitialized();
         var value = Evaluate(assignment.Value, frame);
+        if (assignment.CompoundOperator is { } op)
+            value = new RuntimeValue(assignment.Type, EvaluateBinary(previous!.Scalar, op, value.Scalar));
         Assign(place, value);
         return place;
     }

@@ -6,10 +6,12 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
     public bool IsBorrowed => Mode != ParameterMode.Value;
     public bool OwnsValue => !Type.IsCopy && !IsBorrowed;
 }
-public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null)
+public sealed record ReferenceValue(int Id, TypeSymbol Type);
+public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
+    ReferenceValue? AddressReference = null, int ReferenceDepth = 0)
 {
     public TypeSymbol Type => Fields.Count == 0 ? Root.Type : Fields[^1].Type;
-    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan);
+    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth);
     public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
 }
 public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
@@ -101,7 +103,8 @@ public sealed record LirArgument(Operand? Value, Place? Reference = null, string
 {
     public TypeSymbol Type => Reference?.Type ?? Value!.Value.Type;
 }
-public sealed record LirCall(Slot? Target, FunctionSymbol Function, IReadOnlyList<LirArgument> Arguments, SourceLocation Location)
+public sealed record LirCall(Slot? Target, FunctionSymbol Function, IReadOnlyList<LirArgument> Arguments, SourceLocation Location,
+    ReferenceValue? ReferenceTarget = null)
     : LirInstruction(Location)
 {
     public override Slot? Destination => Target;
@@ -123,7 +126,7 @@ public sealed record LirBranch(Operand Condition, int WhenTrue, int WhenFalse, S
     public override IEnumerable<int> Successors => [WhenTrue, WhenFalse];
     public override IEnumerable<Operand> Inputs => [Condition];
 }
-public sealed record LirReturn(Operand? Value, SourceLocation Location) : LirTerminator(Location)
+public sealed record LirReturn(Operand? Value, SourceLocation Location, Place? Reference = null) : LirTerminator(Location)
 {
     public override IEnumerable<Operand> Inputs => Value is { } value ? [value] : [];
 }
@@ -150,6 +153,7 @@ internal sealed class Lowering
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
     private int loan;
+    private int reference;
     private LirBlock current = null!;
 
     public static LirProgram Lower(HirProgram program) =>
@@ -217,6 +221,11 @@ internal sealed class Lowering
             LowerAssignment(assignment);
             value = new(TypeSymbol.Void, null, 0);
         }
+        else if (discard && expression is HirCall { Function.ReturnMode: not ParameterMode.Value } call)
+        {
+            LowerReferenceCall(call);
+            value = new(TypeSymbol.Void, null, 0);
+        }
         else value = LowerExpression(expression);
         EndExpression(expression.Location);
         return value;
@@ -251,6 +260,7 @@ internal sealed class Lowering
                     var localLoan = $"local{loan++}";
                     current.Instructions.Add(new LirBorrowStart(localLoan, source, statement.Location, declaration.Variable.Mode));
                     references.Add(declaration.Variable.Id, source with { ThroughLoan = localLoan });
+                    EndExpression(statement.Location);
                     break;
                 }
                 var variable = AddVariable(declaration.Variable);
@@ -266,6 +276,14 @@ internal sealed class Lowering
                 FullExpression(expression.Expression, discard: true);
                 break;
             case HirReturn ret:
+                if (ret.Mode != ParameterMode.Value)
+                {
+                    var place = LowerPlace(ret.Value!);
+                    EndExpression(ret.Location);
+                    EmitScopeExits(0, ret.Location);
+                    current.Terminator = new LirReturn(null, ret.Location, place);
+                    break;
+                }
                 var value = ret.Value is null ? (Operand?)null : LowerExpression(ret.Value);
                 if (value is { Type.IsCopy: false } ownedReturn)
                     value = CopyToTemporary(ownedReturn, ret.Location);
@@ -386,26 +404,11 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location));
                 return Operand.From(result);
             case HirCall call:
-                var arguments = call.Arguments.Select(a =>
-                {
-                    if (a is HirBorrowArgument borrowed)
-                    {
-                        var place = LowerBorrowPlace(borrowed.Value);
-                        var id = $"call{loan++}";
-                        current.Instructions.Add(new LirBorrowStart(id, place, borrowed.Location, borrowed.Mode,
-                            TwoPhase: borrowed.Mode == ParameterMode.Ref));
-                        return new LirArgument(null, place, id);
-                    }
-                    var argument = LowerExpression(a);
-                    return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
-                }).ToArray();
-                for (var i = 0; i < arguments.Length; i++)
-                    if (arguments[i].Loan is { } id && call.Function.Parameters[i].Mode == ParameterMode.Ref)
-                        current.Instructions.Add(new LirBorrowActivate(id, call.Location));
+                if (call.Function.ReturnMode != ParameterMode.Value) return Load(LowerReferenceCall(call), call.Location);
+                var arguments = LowerArguments(call);
                 var target = call.Type == TypeSymbol.Void ? null : Temporary(call.Type, call.Location);
                 current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location));
-                foreach (var argument in arguments.Reverse())
-                    if (argument.Loan is { } id) current.Instructions.Add(new LirBorrowEnd(id, call.Location));
+                EndArguments(arguments, call.Location);
                 return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
             case HirConditional conditional:
                 var condition = LowerExpression(conditional.Condition);
@@ -428,6 +431,49 @@ internal sealed class Lowering
         }
     }
 
+    private LirArgument[] LowerArguments(HirCall call)
+    {
+        var arguments = call.Arguments.Select(a =>
+        {
+            if (a is HirBorrowArgument borrowed)
+            {
+                var place = LowerBorrowPlace(borrowed.Value);
+                var id = $"call{loan++}";
+                current.Instructions.Add(new LirBorrowStart(id, place, borrowed.Location, borrowed.Mode,
+                    TwoPhase: borrowed.Mode == ParameterMode.Ref));
+                return new LirArgument(null, place, id);
+            }
+            var argument = LowerExpression(a);
+            return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
+        }).ToArray();
+        for (var i = 0; i < arguments.Length; i++)
+            if (arguments[i].Loan is { } id && call.Function.Parameters[i].Mode == ParameterMode.Ref)
+                current.Instructions.Add(new LirBorrowActivate(id, call.Location));
+        return arguments;
+    }
+
+    private void EndArguments(IReadOnlyList<LirArgument> arguments, SourceLocation location)
+    {
+        foreach (var argument in arguments.Reverse())
+            if (argument.Loan is { } id) current.Instructions.Add(new LirBorrowEnd(id, location));
+    }
+
+    private Place LowerReferenceCall(HirCall call)
+    {
+        var arguments = LowerArguments(call);
+        var result = new ReferenceValue(reference++, call.Type);
+        current.Instructions.Add(new LirCall(null, call.Function, arguments, call.Location, result));
+        EndArguments(arguments, call.Location);
+        var contract = call.Function.BorrowReturn!;
+        var source = arguments[contract.ParameterIndex].Reference!;
+        foreach (var field in contract.Fields) source = source.Field(field);
+        // The pointer comes from the actual call; the canonical path is only its checked provenance.
+        source = source with { AddressReference = result, ReferenceDepth = source.Fields.Count };
+        var resultLoan = $"return{loan++}";
+        current.Instructions.Add(new LirBorrowStart(resultLoan, source, call.Location, call.Function.ReturnMode));
+        return source with { ThroughLoan = resultLoan };
+    }
+
     private Place LowerAssignment(HirAssign assignment)
     {
         var target = LowerPlace(assignment.Target);
@@ -437,7 +483,16 @@ internal sealed class Lowering
             reservation = $"assign{loan++}";
             current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: true));
         }
+        var previous = assignment.CompoundOperator is null ? (Operand?)null :
+            target.Fields.Count == 0 && target.ThroughLoan is null
+                ? CopyToTemporary(Operand.From(target.Root), assignment.Location) : Load(target, assignment.Location);
         var value = LowerExpression(assignment.Value);
+        if (assignment.CompoundOperator is { } op)
+        {
+            var combined = Temporary(target.Type, assignment.Location);
+            current.Instructions.Add(new LirBinary(combined, previous!.Value, op, value, assignment.Location));
+            value = Operand.From(combined);
+        }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
         if (target.Fields.Count == 0 && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
@@ -449,13 +504,14 @@ internal sealed class Lowering
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerPlace(field.Receiver).Field(field.Field),
+        HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
     };
 
     private Place LowerBorrowPlace(HirExpression expression)
     {
-        if (expression is HirVariable or HirField or HirAssign { Type.IsCopy: false }) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

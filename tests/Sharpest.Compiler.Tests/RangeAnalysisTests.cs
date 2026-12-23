@@ -16,6 +16,11 @@ public sealed class RangeAnalysisTests
         ("RefLocalCall", "int x = 5; ref int r = ref x; SetNegative(ref r); return x % 31;", false),
         ("RefLocalRead", "int x = 5; ref int r = ref x; r = -5; return r % 31;", false),
         ("RefLocalGuard", "int x = input; bool positive = x >= 0; ref int r = ref x; r = -5; if (positive) return x % 31; return -17;", false),
+        ("RefReturnWrite", "int x = 5; Get(ref x) = -5; return x % 31;", false),
+        ("RefReturnCall", "int x = 5; SetNegative(ref Get(ref x)); return x % 31;", false),
+        ("RefReturnRead", "int x = 5; ref int r = ref Get(ref x); r = -5; return r % 31;", false),
+        ("RefReturnGuard", "int x = input; bool positive = x >= 0; Get(ref x) = -5; if (positive) return x % 31; return -17;", false),
+        ("RefReturnReadonly", "int x = -5; ref readonly int r = ref Freeze(in x); return r % 31;", false),
         ("Parameter", "return input % 31;", false),
         ("Call", "int x = 5; x = Negative(input); return x % 31;", false),
         ("Branch", "int x = 5; if ((input & 1) == 0) x = -5; return x % 31;", false),
@@ -48,6 +53,7 @@ public sealed class RangeAnalysisTests
 
     private static string Source => "public struct Value { public int Number; } public static class Api { " +
         "static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
+        "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
         string.Join("\n", Cases.Select(item => $"public static int {item.Name}(int input) {{ {item.Body} }}")) + " }";
 
     public static IEnumerable<object[]> Remainders => Cases.Select(item => new object[] { item.Name, item.Body, item.Unsigned });
@@ -58,6 +64,7 @@ public sealed class RangeAnalysisTests
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("range.cs",
             "struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
+            "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
             $"public static int {name}(int input) {{ {body} }} }}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var ir = compilation.EmitLibraryLlvm([new("test", "Api." + name)]);
