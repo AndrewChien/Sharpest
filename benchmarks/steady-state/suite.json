@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "scalar-and-copy-struct-v1",
+  "seed": 20261223,
+  "processes": 7,
+  "samplesPerCasePerProcess": 15,
+  "warmupCallsPerCase": 48,
+  "cases": [
+    { "name": "integer", "rounds": 5000000 },
+    { "name": "structs", "rounds": 5000000 }
+  ],
+  "coverage": "synthetic no-allocation kernels; exploratory; full performance gate incomplete"
+}

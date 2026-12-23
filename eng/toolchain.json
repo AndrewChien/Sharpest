@@ -1,0 +1,15 @@
+{
+  "hostSdk": "10.0.302",
+  "hostFramework": "net10.0",
+  "parser": { "package": "Microsoft.CodeAnalysis.CSharp", "version": "4.14.0", "languageVersion": "CSharp12" },
+  "llvm": { "package": "libLLVM.runtime.win-x64", "version": "20.1.2", "api": "LLVM C API" },
+  "nativeTarget": "x86_64-pc-windows-msvc",
+  "linker": "MSVC x64 link.exe; detected with vswhere or SHARPEST_LINKER",
+  "platformLibrary": "Windows SDK x64 kernel32.lib or SHARPEST_KERNEL32_LIB",
+  "baseline": { "rust": "1.98.1", "nativeAotRuntime": "10.0.14" },
+  "notes": [
+    "The linker and Windows SDK are discovered, not universally version pinned; record actual local versions in experiment reports.",
+    "NuGet package lock files are checked in and eng/verify.ps1 restores in locked mode.",
+    "Compiler host uses .NET; generated prototype executables have no CLR metadata and import only kernel32."
+  ]
+}

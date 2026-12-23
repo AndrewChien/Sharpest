@@ -1,0 +1,68 @@
+namespace Sharpest.Compiler;
+
+public enum UnaryOperator { Identity, Negate, Not, Complement }
+public enum BinaryOperator
+{
+    Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,
+    BitAnd, BitOr, BitXor, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual,
+    LogicalAnd, LogicalOr
+}
+
+public enum ParameterMode { Value, In, Ref }
+public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
+    ParameterMode Mode = ParameterMode.Value);
+
+public sealed record FunctionSymbol(
+    int Id, string Name, string Container, TypeSymbol ReturnType,
+    IReadOnlyList<VariableSymbol> Parameters, SourceLocation Location, bool IsAccessibleOutsideContainer = false)
+{
+    public string FullName => $"{Container}.{Name}";
+}
+
+public abstract record HirNode(SourceLocation Location);
+public abstract record HirExpression(TypeSymbol Type, SourceLocation Location) : HirNode(Location);
+public sealed record HirConstant(int Value, TypeSymbol ConstantType, SourceLocation Location)
+    : HirExpression(ConstantType, Location);
+public sealed record HirVariable(VariableSymbol Variable, SourceLocation Location)
+    : HirExpression(Variable.Type, Location);
+public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)
+    : HirExpression(ResultType, Location);
+public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
+    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
+public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceLocation Location)
+    : HirExpression(Field.Type, Location);
+public sealed record HirDefault(TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
+public sealed record HirFieldInitializer(FieldSymbol Field, HirExpression Value);
+public sealed record HirNewStruct(NamedTypeSymbol StructType, IReadOnlyList<HirFieldInitializer> Initializers,
+    SourceLocation Location) : HirExpression(StructType, Location);
+public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
+    SourceLocation Location) : HirExpression(ObjectType, Location);
+public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location)
+    : HirExpression(Target.Type, Location);
+public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
+    : HirExpression(TypeSymbol.Int, Location);
+public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)
+    : HirExpression(Function.ReturnType, Location);
+public sealed record HirBorrowArgument(HirExpression Value, ParameterMode Mode, SourceLocation Location)
+    : HirExpression(Value.Type, Location);
+public sealed record HirConditional(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,
+    SourceLocation Location) : HirExpression(WhenTrue.Type, Location);
+
+public abstract record HirStatement(SourceLocation Location) : HirNode(Location);
+public sealed record HirBlock(IReadOnlyList<HirStatement> Statements, SourceLocation Location,
+    SourceLocation? EndLocation = null, bool CreatesScope = true) : HirStatement(Location);
+public sealed record HirDeclare(VariableSymbol Variable, HirExpression? Initializer, SourceLocation Location)
+    : HirStatement(Location);
+public sealed record HirExpressionStatement(HirExpression Expression, SourceLocation Location) : HirStatement(Location);
+public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatement? Else, SourceLocation Location)
+    : HirStatement(Location);
+public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
+public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
+    IReadOnlyList<HirExpression> Incrementors, HirStatement Body, SourceLocation Location) : HirStatement(Location);
+public sealed record HirReturn(HirExpression? Value, SourceLocation Location) : HirStatement(Location);
+public sealed record HirBreak(SourceLocation Location) : HirStatement(Location);
+public sealed record HirContinue(SourceLocation Location) : HirStatement(Location);
+public sealed record HirEmpty(SourceLocation Location) : HirStatement(Location);
+public sealed record HirFunction(FunctionSymbol Symbol, HirBlock Body);
+public sealed record HirProgram(IReadOnlyList<HirFunction> Functions, FunctionSymbol? EntryPoint,
+    IReadOnlyList<NamedTypeSymbol> Types);

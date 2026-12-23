@@ -1,0 +1,29 @@
+namespace Sharpest.Compiler;
+
+public sealed record NativeExport(string Name, string Function)
+{
+    internal static IReadOnlyList<FunctionSymbol> Resolve(LirProgram program, IReadOnlyList<NativeExport> exports)
+    {
+        if (exports.Count == 0) throw new ArgumentException("原生库至少需要一个导出函数。", nameof(exports));
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var functions = new List<FunctionSymbol>();
+        foreach (var export in exports)
+        {
+            if (string.IsNullOrEmpty(export.Name) || !IsFirst(export.Name[0]) ||
+                export.Name.Any(c => !IsFirst(c) && c is not (>= '0' and <= '9')))
+                throw new ArgumentException($"导出名必须是 ASCII 标识符：{export.Name}", nameof(exports));
+            if (!names.Add(export.Name)) throw new ArgumentException($"重复的导出名：{export.Name}", nameof(exports));
+            var function = program.Functions.Select(f => f.Symbol).SingleOrDefault(f => f.FullName == export.Function)
+                ?? throw new ArgumentException($"找不到导出函数：{export.Function}", nameof(exports));
+            if (!function.IsAccessibleOutsideContainer)
+                throw new ArgumentException($"导出函数必须是 public 或 internal：{export.Function}", nameof(exports));
+            if (function.Parameters.Any(p => p.Type != TypeSymbol.Int || p.Mode != ParameterMode.Value) ||
+                (function.ReturnType != TypeSymbol.Int && function.ReturnType != TypeSymbol.Void))
+                throw new ArgumentException($"当前 C ABI 只支持按值 int 参数及 int/void 返回值：{export.Function}", nameof(exports));
+            functions.Add(function);
+        }
+        return functions;
+    }
+
+    private static bool IsFirst(char c) => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or '_';
+}

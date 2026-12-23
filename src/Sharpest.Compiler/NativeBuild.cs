@@ -1,0 +1,131 @@
+using System.Diagnostics;
+
+namespace Sharpest.Compiler;
+
+public sealed record NativeToolchain(string LinkerPath, string Kernel32Path)
+{
+    public static NativeToolchain Discover()
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("当前原生链接只支持 Windows x64。");
+        var linker = Environment.GetEnvironmentVariable("SHARPEST_LINKER");
+        if (string.IsNullOrWhiteSpace(linker))
+        {
+            var vswhere = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Microsoft Visual Studio", "Installer", "vswhere.exe");
+            if (!File.Exists(vswhere))
+                throw new InvalidOperationException("找不到 vswhere；请安装 MSVC x64 工具，或设置 SHARPEST_LINKER。");
+            var discovery = ProcessRunner.RunAsync(vswhere,
+                ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                    "-property", "installationPath"]).GetAwaiter().GetResult();
+            if (discovery.ExitCode != 0) throw new InvalidOperationException(discovery.StandardError);
+            var installation = discovery.StandardOutput.Trim();
+            var root = Path.Combine(installation, "VC", "Tools", "MSVC");
+            linker = VersionedDirectories(root).Select(dir => Path.Combine(dir, "bin", "Hostx64", "x64", "link.exe"))
+                .FirstOrDefault(File.Exists);
+        }
+        var kernel32 = Environment.GetEnvironmentVariable("SHARPEST_KERNEL32_LIB");
+        if (string.IsNullOrWhiteSpace(kernel32))
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Windows Kits", "10", "Lib");
+            kernel32 = VersionedDirectories(root).Select(dir => Path.Combine(dir, "um", "x64", "kernel32.lib"))
+                .FirstOrDefault(File.Exists);
+        }
+        if (string.IsNullOrWhiteSpace(linker) || !File.Exists(linker))
+            throw new InvalidOperationException("找不到 MSVC x64 link.exe；请安装 C++ 构建工具或设置 SHARPEST_LINKER。");
+        if (string.IsNullOrWhiteSpace(kernel32) || !File.Exists(kernel32))
+            throw new InvalidOperationException("找不到 Windows SDK x64 kernel32.lib；请安装 SDK 或设置 SHARPEST_KERNEL32_LIB。");
+        return new(Path.GetFullPath(linker), Path.GetFullPath(kernel32));
+    }
+
+    private static IEnumerable<string> VersionedDirectories(string root) => !Directory.Exists(root) ? [] :
+        Directory.EnumerateDirectories(root).Select(path => (Path: path, Version: ParseVersion(path)))
+            .Where(item => item.Version is not null).OrderByDescending(item => item.Version).Select(item => item.Path);
+
+    private static Version? ParseVersion(string path) => Version.TryParse(Path.GetFileName(path), out var version) ? version : null;
+}
+
+public sealed record NativeBuildResult(string ExecutablePath, string ObjectPath, string LlvmPath);
+public sealed record NativeLibraryBuildResult(string LibraryPath, string ObjectPath, string LlvmPath);
+public sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
+
+public static class NativeBuild
+{
+    public static async Task<NativeBuildResult> BuildAsync(Compilation compilation, string outputPath,
+        bool optimize = false, NativeToolchain? toolchain = null)
+    {
+        if (!compilation.Success) throw new InvalidOperationException("存在编译错误，不能生成原生程序。");
+        outputPath = Path.GetFullPath(outputPath);
+        if (!Path.GetExtension(outputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("当前输出必须使用 .exe 扩展名。", nameof(outputPath));
+        var ir = compilation.EmitLlvm();
+        toolchain ??= NativeToolchain.Discover();
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        var llvmPath = Path.ChangeExtension(outputPath, ".ll");
+        var objectPath = Path.ChangeExtension(outputPath, ".obj");
+        await File.WriteAllTextAsync(llvmPath, ir);
+        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.Types, Path.ChangeExtension(outputPath, ".codegen.ll"));
+        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath,
+            ["/nologo", "/machine:x64", "/subsystem:console", "/entry:sharpest_entry", "/nodefaultlib",
+                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path]);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"原生链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
+        return new(outputPath, objectPath, llvmPath);
+    }
+
+    public static async Task<NativeLibraryBuildResult> BuildLibraryAsync(Compilation compilation, string outputPath,
+        IReadOnlyList<NativeExport> exports, bool optimize = false, NativeToolchain? toolchain = null)
+    {
+        if (!compilation.Success) throw new InvalidOperationException("存在编译错误，不能生成原生库。");
+        outputPath = Path.GetFullPath(outputPath);
+        if (!Path.GetExtension(outputPath).Equals(".dll", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("原生库输出必须使用 .dll 扩展名。", nameof(outputPath));
+        var ir = compilation.EmitLibraryLlvm(exports);
+        toolchain ??= NativeToolchain.Discover();
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        var llvmPath = Path.ChangeExtension(outputPath, ".ll");
+        var objectPath = Path.ChangeExtension(outputPath, ".obj");
+        await File.WriteAllTextAsync(llvmPath, ir);
+        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.Types, Path.ChangeExtension(outputPath, ".codegen.ll"));
+        var importLibrary = Path.ChangeExtension(outputPath, ".lib");
+        var arguments = new List<string>
+        {
+            "/nologo", "/machine:x64", "/dll", "/noentry", "/nodefaultlib", "/opt:ref", "/opt:icf", "/Brepro",
+            $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path
+        };
+        arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
+        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"原生库链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
+        return new(outputPath, objectPath, llvmPath);
+    }
+}
+
+public static class ProcessRunner
+{
+    public static async Task<ProcessResult> RunAsync(string executable, IEnumerable<string> arguments,
+        TimeSpan? timeout = null)
+    {
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"无法启动 {executable}。");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var cancellation = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(60));
+        try { await process.WaitForExitAsync(cancellation.Token); }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            throw new TimeoutException($"进程 {executable} 超时。");
+        }
+        return new(process.ExitCode, await stdout, await stderr);
+    }
+}

@@ -1,0 +1,123 @@
+using System.Diagnostics;
+using Sharpest.Compiler;
+
+return await MainAsync(args);
+
+static async Task<int> MainAsync(string[] args)
+{
+    if (args.Length == 0 || args is ["--help"] or ["-h"])
+    {
+        Console.WriteLine("""
+            Sharpest 原生编译器原型
+              sharpest check <file.cs> [more.cs ...]
+              sharpest interpret <file.cs> [more.cs ...]
+              sharpest emit-llvm <file.cs> [more.cs ...]
+              sharpest layout <file.cs> [more.cs ...]
+              sharpest build <file.cs> [more.cs ...] [-o path.exe] [--profile dev|release]
+              sharpest build-library <file.cs> [more.cs ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
+              sharpest run <file.cs> [more.cs ...] [-o path.exe] [--profile dev|release]
+
+            目前支持 int/bool、Copy struct、仅含 Copy 字段的唯一 class、静态函数和基本控制流。
+            原生目标：Windows x64。LLVM 20.1.2 随 NuGet 依赖还原；链接需要 MSVC 和 Windows SDK。
+            """);
+        return args.Length == 0 ? 64 : 0;
+    }
+    try
+    {
+        var command = args[0];
+        if (command is not ("check" or "interpret" or "emit-llvm" or "layout" or "build" or "build-library" or "run"))
+            throw new ArgumentException($"未知命令 {command}。使用 --help 查看帮助。");
+        var sources = new List<SourceFile>();
+        var exports = new List<NativeExport>();
+        string? output = null;
+        var optimize = false;
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] is "-o" or "--out")
+            {
+                if (++i == args.Length) throw new ArgumentException("-o 需要输出路径。");
+                output = args[i];
+            }
+            else if (args[i] == "--profile")
+            {
+                if (++i == args.Length || args[i] is not ("dev" or "release"))
+                    throw new ArgumentException("--profile 必须为 dev 或 release。");
+                optimize = args[i] == "release";
+            }
+            else if (args[i] == "--export")
+            {
+                if (++i == args.Length) throw new ArgumentException("--export 需要 name=Full.Type.Method。");
+                var parts = args[i].Split('=');
+                if (parts.Length != 2 || parts.Any(string.IsNullOrWhiteSpace))
+                    throw new ArgumentException("--export 需要 name=Full.Type.Method。");
+                exports.Add(new(parts[0], parts[1]));
+            }
+            else if (args[i].StartsWith('-')) throw new ArgumentException($"未知选项 {args[i]}。");
+            else
+            {
+                var path = Path.GetFullPath(args[i]);
+                if (!Path.GetExtension(path).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException($"输入必须为 .cs 文件：{path}");
+                sources.Add(new(path, await File.ReadAllTextAsync(path)));
+            }
+        }
+        if (sources.Count == 0) throw new ArgumentException("至少需要一个 .cs 文件。");
+        if (command != "build-library" && exports.Count != 0)
+            throw new ArgumentException("--export 只用于 build-library。");
+        var stopwatch = Stopwatch.StartNew();
+        var compilation = command == "build-library" ? Compilation.CreateLibrary(sources.ToArray()) : Compilation.Create(sources.ToArray());
+        foreach (var diagnostic in compilation.Diagnostics) Console.Error.WriteLine(diagnostic);
+        if (!compilation.Success) return 1;
+        switch (command)
+        {
+            case "check":
+                Console.WriteLine($"检查通过：{sources.Count} 个文件。");
+                return 0;
+            case "interpret":
+                Console.WriteLine(compilation.Interpret());
+                return 0;
+            case "emit-llvm":
+                Console.Write(compilation.EmitLlvm());
+                return 0;
+            case "layout":
+                foreach (var type in compilation.Hir!.Types.Where(t => !t.IsStatic))
+                {
+                    var layout = type.IsStruct ? TargetLayout.Get(type) : TargetLayout.GetObjectPayload(type);
+                    if (!type.IsStruct)
+                    {
+                        var handle = TargetLayout.Get(type);
+                        Console.WriteLine($"class {type.FullName} handle: size={handle.Size}, align={handle.Alignment}");
+                    }
+                    Console.WriteLine($"{(type.IsStruct ? "struct" : "class payload")} {type.FullName}: size={layout.Size}, align={layout.Alignment}, Copy={type.IsCopy}, default={type.HasDefaultValue}");
+                    foreach (var field in layout.Fields)
+                        Console.WriteLine($"  +{field.Offset} {field.Field.Type} {field.Field.Name}");
+                }
+                return 0;
+            default:
+                if (command == "build-library")
+                {
+                    output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".dll");
+                    var library = await NativeBuild.BuildLibraryAsync(compilation, output, exports, optimize);
+                    Console.WriteLine($"已生成 {library.LibraryPath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
+                    return 0;
+                }
+                output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".exe");
+                var result = await NativeBuild.BuildAsync(compilation, output, optimize);
+                Console.WriteLine($"已生成 {result.ExecutablePath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
+                if (command == "build") return 0;
+                var execution = await ProcessRunner.RunAsync(result.ExecutablePath, []);
+                Console.Write(execution.StandardOutput);
+                Console.Error.Write(execution.StandardError);
+                return execution.ExitCode;
+        }
+    }
+    catch (ArgumentException exception) { Console.Error.WriteLine(exception.Message); return 64; }
+    catch (SharpestPanicException exception) { Console.Error.WriteLine($"panic: {exception.Message}"); return 70; }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+        InvalidOperationException or PlatformNotSupportedException or System.ComponentModel.Win32Exception or
+        DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TimeoutException)
+    {
+        Console.Error.WriteLine($"SHP9001: {exception.Message}");
+        return 2;
+    }
+}

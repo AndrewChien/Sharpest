@@ -1,0 +1,677 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed class Frontend(DiagnosticBag diagnostics)
+{
+    private readonly Dictionary<string, FunctionSymbol> functions = new(StringComparer.Ordinal);
+    private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
+    private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
+    private readonly List<(NamedTypeSymbol Symbol, TypeDeclarationSyntax Syntax)> typeDeclarations = [];
+    private int nextVariable;
+
+    public HirProgram? Bind(IEnumerable<SourceFile> sources, bool requireEntryPoint)
+    {
+        var roots = new List<CompilationUnitSyntax>();
+        foreach (var source in sources)
+        {
+            var tree = CSharpSyntaxTree.ParseText(source.Text,
+                new CSharpParseOptions(LanguageVersion.CSharp12), source.Path);
+            foreach (var diagnostic in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
+                diagnostics.Report("SHP0001", diagnostic.GetMessage(), SourceLocation.At(diagnostic.Location));
+            var root = tree.GetCompilationUnitRoot();
+            roots.Add(root);
+            foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+                if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None) ||
+                    !directive.GlobalKeyword.IsKind(SyntaxKind.None))
+                    Unsupported(directive, "using 别名、using static 与 global using");
+            foreach (var attribute in root.AttributeLists)
+                Unsupported(attribute, "程序集属性");
+            foreach (var trivia in root.DescendantTrivia(descendIntoTrivia: true))
+                if (trivia.IsDirective)
+                    diagnostics.Report("SHP0002", "当前不支持预处理指令。", SourceLocation.At(trivia.GetLocation()));
+        }
+
+        if (diagnostics.HasErrors) return null;
+        foreach (var root in roots) CollectTypes(root.Members, "");
+        foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
+        if (diagnostics.HasErrors) return null;
+        foreach (var (symbol, _) in typeDeclarations)
+        {
+            try
+            {
+                _ = symbol.IsStruct ? TargetLayout.Get(symbol) : symbol.IsStatic ? null : TargetLayout.GetObjectPayload(symbol);
+            }
+            catch (Exception error) when (error is ArgumentException or OverflowException)
+            {
+                diagnostics.Report("SHP3002", $"无法计算 {symbol} 的有限布局：{error.Message}", symbol.Location);
+            }
+        }
+        if (diagnostics.HasErrors) return null;
+        foreach (var (symbol, syntax) in typeDeclarations)
+            foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol.FullName);
+        if (diagnostics.HasErrors) return null;
+        var entries = functions.Values.Where(f => f.Name == "Main" && f.Parameters.Count == 0 &&
+            (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
+        if (requireEntryPoint && entries.Length != 1)
+        {
+            diagnostics.Report("SHP1001", "程序必须且只能包含一个无参数的 static int/void Main()。",
+                declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
+            return null;
+        }
+
+        var bodies = new List<HirFunction>();
+        foreach (var (symbol, syntax) in declarations)
+        {
+            var binder = new BodyBinder(this, diagnostics, symbol);
+            var body = syntax.Body is not null ? binder.BindBlock(syntax.Body, newScope: false)
+                : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
+            bodies.Add(new(symbol, body));
+        }
+        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
+    }
+
+    private void CollectTypes(SyntaxList<MemberDeclarationSyntax> members, string prefix)
+    {
+        foreach (var member in members)
+        {
+            switch (member)
+            {
+                case BaseNamespaceDeclarationSyntax ns:
+                    CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
+                    break;
+                case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax:
+                    if (type.TypeParameterList is not null || type.BaseList is not null ||
+                        type.AttributeLists.Count != 0 || type.ParameterList is not null)
+                        Unsupported(type, "泛型类型、基类、类型属性或主构造函数");
+                    var isStruct = type is StructDeclarationSyntax;
+                    CheckModifiers(type.Modifiers, type, isStruct
+                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword]
+                        : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
+                    var fullName = Join(prefix, type.Identifier.ValueText);
+                    var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
+                        isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type));
+                    if (!types.TryAdd(fullName, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
+                    else typeDeclarations.Add((symbol, type));
+                    break;
+                default:
+                    Unsupported(member, member.Kind().ToString());
+                    break;
+            }
+        }
+    }
+
+    private void CollectFields(NamedTypeSymbol symbol, TypeDeclarationSyntax syntax)
+    {
+        var fields = new List<FieldSymbol>();
+        var names = syntax.Members.OfType<MethodDeclarationSyntax>().Select(m => m.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        foreach (var member in syntax.Members)
+        {
+            if (member is MethodDeclarationSyntax) continue;
+            if (member is not FieldDeclarationSyntax field)
+            {
+                Unsupported(member, "实例方法、构造函数、属性或嵌套类型");
+                continue;
+            }
+            if (symbol.IsStatic || field.AttributeLists.Count != 0)
+                Unsupported(field, "静态类字段或字段属性");
+            CheckModifiers(field.Modifiers, field, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
+            var fieldType = BindType(field.Declaration.Type, false, symbol.FullName);
+            foreach (var item in field.Declaration.Variables)
+            {
+                if (item.Initializer is not null) Unsupported(item, "声明处的字段初始值");
+                if (!names.Add(item.Identifier.ValueText)) diagnostics.Report("SHP1003", $"重复的成员 {item.Identifier.ValueText}。", item);
+                fields.Add(new(fields.Count, item.Identifier.ValueText, fieldType, symbol,
+                    field.Modifiers.Any(SyntaxKind.PublicKeyword) || field.Modifiers.Any(SyntaxKind.InternalKeyword), SourceLocation.At(item)));
+            }
+        }
+        symbol.Fields = fields;
+    }
+
+    private void CollectMethod(MethodDeclarationSyntax method, string container)
+    {
+        if (!method.Modifiers.Any(SyntaxKind.StaticKeyword)) Unsupported(method, "实例方法");
+        CheckModifiers(method.Modifiers, method, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
+            SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword);
+        if (method.TypeParameterList is not null || method.AttributeLists.Count != 0 ||
+            (method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
+        {
+            Unsupported(method, "泛型、属性、外部方法或显式接口实现");
+            return;
+        }
+        var resultType = BindType(method.ReturnType, allowVoid: true, container);
+        var parameters = new List<VariableSymbol>();
+        foreach (var parameter in method.ParameterList.Parameters)
+        {
+            var mode = parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.InKeyword)
+                ? ParameterMode.In : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.RefKeyword)
+                    ? ParameterMode.Ref : ParameterMode.Value;
+            if ((parameter.Modifiers.Count != 0 && mode == ParameterMode.Value) || parameter.Default is not null || parameter.AttributeLists.Count != 0)
+                Unsupported(parameter, "in/ref 之外的参数修饰符、属性或默认值");
+            if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
+                diagnostics.Report("SHP1003", "参数名称重复。", parameter);
+            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
+                BindType(parameter.Type!, allowVoid: false, container), SourceLocation.At(parameter), mode));
+        }
+        var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
+            resultType, parameters, SourceLocation.At(method),
+            method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword));
+        if (!functions.TryAdd(symbol.FullName, symbol))
+            diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
+        else declarations.Add((symbol, method));
+    }
+
+    private void CheckModifiers(SyntaxTokenList modifiers, SyntaxNode node, params SyntaxKind[] allowed)
+    {
+        foreach (var modifier in modifiers)
+            if (!allowed.Contains(modifier.Kind())) Unsupported(node, $"修饰符 {modifier.ValueText}");
+    }
+
+    private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
+    {
+        if (syntax is PredefinedTypeSyntax predefined)
+        {
+            if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
+            if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
+            if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
+        }
+        if (ResolveType(syntax.ToString(), container, syntax) is { } named)
+        {
+            if (named.IsStatic) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
+            return named;
+        }
+        Unsupported(syntax, $"类型 {syntax}");
+        return TypeSymbol.Int;
+    }
+
+    private NamedTypeSymbol? ResolveType(string name, string container, SyntaxNode context)
+    {
+        var prefix = container;
+        while (true)
+        {
+            if (types.TryGetValue(Join(prefix, name), out var type)) return type;
+            var index = prefix.LastIndexOf('.');
+            if (index < 0) break;
+            prefix = prefix[..index];
+        }
+        if (types.TryGetValue(name, out var direct)) return direct;
+        var imported = new HashSet<NamedTypeSymbol>();
+        foreach (var ancestor in context.AncestorsAndSelf())
+        {
+            var directives = ancestor switch
+            {
+                CompilationUnitSyntax unit => unit.Usings,
+                BaseNamespaceDeclarationSyntax ns => ns.Usings,
+                _ => default
+            };
+            foreach (var directive in directives)
+                if (directive.Name is not null && types.TryGetValue(Join(directive.Name.ToString(), name), out var type)) imported.Add(type);
+        }
+        if (imported.Count == 1) return imported.Single();
+        if (imported.Count > 1) diagnostics.Report("SHP1007", $"类型 {name} 的 using 引入存在歧义。", context);
+        return null;
+    }
+
+    private void Unsupported(SyntaxNode node, string feature) =>
+        diagnostics.Report("SHP0002", $"当前原型不支持：{feature}。", node);
+
+    private static string Join(string prefix, string name) => prefix.Length == 0 ? name : $"{prefix}.{name}";
+
+    private sealed class Scope(Scope? parent)
+    {
+        public Scope? Parent { get; } = parent;
+        public Dictionary<string, VariableSymbol> Locals { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> Descendants { get; } = new(StringComparer.Ordinal);
+        public VariableSymbol? Lookup(string name) => Locals.GetValueOrDefault(name) ?? Parent?.Lookup(name);
+    }
+
+    private sealed class BodyBinder(Frontend frontend, DiagnosticBag diagnostics, FunctionSymbol function)
+    {
+        private Scope scope = CreateRoot(function);
+        private int loopDepth;
+
+        private static Scope CreateRoot(FunctionSymbol function)
+        {
+            var root = new Scope(null);
+            foreach (var parameter in function.Parameters) root.Locals.TryAdd(parameter.Name, parameter);
+            return root;
+        }
+
+        public HirBlock BindBlock(BlockSyntax block, bool newScope = true)
+        {
+            if (newScope) scope = new(scope);
+            var result = new HirBlock(block.Statements.Select(BindStatement).ToArray(), SourceLocation.At(block),
+                SourceLocation.At(block.CloseBraceToken.GetLocation()));
+            if (newScope) PopScope();
+            return result;
+        }
+
+        public HirBlock BindExpressionBody(ExpressionSyntax expression)
+        {
+            var value = BindExpression(expression, function.ReturnType);
+            RequireType(value, function.ReturnType, expression);
+            HirStatement statement = function.ReturnType == TypeSymbol.Void
+                ? new HirExpressionStatement(value, value.Location) : new HirReturn(value, value.Location);
+            return new([statement], value.Location);
+        }
+
+        private HirStatement BindStatement(StatementSyntax statement)
+        {
+            var location = SourceLocation.At(statement);
+            switch (statement)
+            {
+                case BlockSyntax block: return BindBlock(block);
+                case LocalDeclarationStatementSyntax local:
+                    if (local.Modifiers.Count != 0 || !local.UsingKeyword.IsKind(SyntaxKind.None) ||
+                        !local.AwaitKeyword.IsKind(SyntaxKind.None))
+                        frontend.Unsupported(local, "const、using、await 或局部修饰符");
+                    return BindDeclaration(local.Declaration);
+                case ExpressionStatementSyntax expression:
+                    var expr = BindExpression(expression.Expression);
+                    if (expr is not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                        diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
+                    return new HirExpressionStatement(expr, location);
+                case ReturnStatementSyntax ret:
+                    var value = ret.Expression is null ? null : BindExpression(ret.Expression, function.ReturnType);
+                    if ((value?.Type ?? TypeSymbol.Void) != function.ReturnType ||
+                        (function.ReturnType == TypeSymbol.Void && value is not null))
+                        diagnostics.Report("SHP1004", "返回值类型与函数签名不一致。", ret);
+                    return new HirReturn(value, location);
+                case IfStatementSyntax branch:
+                    return new HirIf(BindCondition(branch.Condition), BindEmbedded(branch.Statement),
+                        branch.Else is null ? null : BindEmbedded(branch.Else.Statement), location);
+                case WhileStatementSyntax loop:
+                    var condition = BindCondition(loop.Condition);
+                    loopDepth++;
+                    var body = BindEmbedded(loop.Statement);
+                    loopDepth--;
+                    return new HirWhile(condition, body, location);
+                case ForStatementSyntax loop: return BindFor(loop);
+                case BreakStatementSyntax:
+                    if (loopDepth == 0) diagnostics.Report("SHP1005", "break 只能用于循环内。", statement);
+                    return new HirBreak(location);
+                case ContinueStatementSyntax:
+                    if (loopDepth == 0) diagnostics.Report("SHP1005", "continue 只能用于循环内。", statement);
+                    return new HirContinue(location);
+                case EmptyStatementSyntax: return new HirEmpty(location);
+                case CheckedStatementSyntax check when check.IsKind(SyntaxKind.UncheckedStatement):
+                    return BindBlock(check.Block);
+                default:
+                    frontend.Unsupported(statement, statement.Kind().ToString());
+                    return new HirEmpty(location);
+            }
+        }
+
+        private HirStatement BindEmbedded(StatementSyntax syntax)
+        {
+            if (syntax is LocalDeclarationStatementSyntax)
+                diagnostics.Report("SHP1004", "嵌入语句不能直接声明局部变量，请使用大括号。", syntax);
+            scope = new(scope);
+            var result = BindStatement(syntax);
+            PopScope();
+            return result;
+        }
+
+        private HirStatement BindDeclaration(VariableDeclarationSyntax declaration)
+        {
+            var statements = new List<HirStatement>();
+            foreach (var item in declaration.Variables)
+            {
+                var name = item.Identifier.ValueText;
+                var inferred = declaration.Type.IsVar;
+                var type = inferred ? TypeSymbol.Int : frontend.BindType(declaration.Type, allowVoid: false, function.Container);
+                if (inferred && (declaration.Variables.Count != 1 || item.Initializer is null))
+                    diagnostics.Report("SHP1004", "var 需要单个带初始值的变量。", item);
+                var initializer = item.Initializer is null ? null : BindExpression(item.Initializer.Value, inferred ? null : type);
+                if (inferred && initializer is not null) type = initializer.Type;
+                if (type == TypeSymbol.Void)
+                    diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
+                if (initializer is not null) RequireType(initializer, type, item);
+                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                    diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
+                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
+                scope.Locals.TryAdd(name, variable);
+                statements.Add(new HirDeclare(variable, initializer, SourceLocation.At(item)));
+            }
+            return new HirBlock(statements, SourceLocation.At(declaration), CreatesScope: false);
+        }
+
+        private HirStatement BindFor(ForStatementSyntax loop)
+        {
+            scope = new(scope);
+            HirStatement? initializer = loop.Declaration is not null ? BindDeclaration(loop.Declaration) : null;
+            if (loop.Initializers.Count != 0)
+                initializer = new HirBlock(loop.Initializers.Select(e =>
+                    (HirStatement)new HirExpressionStatement(BindExpression(e), SourceLocation.At(e))).ToArray(),
+                    SourceLocation.At(loop), CreatesScope: false);
+            var condition = loop.Condition is null ? null : BindCondition(loop.Condition);
+            var incrementors = loop.Incrementors.Select(BindExpression).ToArray();
+            loopDepth++;
+            var body = BindEmbedded(loop.Statement);
+            loopDepth--;
+            PopScope();
+            return new HirFor(initializer, condition, incrementors, body, SourceLocation.At(loop));
+        }
+
+        private void PopScope()
+        {
+            var child = scope;
+            scope = child.Parent!;
+            scope.Descendants.UnionWith(child.Locals.Keys);
+            scope.Descendants.UnionWith(child.Descendants);
+        }
+
+        private HirExpression BindCondition(ExpressionSyntax expression)
+        {
+            var value = BindExpression(expression);
+            RequireType(value, TypeSymbol.Bool, expression);
+            return value;
+        }
+
+        private HirExpression BindExpression(ExpressionSyntax expression) => BindExpression(expression, null);
+
+        private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType)
+        {
+            var location = SourceLocation.At(expression);
+            switch (expression)
+            {
+                case LiteralExpressionSyntax literal when literal.Token.Value is int number:
+                    return new HirConstant(number, TypeSymbol.Int, location);
+                case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
+                    return new HirConstant(boolean ? 1 : 0, TypeSymbol.Bool, location);
+                case IdentifierNameSyntax identifier:
+                    return new HirVariable(Lookup(identifier), location);
+                case ParenthesizedExpressionSyntax parentheses:
+                    return BindExpression(parentheses.Expression, expectedType);
+                case MemberAccessExpressionSyntax member:
+                    return BindField(member);
+                case ObjectCreationExpressionSyntax creation:
+                    return BindNewStruct(frontend.BindType(creation.Type, false, function.Container),
+                        creation.ArgumentList, creation.Initializer, creation);
+                case ImplicitObjectCreationExpressionSyntax creation when expectedType is not null:
+                    return BindNewStruct(expectedType, creation.ArgumentList, creation.Initializer, creation);
+                case DefaultExpressionSyntax value:
+                    return BindDefault(frontend.BindType(value.Type, false, function.Container), value);
+                case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.DefaultLiteralExpression) && expectedType is not null:
+                    return BindDefault(expectedType, literal);
+                case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.UnaryMinusExpression) &&
+                    prefix.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } && magnitude == 2147483648:
+                    return new HirConstant(int.MinValue, TypeSymbol.Int, location);
+                case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.PreIncrementExpression) ||
+                    prefix.IsKind(SyntaxKind.PreDecrementExpression):
+                    return BindIncrement(prefix.Operand, prefix.IsKind(SyntaxKind.PreIncrementExpression) ? 1 : -1, false);
+                case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.PostIncrementExpression) ||
+                    postfix.IsKind(SyntaxKind.PostDecrementExpression):
+                    return BindIncrement(postfix.Operand, postfix.IsKind(SyntaxKind.PostIncrementExpression) ? 1 : -1, true);
+                case PrefixUnaryExpressionSyntax prefix:
+                    var operand = BindExpression(prefix.Operand);
+                    var unary = prefix.Kind() switch
+                    {
+                        SyntaxKind.UnaryPlusExpression => UnaryOperator.Identity,
+                        SyntaxKind.UnaryMinusExpression => UnaryOperator.Negate,
+                        SyntaxKind.LogicalNotExpression => UnaryOperator.Not,
+                        SyntaxKind.BitwiseNotExpression => UnaryOperator.Complement,
+                        _ => (UnaryOperator?)null
+                    };
+                    if (unary is null) break;
+                    var required = unary == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
+                    RequireType(operand, required, prefix);
+                    return new HirUnary(unary.Value, operand, required, location);
+                case BinaryExpressionSyntax binary:
+                    return BindBinary(binary.Left, binary.OperatorToken.Kind(), binary.Right, location);
+                case AssignmentExpressionSyntax assignment:
+                    return BindAssignment(assignment);
+                case InvocationExpressionSyntax invocation:
+                    return BindCall(invocation);
+                case ConditionalExpressionSyntax conditional:
+                    var condition = BindCondition(conditional.Condition);
+                    var whenTrue = BindExpression(conditional.WhenTrue, expectedType);
+                    var whenFalse = BindExpression(conditional.WhenFalse, expectedType ?? whenTrue.Type);
+                    RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
+                    if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
+                    return new HirConditional(condition, whenTrue, whenFalse, location);
+                case CheckedExpressionSyntax check when check.IsKind(SyntaxKind.UncheckedExpression):
+                    return BindExpression(check.Expression, expectedType);
+            }
+            frontend.Unsupported(expression, expression.Kind().ToString());
+            return new HirConstant(0, TypeSymbol.Int, location);
+        }
+
+        private VariableSymbol Lookup(ExpressionSyntax expression)
+        {
+            if (expression is IdentifierNameSyntax name && scope.Lookup(name.Identifier.ValueText) is { } variable)
+                return variable;
+            diagnostics.Report("SHP1002", $"找不到可赋值的局部变量 {expression}。", expression);
+            return new(-1, "<error>", TypeSymbol.Int, SourceLocation.At(expression));
+        }
+
+        private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
+        {
+            var target = BindPlace(expression);
+            if (target.Type != TypeSymbol.Int) diagnostics.Report("SHP1004", "递增/递减需要 int。", expression);
+            return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
+        }
+
+        private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
+        {
+            var target = BindPlace(assignment.Left);
+            var location = SourceLocation.At(assignment);
+            if (!target.Type.IsCopy && target is HirField && assignment.Parent is not ExpressionStatementSyntax)
+                frontend.Unsupported(assignment.Left, "拥有字段赋值目前只能作为语句使用");
+            HirExpression value;
+            if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);
+            else
+            {
+                var op = assignment.OperatorToken.Kind() switch
+                {
+                    SyntaxKind.PlusEqualsToken => SyntaxKind.PlusToken,
+                    SyntaxKind.MinusEqualsToken => SyntaxKind.MinusToken,
+                    SyntaxKind.AsteriskEqualsToken => SyntaxKind.AsteriskToken,
+                    SyntaxKind.SlashEqualsToken => SyntaxKind.SlashToken,
+                    SyntaxKind.PercentEqualsToken => SyntaxKind.PercentToken,
+                    SyntaxKind.AmpersandEqualsToken => SyntaxKind.AmpersandToken,
+                    SyntaxKind.BarEqualsToken => SyntaxKind.BarToken,
+                    SyntaxKind.CaretEqualsToken => SyntaxKind.CaretToken,
+                    SyntaxKind.LessThanLessThanEqualsToken => SyntaxKind.LessThanLessThanToken,
+                    SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
+                    _ => SyntaxKind.None
+                };
+                value = BindBinary(target, op,
+                    BindExpression(assignment.Right), assignment);
+            }
+            RequireType(value, target.Type, assignment);
+            return new HirAssign(target, value, location);
+        }
+
+        private HirExpression BindPlace(ExpressionSyntax syntax)
+        {
+            var expression = BindExpression(syntax, null);
+            if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
+            if (RootVariable(expression)?.Mode == ParameterMode.In)
+                diagnostics.Report("SHP3006", "不能通过 in 参数修改其位置或负载，也不能将其再借用为 ref。", syntax);
+            return expression;
+        }
+
+        private static VariableSymbol? RootVariable(HirExpression expression) => expression switch
+        {
+            HirVariable variable => variable.Variable,
+            HirField field => RootVariable(field.Receiver),
+            _ => null
+        };
+
+        private static bool IsPlace(HirExpression expression) => expression switch
+        {
+            HirVariable => true,
+            HirField field => IsPlace(field.Receiver),
+            _ => false
+        };
+
+        private static bool IsBorrowPlace(HirExpression expression) => expression switch
+        {
+            HirVariable => true,
+            HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
+            _ => false
+        };
+
+        private HirExpression BindField(MemberAccessExpressionSyntax syntax)
+        {
+            var receiver = BindExpression(syntax.Expression, null);
+            if (receiver.Type is NamedTypeSymbol named && syntax.Name is IdentifierNameSyntax name &&
+                named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
+            {
+                CheckFieldAccessibility(field, syntax);
+                return new HirField(receiver, field, SourceLocation.At(syntax));
+            }
+            diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
+            return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+        }
+
+        private void CheckFieldAccessibility(FieldSymbol field, SyntaxNode context)
+        {
+            if (!field.IsAccessibleOutsideType && field.DeclaringType.FullName != function.Container)
+                diagnostics.Report("SHP1006", $"无法访问私有字段 {field.DeclaringType}.{field.Name}。", context);
+        }
+
+        private HirExpression BindDefault(TypeSymbol type, SyntaxNode syntax)
+        {
+            if (!type.HasDefaultValue) diagnostics.Report("SHP3005", $"类型 {type} 没有合法默认值。", syntax);
+            return new HirDefault(type, SourceLocation.At(syntax));
+        }
+
+        private HirExpression BindNewStruct(TypeSymbol type, ArgumentListSyntax? arguments,
+            InitializerExpressionSyntax? initializer, SyntaxNode syntax)
+        {
+            if (type is not NamedTypeSymbol named || named.IsStatic)
+            {
+                frontend.Unsupported(syntax, "需要可构造的具名类型");
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
+            if (arguments is { Arguments.Count: > 0 }) frontend.Unsupported(arguments, "用户构造函数");
+            var fields = new List<HirFieldInitializer>();
+            var initialized = new HashSet<int>();
+            if (initializer is not null)
+            {
+                foreach (var item in initializer.Expressions)
+                {
+                    if (item is not AssignmentExpressionSyntax assignment || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
+                        assignment.Left is not IdentifierNameSyntax name)
+                    {
+                        frontend.Unsupported(item, "非简单字段赋值的对象初始值设定项");
+                        continue;
+                    }
+                    var field = named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText);
+                    if (field is null)
+                    {
+                        diagnostics.Report("SHP3003", $"类型 {named} 不包含字段 {name}。", item);
+                        continue;
+                    }
+                    CheckFieldAccessibility(field, item);
+                    if (!initialized.Add(field.Index)) diagnostics.Report("SHP1003", $"重复的字段初始值 {name}。", item);
+                    var value = BindExpression(assignment.Right, field.Type);
+                    RequireType(value, field.Type, assignment.Right);
+                    fields.Add(new(field, value));
+                }
+            }
+            foreach (var field in named.Fields.Where(f => !f.Type.HasDefaultValue && !initialized.Contains(f.Index)))
+                diagnostics.Report("SHP3007", $"构造 {named} 必须显式初始化拥有字段 {field.Name}。", syntax);
+            return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax))
+                : new HirNewObject(named, fields, SourceLocation.At(syntax));
+        }
+
+        private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location) =>
+            BindBinary(BindExpression(left), token, BindExpression(right), left, location);
+
+        private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
+            SyntaxNode node, SourceLocation? location = null)
+        {
+            var op = token switch
+            {
+                SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
+                SyntaxKind.AsteriskToken => BinaryOperator.Multiply, SyntaxKind.SlashToken => BinaryOperator.Divide,
+                SyntaxKind.PercentToken => BinaryOperator.Remainder, SyntaxKind.LessThanLessThanToken => BinaryOperator.ShiftLeft,
+                SyntaxKind.GreaterThanGreaterThanToken => BinaryOperator.ShiftRight, SyntaxKind.AmpersandToken => BinaryOperator.BitAnd,
+                SyntaxKind.BarToken => BinaryOperator.BitOr, SyntaxKind.CaretToken => BinaryOperator.BitXor,
+                SyntaxKind.EqualsEqualsToken => BinaryOperator.Equal, SyntaxKind.ExclamationEqualsToken => BinaryOperator.NotEqual,
+                SyntaxKind.LessThanToken => BinaryOperator.Less, SyntaxKind.LessThanEqualsToken => BinaryOperator.LessOrEqual,
+                SyntaxKind.GreaterThanToken => BinaryOperator.Greater, SyntaxKind.GreaterThanEqualsToken => BinaryOperator.GreaterOrEqual,
+                SyntaxKind.AmpersandAmpersandToken => BinaryOperator.LogicalAnd,
+                SyntaxKind.BarBarToken => BinaryOperator.LogicalOr, _ => (BinaryOperator?)null
+            };
+            if (op is null)
+            {
+                frontend.Unsupported(node, $"运算符 {token}");
+                return left;
+            }
+            var equality = op is BinaryOperator.Equal or BinaryOperator.NotEqual;
+            var comparison = op is BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual;
+            var logical = op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr;
+            var bitwise = op is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor;
+            if (left.Type != right.Type || (left.Type != TypeSymbol.Int && left.Type != TypeSymbol.Bool) ||
+                (logical && left.Type != TypeSymbol.Bool) ||
+                (!equality && !logical && !bitwise && left.Type != TypeSymbol.Int))
+                diagnostics.Report("SHP1004", $"运算符 {token} 不适用于 {left.Type} 与 {right.Type}。", node);
+            return new HirBinary(left, op.Value, right,
+                equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node));
+        }
+
+        private HirExpression BindCall(InvocationExpressionSyntax invocation)
+        {
+            var name = QualifiedName(invocation.Expression);
+            FunctionSymbol? target = null;
+            if (name is not null && !(invocation.Expression is IdentifierNameSyntax id && scope.Lookup(id.Identifier.ValueText) is not null))
+            {
+                var nsIndex = function.Container.LastIndexOf('.');
+                var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
+                target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
+                    frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
+            }
+            var arguments = invocation.ArgumentList.Arguments.Select((argument, index) =>
+            {
+                if (argument.NameColon is not null) frontend.Unsupported(argument, "命名参数");
+                var parameter = target is not null && index < target.Parameters.Count ? target.Parameters[index] : null;
+                var mode = parameter?.Mode ?? ParameterMode.Value;
+                var modifier = argument.RefKindKeyword.Kind();
+                var matches = mode switch
+                {
+                    ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
+                    ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
+                    _ => modifier == SyntaxKind.None
+                };
+                if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
+                var value = BindExpression(argument.Expression, parameter?.Type);
+                if ((mode == ParameterMode.Ref || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
+                    diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量或字段位置。", argument);
+                if (mode == ParameterMode.Ref && RootVariable(value)?.Mode == ParameterMode.In)
+                    diagnostics.Report("SHP3006", "不能将 in 参数或其负载再借用为 ref。", argument);
+                return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
+            }).ToArray();
+            if (target is null)
+            {
+                diagnostics.Report("SHP1002", $"找不到静态函数 {invocation.Expression}。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
+                diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
+            if (arguments.Length != target.Parameters.Count)
+                diagnostics.Report("SHP1004", $"{target.FullName} 需要 {target.Parameters.Count} 个参数。", invocation);
+            for (var i = 0; i < Math.Min(arguments.Length, target.Parameters.Count); i++)
+                RequireType(arguments[i], target.Parameters[i].Type, invocation.ArgumentList.Arguments[i]);
+            return new HirCall(target, arguments, SourceLocation.At(invocation));
+        }
+
+        private static string? QualifiedName(ExpressionSyntax expression) => expression switch
+        {
+            IdentifierNameSyntax name => name.Identifier.ValueText,
+            MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member when QualifiedName(member.Expression) is { } prefix =>
+                Join(prefix, name.Identifier.ValueText),
+            _ => null
+        };
+
+        private void RequireType(HirExpression value, TypeSymbol type, SyntaxNode node)
+        {
+            if (value.Type != type) diagnostics.Report("SHP1004", $"需要 {type}，实际为 {value.Type}。", node);
+        }
+    }
+}

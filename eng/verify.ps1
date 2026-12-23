@@ -1,0 +1,19 @@
+param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Release')
+$ErrorActionPreference = 'Stop'
+Push-Location (Split-Path -Parent $PSScriptRoot)
+try {
+    dotnet restore Sharpest.sln --locked-mode
+    if ($LASTEXITCODE -ne 0) { throw '依赖还原失败。' }
+    dotnet build Sharpest.sln -c $Configuration --no-restore
+    if ($LASTEXITCODE -ne 0) { throw '构建失败。' }
+    dotnet test Sharpest.sln -c $Configuration --no-build --no-restore --logger 'trx;LogFileName=sharpest.trx'
+    if ($LASTEXITCODE -ne 0) { throw '测试失败。' }
+    foreach ($exampleName in @('control-flow', 'structs', 'owned-objects', 'borrowed-objects', 'owned-fields', 'owned-structs', 'partial-owned-fields', 'two-phase-borrows', 'field-assignments')) {
+        dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build "examples/$exampleName/Program.cs" --profile release -o "artifacts/verify/$exampleName.exe"
+        if ($LASTEXITCODE -ne 0) { throw "原生示例编译失败：$exampleName" }
+        & (Join-Path (Get-Location) "artifacts/verify/$exampleName.exe")
+        if ($LASTEXITCODE -ne 0) { throw "原生示例结果错误：$exampleName，退出码 $LASTEXITCODE" }
+    }
+    Write-Output '验证通过：构建、回归套件与原生示例。'
+}
+finally { Pop-Location }

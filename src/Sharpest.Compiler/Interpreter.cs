@@ -1,0 +1,431 @@
+namespace Sharpest.Compiler;
+
+public sealed class SharpestPanicException(string message) : Exception(message);
+public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Events, int AllocationCount,
+    int DropCount, int PeakLiveObjects, long TotalAllocatedPayloadBytes, long PeakLivePayloadBytes);
+
+// Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
+public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
+{
+    private int remaining = stepLimit;
+    private int depth;
+    private readonly List<Frame> frames = [];
+    private readonly Stack<List<RuntimeValue>> expressionRoots = [];
+    private readonly List<string> events = [];
+    private int allocations;
+    private int drops;
+    private int live;
+    private int peakLive;
+    private long livePayloadBytes;
+    private long totalAllocatedPayloadBytes;
+    private long peakLivePayloadBytes;
+
+    private sealed class Cell(RuntimeValue value)
+    {
+        public RuntimeValue Value { get; set; } = value;
+    }
+
+    private sealed record RuntimePlace(Cell Root, IReadOnlyList<int> Fields)
+    {
+        public RuntimePlace Field(int index) => new(Root, [.. Fields, index]);
+        public RuntimeValue Read()
+        {
+            var value = Root.Value;
+            foreach (var field in Fields) value = value.ReadField(field);
+            return value;
+        }
+
+        public void Write(RuntimeValue value)
+        {
+            Root.Value = Update(Root.Value, 0);
+            RuntimeValue Update(RuntimeValue current, int depth) => depth == Fields.Count ? value
+                : current.WithField(Fields[depth], Update(current.ReadField(Fields[depth]), depth + 1));
+        }
+    }
+
+    private sealed record RuntimeArgument(RuntimeValue? Value, RuntimePlace? Reference = null);
+
+    private sealed class Frame
+    {
+        public List<List<int>> Scopes { get; } = [[]];
+        public Dictionary<int, RuntimePlace> Places { get; } = [];
+        public HashSet<int> Borrowed { get; } = [];
+        public IEnumerable<RuntimeValue> Values => Places.Values.Select(p => p.Read());
+        public RuntimeValue this[int id]
+        {
+            get => Places[id].Read();
+            set
+            {
+                if (Places.TryGetValue(id, out var place)) place.Write(value);
+                else Places.Add(id, new(new Cell(value), []));
+            }
+        }
+
+    }
+
+    private sealed class OwnedObject(int id, NamedTypeSymbol type)
+    {
+        public int Id { get; } = id;
+        public NamedTypeSymbol Type { get; } = type;
+        public RuntimeValue[] Fields { get; } = type.Fields.Select(f => RuntimeValue.Default(f.Type)).ToArray();
+        public bool Alive { get; set; } = true;
+    }
+
+    public int Run() => Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Scalar;
+
+    public InterpretationResult RunWithResources()
+    {
+        var result = Run();
+        if (live != 0 || livePayloadBytes != 0) throw new InvalidOperationException("参考执行器检测到拥有对象泄漏。");
+        return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes);
+    }
+
+    private void Step()
+    {
+        if (--remaining < 0) throw new SharpestPanicException("参考执行器达到步数限制。");
+    }
+
+    private RuntimeValue Call(FunctionSymbol function, RuntimeArgument[] arguments)
+    {
+        Step();
+        if (++depth > 256) throw new SharpestPanicException("参考执行器达到递归深度限制。");
+        var frame = new Frame();
+        frames.Add(frame);
+        try
+        {
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                var id = function.Parameters[i].Id;
+                if (arguments[i].Reference is { } reference)
+                {
+                    frame.Places.Add(id, reference);
+                    frame.Borrowed.Add(id);
+                }
+                else
+                {
+                    var value = arguments[i].Value!;
+                    Adopt(value);
+                    frame[id] = value;
+                }
+                frame.Scopes[0].Add(id);
+            }
+            var body = program.Functions.Single(f => f.Symbol.Id == function.Id).Body;
+            return Execute(body, frame).Value ?? RuntimeValue.Default(TypeSymbol.Void);
+        }
+        finally
+        {
+            EndScope(frame);
+            frames.RemoveAt(frames.Count - 1);
+            depth--;
+        }
+    }
+
+    private enum Flow { Normal, Return, Break, Continue }
+    private readonly record struct Completion(Flow Flow, RuntimeValue? Value = null);
+
+    private Completion Execute(HirStatement statement, Frame frame)
+    {
+        Step();
+        switch (statement)
+        {
+            case HirBlock block:
+                if (block.CreatesScope) frame.Scopes.Add([]);
+                try
+                {
+                foreach (var child in block.Statements)
+                {
+                    var completion = Execute(child, frame);
+                    if (completion.Flow != Flow.Normal) return completion;
+                }
+                return default;
+                }
+                finally { if (block.CreatesScope) EndScope(frame); }
+            case HirDeclare declaration:
+                // A declaration may execute repeatedly inside a loop; an uninitialized local is not its old value.
+                frame[declaration.Variable.Id] = RuntimeValue.Uninitialized(declaration.Variable.Type);
+                frame.Scopes[^1].Add(declaration.Variable.Id);
+                if (declaration.Initializer is not null)
+                    FullExpression(declaration.Initializer, frame, install: value =>
+                    {
+                        Adopt(value);
+                        frame[declaration.Variable.Id] = value;
+                    });
+                return default;
+            case HirExpressionStatement expression:
+                FullExpression(expression.Expression, frame, consume: false);
+                return default;
+            case HirReturn ret: return new(Flow.Return, ret.Value is null ? null : FullExpression(ret.Value, frame, escape: true));
+            case HirBreak: return new(Flow.Break);
+            case HirContinue: return new(Flow.Continue);
+            case HirIf branch:
+                return FullExpression(branch.Condition, frame).Scalar != 0 ? Execute(branch.Then, frame)
+                    : branch.Else is not null ? Execute(branch.Else, frame) : default;
+            case HirWhile loop:
+                return ExecuteLoop(null, loop.Condition, [], loop.Body, frame);
+            case HirFor loop:
+                return ExecuteLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, frame);
+            case HirEmpty: return default;
+            default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
+        }
+    }
+
+    private Completion ExecuteLoop(HirStatement? initializer, HirExpression? condition,
+        IReadOnlyList<HirExpression> incrementors, HirStatement body, Frame frame)
+    {
+        frame.Scopes.Add([]);
+        try
+        {
+        if (initializer is not null) Execute(initializer, frame);
+        while (condition is null || FullExpression(condition, frame).Scalar != 0)
+        {
+            Step();
+            var completion = Execute(body, frame);
+            if (completion.Flow == Flow.Return) return completion;
+            if (completion.Flow == Flow.Break) break;
+            foreach (var incrementor in incrementors) FullExpression(incrementor, frame, consume: false);
+        }
+        return default;
+        }
+        finally { EndScope(frame); }
+    }
+
+    private void EndScope(Frame frame)
+    {
+        foreach (var id in frame.Scopes[^1].AsEnumerable().Reverse())
+        {
+            if (!frame.Borrowed.Remove(id)) DropValue(frame[id]);
+            frame.Places.Remove(id);
+        }
+        frame.Scopes.RemoveAt(frame.Scopes.Count - 1);
+    }
+
+    private RuntimeValue FullExpression(HirExpression expression, Frame frame, bool consume = true,
+        bool escape = false, Action<RuntimeValue>? install = null)
+    {
+        var roots = new List<RuntimeValue>();
+        expressionRoots.Push(roots);
+        RuntimeValue? result = null;
+        try
+        {
+            result = Evaluate(expression, frame, consume);
+            install?.Invoke(result);
+            return result;
+        }
+        finally
+        {
+            expressionRoots.Pop();
+            foreach (var value in roots.AsEnumerable().Reverse()) DropTemporary(value);
+
+            void DropTemporary(RuntimeValue value)
+            {
+                if (value.Object is { } resource)
+                {
+                    if ((!escape || result is null || !Reaches(result, resource, [])) &&
+                        !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource);
+                }
+                else if (value.Fields is { } fields)
+                    foreach (var field in fields) DropTemporary(field);
+            }
+        }
+    }
+
+    private RuntimeValue Evaluate(HirExpression expression, Frame frame, bool consume = true)
+    {
+        var value = EvaluateCore(expression, frame, consume);
+        if (!value.Type.IsCopy && !expressionRoots.Peek().Any(root => SameOwner(root, value)))
+            expressionRoots.Peek().Add(value);
+        return value;
+    }
+
+    private RuntimeValue EvaluateCore(HirExpression expression, Frame frame, bool consume)
+    {
+        Step();
+        switch (expression)
+        {
+            case HirConstant constant: return new(constant.Type, constant.Value);
+            case HirVariable variable:
+                var variableValue = frame[variable.Variable.Id].RequireInitialized();
+                if (consume && !variable.Type.IsCopy) frame[variable.Variable.Id] = RuntimeValue.Uninitialized(variable.Type);
+                return variableValue;
+            case HirField field:
+                var fieldPlace = BorrowPlace(field, frame);
+                var takenField = fieldPlace.Read().RequireInitialized();
+                if (consume && !field.Type.IsCopy)
+                    fieldPlace.Write(RuntimeValue.Uninitialized(field.Type));
+                return takenField;
+            case HirDefault value: return RuntimeValue.Default(value.Type);
+            case HirNewStruct creation:
+                var created = RuntimeValue.Default(creation.Type);
+                foreach (var initializer in creation.Initializers)
+                {
+                    var fieldValue = Evaluate(initializer.Value, frame);
+                    Adopt(fieldValue);
+                    created = created.WithField(initializer.Field.Index, fieldValue);
+                }
+                return created;
+            case HirNewObject creation:
+                var resource = new OwnedObject(++allocations, creation.ObjectType);
+                events.Add($"allocate:{resource.Type.FullName}#{resource.Id}");
+                peakLive = Math.Max(peakLive, ++live);
+                var payloadBytes = TargetLayout.GetObjectPayload(resource.Type).Size;
+                totalAllocatedPayloadBytes += payloadBytes;
+                livePayloadBytes += payloadBytes;
+                peakLivePayloadBytes = Math.Max(peakLivePayloadBytes, livePayloadBytes);
+                var objectValue = new RuntimeValue(creation.Type, Object: resource);
+                expressionRoots.Peek().Add(objectValue);
+                foreach (var initializer in creation.Initializers)
+                {
+                    var fieldValue = Evaluate(initializer.Value, frame);
+                    Adopt(fieldValue);
+                    resource.Fields[initializer.Field.Index] = fieldValue;
+                }
+                return objectValue;
+            case HirAssign assignment:
+                var assignedPlace = BorrowPlace(assignment.Target, frame);
+                var assigned = Evaluate(assignment.Value, frame);
+                Assign(assignedPlace, assigned);
+                if (consume && !assignment.Type.IsCopy && assignment.Target is HirVariable assignedVariable)
+                    frame[assignedVariable.Variable.Id] = RuntimeValue.Uninitialized(assignment.Type);
+                return assigned;
+            case HirIncrement increment:
+                var incrementedPlace = BorrowPlace(increment.Target, frame);
+                var old = incrementedPlace.Read().RequireInitialized();
+                var next = new RuntimeValue(TypeSymbol.Int, unchecked(old.Scalar + increment.Delta));
+                Assign(incrementedPlace, next);
+                return increment.IsPostfix ? old : next;
+            case HirCall call:
+                return Call(call.Function, call.Arguments.Select(a => a is HirBorrowArgument borrowed
+                    ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
+                    : new RuntimeArgument(Evaluate(a, frame))).ToArray());
+            case HirConditional conditional:
+                return Evaluate(conditional.Condition, frame).Scalar != 0
+                    ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
+            case HirUnary unary:
+                var operand = Evaluate(unary.Operand, frame).Scalar;
+                var unaryResult = unary.Operator switch
+                {
+                    UnaryOperator.Identity => operand, UnaryOperator.Negate => unchecked(-operand),
+                    UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
+                    _ => throw new InvalidOperationException()
+                };
+                return new(unary.Type, unaryResult);
+            case HirBinary binary:
+                var left = Evaluate(binary.Left, frame).Scalar;
+                if (binary.Operator == BinaryOperator.LogicalAnd && left == 0) return new(TypeSymbol.Bool, 0);
+                if (binary.Operator == BinaryOperator.LogicalOr && left != 0) return new(TypeSymbol.Bool, 1);
+                var right = Evaluate(binary.Right, frame).Scalar;
+                return new(binary.Type, EvaluateBinary(left, binary.Operator, right));
+            default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
+        }
+    }
+
+    private RuntimePlace BorrowPlace(HirExpression expression, Frame frame) => expression switch
+    {
+        HirVariable variable => frame.Places[variable.Variable.Id],
+        HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
+        _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])
+    };
+
+    private void Assign(RuntimePlace place, RuntimeValue value)
+    {
+        var old = place.Read();
+        if (!SameOwner(old, value)) DropValue(old);
+        Adopt(value);
+        place.Write(value);
+    }
+
+    private void Adopt(RuntimeValue value)
+    {
+        if (value.Type.IsCopy) return;
+        foreach (var roots in expressionRoots) roots.RemoveAll(root => SameOwner(root, value));
+    }
+
+    private static bool SameOwner(RuntimeValue left, RuntimeValue right) => left.Type == right.Type &&
+        (left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
+
+    private void DropValue(RuntimeValue value)
+    {
+        if (value.Object is { } resource) Drop(resource);
+        else if (value.Fields is { } fields)
+            foreach (var field in fields) DropValue(field);
+    }
+
+    private void Drop(OwnedObject? resource)
+    {
+        if (resource is null || !resource.Alive) return;
+        resource.Alive = false;
+        foreach (var field in resource.Fields) DropValue(field);
+        drops++;
+        live--;
+        livePayloadBytes -= TargetLayout.GetObjectPayload(resource.Type).Size;
+        events.Add($"drop:{resource.Type.FullName}#{resource.Id}");
+    }
+
+    private static bool Reaches(RuntimeValue value, OwnedObject target, HashSet<OwnedObject> visited)
+    {
+        if (value.Object is not { } resource)
+            return value.Fields is { } fields && fields.Any(field => Reaches(field, target, visited));
+        if (!visited.Add(resource)) return false;
+        if (resource == target) return true;
+        return resource.Fields.Any(field => Reaches(field, target, visited));
+    }
+
+    // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
+    private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
+        OwnedObject? Object = null)
+    {
+        public static RuntimeValue Default(TypeSymbol type)
+        {
+            if (type is NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;
+            return new(type, Fields: fields, Initialized: fields is null || fields.All(f => f.Initialized));
+        }
+
+        public static RuntimeValue Uninitialized(TypeSymbol type)
+        {
+            if (type is NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Uninitialized(f.Type)).ToArray() : null;
+            return new(type, Fields: fields, Initialized: fields is not null && fields.All(f => f.Initialized));
+        }
+
+        public RuntimeValue WithField(int index, RuntimeValue value)
+        {
+            if (Object is { } resource)
+            {
+                RequireInitialized();
+                resource.Fields[index] = value;
+                return this;
+            }
+            var fields = (RuntimeValue[])Fields!.Clone();
+            fields[index] = value;
+            return this with { Fields = fields, Initialized = fields.All(f => f.Initialized) };
+        }
+
+        public RuntimeValue ReadField(int index) => Object is { } resource
+            ? RequireInitialized().Object!.Fields[index] : Fields![index];
+
+        public RuntimeValue RequireInitialized() => Initialized && Object is not { Alive: false } ? this :
+            throw new InvalidOperationException("参考执行器检测到未初始化值读取。");
+    }
+
+    private static int EvaluateBinary(int left, BinaryOperator op, int right)
+    {
+        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && right == 0)
+            throw new SharpestPanicException("整数除数为零。");
+        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && left == int.MinValue && right == -1)
+            throw new SharpestPanicException("整数除法或余数运算溢出。");
+        return op switch
+        {
+            BinaryOperator.Add => unchecked(left + right), BinaryOperator.Subtract => unchecked(left - right),
+            BinaryOperator.Multiply => unchecked(left * right), BinaryOperator.Divide => left / right,
+            BinaryOperator.Remainder => left % right, BinaryOperator.ShiftLeft => left << right,
+            BinaryOperator.ShiftRight => left >> right, BinaryOperator.BitAnd => left & right,
+            BinaryOperator.BitOr => left | right, BinaryOperator.BitXor => left ^ right,
+            BinaryOperator.Equal => left == right ? 1 : 0, BinaryOperator.NotEqual => left != right ? 1 : 0,
+            BinaryOperator.Less => left < right ? 1 : 0, BinaryOperator.LessOrEqual => left <= right ? 1 : 0,
+            BinaryOperator.Greater => left > right ? 1 : 0, BinaryOperator.GreaterOrEqual => left >= right ? 1 : 0,
+            BinaryOperator.LogicalAnd => right != 0 ? 1 : 0, BinaryOperator.LogicalOr => right != 0 ? 1 : 0,
+            _ => throw new InvalidOperationException()
+        };
+    }
+}

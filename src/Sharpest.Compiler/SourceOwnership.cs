@@ -1,0 +1,150 @@
+using Sharpest.Ownership;
+
+namespace Sharpest.Compiler;
+
+internal static class SourceOwnership
+{
+    public static void Check(LirProgram program, DiagnosticBag diagnostics)
+    {
+        foreach (var function in program.Functions)
+        {
+            if (!function.Slots.Any(s => !s.Type.IsCopy || s.IsBorrowed) &&
+                !function.Blocks.SelectMany(b => b.Instructions).Any(i => i is LirBorrowStart)) continue;
+            var locations = new Dictionary<string, SourceLocation>();
+            var blocks = new List<OwnershipBlock>();
+            foreach (var block in function.Blocks)
+            {
+                var operations = new List<OwnershipOperation>();
+                if (block.Id == 0)
+                    foreach (var parameter in function.Slots.Where(s => s.IsParameter))
+                    {
+                        var site = $"parameter:{parameter.Id}";
+                        locations.Add(site, parameter.Location);
+                        // This marks an incoming value valid; it is not a runtime allocation.
+                        operations.Add(new Allocate(Name(parameter), parameter.Type.Name, site));
+                    }
+                for (var i = 0; i < block.Instructions.Count; i++)
+                {
+                    var instruction = block.Instructions[i];
+                    var site = $"{block.Id}:{i}";
+                    locations.Add(site, instruction.Location);
+                    if (instruction is not LirMove and not LirCall)
+                        foreach (var input in instruction.Inputs)
+                            if (input.Slot is { } source) operations.Add(new ReadOwner(Name(source), site));
+                    switch (instruction)
+                    {
+                        case LirStorageLive live:
+                            // Copy storage exists before all its fields are initialized; DA checks actual reads.
+                            operations.Add(live.Slot.Type.IsCopy ? new Allocate(Name(live.Slot), "storage", site)
+                                : new ResetOwner(Name(live.Slot), site));
+                            break;
+                        case LirStorageDead dead:
+                            if (dead.Slot.IsBorrowed) operations.Add(new ReadOwner(Name(dead.Slot), site));
+                            else operations.Add(new DropOwner(Name(dead.Slot), site));
+                            break;
+                        case LirDrop drop:
+                            operations.Add(new DropOwner(Name(drop.Slot), site));
+                            break;
+                        case LirMove move:
+                            if (move.Value.Slot!.Mode == ParameterMode.In)
+                                diagnostics.Report("OWN2006", "不能从 in 参数移动拥有值；请使用借用参数或显式构造独立对象。", move.Location);
+                            operations.Add(new Move(Name(move.Value.Slot!), Name(move.Target), site));
+                            break;
+                        case LirCopy copy when !copy.Target.Type.IsCopy:
+                            throw new InvalidOperationException("拥有值不能用 LirCopy 复制。");
+                        case LirLoad load:
+                            if (load.Source.Type.IsCopy)
+                                operations.Add(new ReadOwner(Name(load.Source.Root), site, Path(load.Source)));
+                            else
+                            {
+                                if (load.Source.Root.Mode == ParameterMode.In)
+                                    diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
+                                operations.Add(new TakeField(Name(load.Source.Root), Path(load.Source), Name(load.Target), site));
+                            }
+                            break;
+                        case LirStore store:
+                            operations.Add(new InitializeField(Name(store.Target.Root), Path(store.Target), site));
+                            if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved)
+                                operations.Add(new ConsumeOwner(Name(moved), site));
+                            break;
+                        case LirBorrowStart borrow:
+                            operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Root),
+                                borrow.Mode == ParameterMode.Ref ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase));
+                            break;
+                        case LirBorrowActivate activate:
+                            operations.Add(new ActivateLoan(activate.Loan, site));
+                            break;
+                        case LirBorrowEnd end:
+                            operations.Add(new EndLoan(end.Loan, site));
+                            break;
+                        case LirCall call:
+                            for (var argumentIndex = 0; argumentIndex < call.Arguments.Count; argumentIndex++)
+                            {
+                                var argument = call.Arguments[argumentIndex];
+                                if (argument.Loan is { } loan)
+                                    operations.Add(call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref
+                                        ? new WriteLoan(loan, site) : new ReadLoan(loan, site));
+                                else if (argument.Value is { Slot: { } source } value)
+                                    operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), site) : new ConsumeOwner(Name(source), site));
+                            }
+                            break;
+                    }
+                    if (instruction.Destination is { } destination && instruction is not LirMove and not LirLoad { Source.Type.IsCopy: false })
+                        operations.Add(new Allocate(Name(destination), destination.Type.Name, site));
+                }
+                var endSite = $"{block.Id}:return";
+                locations.Add(endSite, block.Terminator.Location);
+                foreach (var value in block.Terminator.Inputs)
+                    if (value.Slot is { } source)
+                        operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), endSite) : new ConsumeOwner(Name(source), endSite));
+                OwnershipTerminator terminator = block.Terminator switch
+                {
+                    LirGoto jump => new OwnershipGoto(jump.Target),
+                    LirBranch { Condition.Slot: null } branch =>
+                        new OwnershipGoto(branch.Condition.Constant != 0 ? branch.WhenTrue : branch.WhenFalse),
+                    LirBranch branch => new OwnershipBranch($"b{block.Id}", branch.WhenTrue, branch.WhenFalse),
+                    _ => new OwnershipReturn()
+                };
+                blocks.Add(new(block.Id, operations, terminator));
+            }
+            var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
+                { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source, _ => null })
+                .OfType<Place>().ToLookup(p => p.Root);
+            var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
+            foreach (var diagnostic in result.Diagnostics)
+                diagnostics.Report(diagnostic.Code, diagnostic.Message, locations[diagnostic.Site]);
+        }
+    }
+
+    private static OwnerLocal Local(Slot slot, IEnumerable<Place> places)
+    {
+        if (slot.Type.IsCopy) return new(Name(slot));
+        var paths = new Dictionary<string, OwnerPath>(StringComparer.Ordinal);
+        Add(slot.Type, "", expandClass: true);
+        foreach (var place in places)
+        {
+            var path = "";
+            foreach (var field in place.Fields)
+            {
+                path = path.Length == 0 ? field.Index.ToString() : path + "." + field.Index;
+                Add(field.Type, path, expandClass: true);
+            }
+        }
+        return new(Name(slot), paths.Values.ToArray());
+
+        void Add(TypeSymbol type, string path, bool expandClass)
+        {
+            if (type is not NamedTypeSymbol named) { paths[path] = new(path); return; }
+            if (!named.IsStruct)
+            {
+                paths[path] = new(path, IsHandle: true);
+                if (!expandClass) return;
+            }
+            foreach (var field in named.Fields)
+                Add(field.Type, path.Length == 0 ? field.Index.ToString() : path + "." + field.Index, expandClass: false);
+        }
+    }
+
+    private static string Path(Place place) => string.Join('.', place.Fields.Select(f => f.Index));
+    private static string Name(Slot slot) => $"{slot.Name}#{slot.Id}";
+}

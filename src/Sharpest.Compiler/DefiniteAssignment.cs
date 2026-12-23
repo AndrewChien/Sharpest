@@ -1,0 +1,133 @@
+namespace Sharpest.Compiler;
+
+internal static class DefiniteAssignment
+{
+    public static void Check(LirProgram program, DiagnosticBag diagnostics)
+    {
+        foreach (var function in program.Functions) CheckFunction(function, diagnostics);
+    }
+
+    internal static HashSet<int> Reachable(LirFunction function)
+    {
+        var reachable = new HashSet<int>();
+        var pending = new Stack<int>();
+        pending.Push(0);
+        while (pending.TryPop(out var id))
+            if (reachable.Add(id))
+                foreach (var successor in Successors(function.Blocks[id].Terminator)) pending.Push(successor);
+        return reachable;
+    }
+
+    private static IEnumerable<int> Successors(LirTerminator terminator) => terminator switch
+    {
+        LirBranch { Condition.Slot: null } branch =>
+            [branch.Condition.Constant != 0 ? branch.WhenTrue : branch.WhenFalse],
+        _ => terminator.Successors
+    };
+
+    private static void CheckFunction(LirFunction function, DiagnosticBag diagnostics)
+    {
+        var reachable = Reachable(function);
+        var predecessors = function.Blocks.ToDictionary(b => b.Id, _ => new List<int>());
+        foreach (var block in function.Blocks.Where(b => reachable.Contains(b.Id)))
+            foreach (var successor in Successors(block.Terminator)) predecessors[successor].Add(block.Id);
+
+        var all = function.Slots.SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
+        var parameters = function.Slots.Where(s => s.IsParameter).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
+        var input = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
+        var output = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var block in function.Blocks.Where(b => reachable.Contains(b.Id)))
+            {
+                var incoming = block.Id == 0 ? new HashSet<string>(parameters) : new HashSet<string>(all);
+                if (block.Id != 0)
+                    foreach (var predecessor in predecessors[block.Id]) incoming.IntersectWith(output[predecessor]);
+                var outgoing = new HashSet<string>(incoming);
+                foreach (var instruction in block.Instructions)
+                    ApplyWrites(instruction, outgoing);
+                if (!incoming.SetEquals(input[block.Id]) || !outgoing.SetEquals(output[block.Id])) changed = true;
+                input[block.Id] = incoming;
+                output[block.Id] = outgoing;
+            }
+        } while (changed);
+
+        foreach (var block in function.Blocks.Where(b => reachable.Contains(b.Id)))
+        {
+            var initialized = new HashSet<string>(input[block.Id]);
+            foreach (var instruction in block.Instructions)
+            {
+                if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
+                CheckInputs(instruction.Inputs, initialized, instruction.Location, diagnostics);
+                if (instruction is LirLoad load) CheckPlace(load.Source, initialized, load.Location, diagnostics);
+                if (instruction is LirBorrowStart borrow)
+                {
+                    if (borrow.AddressOnly) CheckAddress(borrow.Source, initialized, borrow.Location, diagnostics);
+                    else CheckPlace(borrow.Source, initialized, borrow.Location, diagnostics);
+                }
+                if (instruction is LirStore store)
+                    CheckAddress(store.Target, initialized, store.Location, diagnostics);
+                ApplyWrites(instruction, initialized);
+            }
+            CheckInputs(block.Terminator.Inputs, initialized, block.Terminator.Location, diagnostics);
+            if (block.Terminator is LirMissingReturn)
+                diagnostics.Report("SHP2002", $"{function.Symbol.FullName} 并非所有正常路径都返回值。", block.Terminator.Location);
+        }
+    }
+
+    private static void ApplyWrites(LirInstruction instruction, HashSet<string> initialized)
+    {
+        if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
+        else if (instruction is LirStorageDead dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
+        else if (instruction is LirStore store) initialized.UnionWith(Leaves(store.Target));
+        else if (instruction.Destination is { } destination) initialized.UnionWith(Leaves(new Place(destination, [])));
+    }
+
+    private static IEnumerable<string> Leaves(Place place)
+    {
+        var prefix = new Place(place.Root, []);
+        foreach (var field in place.Fields)
+        {
+            if (prefix.Type is NamedTypeSymbol { IsStruct: false })
+            {
+                yield return Key(prefix);
+                yield break;
+            }
+            prefix = prefix.Field(field);
+        }
+        if (place.Type is NamedTypeSymbol { IsStruct: true } named)
+        {
+            foreach (var field in named.Fields)
+                foreach (var leaf in Leaves(place.Field(field))) yield return leaf;
+        }
+        else yield return Key(place);
+    }
+
+    private static string Key(Place place) => $"{place.Root.Id}:{string.Join('.', place.Fields.Select(f => f.Index))}";
+
+    private static void CheckAddress(Place place, HashSet<string> initialized, SourceLocation location,
+        DiagnosticBag diagnostics)
+    {
+        var prefix = new Place(place.Root, []);
+        foreach (var field in place.Fields)
+        {
+            if (prefix.Type is NamedTypeSymbol { IsStruct: false }) CheckPlace(prefix, initialized, location, diagnostics);
+            prefix = prefix.Field(field);
+        }
+    }
+
+    private static void CheckPlace(Place place, HashSet<string> initialized, SourceLocation location, DiagnosticBag diagnostics)
+    {
+        if (Leaves(place).Any(leaf => !initialized.Contains(leaf)))
+            diagnostics.Report("SHP2001", $"局部位置 {place} 在读取前未确定完整初始化。", location);
+    }
+
+    private static void CheckInputs(IEnumerable<Operand> operands, HashSet<string> initialized,
+        SourceLocation location, DiagnosticBag diagnostics)
+    {
+        foreach (var operand in operands)
+            if (operand.Slot is { } slot) CheckPlace(new Place(slot, []), initialized, location, diagnostics);
+    }
+}

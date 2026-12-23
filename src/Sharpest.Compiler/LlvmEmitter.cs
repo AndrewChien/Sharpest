@@ -1,0 +1,389 @@
+using System.Globalization;
+using System.Text;
+
+namespace Sharpest.Compiler;
+
+internal sealed class LlvmEmitter
+{
+    private readonly StringBuilder text = new();
+    private int register;
+    private int guard;
+    private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
+
+    public static string Emit(LirProgram program)
+    {
+        var entry = program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。");
+        var emitter = EmitModule(program);
+        emitter.EmitEntry(entry);
+        return emitter.text.ToString();
+    }
+
+    public static string EmitLibrary(LirProgram program, IReadOnlyList<NativeExport> exports)
+    {
+        var functions = NativeExport.Resolve(program, exports);
+        var emitter = EmitModule(program);
+        for (var i = 0; i < exports.Count; i++)
+        {
+            var function = functions[i];
+            var type = Type(function.ReturnType);
+            var parameters = function.Parameters.Select((p, index) => $"i32 %a{index}").ToArray();
+            var args = string.Join(", ", parameters);
+            var calls = string.Join(", ", function.Parameters.Select((p, index) => $"i32 %a{index}"));
+            emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
+            emitter.Line($"  {(function.ReturnType == TypeSymbol.Void ? "" : "%result = ")}call {type} @s{function.Id}({calls})");
+            emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : "  ret i32 %result");
+            emitter.Line("}");
+        }
+        return emitter.text.ToString();
+    }
+
+    private static LlvmEmitter EmitModule(LirProgram program)
+    {
+        var emitter = new LlvmEmitter();
+        emitter.Line("; Sharpest prototype - generated from checked LIR");
+        emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
+        emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
+        emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
+        emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
+        foreach (var type in program.Types)
+        {
+            var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
+            emitter.Line($"%t{type.Id} = type {{ {fields} }}");
+        }
+        if (program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
+        {
+            emitter.EmitHeapRuntime();
+            emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
+        }
+        foreach (var function in program.Functions) emitter.EmitFunction(function);
+        return emitter;
+    }
+
+    private void EmitHeapRuntime()
+    {
+        Line("declare dllimport ptr @GetProcessHeap()");
+        Line("declare dllimport noalias ptr @HeapAlloc(ptr, i32, i64)");
+        Line("declare dllimport i32 @HeapFree(ptr, i32, ptr)");
+        // Preserve the matching allocator calls until LLVM can reason about their lifetimes.
+        // Allocation failure is observable only when an allocation actually remains necessary.
+        Line("define internal noalias ptr @sharpest_alloc(i64 %size) noinline allocsize(0) allockind(\"alloc,zeroed\") \"alloc-family\"=\"sharpest_alloc\" {");
+        Line("  %heap = call ptr @GetProcessHeap()");
+        Line("  %object = call ptr @HeapAlloc(ptr %heap, i32 8, i64 %size)");
+        Line("  %failed = icmp eq ptr %object, null");
+        Line("  br i1 %failed, label %panic, label %ok");
+        Line("panic:");
+        Line("  call void @ExitProcess(i32 70)");
+        Line("  unreachable");
+        Line("ok:");
+        Line("  ret ptr %object");
+        Line("}");
+        Line("define internal void @sharpest_drop(ptr allocptr %object) noinline allockind(\"free\") \"alloc-family\"=\"sharpest_alloc\" {");
+        Line("  %empty = icmp eq ptr %object, null");
+        Line("  br i1 %empty, label %done, label %release");
+        Line("release:");
+        Line("  %heap = call ptr @GetProcessHeap()");
+        Line("  %freed = call i32 @HeapFree(ptr %heap, i32 0, ptr %object)");
+        Line("  br label %done");
+        Line("done:");
+        Line("  ret void");
+        Line("}");
+    }
+
+    private void EmitOwnedDropHelpers(IReadOnlyList<NamedTypeSymbol> types)
+    {
+        foreach (var type in types)
+        {
+            Line($"define internal void @sharpest_drop_type{type.Id}(ptr %object) {{");
+            Line("entry:");
+            if (!type.IsStruct)
+            {
+                Line("  %empty = icmp eq ptr %object, null");
+                Line("  br i1 %empty, label %done, label %release");
+                Line("release:");
+            }
+            foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
+            {
+                var childType = (NamedTypeSymbol)field.Type;
+                Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
+                if (childType.IsStruct)
+                    Line($"  call void @sharpest_drop_type{childType.Id}(ptr %field{field.Index})");
+                else
+                {
+                    Line($"  %child{field.Index} = load ptr, ptr %field{field.Index}");
+                    // Owning fields may have been moved out on the executed path.
+                    Line($"  call void @sharpest_drop_type{childType.Id}(ptr %child{field.Index})");
+                }
+            }
+            if (!type.IsStruct)
+            {
+                Line("  call void @sharpest_drop(ptr %object)");
+                Line("  br label %done");
+                Line("done:");
+            }
+            Line("  ret void");
+            Line("}");
+        }
+    }
+
+    private void EmitEntry(FunctionSymbol entry)
+    {
+        Line("define void @sharpest_entry() {");
+        if (entry.ReturnType == TypeSymbol.Int)
+        {
+            Line($"  %exit = call i32 @s{entry.Id}()");
+            Line("  call void @ExitProcess(i32 %exit)");
+        }
+        else
+        {
+            Line($"  call void @s{entry.Id}()");
+            Line("  call void @ExitProcess(i32 0)");
+        }
+        Line("  unreachable");
+        Line("}");
+    }
+
+    private void EmitFunction(LirFunction function)
+    {
+        register = 0;
+        guard = 0;
+        unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
+        var symbol = function.Symbol;
+        // Borrow addresses cannot escape; call checking excludes overlapping writable arguments.
+        var args = symbol.Parameters.Select((p, i) => $"{(p.Mode switch
+        {
+            ParameterMode.In => "ptr nocapture readonly",
+            ParameterMode.Ref => "ptr noalias nocapture",
+            _ => Type(p.Type)
+        })} %a{i}");
+        Line($"; {symbol.FullName}");
+        Line($"define internal {Type(symbol.ReturnType)} @s{symbol.Id}({string.Join(", ", args)}) {{");
+        Line("entry:");
+        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || IsFrozenObject(s.Mode, s.Type)))
+            Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
+        foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
+        var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            if (parameters[i].IsBorrowed)
+            {
+                // An in object freezes both the handle and payload for the call. Passing its
+                // payload directly avoids an extra handle load across non-inlined calls.
+                if (IsFrozenObject(parameters[i].Mode, parameters[i].Type)) Store(parameters[i], $"%a{i}");
+                else Line($"  %v{parameters[i].Id} = getelementptr {Type(parameters[i].Type)}, ptr %a{i}, i32 0");
+                continue;
+            }
+            EmitLifetime(parameters[i], start: true);
+            Store(parameters[i], $"%a{i}");
+        }
+        Line("  br label %b0");
+        foreach (var block in function.Blocks)
+        {
+            Line($"b{block.Id}:");
+            foreach (var instruction in block.Instructions) EmitInstruction(instruction);
+            switch (block.Terminator)
+            {
+                case LirGoto jump: Line($"  br label %b{jump.Target}"); break;
+                case LirBranch branch:
+                    Line($"  br i1 {Read(branch.Condition)}, label %b{branch.WhenTrue}, label %b{branch.WhenFalse}");
+                    break;
+                case LirReturn { Value: { } value }: Line($"  ret {Type(value.Type)} {Read(value)}"); break;
+                case LirReturn: Line("  ret void"); break;
+                case LirMissingReturn: Line("  unreachable"); break;
+                default: throw new InvalidOperationException("Unterminated LIR block.");
+            }
+        }
+        Line("}");
+    }
+
+    private void EmitInstruction(LirInstruction instruction)
+    {
+        switch (instruction)
+        {
+            case LirStorageLive live:
+                EmitLifetime(live.Slot, start: true);
+                if (!live.Slot.Type.IsCopy) Clear(live.Slot);
+                else InitializeEmptyFields(new Place(live.Slot, []));
+                break;
+            case LirStorageDead dead:
+                if (dead.Slot.IsBorrowed) break;
+                if (dead.Slot.OwnsValue) Drop(dead.Slot);
+                EmitLifetime(dead.Slot, start: false);
+                break;
+            case LirCopy copy: Store(copy.Target, Read(copy.Value)); break;
+            case LirMove move:
+                if (move.Target == move.Value.Slot) break;
+                var moving = Read(move.Value);
+                Clear(move.Value.Slot!);
+                Drop(move.Target);
+                Store(move.Target, moving);
+                break;
+            case LirAllocate allocation:
+                Store(allocation.Target, Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})"));
+                break;
+            case LirDrop drop: Drop(drop.Slot); break;
+            case LirBorrowStart or LirBorrowActivate or LirBorrowEnd: break;
+            case LirDefault defaultValue: Store(defaultValue.Target, "zeroinitializer"); break;
+            case LirLoad load:
+                var source = Address(load.Source);
+                var loaded = Register($"load {Type(load.Source.Type)}, ptr {source}");
+                if (!load.Source.Type.IsCopy)
+                {
+                    Line($"  store {Type(load.Source.Type)} {Empty(load.Source.Type)}, ptr {source}");
+                    Drop(load.Target);
+                }
+                Store(load.Target, loaded);
+                break;
+            case LirStore store:
+                var targetAddress = Address(store.Target);
+                if (!store.IsInitialization && !store.Value.Type.IsCopy && store.Target.Fields.Count > 0)
+                {
+                    DropAt((NamedTypeSymbol)store.Value.Type, targetAddress);
+                }
+                Line($"  store {Type(store.Value.Type)} {Read(store.Value)}, ptr {targetAddress}");
+                if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved) Clear(moved);
+                break;
+            case LirUnary unary:
+                var operand = Read(unary.Operand);
+                var value = unary.Operator switch
+                {
+                    UnaryOperator.Identity => operand,
+                    UnaryOperator.Negate => Register($"sub i32 0, {operand}"),
+                    UnaryOperator.Not => Register($"xor i1 {operand}, true"),
+                    UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
+                    _ => throw new InvalidOperationException()
+                };
+                Store(unary.Target, value);
+                break;
+            case LirBinary binary: EmitBinary(binary); break;
+            case LirCall call:
+                var arguments = call.Arguments.Select((a, i) => a.Reference is { } reference
+                    ? $"ptr {(IsFrozenObject(call.Function.Parameters[i].Mode, a.Type)
+                        ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
+                    : $"{Type(a.Type)} {Read(a.Value!.Value)}").ToArray();
+                foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false }))
+                    Clear(argument.Value!.Value.Slot!);
+                var invocation = $"call {Type(call.Function.ReturnType)} @s{call.Function.Id}({string.Join(", ", arguments)})";
+                if (call.Target is { } target) Store(target, Register(invocation));
+                else Line($"  {invocation}");
+                break;
+            default: throw new InvalidOperationException($"Unhandled LIR instruction {instruction.GetType().Name}.");
+        }
+    }
+
+    private static bool IsFrozenObject(ParameterMode mode, TypeSymbol type) =>
+        mode == ParameterMode.In && type is NamedTypeSymbol { IsStruct: false };
+
+    private void Drop(Slot slot)
+    {
+        DropAt((NamedTypeSymbol)slot.Type, $"%v{slot.Id}");
+        Clear(slot);
+    }
+
+    private void DropAt(NamedTypeSymbol type, string address)
+    {
+        var argument = type.IsStruct ? address : Register($"load ptr, ptr {address}");
+        Line($"  call void @sharpest_drop_type{type.Id}(ptr {argument})");
+    }
+
+    private static string Empty(TypeSymbol type) => type is NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
+    private void Clear(Slot slot) => Store(slot, Empty(slot.Type));
+
+    private void EmitBinary(LirBinary binary)
+    {
+        var left = Read(binary.Left);
+        var right = Read(binary.Right);
+        if (binary.Operator is BinaryOperator.Divide or BinaryOperator.Remainder)
+        {
+            var divisorIsConstant = binary.Right.Slot is null;
+            var needsZeroCheck = !divisorIsConstant || binary.Right.Constant == 0;
+            var needsOverflowCheck = !divisorIsConstant || binary.Right.Constant == -1;
+            if (needsZeroCheck || needsOverflowCheck)
+            {
+                var invalid = needsZeroCheck
+                    ? Register($"icmp eq i32 {right}, 0")
+                    : "false";
+                if (needsOverflowCheck)
+                {
+                    var minimum = Register($"icmp eq i32 {left}, -2147483648");
+                    var negativeOne = divisorIsConstant ? "true" : Register($"icmp eq i32 {right}, -1");
+                    var overflow = Register($"and i1 {minimum}, {negativeOne}");
+                    invalid = needsZeroCheck ? Register($"or i1 {invalid}, {overflow}") : overflow;
+                }
+                var id = guard++;
+                Line($"  br i1 {invalid}, label %panic{id}, label %ok{id}");
+                Line($"panic{id}:");
+                Line("  call void @ExitProcess(i32 70)");
+                Line("  unreachable");
+                Line($"ok{id}:");
+            }
+        }
+        if (binary.Operator is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight)
+            right = Register($"and i32 {right}, 31");
+        var opcode = binary.Operator switch
+        {
+            BinaryOperator.Add => "add", BinaryOperator.Subtract => "sub", BinaryOperator.Multiply => "mul",
+            BinaryOperator.Divide => "sdiv",
+            BinaryOperator.Remainder when unsignedRemainders.Contains(binary) => "urem",
+            BinaryOperator.Remainder => "srem",
+            BinaryOperator.ShiftLeft => "shl", BinaryOperator.ShiftRight => "ashr",
+            BinaryOperator.BitAnd => "and", BinaryOperator.BitOr => "or", BinaryOperator.BitXor => "xor",
+            BinaryOperator.Equal => "icmp eq", BinaryOperator.NotEqual => "icmp ne",
+            BinaryOperator.Less => "icmp slt", BinaryOperator.LessOrEqual => "icmp sle",
+            BinaryOperator.Greater => "icmp sgt", BinaryOperator.GreaterOrEqual => "icmp sge",
+            _ => throw new InvalidOperationException("Short-circuit operator was not lowered.")
+        };
+        Store(binary.Target, Register($"{opcode} {Type(binary.Left.Type)} {left}, {right}"));
+    }
+
+    private void InitializeEmptyFields(Place place)
+    {
+        if (place.Type is not NamedTypeSymbol { IsStruct: true } named) return;
+        if (named.Fields.Count == 0) Line($"  store {Type(named)} zeroinitializer, ptr {Address(place)}");
+        else foreach (var field in named.Fields) InitializeEmptyFields(place.Field(field));
+    }
+
+    private void EmitLifetime(Slot slot, bool start) =>
+        Line($"  call void @llvm.lifetime.{(start ? "start" : "end")}.p0(i64 {TargetLayout.Get(slot.Type).Size}, ptr %v{slot.Id})");
+
+    private string Read(Operand value) => value.Slot is { } slot
+        ? Register($"load {Type(value.Type)}, ptr %v{slot.Id}")
+        : value.Type == TypeSymbol.Bool ? (value.Constant == 0 ? "false" : "true")
+        : value.Constant.ToString(CultureInfo.InvariantCulture);
+
+    private void Store(Slot destination, string value) => Line($"  store {Type(destination.Type)} {value}, ptr %v{destination.Id}");
+    internal static string Type(TypeSymbol type)
+    {
+        if (type == TypeSymbol.Int) return "i32";
+        if (type == TypeSymbol.Bool) return "i1";
+        if (type == TypeSymbol.Void) return "void";
+        if (type is NamedTypeSymbol named) return named.IsStruct ? $"%t{named.Id}" : "ptr";
+        throw new ArgumentOutOfRangeException(nameof(type));
+    }
+
+    private string Address(Place place)
+    {
+        if (place.Fields.Count == 0) return $"%v{place.Root.Id}";
+        var owner = (NamedTypeSymbol)place.Root.Type;
+        var pointer = owner.IsStruct ? $"%v{place.Root.Id}" : Read(Operand.From(place.Root));
+        string address = pointer;
+        for (var i = 0; i < place.Fields.Count; i++)
+        {
+            var field = place.Fields[i];
+            address = Register($"getelementptr %t{owner.Id}, ptr {pointer}, i32 0, i32 {field.Index}");
+            if (i + 1 == place.Fields.Count) return address;
+            owner = (NamedTypeSymbol)field.Type;
+            pointer = owner.IsStruct ? address : Register($"load ptr, ptr {address}");
+        }
+        throw new InvalidOperationException("Empty field path.");
+    }
+
+    private string Register(string instruction)
+    {
+        var name = $"%r{register++}";
+        Line($"  {name} = {instruction}");
+        return name;
+    }
+
+    private void Line(string line) => text.AppendLine(line);
+}
+

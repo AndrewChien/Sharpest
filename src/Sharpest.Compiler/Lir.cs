@@ -1,0 +1,483 @@
+namespace Sharpest.Compiler;
+
+public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation Location, bool IsParameter = false,
+    ParameterMode Mode = ParameterMode.Value)
+{
+    public bool IsBorrowed => Mode != ParameterMode.Value;
+    public bool OwnsValue => !Type.IsCopy && !IsBorrowed;
+}
+public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields)
+{
+    public TypeSymbol Type => Fields.Count == 0 ? Root.Type : Fields[^1].Type;
+    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field]);
+    public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
+}
+public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
+{
+    public static Operand From(Slot slot) => new(slot.Type, slot, 0);
+    public static Operand Int(int value) => new(TypeSymbol.Int, null, value);
+    public static Operand Bool(bool value) => new(TypeSymbol.Bool, null, value ? 1 : 0);
+}
+
+public abstract record LirInstruction(SourceLocation Location)
+{
+    public abstract Slot? Destination { get; }
+    public abstract IEnumerable<Operand> Inputs { get; }
+}
+public sealed record LirStorageLive(Slot Slot, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirStorageDead(Slot Slot, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirCopy(Slot Target, Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
+public sealed record LirMove(Slot Target, Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
+public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirDrop(Slot Slot, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirBorrowStart(string Loan, Place Source, SourceLocation Location, ParameterMode Mode = ParameterMode.In, bool AddressOnly = false, bool TwoPhase = false)
+    : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirBorrowActivate(string Loan, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirBorrowEnd(string Loan, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirDefault(Slot Target, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirLoad(Slot Target, Place Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirStore(Place Target, Operand Value, SourceLocation Location, bool IsInitialization = false) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
+public sealed record LirUnary(Slot Target, UnaryOperator Operator, Operand Operand, SourceLocation Location)
+    : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Operand];
+}
+public sealed record LirBinary(Slot Target, Operand Left, BinaryOperator Operator, Operand Right, SourceLocation Location)
+    : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Left, Right];
+}
+public sealed record LirArgument(Operand? Value, Place? Reference = null, string? Loan = null)
+{
+    public TypeSymbol Type => Reference?.Type ?? Value!.Value.Type;
+}
+public sealed record LirCall(Slot? Target, FunctionSymbol Function, IReadOnlyList<LirArgument> Arguments, SourceLocation Location)
+    : LirInstruction(Location)
+{
+    public override Slot? Destination => Target;
+    public override IEnumerable<Operand> Inputs => Arguments.Where(a => a.Value.HasValue).Select(a => a.Value!.Value);
+}
+
+public abstract record LirTerminator(SourceLocation Location)
+{
+    public virtual IEnumerable<int> Successors => [];
+    public virtual IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirGoto(int Target, SourceLocation Location) : LirTerminator(Location)
+{
+    public override IEnumerable<int> Successors => [Target];
+}
+public sealed record LirBranch(Operand Condition, int WhenTrue, int WhenFalse, SourceLocation Location)
+    : LirTerminator(Location)
+{
+    public override IEnumerable<int> Successors => [WhenTrue, WhenFalse];
+    public override IEnumerable<Operand> Inputs => [Condition];
+}
+public sealed record LirReturn(Operand? Value, SourceLocation Location) : LirTerminator(Location)
+{
+    public override IEnumerable<Operand> Inputs => Value is { } value ? [value] : [];
+}
+public sealed record LirMissingReturn(SourceLocation Location) : LirTerminator(Location);
+
+public sealed class LirBlock(int id)
+{
+    public int Id { get; } = id;
+    public List<LirInstruction> Instructions { get; } = [];
+    public LirTerminator Terminator { get; internal set; } = null!;
+}
+
+public sealed record LirFunction(FunctionSymbol Symbol, IReadOnlyList<Slot> Slots, IReadOnlyList<LirBlock> Blocks);
+public sealed record LirProgram(IReadOnlyList<LirFunction> Functions, FunctionSymbol? EntryPoint,
+    IReadOnlyList<NamedTypeSymbol> Types);
+
+internal sealed class Lowering
+{
+    private readonly List<Slot> slots = [];
+    private readonly Dictionary<int, Slot> variables = [];
+    private readonly List<LirBlock> blocks = [];
+    private readonly Stack<(int Break, int Continue, int ScopeDepth)> loops = [];
+    private readonly List<List<Slot>> scopes = [];
+    private readonly List<Slot> expressionOwners = [];
+    private int loan;
+    private LirBlock current = null!;
+
+    public static LirProgram Lower(HirProgram program) =>
+        new(program.Functions.Select(f => new Lowering().LowerFunction(f)).ToArray(), program.EntryPoint, program.Types);
+
+    private LirFunction LowerFunction(HirFunction function)
+    {
+        scopes.Add([]);
+        foreach (var parameter in function.Symbol.Parameters) AddVariable(parameter, isParameter: true);
+        current = NewBlock();
+        LowerStatement(function.Body);
+        EndScope(function.Symbol.Location);
+        if (current.Terminator is null)
+            current.Terminator = function.Symbol.ReturnType == TypeSymbol.Void
+                ? new LirReturn(null, function.Symbol.Location) : new LirMissingReturn(function.Symbol.Location);
+        return new(function.Symbol, slots, blocks);
+    }
+
+    private Slot AddVariable(VariableSymbol variable, bool isParameter = false)
+    {
+        var slot = new Slot(slots.Count, variable.Name, variable.Type, variable.Location, isParameter, variable.Mode);
+        slots.Add(slot);
+        variables.Add(variable.Id, slot);
+        scopes[^1].Add(slot);
+        return slot;
+    }
+
+    private void EmitScopeExits(int remainingDepth, SourceLocation location)
+    {
+        for (var depth = scopes.Count - 1; depth >= remainingDepth; depth--)
+            foreach (var slot in scopes[depth].AsEnumerable().Reverse())
+                current.Instructions.Add(new LirStorageDead(slot, location));
+    }
+
+    private void EndScope(SourceLocation location)
+    {
+        if (current.Terminator is null) EmitScopeExits(scopes.Count - 1, location);
+        scopes.RemoveAt(scopes.Count - 1);
+    }
+
+    private Slot Temporary(TypeSymbol type, SourceLocation location)
+    {
+        var slot = new Slot(slots.Count, $"$t{slots.Count}", type, location);
+        slots.Add(slot);
+        if (!type.IsCopy) expressionOwners.Add(slot);
+        return slot;
+    }
+
+    private void Transfer(Slot target, Operand value, SourceLocation location) =>
+        current.Instructions.Add(target.Type.IsCopy
+            ? new LirCopy(target, value, location) : new LirMove(target, value, location));
+
+    private void EndExpression(SourceLocation location, Slot? escaping = null)
+    {
+        foreach (var slot in expressionOwners.AsEnumerable().Reverse())
+            if (slot != escaping) current.Instructions.Add(new LirDrop(slot, location));
+        expressionOwners.Clear();
+    }
+
+    private Operand FullExpression(HirExpression expression)
+    {
+        var value = LowerExpression(expression);
+        EndExpression(expression.Location);
+        return value;
+    }
+
+    private LirBlock NewBlock()
+    {
+        var block = new LirBlock(blocks.Count);
+        blocks.Add(block);
+        return block;
+    }
+
+    private void Goto(LirBlock target, SourceLocation location)
+    {
+        current.Terminator ??= new LirGoto(target.Id, location);
+    }
+
+    private void LowerStatement(HirStatement statement)
+    {
+        if (current.Terminator is not null) return;
+        switch (statement)
+        {
+            case HirBlock block:
+                if (block.CreatesScope) scopes.Add([]);
+                foreach (var child in block.Statements) LowerStatement(child);
+                if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
+                break;
+            case HirDeclare declaration:
+                var variable = AddVariable(declaration.Variable);
+                current.Instructions.Add(new LirStorageLive(variable, statement.Location));
+                if (declaration.Initializer is not null)
+                {
+                    var initializer = LowerExpression(declaration.Initializer);
+                    Transfer(variable, initializer, statement.Location);
+                    EndExpression(statement.Location);
+                }
+                break;
+            case HirExpressionStatement expression:
+                FullExpression(expression.Expression);
+                break;
+            case HirReturn ret:
+                var value = ret.Value is null ? (Operand?)null : LowerExpression(ret.Value);
+                if (value is { Type.IsCopy: false } ownedReturn)
+                    value = CopyToTemporary(ownedReturn, ret.Location);
+                EndExpression(ret.Location, value?.Slot);
+                EmitScopeExits(0, ret.Location);
+                current.Terminator = new LirReturn(value, ret.Location);
+                break;
+            case HirIf branch:
+                var condition = FullExpression(branch.Condition);
+                var thenBlock = NewBlock();
+                var elseBlock = NewBlock();
+                var join = NewBlock();
+                current.Terminator = new LirBranch(condition, thenBlock.Id, elseBlock.Id, branch.Location);
+                current = thenBlock;
+                LowerStatement(branch.Then);
+                Goto(join, branch.Location);
+                current = elseBlock;
+                if (branch.Else is not null) LowerStatement(branch.Else);
+                Goto(join, branch.Location);
+                current = join;
+                break;
+            case HirWhile loop:
+                LowerLoop(null, loop.Condition, [], loop.Body, loop.Location);
+                break;
+            case HirFor loop:
+                LowerLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, loop.Location);
+                break;
+            case HirBreak:
+                EmitScopeExits(loops.Peek().ScopeDepth, statement.Location);
+                current.Terminator = new LirGoto(loops.Peek().Break, statement.Location);
+                break;
+            case HirContinue:
+                EmitScopeExits(loops.Peek().ScopeDepth, statement.Location);
+                current.Terminator = new LirGoto(loops.Peek().Continue, statement.Location);
+                break;
+            case HirEmpty: break;
+            default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
+        }
+    }
+
+    private void LowerLoop(HirStatement? initializer, HirExpression? condition,
+        IReadOnlyList<HirExpression> incrementors, HirStatement body, SourceLocation location)
+    {
+        scopes.Add([]);
+        if (initializer is not null) LowerStatement(initializer);
+        var test = NewBlock();
+        var bodyBlock = NewBlock();
+        var increment = NewBlock();
+        var after = NewBlock();
+        Goto(test, location);
+        current = test;
+        var predicate = condition is null ? Operand.Bool(true) : FullExpression(condition);
+        current.Terminator = new LirBranch(predicate, bodyBlock.Id, after.Id, location);
+        loops.Push((after.Id, increment.Id, scopes.Count));
+        current = bodyBlock;
+        LowerStatement(body);
+        Goto(increment, location);
+        current = increment;
+        foreach (var expression in incrementors) FullExpression(expression);
+        Goto(test, location);
+        loops.Pop();
+        current = after;
+        EndScope(location);
+    }
+
+    private Operand LowerExpression(HirExpression expression)
+    {
+        switch (expression)
+        {
+            case HirConstant constant: return new(constant.Type, null, constant.Value);
+            case HirVariable variable:
+                return CopyToTemporary(Operand.From(variables[variable.Variable.Id]), expression.Location);
+            case HirField field:
+                return Load(LowerPlace(field), expression.Location);
+            case HirDefault defaultValue:
+                var zero = Temporary(defaultValue.Type, expression.Location);
+                current.Instructions.Add(new LirDefault(zero, expression.Location));
+                return Operand.From(zero);
+            case HirNewStruct creation:
+                var created = Temporary(creation.Type, expression.Location);
+                current.Instructions.Add(new LirDefault(created, expression.Location));
+                foreach (var initializer in creation.Initializers)
+                {
+                    var value = LowerExpression(initializer.Value);
+                    current.Instructions.Add(new LirStore(new Place(created, [initializer.Field]), value, initializer.Value.Location, IsInitialization: true));
+                }
+                return Operand.From(created);
+            case HirNewObject creation:
+                var allocated = Temporary(creation.Type, expression.Location);
+                current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location));
+                foreach (var initializer in creation.Initializers)
+                {
+                    var value = LowerExpression(initializer.Value);
+                    current.Instructions.Add(new LirStore(new Place(allocated, [initializer.Field]), value, initializer.Value.Location, IsInitialization: true));
+                }
+                return Operand.From(allocated);
+            case HirAssign assignment:
+                var assignedPlace = LowerPlace(assignment.Target);
+                string? reservation = null;
+                if (assignedPlace.Fields.Count != 0 && !assignedPlace.Root.Type.IsCopy)
+                {
+                    reservation = $"assign{loan++}";
+                    current.Instructions.Add(new LirBorrowStart(reservation, assignedPlace, expression.Location, AddressOnly: true));
+                }
+                var assigned = LowerExpression(assignment.Value);
+                if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, expression.Location));
+                if (!assignedPlace.Type.IsCopy && assignedPlace.Fields.Count != 0)
+                {
+                    current.Instructions.Add(new LirStore(assignedPlace, assigned, expression.Location));
+                    return assigned;
+                }
+                if (!assignedPlace.Type.IsCopy)
+                {
+                    Transfer(assignedPlace.Root, assigned, expression.Location);
+                    return Operand.From(assignedPlace.Root);
+                }
+                current.Instructions.Add(new LirStore(assignedPlace, assigned, expression.Location));
+                return assigned;
+            case HirIncrement increment:
+                var incrementedPlace = LowerPlace(increment.Target);
+                var old = Load(incrementedPlace, expression.Location);
+                var next = Temporary(TypeSymbol.Int, expression.Location);
+                current.Instructions.Add(new LirBinary(next, old, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location));
+                current.Instructions.Add(new LirStore(incrementedPlace, Operand.From(next), expression.Location));
+                return increment.IsPostfix ? old : Operand.From(next);
+            case HirUnary unary:
+                var operand = LowerExpression(unary.Operand);
+                var unaryResult = Temporary(unary.Type, expression.Location);
+                current.Instructions.Add(new LirUnary(unaryResult, unary.Operator, operand, expression.Location));
+                return Operand.From(unaryResult);
+            case HirBinary binary when binary.Operator is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr:
+                return LowerShortCircuit(binary);
+            case HirBinary binary:
+                var left = LowerExpression(binary.Left);
+                var right = LowerExpression(binary.Right);
+                var result = Temporary(binary.Type, expression.Location);
+                current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location));
+                return Operand.From(result);
+            case HirCall call:
+                var arguments = call.Arguments.Select(a =>
+                {
+                    if (a is HirBorrowArgument borrowed)
+                    {
+                        var place = LowerBorrowPlace(borrowed.Value);
+                        var id = $"call{loan++}";
+                        current.Instructions.Add(new LirBorrowStart(id, place, borrowed.Location, borrowed.Mode,
+                            TwoPhase: borrowed.Mode == ParameterMode.Ref));
+                        return new LirArgument(null, place, id);
+                    }
+                    var argument = LowerExpression(a);
+                    return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
+                }).ToArray();
+                for (var i = 0; i < arguments.Length; i++)
+                    if (arguments[i].Loan is { } id && call.Function.Parameters[i].Mode == ParameterMode.Ref)
+                        current.Instructions.Add(new LirBorrowActivate(id, call.Location));
+                var target = call.Type == TypeSymbol.Void ? null : Temporary(call.Type, call.Location);
+                current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location));
+                foreach (var argument in arguments.Reverse())
+                    if (argument.Loan is { } id) current.Instructions.Add(new LirBorrowEnd(id, call.Location));
+                return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
+            case HirConditional conditional:
+                var condition = LowerExpression(conditional.Condition);
+                var whenTrue = NewBlock();
+                var whenFalse = NewBlock();
+                var join = NewBlock();
+                var selected = Temporary(conditional.Type, conditional.Location);
+                current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, conditional.Location);
+                current = whenTrue;
+                var trueValue = LowerExpression(conditional.WhenTrue);
+                Transfer(selected, trueValue, conditional.Location);
+                Goto(join, conditional.Location);
+                current = whenFalse;
+                var falseValue = LowerExpression(conditional.WhenFalse);
+                Transfer(selected, falseValue, conditional.Location);
+                Goto(join, conditional.Location);
+                current = join;
+                return Operand.From(selected);
+            default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
+        }
+    }
+
+    private Place LowerPlace(HirExpression expression) => expression switch
+    {
+        HirVariable variable => new(variables[variable.Variable.Id], []),
+        HirField field => LowerPlace(field.Receiver).Field(field.Field),
+        _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
+    };
+
+    private Place LowerBorrowPlace(HirExpression expression)
+    {
+        if (expression is HirVariable or HirField) return LowerPlace(expression);
+        var value = LowerExpression(expression);
+        return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
+    }
+
+    private Operand Load(Place source, SourceLocation location)
+    {
+        var target = Temporary(source.Type, location);
+        current.Instructions.Add(new LirLoad(target, source, location));
+        return Operand.From(target);
+    }
+
+    private Operand CopyToTemporary(Operand value, SourceLocation location)
+    {
+        var target = Temporary(value.Type, location);
+        Transfer(target, value, location);
+        return Operand.From(target);
+    }
+
+    private Operand LowerShortCircuit(HirBinary binary)
+    {
+        var left = LowerExpression(binary.Left);
+        var right = NewBlock();
+        var shortCircuit = NewBlock();
+        var join = NewBlock();
+        var result = Temporary(TypeSymbol.Bool, binary.Location);
+        var isAnd = binary.Operator == BinaryOperator.LogicalAnd;
+        current.Terminator = new LirBranch(left, isAnd ? right.Id : shortCircuit.Id,
+            isAnd ? shortCircuit.Id : right.Id, binary.Location);
+        current = shortCircuit;
+        current.Instructions.Add(new LirCopy(result, Operand.Bool(!isAnd), binary.Location));
+        Goto(join, binary.Location);
+        current = right;
+        var rightValue = LowerExpression(binary.Right);
+        current.Instructions.Add(new LirCopy(result, rightValue, binary.Location));
+        Goto(join, binary.Location);
+        current = join;
+        return Operand.From(result);
+    }
+}

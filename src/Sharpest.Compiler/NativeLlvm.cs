@@ -1,0 +1,140 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Sharpest.Compiler;
+
+public static class NativeLlvm
+{
+    private const string Library = "libLLVM";
+    private static readonly Lazy<bool> Initialized = new(Initialize);
+
+    public static void EmitObject(string llvmIr, string outputPath, bool optimize,
+        IReadOnlyList<NamedTypeSymbol>? types = null, string? codegenIrPath = null)
+    {
+        _ = Initialized.Value;
+        var context = LLVMContextCreate();
+        nint module = 0;
+        nint machine = 0;
+        try
+        {
+            var bytes = Encoding.UTF8.GetBytes(llvmIr);
+            var buffer = LLVMCreateMemoryBufferWithMemoryRangeCopy(bytes, (nuint)bytes.Length, "sharpest.ll");
+            // LLVMParseIRInContext takes ownership of the memory buffer, including on failure.
+            if (LLVMParseIRInContext(context, buffer, out module, out var error) != 0)
+                throw new InvalidOperationException($"LLVM IR 解析失败：{TakeMessage(error)}");
+            if (LLVMVerifyModule(module, 2, out error) != 0)
+                throw new InvalidOperationException($"LLVM IR 验证失败：{TakeMessage(error)}");
+            if (error != 0) LLVMDisposeMessage(error);
+            const string triple = "x86_64-pc-windows-msvc";
+            if (LLVMGetTargetFromTriple(triple, out var target, out error) != 0)
+                throw new InvalidOperationException(TakeMessage(error));
+            var cpu = Environment.GetEnvironmentVariable("SHARPEST_TARGET_CPU") ?? "x86-64";
+            var features = Environment.GetEnvironmentVariable("SHARPEST_TARGET_FEATURES") ?? "";
+            // Match the O2 pass pipeline's default machine-code optimization level.
+            machine = LLVMCreateTargetMachine(target, triple, cpu, features, optimize ? 2 : 0, 0, 0);
+            if (machine == 0) throw new InvalidOperationException("LLVM 无法创建 x86-64 目标机器。");
+            var layout = LLVMCreateTargetDataLayout(machine);
+            try
+            {
+                LLVMSetModuleDataLayout(module, layout);
+                if (types is not null) ValidateLayouts(context, layout, types);
+            }
+            finally { LLVMDisposeTargetData(layout); }
+            if (optimize)
+            {
+                var options = LLVMCreatePassBuilderOptions();
+                try
+                {
+                    var passes = Environment.GetEnvironmentVariable("SHARPEST_LLVM_PASSES") ?? "default<O2>";
+                    var passError = LLVMRunPasses(module, passes, machine, options);
+                    if (passError != 0)
+                    {
+                        var message = LLVMGetErrorMessage(passError);
+                        try { throw new InvalidOperationException($"LLVM 优化失败：{Marshal.PtrToStringUTF8(message)}"); }
+                        finally { LLVMDisposeErrorMessage(message); }
+                    }
+                }
+                finally { LLVMDisposePassBuilderOptions(options); }
+            }
+            // Snapshot the actual module after the pass pipeline, before instruction selection.
+            if (codegenIrPath is not null && LLVMPrintModuleToFile(module, Path.GetFullPath(codegenIrPath), out error) != 0)
+                throw new InvalidOperationException($"LLVM 代码生成前 IR 保存失败：{TakeMessage(error)}");
+            if (LLVMTargetMachineEmitToFile(machine, module, Path.GetFullPath(outputPath), 1, out error) != 0)
+                throw new InvalidOperationException($"LLVM 对象生成失败：{TakeMessage(error)}");
+        }
+        finally
+        {
+            if (machine != 0) LLVMDisposeTargetMachine(machine);
+            if (module != 0) LLVMDisposeModule(module);
+            LLVMContextDispose(context);
+        }
+    }
+
+    private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<NamedTypeSymbol> types)
+    {
+        foreach (var type in types.Where(t => !t.IsStatic))
+        {
+            var actual = LLVMGetTypeByName2(context, $"t{type.Id}");
+            if (actual == 0) throw new InvalidOperationException($"LLVM 缺少类型 {type} 的布局。");
+            var expected = type.IsStruct ? TargetLayout.Get(type) : TargetLayout.GetObjectPayload(type);
+            if (LLVMABISizeOfType(layout, actual) != (ulong)expected.Size ||
+                LLVMABIAlignmentOfType(layout, actual) != (uint)expected.Alignment ||
+                LLVMCountStructElementTypes(actual) != Math.Max(1u, (uint)expected.Fields.Count))
+                throw new InvalidOperationException($"LLVM 与 Sharpest 的 {type} 大小、对齐或字段数不一致。");
+            foreach (var field in expected.Fields)
+                if (LLVMOffsetOfElement(layout, actual, (uint)field.Field.Index) != (ulong)field.Offset)
+                    throw new InvalidOperationException($"LLVM 与 Sharpest 的 {type}.{field.Field.Name} 字段偏移不一致。");
+        }
+    }
+
+    private static bool Initialize()
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
+            throw new PlatformNotSupportedException("当前原生后端仅支持 Windows x64 宿主与目标。");
+        LLVMGetVersion(out var major, out var minor, out var patch);
+        if (major != 20 || minor != 1 || patch != 2)
+            throw new InvalidOperationException($"需要固定的 LLVM 20.1.2，实际为 {major}.{minor}.{patch}。");
+        LLVMInitializeX86TargetInfo();
+        LLVMInitializeX86Target();
+        LLVMInitializeX86TargetMC();
+        LLVMInitializeX86AsmPrinter();
+        return true;
+    }
+
+    private static string TakeMessage(nint message)
+    {
+        try { return Marshal.PtrToStringUTF8(message) ?? "未知 LLVM 错误"; }
+        finally { if (message != 0) LLVMDisposeMessage(message); }
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMGetVersion(out uint major, out uint minor, out uint patch);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86TargetInfo();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86Target();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86TargetMC();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86AsmPrinter();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMContextCreate();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMContextDispose(nint context);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreateMemoryBufferWithMemoryRangeCopy(byte[] data, nuint size, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMParseIRInContext(nint context, nint buffer, out nint module, out nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMVerifyModule(nint module, int action, out nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeModule(nint module);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMPrintModuleToFile(nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeMessage(nint message);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMGetTargetFromTriple([MarshalAs(UnmanagedType.LPUTF8Str)] string triple, out nint target, out nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreateTargetMachine(nint target, [MarshalAs(UnmanagedType.LPUTF8Str)] string triple, [MarshalAs(UnmanagedType.LPUTF8Str)] string cpu, [MarshalAs(UnmanagedType.LPUTF8Str)] string features, int level, int relocation, int codeModel);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeTargetMachine(nint machine);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreateTargetDataLayout(nint machine);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMSetModuleDataLayout(nint module, nint layout);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeTargetData(nint layout);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetTypeByName2(nint context, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern ulong LLVMABISizeOfType(nint layout, nint type);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMABIAlignmentOfType(nint layout, nint type);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMCountStructElementTypes(nint type);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern ulong LLVMOffsetOfElement(nint layout, nint type, uint element);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMTargetMachineEmitToFile(nint machine, nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int type, out nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreatePassBuilderOptions();
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposePassBuilderOptions(nint options);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMRunPasses(nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string passes, nint machine, nint options);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetErrorMessage(nint error);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeErrorMessage(nint error);
+}

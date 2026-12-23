@@ -1,0 +1,102 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace Sharpest.Compiler.Tests;
+
+public sealed class CSharpDifferentialTests
+{
+    [Theory]
+    [MemberData(nameof(OwnerCases.All), MemberType = typeof(OwnerCases))]
+    [MemberData(nameof(BorrowCases.All), MemberType = typeof(BorrowCases))]
+    [MemberData(nameof(TwoPhaseBorrowCases.All), MemberType = typeof(TwoPhaseBorrowCases))]
+    [MemberData(nameof(RecursiveOwnerCases.All), MemberType = typeof(RecursiveOwnerCases))]
+    [MemberData(nameof(OwnedStructCases.All), MemberType = typeof(OwnedStructCases))]
+    [MemberData(nameof(FieldMoveCases.All), MemberType = typeof(FieldMoveCases))]
+    [MemberData(nameof(FieldAssignmentCases.All), MemberType = typeof(FieldAssignmentCases))]
+    public void Shared_owner_program_values_agree_with_csharp(string name, string source, int expected, int allocations)
+    {
+        _ = name;
+        _ = allocations;
+        Assert.Equal(expected, ExecuteCSharp(source));
+        Assert.Equal(expected, FrontendTests.Compile(source).Interpret());
+    }
+
+    [Theory]
+    [MemberData(nameof(ProgramCases.Valid), MemberType = typeof(ProgramCases))]
+    public void Shared_subset_agrees_with_actual_csharp_execution(string name, string source, int expected)
+    {
+        _ = name;
+        var sharpest = FrontendTests.Compile(source);
+        var csharp = ExecuteCSharp(source);
+        Assert.Equal(expected, csharp);
+        Assert.Equal(csharp, sharpest.Interpret());
+    }
+
+    [Fact]
+    public void Seeded_arithmetic_and_control_flow_programs_match_csharp()
+    {
+        var random = new Random(1733);
+        for (var i = 0; i < 80; i++)
+        {
+            var start = random.Next(-100, 100);
+            var rounds = random.Next(1, 25);
+            var multiplier = random.Next(1, 20);
+            var shift = random.Next(-50, 50);
+            var source = $$"""
+                static class Program
+                {
+                    static int Main()
+                    {
+                        int value = {{start}};
+                        for (int i = 0; i < {{rounds}}; i++)
+                        {
+                            value = value * {{multiplier}} + i;
+                            if ((value & 3) == 0) value ^= value >> {{shift}};
+                            else value += (value < 0 ? -7 : 13);
+                        }
+                        return value;
+                    }
+                }
+                """;
+            var sharpest = FrontendTests.Compile(source);
+            Assert.True(sharpest.Success, string.Join("\n", sharpest.Diagnostics));
+            Assert.Equal(ExecuteCSharp(source), sharpest.Interpret());
+        }
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("%")]
+    public void Runtime_minimum_divided_by_negative_one_is_an_explicit_failure(string op)
+    {
+        var source = $"static class Program {{ static int Main() {{ int x=-2147483648; int y=-1; return x {op} y; }} }}";
+        var error = Assert.ThrowsAny<Exception>(() => ExecuteCSharp(source));
+        Assert.IsType<OverflowException>(error is TargetInvocationException invocation ? invocation.InnerException : error);
+        Assert.Throws<SharpestPanicException>(() => FrontendTests.Compile(source).Interpret());
+    }
+
+    private static int ExecuteCSharp(string source)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12));
+        var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), [tree],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,
+                optimizationLevel: OptimizationLevel.Release));
+        using var buffer = new MemoryStream();
+        var emit = compiler.Emit(buffer);
+        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        buffer.Position = 0;
+        var context = new AssemblyLoadContext("CSharpReference", isCollectible: true);
+        try
+        {
+            var assembly = context.LoadFromStream(buffer);
+            var entry = assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+                .Single(m => m.Name == "Main" && m.GetParameters().Length == 0);
+            return entry.Invoke(null, null) is int result ? result : 0;
+        }
+        finally { context.Unload(); }
+    }
+}

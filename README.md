@@ -1,0 +1,142 @@
+# Sharpest
+
+Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过静态所有权和借用规则管理资源，并以 LLVM 生成机器码。目标优先级依次是运行性能、内存占用、C# 迁移成本和构建速度，完整约束见根目录的 `Sharpest-完整设计方案.md`。
+
+**Rust 始终是运行性能、内存占用和代码生成质量的主要参照，.NET JIT/NativeAOT 仅作补充比较。** 按固定代表套件验证 Sharpest/Rust 耗时、布局、分配与存活内存，热点反汇编直接与 Rust 对齐。GC 不再是禁止项；当前主线仍采用原生所有权/借用与确定性释放，可选 GC/混合策略尚未实现。编译器宿主使用 .NET，成本单独计量。完整门槛见根设计第 2.1、17.5 和 17.8 节，目前尚未通过。
+
+**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct 及其混合内嵌字段。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+
+## 构建与验证
+
+当前固定 .NET SDK **10.0.302**、Roslyn **4.14.0** 和 LLVM **20.1.2**。目标程序不需要 .NET；编译器宿主目前需要 .NET。原生链接需要 MSVC x64 构建工具与 Windows 10/11 SDK。
+
+```powershell
+dotnet restore Sharpest.sln --locked-mode
+dotnet build Sharpest.sln
+dotnet test Sharpest.sln --no-restore
+
+# 完整验证：发布配置测试、PE 检查和原生示例
+.\eng\verify.ps1
+```
+
+链接器与 SDK 默认自动发现；自定义安装可设置 `SHARPEST_LINKER` 为 x64 `link.exe` 完整路径，`SHARPEST_KERNEL32_LIB` 为 x64 `kernel32.lib` 完整路径。编译器通过 NuGet 原生依赖加载固定版本的 LLVM，不要求安装 Clang，也不会调用 rustc 编译 Sharpest 程序。
+
+## 使用原型
+
+```powershell
+# 检查语法、类型、控制流和确定赋值
+dotnet run --project src/Sharpest.Cli -- check examples/arithmetic/Program.cs
+
+# 独立 HIR 参考执行器，输出 55
+dotnet run --project src/Sharpest.Cli -- interpret examples/arithmetic/Program.cs
+
+# 生成原生 EXE、输入 .ll、代码生成前 .codegen.ll 和 COFF 对象文件
+dotnet run --project src/Sharpest.Cli -- build examples/arithmetic/Program.cs --profile release -o artifacts/arithmetic.exe
+& .\artifacts\arithmetic.exe
+$LASTEXITCODE # 55
+
+# 这个例子成功时退出码为 0
+dotnet run --project src/Sharpest.Cli -- run examples/control-flow/Program.cs --profile release
+
+# 查看实际 LLVM IR
+dotnet run --project src/Sharpest.Cli -- emit-llvm examples/arithmetic/Program.cs
+
+# 查看结构体大小、对齐与字段偏移，并运行嵌套结构体复制示例
+dotnet run --project src/Sharpest.Cli -- layout examples/structs/Program.cs
+dotnet run --project src/Sharpest.Cli -- run examples/structs/Program.cs --profile release
+
+# 唯一对象：按值传参移动、返回和作用域清理
+dotnet run --project src/Sharpest.Cli -- run examples/owned-objects/Program.cs --profile release
+
+# 函数借用：in 读取、ref 替换调用者对象、借用结束后消费
+dotnet run --project src/Sharpest.Cli -- run examples/borrowed-objects/Program.cs --profile release
+
+# 拥有字段：借用并替换子对象、移动父对象、递归释放
+dotnet run --project src/Sharpest.Cli -- run examples/owned-fields/Program.cs --profile release
+
+# 拥有型 struct：内嵌拥有字段、整体移动、ref 替换和返回旧值
+dotnet run --project src/Sharpest.Cli -- run examples/owned-structs/Program.cs --profile release
+
+# 字段移出和部分初始化：提取子对象、保留兄弟字段、恢复完整值
+dotnet run --project src/Sharpest.Cli -- run examples/partial-owned-fields/Program.cs --profile release
+
+# ref 两阶段借用：保留位置，读取旧值，再进入独占调用
+dotnet run --project src/Sharpest.Cli -- run examples/two-phase-borrows/Program.cs --profile release
+
+# 字段赋值：兄弟字段移动、自赋值和嵌套 payload 写入
+dotnet run --project src/Sharpest.Cli -- run examples/field-assignments/Program.cs --profile release
+
+# 生成可从 .NET 或其他 C ABI 调用方加载的原生 DLL；库编译不要求 Main
+dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
+```
+
+目前没有控制台字符串标准库，示例通过 `Main` 的进程退出码报告计算结果；`interpret` 则打印结果并成功退出。`build` 默认开发态，`--profile release` 启用 LLVM O2。两者使用相同的前端规则。
+
+## 当前语言范围
+
+支持多个源文件、普通命名空间、作为函数容器的类、静态方法、`int/bool/void`、局部变量、递归、值参数、表达式体方法、整数/布尔运算、赋值、前后缀增减、条件表达式、短路、`if/while/for`、`break/continue/return`。
+
+支持具名 Copy struct、嵌套字段、值参数/返回、`new S()`/对象初始值设定项、上下文 `new()`、`default(S)`/上下文 `default`、字段读写与增减。按字段检查确定初始化，未完整初始化的聚合不能整体读取。布局按声明顺序和 Windows x64 对齐计算，每次原生发射在优化前与 LLVM 的实际大小、对齐和字段偏移核对。空结构体物理大小为 1 字节，但不增加确定初始化义务。
+
+源码作用域已保留到控制流：正常离块、提前返回和循环跳转按声明逆序结束局部存储，后端发射 LLVM lifetime 标记；for 初始化变量保留到循环退出。当前唯一 class 子集在这些边界递归释放仍拥有的对象，完整表达式清理拥有临时值；实际必要分配采用 Windows 原生堆，不引入 CLR 对象头。移动后的源位置、重复消费、分支也许移动和循环重复移动均检查。字段赋值先选择目标位置，在 RHS 期间仅保留寻址经过的祖先 class 句柄；允许兄弟移动、拥有字段自赋值和安全的 payload 写入，仍禁止使目标地址失效。内嵌 struct 槽位不因其中的值移出而失效。规则和范围见 `docs/rfcs/0003-storage-lifetimes.md`、`0004-unique-objects.md`、`0010-field-assignment-addresses.md`。
+
+拥有赋值表达式的结果被另一拥有上下文使用时会继续移动，因此 `a=b=new Node()` 最终只有 a 拥有对象，这是明确的 C# 语义迁移差异。字段接收者 `(a=Make()).Value` 则保留 a。new 表示逻辑对象，发布优化允许消除不必要的物理分配；不能用源码 new 次数推断实际堆分配数。当前没有用户析构/Dispose 钩子，panic 不展开栈。
+
+in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子集，借用保持到调用结束；不相交字段可分别借用。in 冻结位置和负载，不能修改或移出拥有值；ref 可以替换调用者拥有值，暂时移出后须在每条正常返回路径恢复。调用点可省略 in 并借用临时值，ref 必须显式且要求位置。ref 实参支持两阶段借用，`Replace(ref n,n.Value+1)` 与 `Replace(ref n,Read(in n)+1)` 可直接编译；求其他实参期间仍禁止重叠写入和移动，同一调用的 ref/ref 或 ref/in 不得重叠。内部 in class 直接传 payload，ref class 传句柄位置，struct 借用传聚合地址；规格见 `docs/rfcs/0005-borrowed-parameters.md`、`0007-owned-structs.md`、`0009-two-phase-ref-arguments.md`。
+
+可执行程序的 `Main` 必须唯一、无参数，返回 int 或 void；库编译不要求入口。当前 DLL 导出采用 Windows x64 C ABI，导出方法须可访问、参数限按值 int、返回值限 int/void；导出名须是唯一的 ASCII 标识符。借用、bool 和 struct 的外部 ABI 尚未开放，不能把内部调用布局视为稳定互操作契约。
+
+支持显式 unchecked 块/表达式；整数加减乘回绕，移位计数屏蔽为低 5 位。除零与最小负整数除以/取余 `-1` 进入 panic，原生进程以 70 退出。该退出码是原型约定，尚无带源码位置的完整 panic 运行库。余数指令选择可使用保守 CFG 区间分析，只有证明非负且除数为正整数常量时才使用无符号余数；不确定和可能回绕时保留原有语义，细节见 `docs/rfcs/0002-integer-range-analysis.md`。
+
+class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段（SHP3007）。支持嵌套字段访问、独立语句替换、in/ref 子对象借用和按字段声明顺序递归释放；赋值先算 RHS，再释放旧子树，最后移入新值。拥有字段按值使用会移出，未受影响的兄弟字段仍可使用；部分值离开作用域只释放剩余字段。拥有字段赋值表达式仍暂时拒绝。详见 `docs/rfcs/0006-owned-class-fields.md`、`0008-field-moves-and-partial-initialization.md`。
+
+拥有型 struct 已支持完整构造、整体/字段移动、覆盖、参数/返回、字段替换和 in/ref 借用，并可内嵌在 struct/class 中，自身不增加堆对象。局部 struct 可逐字段初始化或在移出后恢复；整体读取前须完整有效，class 不能靠字段赋值隐式分配。它不提供 C# 含引用 struct 的隐式浅复制；new 必须填齐没有默认值的拥有字段，default 拥有值仍拒绝。规格见 `docs/rfcs/0007-owned-structs.md`、`0008-field-moves-and-partial-initialization.md`。
+
+尚未实现拥有字段赋值表达式、用户构造析构及失败构造安全、out/scoped、借用局部/返回、数组、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
+
+所有权检查位于 `src/Sharpest.Ownership`，覆盖根/字段移动状态、借用活跃性、分支与循环不动点和确定存在的借用；编译器通过 SourceOwnership 接入当前 class/struct 子集。HIR 参考执行器另提供 InterpretWithResources，独立核对正常路径的对象图与资源事件。
+
+## 对照实验
+
+```powershell
+# 需要 Rust 1.98.1；NativeAOT 修复版运行库会按项目声明还原
+.\eng\baseline.ps1 -Samples 7
+
+# PowerShell 7：预热后的 Sharpest / Rust 主对照；.NET 作为补充
+pwsh -NoProfile -File eng/steady-state.ps1 -Processes 7
+
+# 唯一 class / Rust Box：使用全新目录保存输出、布局、实际 DLL 反汇编及计时 smoke
+pwsh -NoProfile -File eng/owned-objects.ps1 -OutputDirectory benchmarks/results/my-owned-run
+
+# 对新生成的对象结果目录做 7 进程采样；目录内的 process-sampling 必须尚不存在
+pwsh -NoProfile -File eng/measure-owned-objects.ps1 -InputDirectory benchmarks/results/my-owned-run -Processes 7
+```
+
+三个实现计算相同的整数循环，原始数据保存在 `artifacts/baseline/results.json`。基线包含进程启动开销、不同优化器和未统一的构建缓存，属于 smoke 实验，不能用于声称达到方案中的性能/内存门槛。
+
+稳态入口覆盖整数与 Copy struct 两项无分配内核，随机交错四种实现，每次计时结果都与独立 oracle 对照。报告首先列出 Sharpest/Rust 比率和几何均值，以独立进程重采样，对 Rust 全部案例与几何均值校正多重比较；.NET 单独列为补充家族。自动保存同次 Rust 构建的 IR/汇编、Sharpest 优化后 IR、实测 DLL 反汇编与双方布局探针。结果解释见 `benchmarks/README.md`，热点分析见 `benchmarks/codegen/2026-12-23-rust-primary.md`；完整速度与内存验收仍在进行。
+
+新增拥有对象入口首先发现约 21.13 倍的 Sharpest/Rust 单进程差距：Rust 消除了堆分配，Sharpest 仍逐次分配释放。完善 allocator 契约后，双方均消除该负载分配，新批中位比约 0.6396；两个批次各 100 个输出正确且原始证据保留。它们都是单进程 smoke，不能作为实际分配吞吐、堆占用或完整性能门槛通过的证据。详见 `benchmarks/codegen/2026-12-23-owned-objects.md`。
+
+同一入口新增 borrowed 递归负载，双方均保留每轮真实分配。直接检查 Rust 热点后，Sharpest in class 改为直接传 payload，消除句柄二次解引用。随后对同一 DLL 做 7 进程采样：中位数为 14.7875/13.8837 ms，比值 1.0651，仍比 Rust 慢约 6.5%；成对均值比 1.0635，校正单侧 bootstrap 上界约 1.0880。34 个借用正例、负例和原生资源轨迹覆盖契约，实际基准另核对小输入资源事件。三个探索 smoke 批次、多进程原始数据及机器码分析见 `benchmarks/codegen/2026-12-23-borrowed-objects.md`；独立内存报告仍未完成。
+
+入口另加入 nested：class 直接拥有两个 class 字段，替换字段后递归只读访问，与 Rust Box 直接比较。两批各 100 个输出通过；正式优化产物双方每轮都保留 4 次分配、布局一致。初始化修复去掉两条空清理路径，Sharpest 的 nested 函数从 300 B 减至 263 B；最终单进程中位比为 0.9948，没有跨进程或显著提速结论。布局、实际 DLL 反汇编、payload 边界与独立证据核验见 `benchmarks/codegen/2026-12-23-recursive-owned-fields.md`。现有多进程脚本的统计家族仍只有 Owned/Borrowed，nested 尚未并入。
+
+ref 实参两阶段借用另有直接 Rust 代码生成对照：`pwsh -NoProfile -File eng/two-phase-codegen.ps1`。标量、Copy struct、唯一 Node 三个循环与 Rust 比较，并用 Sharpest 显式快照版定位语法成本；315 个输出通过，两个 Sharpest DLL 的 .text 相同，双方三个热点均无实际堆分配。本轮没有计时或独立进程内存结论；报告见 `benchmarks/codegen/2026-12-24-two-phase-borrows.md`，独立核验入口为 `eng/verify-two-phase-codegen.py`。
+
+字段赋值新增 transfer_owned / Rust Box 对照：两个 Leaf 递归读取后直接 `Left=Right`，再借用保留的值。双方实际优化产物每轮两次 4 B 分配、无聚合存储，单进程 smoke 中位耗时比为 1.0235，未作显著差异或完整内存结论。同批六项共 600 个输出正确，报告见 `benchmarks/codegen/2026-12-24-field-assignments.md`。完整回归现为 1,662 项通过及九个原生示例通过。
+
+## 工程与下一阶段
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/Sharpest.Compiler` | 诊断、绑定、HIR、控制流与确定赋值、解释器、LLVM 与原生构建 |
+| `src/Sharpest.Ownership` | 独立所有权 IR、静态分析和资源轨迹实验 |
+| `src/Sharpest.Cli` | check、interpret、emit-llvm、layout、build、run、build-library |
+| `tests/Sharpest.Compiler.Tests` | C# 实际执行差分、参考/原生对照、负例、PE 和所有权测试 |
+| `examples` | 当前能编译运行的程序 |
+| `benchmarks` | 首批对照工程 |
+| `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
+| `docs/rfcs` | 语义规格、范围与决策 |
+
+下一阶段继续借用来源与返回、拥有字段赋值表达式，建设短/长命对象负载、集合、共享图和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
