@@ -11,6 +11,7 @@ internal sealed class LlvmEmitter
     private readonly Dictionary<SequenceTypeSymbol, int> ownedArrays = [];
     private readonly Dictionary<ListTypeSymbol, int> lists = [];
     private readonly Dictionary<ListTypeSymbol, int> arrayConversions = [];
+    private readonly Dictionary<IteratorTypeSymbol, int> iterators = [];
     private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
 
@@ -54,6 +55,9 @@ internal sealed class LlvmEmitter
         foreach (var list in program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
             .OfType<LirIntoArray>().Select(c => (ListTypeSymbol)c.Source.Type).Distinct())
             emitter.arrayConversions.Add(list, emitter.arrayConversions.Count);
+        foreach (var iterator in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
+            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<IteratorTypeSymbol>().Distinct())
+            emitter.iterators.Add(iterator, emitter.iterators.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
@@ -61,6 +65,7 @@ internal sealed class LlvmEmitter
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
+        emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
         if (emitter.lists.Count != 0)
             emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         foreach (var type in program.Types)
@@ -74,6 +79,7 @@ internal sealed class LlvmEmitter
             emitter.EmitListAddHelpers();
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
+            emitter.EmitIteratorDropHelpers();
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
         foreach (var function in program.Functions) emitter.EmitFunction(function);
@@ -125,6 +131,12 @@ internal sealed class LlvmEmitter
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {
                 Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
+                if (field.Type is IteratorTypeSymbol iterator)
+                {
+                    Line($"  %child{field.Index} = load %sharpest.iterator, ptr %field{field.Index}");
+                    Line($"  call void @sharpest_drop_iterator{iterators[iterator]}(%sharpest.iterator %child{field.Index})");
+                    continue;
+                }
                 if (field.Type is SequenceTypeSymbol array && !array.ElementType.IsCopy)
                 {
                     Line($"  %child{field.Index} = load %sharpest.array, ptr %field{field.Index}");
@@ -280,6 +292,44 @@ internal sealed class LlvmEmitter
         }
     }
 
+    private void EmitIteratorDropHelpers()
+    {
+        foreach (var (iterator, id) in iterators)
+        {
+            Line($"define internal void @sharpest_drop_iterator{id}(%sharpest.iterator %iterator) {{");
+            Line("entry:");
+            Line("  %data = extractvalue %sharpest.iterator %iterator, 0");
+            Line("  %length = extractvalue %sharpest.iterator %iterator, 1");
+            Line("  %next = extractvalue %sharpest.iterator %iterator, 2");
+            Line("  %empty = icmp eq ptr %data, null");
+            Line("  br i1 %empty, label %done, label %release");
+            if (!iterator.ElementType.IsCopy)
+            {
+                var element = (NamedTypeSymbol)iterator.ElementType;
+                // Begin at the cursor. Already yielded elements belong to their new owners.
+                Line("release:");
+                Line("  br label %check");
+                Line("check:");
+                Line("  %index = phi i32 [ %next, %release ], [ %following, %element ]");
+                Line("  %more = icmp ult i32 %index, %length");
+                Line("  br i1 %more, label %element, label %free");
+                Line("element:");
+                Line("  %offset = zext i32 %index to i64");
+                Line($"  %slot = getelementptr {Type(element)}, ptr %data, i64 %offset");
+                if (!element.IsStruct) Line("  %value = load ptr, ptr %slot");
+                Line($"  call void @sharpest_drop_type{element.Id}(ptr {(element.IsStruct ? "%slot" : "%value")})");
+                Line("  %following = add nuw i32 %index, 1");
+                Line("  br label %check");
+            }
+            Line(iterator.ElementType.IsCopy ? "release:" : "free:");
+            Line("  call void @sharpest_drop(ptr %data)");
+            Line("  br label %done");
+            Line("done:");
+            Line("  ret void");
+            Line("}");
+        }
+    }
+
     private void EmitIntoArrayHelpers()
     {
         foreach (var (list, id) in arrayConversions)
@@ -425,6 +475,34 @@ internal sealed class LlvmEmitter
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
+            case LirIntoIterator iteration:
+                var sourceHandle = Read(iteration.Source);
+                var iteratorData = Register($"extractvalue {Type(iteration.Source.Type)} {sourceHandle}, 0");
+                var iteratorLength = Register($"extractvalue {Type(iteration.Source.Type)} {sourceHandle}, 1");
+                var iteratorHandle = Register($"insertvalue %sharpest.iterator zeroinitializer, ptr {iteratorData}, 0");
+                Store(iteration.Target, Register($"insertvalue %sharpest.iterator {iteratorHandle}, i32 {iteratorLength}, 1"));
+                Clear(iteration.Source.Slot!);
+                break;
+            case LirIteratorHasNext next:
+                var inspected = Register($"load %sharpest.iterator, ptr {Address(next.Iterator)}");
+                var nextLength = Register($"extractvalue %sharpest.iterator {inspected}, 1");
+                var nextIndex = Register($"extractvalue %sharpest.iterator {inspected}, 2");
+                Store(next.Target, Register($"icmp ult i32 {nextIndex}, {nextLength}"));
+                break;
+            case LirIteratorNext next:
+                var iteratorAddress = Address(next.Iterator);
+                var advancing = Register($"load %sharpest.iterator, ptr {iteratorAddress}");
+                var limit = Register($"extractvalue %sharpest.iterator {advancing}, 1");
+                var cursor = Register($"extractvalue %sharpest.iterator {advancing}, 2");
+                PanicIf(Register($"icmp uge i32 {cursor}, {limit}"));
+                var buffer = Register($"extractvalue %sharpest.iterator {advancing}, 0");
+                var wideCursor = Register($"zext i32 {cursor} to i64");
+                var elementAddress = Register($"getelementptr {Type(next.Target.Type)}, ptr {buffer}, i64 {wideCursor}");
+                var yielded = Register($"load {Type(next.Target.Type)}, ptr {elementAddress}");
+                var following = Register($"add nuw i32 {cursor}, 1");
+                StoreAt(next.Iterator.Type, iteratorAddress, Register($"insertvalue %sharpest.iterator {advancing}, i32 {following}, 2"));
+                Store(next.Target, yielded);
+                break;
             case LirIntoArray conversion:
                 var converted = Register($"call %sharpest.array @sharpest_into_array{arrayConversions[(ListTypeSymbol)conversion.Source.Type]}(%sharpest.list {Read(conversion.Source)})");
                 Clear(conversion.Source.Slot!);
@@ -539,6 +617,12 @@ internal sealed class LlvmEmitter
 
     private void DropAt(TypeSymbol type, string address)
     {
+        if (type is IteratorTypeSymbol iterator)
+        {
+            var value = Register($"load %sharpest.iterator, ptr {address}");
+            Line($"  call void @sharpest_drop_iterator{iterators[iterator]}(%sharpest.iterator {value})");
+            return;
+        }
         if (type is SequenceTypeSymbol owned && !owned.ElementType.IsCopy)
         {
             var handle = Register($"load %sharpest.array, ptr {address}");
@@ -556,7 +640,7 @@ internal sealed class LlvmEmitter
         Line($"  call void @sharpest_drop_type{named.Id}(ptr {argument})");
     }
 
-    private static string Empty(TypeSymbol type) => type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
+    private static string Empty(TypeSymbol type) => type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
     private void Clear(Slot slot) => Store(slot, Empty(slot.Type));
 
     private void PanicIf(string condition)
@@ -673,6 +757,7 @@ internal sealed class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
+        if (type is IteratorTypeSymbol) return "%sharpest.iterator";
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";

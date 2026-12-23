@@ -76,11 +76,38 @@ public sealed class ArrayResourceTests
             ("List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());", ["a1:32","a2:4","a3:8","d1","d2","d3"]),
             ("int n=0; Leaf[] a=GetShelf(ref n).Values.IntoArray(); return n+a.Length;", ["a1:16","a2:8","a3:4","d1","d3","d2"])
         };
+        var iterationCases = new (string Body,string[] Events)[] {
+            ("List<Leaf> a=new(); foreach(var item in a.IntoIter()) {} return 0;", []),
+            ("List<Leaf> a=new(5); foreach(var item in a.IntoIter()) {} return 0;", ["a1:40","d1"]),
+            ("List<Leaf> a=new(5); a.Add(Make(7)); foreach(var item in a.IntoIter()) {} return 0;", ["a1:40","a2:4","d2","d1"]),
+            ("foreach(var item in Build(3).IntoIter()) {} return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("foreach(var item in MakeArray(1).IntoIter()) {} return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("foreach(var item in Build(3).IntoIter()) break; return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("foreach(var item in Build(3).IntoIter()) { if(item.Value==2) break; } return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("foreach(var item in Build(3).IntoIter()) continue; return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("return ReadFirst(GetIterator(3));", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("Leaf saved=First(GetIterator(3)); return saved.Value;", ["a1:24","a2:4","a3:4","a4:4","d3","d4","d1","d2"]),
+            ("foreach(var item in Build(3).IntoIter()) Take(item); return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("Leaf saved=Make(9); foreach(var item in Build(3).IntoIter()) saved=item; return saved.Value;", ["a1:4","a2:24","a3:4","a4:4","a5:4","d1","d3","d4","d2","d5"]),
+            ("var it=GetIterator(3); return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("Build(3).IntoIter(); return 0;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("var it=GetIterator(2); var moved=it; return SumIter(moved);", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("var it=GetIterator(1); it=GetIterator(1); return SumIter(it);", ["a1:8","a2:4","a3:8","a4:4","d2","d1","d4","d3"]),
+            ("IteratorShelf h=new() { Values=GetIterator(2) }; return 0;", ["a1:16","a2:16","a3:4","a4:4","d3","d4","d2","d1"]),
+            ("IteratorShelf h=new() { Values=GetIterator(2) }; foreach(var item in h.Values) break; return 0;", ["a1:16","a2:16","a3:4","a4:4","d3","d4","d2","d1"]),
+            ("var it=GetIterator(1); var old=Exchange(ref it,GetIterator(1)); int n=SumIter(old); return n+SumIter(it);", ["a1:8","a2:4","a3:8","a4:4","d2","d1","d4","d3"]),
+            ("foreach(var outer in Build(1).IntoIter()) { foreach(var inner in Build(2).IntoIter()) break; } return 0;", ["a1:8","a2:4","a3:16","a4:4","a5:4","d4","d5","d3","d2","d1"]),
+            ("List<Entry> a=new(3); a.Add(MakeEntry(1)); a.Add(MakeEntry(7)); foreach(var item in a.IntoIter()) { Take(item.Left); break; } return 0;", ["a1:72","a2:4","a3:4","a4:4","a5:4","d2","d3","d4","d5","d1"]),
+            ("List<bool> a=new(5); a.Add(true); foreach(var item in a.IntoIter()) {} return 0;", ["a1:5","d1"]),
+            ("List<Empty> a=new(3); a.Add(new()); foreach(var item in a.IntoIter()) {} return 0;", ["a1:3","d1"]),
+            ("int n=0; foreach(var item in MakeOnce(ref n).IntoIter()) {} return n;", ["a1:16","a2:4","a3:4","d2","d3","d1"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
             .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
             .Concat(listCases.Select(c => (Source: ListCases.Source(c.Body),c.Events)))
-            .Concat(conversionCases.Select(c => (Source: IntoArrayCases.Source(c.Body),c.Events))))
+            .Concat(conversionCases.Select(c => (Source: IntoArrayCases.Source(c.Body),c.Events)))
+            .Concat(iterationCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

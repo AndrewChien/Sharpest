@@ -4,7 +4,7 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 **Rust 始终是运行性能、内存占用和代码生成质量的主要参照，.NET JIT/NativeAOT 仅作补充比较。** 按固定代表套件验证 Sharpest/Rust 耗时、布局、分配与存活内存，热点反汇编直接与 Rust 对齐。GC 不再是禁止项；当前主线仍采用原生所有权/借用与确定性释放，可选 GC/混合策略尚未实现。编译器宿主使用 .NET，成本单独计量。完整门槛见根设计第 2.1、17.5 和 17.8 节，目前尚未通过。
 
-**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合和 IntoArray 消费转换，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换和 IntoIter/foreach 消费迭代，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 ## 构建与验证
 
@@ -87,6 +87,9 @@ dotnet run --project src/Sharpest.Cli -- run examples/lists/Program.cs --profile
 # 显式消费集合，复用或缩容缓冲区得到拥有数组
 dotnet run --project src/Sharpest.Cli -- run examples/into-array/Program.cs --profile release
 
+# 消费迭代：逐项转交拥有元素，提前返回时清理剩余后缀
+dotnet run --project src/Sharpest.Cli -- run examples/iteration/Program.cs --profile release
+
 # 生成可从 .NET 或其他 C ABI 调用方加载的原生 DLL；库编译不要求 Main
 dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
 ```
@@ -121,7 +124,9 @@ Span/ReadOnlySpan 已支持数组转换、构造、AsSpan、Slice、Length、索
 
 数组与视图另已支持唯一 class 和含拥有字段的 struct 元素；非空拥有元素数组须提供完整初始化列表，空数组可用常量零长度。正常清理按下标递增递归释放元素，再释放缓冲区。直接/间接按值移出非 Copy 元素或拥有字段会报错，可通过正常返回前恢复有效值的 ref 函数替换并返回旧值。不从输入返回借用的内部 in T[] 调用直接传数据指针和长度，返回根句柄借用的调用仍保留稳定位置。List 到数组的显式消费转换见 RFC 0018，数组运行时工厂和可恢复失败值协议尚未开放，见 `docs/rfcs/0016-owned-array-elements.md`。
 
-List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整体移动、拥有字段、参数/返回及 in/ref。句柄为 `{ ptr data, i32 count, i32 capacity }`，大小 16 B；容量与有效元素数分开，Add 消费拥有值，增长只搬运有效前缀，正常提前返回只释放已加入元素。备用空间不清零，不增加集合包装对象。活跃元素引用阻止 Add，最后使用后可恢复权限；只读借用不能修改集合。IntoArray() 已支持显式消费集合得到拥有数组：满容量复用，空集合释放备用缓冲区，其他情况只搬运有效前缀到精确大小的新缓冲区；当前缩容采用分配/复制/释放，暂无原地 realloc。ToArray() 复制语义、集合初始化器、消费迭代和集合视图仍待实现。这是内建泛型拼写，用户泛型尚未实现，见 `docs/rfcs/0017-initialized-prefix-lists.md`、`0018-consuming-list-to-array.md`。
+List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整体移动、拥有字段、参数/返回及 in/ref。句柄为 `{ ptr data, i32 count, i32 capacity }`，大小 16 B；容量与有效元素数分开，Add 消费拥有值，增长只搬运有效前缀，正常提前返回只释放已加入元素。备用空间不清零，不增加集合包装对象。活跃元素引用阻止 Add，最后使用后可恢复权限；只读借用不能修改集合。IntoArray() 已支持显式消费集合得到拥有数组：满容量复用，空集合释放备用缓冲区，其他情况只搬运有效前缀到精确大小的新缓冲区；当前缩容采用分配/复制/释放，暂无原地 realloc。ToArray() 复制语义、集合初始化器和集合视图仍待实现。这是内建泛型拼写，用户泛型尚未实现，见 `docs/rfcs/0017-initialized-prefix-lists.md`、`0018-consuming-list-to-array.md`。
+
+数组/List 的 IntoIter() 已支持显式转交缓冲区，返回可存储、移动、传参/返回及拥有字段的 OwnedIterator<T>。foreach 消费迭代器并逐项取得拥有元素，游标在循环体前推进；正常离块、continue、break 和 return 均清理当前仍有的值，最终只清理剩余后缀并释放基地址。IntoIter 不新增分配、不缩容，迭代器当前 16 B。foreach 绑定只读，class 负载仍可修改，拥有值/字段可消费。普通借用 foreach、ref/await/解构 foreach 和用户枚举器模式仍待实现，见 `docs/rfcs/0019-consuming-iteration.md`。
 
 尚未实现多维/嵌套数组、用户构造析构及失败构造安全、out/scoped、多来源/动态路径借用返回及 ref 重新绑定、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
 
@@ -186,4 +191,4 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在已有完整初始化的拥有元素数组、Span/ReadOnlySpan 与单一来源返回基础上，接通运行时长度的逐项构造及成功前缀清理，再扩展集合、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，优先处理集合扩容/缩容的 realloc 成本，再扩展集合借用视图、借用 foreach、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。

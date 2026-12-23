@@ -45,4 +45,4 @@ C# 值对照通过测试专用 extension 调用 BCL `ToArray()`。该适配只�
 
 本批 Rust 的实际优化 IR 调用 `__rust_realloc` 缩容；Sharpest 当前调用分配/复制/释放。记录这个差异，不假定两者有相同峰值或耗时。数组/Box 切片句柄虽然均为 16 B，长度字段分别为 i32/usize，不能视为相同字段 ABI。不同 LLVM 版本和默认分配器同样要保留在报告中。
 
-消费迭代、借用 foreach、List 视图、ToArray 复制语义、可恢复失败、用户泛型及跨包契约继续单独建设。本 RFC 的正确性和代码生成对照不构成完整 Rust 级性能、内存或安全健全性验收。
+RFC 0019 随后实现 IntoIter/foreach 消费迭代。借用 foreach、List 视图、ToArray 复制语义、可恢复失败、用户泛型及跨包契约继续单独建设。本 RFC 的正确性和代码生成对照不构成完整 Rust 级性能、内存或安全健全性验收。

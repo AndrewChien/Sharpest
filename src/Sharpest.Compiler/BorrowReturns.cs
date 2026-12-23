@@ -109,6 +109,7 @@ internal static class BorrowReturns
                 case HirIf branch:
                     Expression(branch.Condition); Statement(branch.Then, result); if (branch.Else is not null) Statement(branch.Else, result);
                     break;
+                case HirForEach loop: Expression(loop.Source); Statement(loop.Body, result); break;
                 case HirWhile loop: Expression(loop.Condition); Statement(loop.Body, result); break;
                 case HirFor loop:
                     if (loop.Initializer is not null) Statement(loop.Initializer, result);
@@ -131,6 +132,7 @@ internal static class BorrowReturns
                 case HirNewList list: Expression(list.Capacity); break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListCapacity capacity: Expression(capacity.Receiver); break;
+                case HirIntoIterator iteration: Expression(iteration.Receiver); break;
                 case HirIntoArray conversion: Expression(conversion.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
                 case HirAssign assign: Expression(assign.Target); Expression(assign.Value); break;

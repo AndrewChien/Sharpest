@@ -11,6 +11,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
     private readonly Dictionary<TypeSymbol, ListTypeSymbol> lists = [];
+    private readonly Dictionary<TypeSymbol, IteratorTypeSymbol> iterators = [];
     private readonly Dictionary<(TypeSymbol Element, bool ReadOnly), SpanTypeSymbol> spans = [];
     private readonly List<(NamedTypeSymbol Symbol, TypeDeclarationSyntax Syntax)> typeDeclarations = [];
     private int nextVariable;
@@ -73,8 +74,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
             bodies.Add(new(symbol, body));
         }
-        foreach (var sequence in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values))
-            if (sequence.ElementType is SequenceTypeSymbol || sequence.ElementType is NamedTypeSymbol { IsStatic: true })
+        foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
+            .Concat(iterators.Values.Select(i => i.ElementType)))
+            if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true })
                 diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
@@ -194,6 +196,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             listQualified.Left.ToString() == "System.Collections.Generic" ? listName : syntax as GenericNameSyntax;
         if (listGeneric is { Identifier.ValueText: "List", TypeArgumentList.Arguments.Count: 1 })
             return ListOf(BindType(listGeneric.TypeArgumentList.Arguments[0], false, container));
+        var iteratorGeneric = syntax is QualifiedNameSyntax { Right: GenericNameSyntax iteratorName } iteratorQualified &&
+            iteratorQualified.Left.ToString() == "Sharpest.Collections" ? iteratorName : syntax as GenericNameSyntax;
+        if (iteratorGeneric is { Identifier.ValueText: "OwnedIterator", TypeArgumentList.Arguments.Count: 1 })
+            return IteratorOf(BindType(iteratorGeneric.TypeArgumentList.Arguments[0], false, container));
         if (syntax is ArrayTypeSyntax array)
         {
             if (array.RankSpecifiers.Count != 1 || array.RankSpecifiers[0].Sizes.Count != 1)
@@ -225,6 +231,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     {
         if (!lists.TryGetValue(element, out var list)) lists.Add(element, list = new(element));
         return list;
+    }
+
+    private IteratorTypeSymbol IteratorOf(TypeSymbol element)
+    {
+        if (!iterators.TryGetValue(element, out var iterator)) iterators.Add(element, iterator = new(element));
+        return iterator;
     }
 
     private SpanTypeSymbol SpanOf(TypeSymbol element, bool readOnly)
@@ -319,7 +331,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirIntoIterator and not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -334,6 +346,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     loopDepth--;
                     return new HirWhile(condition, body, location);
                 case ForStatementSyntax loop: return BindFor(loop);
+                case ForEachStatementSyntax loop: return BindForEach(loop);
                 case BreakStatementSyntax:
                     if (loopDepth == 0) diagnostics.Report("SHP1005", "break 只能用于循环内。", statement);
                     return new HirBreak(location);
@@ -372,7 +385,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var place = BindExpression(reference.Expression, function.ReturnType);
                 RequireType(place, function.ReturnType, context);
                 if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
-                if (function.ReturnMode == ParameterMode.Ref && IsReadOnlyPlace(place))
+                if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place)))
                     diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
                 return new(place, location, function.ReturnMode);
             }
@@ -427,7 +440,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
                 var source = BindExpression(initializer.Expression, type);
                 if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数、字段或合法借用调用位置。", initializer);
-                if (mode == ParameterMode.Ref && IsReadOnlyPlace(source))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source)))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
                 if (type is SpanTypeSymbol) diagnostics.Report("SHP3013", "ref 视图句柄局部尚未开放。", item);
@@ -456,6 +469,29 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             loopDepth--;
             PopScope();
             return new HirFor(initializer, condition, incrementors, body, SourceLocation.At(loop));
+        }
+
+        private HirStatement BindForEach(ForEachStatementSyntax loop)
+        {
+            if (!loop.AwaitKeyword.IsKind(SyntaxKind.None) || loop.Type is RefTypeSyntax)
+                frontend.Unsupported(loop, "await/ref foreach；当前消费迭代按值取得元素");
+            var source = BindExpression(loop.Expression);
+            var element = source.Type is IteratorTypeSymbol iterator ? iterator.ElementType : TypeSymbol.Int;
+            if (source.Type is not IteratorTypeSymbol)
+                diagnostics.Report("SHP3017", "消费 foreach 需要拥有迭代器；请先对数组或 List 显式调用 IntoIter()。", loop.Expression);
+            var type = loop.Type.IsVar ? element : frontend.BindType(loop.Type is RefTypeSyntax reference ? reference.Type : loop.Type, false, function.Container);
+            if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与迭代器元素类型相同。", loop.Type);
+            var name = loop.Identifier.ValueText;
+            scope = new(scope);
+            if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                diagnostics.Report("SHP1003", $"迭代变量 {name} 与当前或嵌套声明空间冲突。", loop);
+            var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop), IsIterationVariable: true);
+            scope.Locals.TryAdd(name, variable);
+            loopDepth++;
+            var body = BindEmbedded(loop.Statement);
+            loopDepth--;
+            PopScope();
+            return new HirForEach(variable, source, body, SourceLocation.At(loop));
         }
 
         private void PopScope()
@@ -628,7 +664,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             var expression = BindExpression(syntax, null);
             if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
-            if (IsReadOnlyPlace(expression))
+            if (IsReadOnlyPlace(expression) || IsIterationStorage(expression))
                 diagnostics.Report("SHP3006", "不能通过只读借用修改其位置或负载，也不能将其再借用为 ref。", syntax);
             return expression;
         }
@@ -639,6 +675,13 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             HirField field => IsReadOnlyPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
+            _ => false
+        };
+
+        private static bool IsIterationStorage(HirExpression expression) => expression switch
+        {
+            HirVariable variable => variable.Variable.IsIterationVariable,
+            HirField { Receiver.Type: NamedTypeSymbol { IsStruct: true } } field => IsIterationStorage(field.Receiver),
             _ => false
         };
 
@@ -805,6 +848,17 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoIter" } } iteration && IsValueReceiver(iteration.Expression))
+            {
+                var receiver = BindExpression(iteration.Expression);
+                if (receiver.Type is not (ArrayTypeSymbol or ListTypeSymbol) || invocation.ArgumentList.Arguments.Count != 0)
+                {
+                    diagnostics.Report("SHP3017", "IntoIter 需要数组或 List 接收者且不接受实参。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的数组或 List。", invocation);
+                return new HirIntoIterator(frontend.IteratorOf(((SequenceTypeSymbol)receiver.Type).ElementType), receiver, SourceLocation.At(invocation));
+            }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))
             {
                 var receiver = BindExpression(conversion.Expression);
@@ -876,7 +930,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var value = BindExpression(argument.Expression, parameter?.Type);
                 if ((mode == ParameterMode.Ref || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
                     diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量、字段或借用调用位置。", argument);
-                if (mode == ParameterMode.Ref && IsReadOnlyPlace(value))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(value) || IsIterationStorage(value)))
                     diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref。", argument);
                 return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
             }).ToArray();

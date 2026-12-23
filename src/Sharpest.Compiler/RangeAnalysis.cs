@@ -191,6 +191,15 @@ internal static class RangeAnalysis
                     Write(add.List.Root, IntRange.Full);
                     if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Write(added, IntRange.Full);
                     break;
+                case LirIntoIterator iteration:
+                    Write(iteration.Source.Slot!, IntRange.Full);
+                    Write(iteration.Target, IntRange.Full);
+                    break;
+                case LirIteratorHasNext next: Write(next.Target, new(0, 1)); break;
+                case LirIteratorNext next:
+                    Write(next.Iterator.Root, IntRange.Full);
+                    Write(next.Target, IntRange.Full);
+                    break;
                 case LirIntoArray conversion:
                     Write(conversion.Source.Slot!, IntRange.Full);
                     Write(conversion.Target, IntRange.Full);

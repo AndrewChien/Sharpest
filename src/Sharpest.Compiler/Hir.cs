@@ -10,7 +10,7 @@ public enum BinaryOperator
 
 public enum ParameterMode { Value, In, Ref }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
-    ParameterMode Mode = ParameterMode.Value);
+    ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false);
 
 public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields);
 
@@ -51,6 +51,8 @@ public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, Sou
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirIntoArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)
     : HirExpression(ArrayType, Location);
+public sealed record HirIntoIterator(IteratorTypeSymbol IteratorType, HirExpression Receiver, SourceLocation Location)
+    : HirExpression(IteratorType, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,
@@ -85,6 +87,8 @@ public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatem
 public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
 public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
     IReadOnlyList<HirExpression> Incrementors, HirStatement Body, SourceLocation Location) : HirStatement(Location);
+public sealed record HirForEach(VariableSymbol Variable, HirExpression Source, HirStatement Body, SourceLocation Location)
+    : HirStatement(Location);
 public sealed record HirReturn(HirExpression? Value, SourceLocation Location, ParameterMode Mode = ParameterMode.Value) : HirStatement(Location);
 public sealed record HirBreak(SourceLocation Location) : HirStatement(Location);
 public sealed record HirContinue(SourceLocation Location) : HirStatement(Location);

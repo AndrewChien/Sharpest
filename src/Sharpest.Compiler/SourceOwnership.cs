@@ -65,6 +65,15 @@ internal static class SourceOwnership
                             if (!add.Value.Type.IsCopy && add.Value.Slot is { } added)
                                 operations.Add(new ConsumeOwner(Name(added), site));
                             break;
+                        case LirIntoIterator iteration:
+                            operations.Add(new ConsumeOwner(Name(iteration.Source.Slot!), site));
+                            break;
+                        case LirIteratorHasNext next:
+                            operations.Add(Access(next.Iterator, new ReadOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
+                            break;
+                        case LirIteratorNext next:
+                            operations.Add(Access(next.Iterator, new WriteOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
+                            break;
                         case LirIntoArray conversion:
                             operations.Add(new ConsumeOwner(Name(conversion.Source.Slot!), site));
                             break;
@@ -144,7 +153,7 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
-                    LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
                     .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
@@ -171,7 +180,7 @@ internal static class SourceOwnership
 
         void Add(TypeSymbol type, string path, bool expandClass)
         {
-            if (type is ArrayTypeSymbol or ListTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
+            if (type is ArrayTypeSymbol or ListTypeSymbol or IteratorTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
             if (type is not NamedTypeSymbol named) { paths[path] = new(path); return; }
             if (!named.IsStruct)
             {

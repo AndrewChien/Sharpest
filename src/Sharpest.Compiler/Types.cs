@@ -55,6 +55,13 @@ public sealed class ListTypeSymbol(TypeSymbol elementType) : SequenceTypeSymbol(
     public override bool HasDefaultValue => false;
 }
 
+public sealed class IteratorTypeSymbol(TypeSymbol elementType) : TypeSymbol("OwnedIterator<" + elementType + ">")
+{
+    public TypeSymbol ElementType { get; } = elementType;
+    public override bool IsCopy => false;
+    public override bool HasDefaultValue => false;
+}
+
 public sealed record FieldLayout(FieldSymbol Field, int Offset);
 public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields);
 
@@ -65,7 +72,7 @@ public static class TargetLayout
     {
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Bool) return new(1, 1, []);
-        if (type is SequenceTypeSymbol) return new(16, 8, []);
+        if (type is SequenceTypeSymbol or IteratorTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, []);
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, []);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));

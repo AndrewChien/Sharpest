@@ -67,6 +67,21 @@ public sealed record LirIntoArray(Slot Target, Operand Source, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Source];
 }
+public sealed record LirIntoIterator(Slot Target, Operand Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Source];
+}
+public sealed record LirIteratorHasNext(Slot Target, Place Iterator, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirIteratorNext(Slot Target, Place Iterator, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirListAdd(Place List, Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -388,6 +403,9 @@ internal sealed class Lowering
             case HirFor loop:
                 LowerLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, loop.Location);
                 break;
+            case HirForEach loop:
+                LowerForEach(loop);
+                break;
             case HirBreak:
                 EmitScopeExits(loops.Peek().ScopeDepth, statement.Location);
                 current.Terminator = new LirGoto(loops.Peek().Break, statement.Location);
@@ -426,6 +444,37 @@ internal sealed class Lowering
         EndScope(location);
     }
 
+    private void LowerForEach(HirForEach loop)
+    {
+        scopes.Add([]);
+        var iterator = new Slot(slots.Count, $"$iter{slots.Count}", loop.Source.Type, loop.Location);
+        slots.Add(iterator);
+        scopes[^1].Add(iterator);
+        current.Instructions.Add(new LirStorageLive(iterator, loop.Location));
+        Transfer(iterator, LowerExpression(loop.Source), loop.Location);
+        EndExpression(loop.Location);
+        var test = NewBlock();
+        var body = NewBlock();
+        var after = NewBlock();
+        Goto(test, loop.Location);
+        current = test;
+        var hasNext = Temporary(TypeSymbol.Bool, loop.Location);
+        current.Instructions.Add(new LirIteratorHasNext(hasNext, new(iterator, []), loop.Location));
+        current.Terminator = new LirBranch(Operand.From(hasNext), body.Id, after.Id, loop.Location);
+        loops.Push((after.Id, test.Id, scopes.Count));
+        current = body;
+        scopes.Add([]);
+        var element = AddVariable(loop.Variable);
+        current.Instructions.Add(new LirStorageLive(element, loop.Location));
+        current.Instructions.Add(new LirIteratorNext(element, new(iterator, []), loop.Location));
+        LowerStatement(loop.Body);
+        EndScope(loop.Location);
+        Goto(test, loop.Location);
+        loops.Pop();
+        current = after;
+        EndScope(loop.Location);
+    }
+
     private Operand LowerExpression(HirExpression expression)
     {
         if (expression.Type is SpanTypeSymbol) return Operand.From(LowerView(expression).Value);
@@ -454,6 +503,11 @@ internal sealed class Lowering
                 var listCapacity = Temporary(TypeSymbol.Int, expression.Location);
                 current.Instructions.Add(new LirListCapacity(listCapacity, listPlace, expression.Location));
                 return Operand.From(listCapacity);
+            case HirIntoIterator iteration:
+                var iteratedSource = LowerExpression(iteration.Receiver);
+                var newIterator = Temporary(iteration.Type, iteration.Location);
+                current.Instructions.Add(new LirIntoIterator(newIterator, iteratedSource, iteration.Location));
+                return Operand.From(newIterator);
             case HirIntoArray conversion:
                 var convertedList = LowerExpression(conversion.Receiver);
                 var convertedArray = Temporary(conversion.Type, conversion.Location);

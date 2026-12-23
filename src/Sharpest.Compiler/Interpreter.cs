@@ -52,7 +52,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         public HashSet<int> Borrowed { get; } = [];
         public HashSet<int> ReferenceLocals { get; } = [];
         // A local alias adds no root and may outlive its final valid use under NLL.
-        public IEnumerable<RuntimeValue> Values => Places.Where(p => !ReferenceLocals.Contains(p.Key)).Select(p => p.Value.Read());
+        public List<RuntimeValue> HiddenOwners { get; } = [];
+        public IEnumerable<RuntimeValue> Values => Places.Where(p => !ReferenceLocals.Contains(p.Key)).Select(p => p.Value.Read()).Concat(HiddenOwners);
         public RuntimeValue this[int id]
         {
             get => Places[id].Read();
@@ -178,6 +179,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return ExecuteLoop(null, loop.Condition, [], loop.Body, frame);
             case HirFor loop:
                 return ExecuteLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, frame);
+            case HirForEach loop: return ExecuteForEach(loop, frame);
             case HirEmpty: return default;
             default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
         }
@@ -201,6 +203,36 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         return default;
         }
         finally { EndScope(frame); }
+    }
+
+    private Completion ExecuteForEach(HirForEach loop, Frame frame)
+    {
+        var value = FullExpression(loop.Source, frame, escape: true);
+        Adopt(value);
+        frame.HiddenOwners.Add(value);
+        var iterator = value.Iterator!;
+        try
+        {
+            while (iterator.Next < iterator.Length)
+            {
+                Step();
+                var element = iterator.Buffer.ReadField(iterator.Next++).RequireInitialized();
+                frame.Scopes.Add([]);
+                frame[loop.Variable.Id] = element;
+                frame.Scopes[^1].Add(loop.Variable.Id);
+                Completion completion;
+                try { completion = Execute(loop.Body, frame); }
+                finally { EndScope(frame); }
+                if (completion.Flow == Flow.Return) return completion;
+                if (completion.Flow == Flow.Break) break;
+            }
+            return default;
+        }
+        finally
+        {
+            frame.HiddenOwners.Remove(value);
+            DropValue(value);
+        }
     }
 
     private void EndScope(Frame frame)
@@ -250,10 +282,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         foreach (var value in roots.AsEnumerable().Reverse()) DropTemporary(value);
         void DropTemporary(RuntimeValue value)
         {
-            if ((value.List?.Buffer.Object ?? value.Object) is { } resource)
+            if ((value.Iterator?.Buffer.Object ?? value.List?.Buffer.Object ?? value.Object) is { } resource)
             {
                 if ((escaping is null || !Reaches(escaping, resource, [])) &&
-                    !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource, value.List?.Count);
+                    !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource, value.Iterator?.Length ?? value.List?.Count, value.Iterator?.Next ?? 0);
             }
             else if (value.Fields is { } fields)
                 foreach (var field in fields) DropTemporary(field);
@@ -309,6 +341,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var added = Evaluate(add.Value, frame);
                 AddToList((ListTypeSymbol)add.Receiver.Type, destination, added);
                 return new(TypeSymbol.Void);
+            case HirIntoIterator iteration:
+                var iterated = Evaluate(iteration.Receiver, frame);
+                Adopt(iterated);
+                return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
             case HirIntoArray conversion:
                 var consumed = Evaluate(conversion.Receiver, frame);
                 Adopt(consumed);
@@ -459,6 +495,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         Adopt(value);
         list.Buffer.Object!.Fields[list.Count++] = value;
     }
+    private sealed class RuntimeIterator(RuntimeValue buffer, int length)
+    {
+        public RuntimeValue Buffer { get; } = buffer;
+        public int Length { get; } = length;
+        public int Next { get; set; }
+    }
     private sealed record RuntimeView(RuntimeValue Storage, int Offset, int Length);
 
     private RuntimeValue Allocate(TypeSymbol type, RuntimeValue[] fields, long bytes)
@@ -500,21 +542,22 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     }
 
     private static bool SameOwner(RuntimeValue left, RuntimeValue right) => left.Type == right.Type &&
-        (left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
+        (left.Iterator is { } iterator ? ReferenceEquals(iterator, right.Iterator) : left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
 
     private void DropValue(RuntimeValue value)
     {
-        if (value.List is { } list) Drop(list.Buffer.Object, list.Count);
+        if (value.Iterator is { } iterator) Drop(iterator.Buffer.Object, iterator.Length, iterator.Next);
+        else if (value.List is { } list) Drop(list.Buffer.Object, list.Count);
         else if (value.Object is { } resource) Drop(resource);
         else if (value.Fields is { } fields)
             foreach (var field in fields) DropValue(field);
     }
 
-    private void Drop(OwnedObject? resource, int? initializedCount = null)
+    private void Drop(OwnedObject? resource, int? initializedCount = null, int start = 0)
     {
         if (resource is null || !resource.Alive) return;
         resource.Alive = false;
-        foreach (var field in resource.Fields.Take(initializedCount ?? resource.Fields.Length)) DropValue(field);
+        foreach (var field in resource.Fields.Skip(start).Take((initializedCount ?? resource.Fields.Length) - start)) DropValue(field);
         drops++;
         live--;
         livePayloadBytes -= resource.PayloadBytes;
@@ -523,6 +566,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private static bool Reaches(RuntimeValue value, OwnedObject target, HashSet<OwnedObject> visited)
     {
+        if (value.Iterator is { } iterator)
+        {
+            if (iterator.Buffer.Object is not { } buffer || !visited.Add(buffer)) return false;
+            return buffer == target || buffer.Fields.Skip(iterator.Next).Take(iterator.Length - iterator.Next)
+                .Any(field => Reaches(field, target, visited));
+        }
         if (value.List is { } list) return Reaches(list.Buffer, target, visited);
         if (value.Object is not { } resource)
             return value.Fields is { } fields && fields.Any(field => Reaches(field, target, visited));
@@ -533,18 +582,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null)
+        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
-            if (type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is null || fields.All(f => f.Initialized));
         }
 
         public static RuntimeValue Uninitialized(TypeSymbol type)
         {
-            if (type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Uninitialized(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is not null && fields.All(f => f.Initialized));
         }
