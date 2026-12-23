@@ -21,9 +21,11 @@ public sealed class ArrayResourceTests
     ];
 
     [WindowsTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Actual_array_buffers_match_hand_written_allocation_and_release_traces(bool optimize)
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    [InlineData(true,true)]
+    public async Task Actual_array_buffers_match_hand_written_allocation_and_release_traces(bool optimize,bool forceMove)
     {
         var toolchain=NativeToolchain.Discover();
         var viewCases = new (string Body,string[] Events)[] {
@@ -47,33 +49,37 @@ public sealed class ArrayResourceTests
             ("List<Leaf> a=new(); return a.Count;", []),
             ("List<Leaf> a=new(4); return a.Count;", ["a1:32","d1"]),
             ("List<Leaf> a=new(5); a.Add(Make(7)); return a.Count;", ["a1:40","a2:4","d2","d1"]),
-            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); return a.Count;", ["a1:8","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
-            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); a.Add(Make(9)); return a.Count;", ["a1:8","a2:4","a3:4","a4:16","d1","a5:4","a6:32","d4","d2","d3","d5","d6"]),
+            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); return a.Count;", ["a1:8","a2:4","a3:4","r1:16","d2","d3","d1"]),
+            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); a.Add(Make(9)); return a.Count;", ["a1:8","a2:4","a3:4","r1:16","a4:4","r1:32","d2","d3","d4","d1"]),
             ("return BuildUntil(7,3);", ["a1:56","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
             ("return BuildUntil(7,0);", ["a1:56","d1"]),
             ("List<Leaf> a=new(4); a.Add(Make(7)); a[0]=Make(9); return a.Count;", ["a1:32","a2:4","a3:4","d2","d3","d1"]),
-            ("List<Entry> a=new(1); a.Add(MakeEntry(1)); a.Add(MakeEntry(7)); return a.Count;", ["a1:24","a2:4","a3:4","a4:4","a5:4","a6:48","d1","d2","d3","d4","d5","d6"]),
+            ("List<Entry> a=new(1); a.Add(MakeEntry(1)); a.Add(MakeEntry(7)); return a.Count;", ["a1:24","a2:4","a3:4","a4:4","a5:4","r1:48","d2","d3","d4","d5","d1"]),
             ("List<Leaf> a=Build(1); List<Leaf> b=a; return b.Count;", ["a1:8","a2:4","d2","d1"]),
             ("List<Leaf> a=Build(1); a=a; return a.Count;", ["a1:8","a2:4","d2","d1"]),
             ("List<Leaf> a=Build(1); a=Build(1); return a.Count;", ["a1:8","a2:4","a3:8","a4:4","d2","d1","d4","d3"]),
-            ("Build(1).Add(Make(7)); return 0;", ["a1:8","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
+            ("Build(1).Add(Make(7)); return 0;", ["a1:8","a2:4","a3:4","r1:16","d2","d3","d1"]),
             ("Tree t=new() { Value=1,Children=new(2) }; t.Children.Add(new() { Value=7,Children=new() }); return t.Children.Count;", ["a1:24","a2:16","a3:24","d3","d2","d1"])
         };
+        listCases = [.. listCases,
+            ("List<int> a=new(1); for(int i=0;i<5;i++) a.Add(i); int[] b=a.IntoArray(); return b[4];", ["a1:4","r1:8","r1:16","r1:32","r1:20","d1"]),
+            ("List<Leaf> a=new(1); for(int i=0;i<5;i++) a.Add(Make(i)); foreach(var item in a.IntoIter()) { Take(item); break; } return 0;", ["a1:8","a2:4","a3:4","r1:16","a4:4","r1:32","a5:4","a6:4","r1:64","d2","d3","d4","d5","d6","d1"])
+        ];
         var conversionCases = new (string Body,string[] Events)[] {
             ("List<Leaf> a=new(); Leaf[] b=a.IntoArray(); return b.Length;", []),
             ("List<Leaf> a=new(5); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:40","d1"]),
             ("List<Leaf> a=Build(2); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
-            ("List<Leaf> a=new(5); a.Add(Make(3)); a.Add(Make(5)); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:40","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
-            ("List<Entry> a=new(3); a.Add(MakeEntry(1)); Entry[] b=a.IntoArray(); return b.Length;", ["a1:72","a2:4","a3:4","a4:24","d1","d2","d3","d4"]),
+            ("List<Leaf> a=new(5); a.Add(Make(3)); a.Add(Make(5)); Leaf[] b=a.IntoArray(); return b.Length;", ["a1:40","a2:4","a3:4","r1:16","d2","d3","d1"]),
+            ("List<Entry> a=new(3); a.Add(MakeEntry(1)); Entry[] b=a.IntoArray(); return b.Length;", ["a1:72","a2:4","a3:4","r1:24","d2","d3","d1"]),
             ("List<Entry> a=new(1); a.Add(MakeEntry(1)); Entry[] b=a.IntoArray(); return b.Length;", ["a1:24","a2:4","a3:4","d2","d3","d1"]),
             ("Build(2).IntoArray(); return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
             ("List<Leaf> a=Build(1); Leaf[] b=TakeAndRestore(ref a); return b.Length;", ["a1:8","a2:4","d2","d1"]),
             ("Shelf h=new() { Values=Build(1) }; Leaf[] b=h.Values.IntoArray(); return b.Length;", ["a1:16","a2:8","a3:4","d3","d2","d1"]),
-            ("List<int> a=new(5); a.Add(7); int[] b=a.IntoArray(); return b.Length;", ["a1:20","a2:4","d1","d2"]),
-            ("List<bool> a=new(5); a.Add(true); bool[] b=a.IntoArray(); return b.Length;", ["a1:5","a2:1","d1","d2"]),
-            ("List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;", ["a1:3","a2:1","d1","d2"]),
+            ("List<int> a=new(5); a.Add(7); int[] b=a.IntoArray(); return b.Length;", ["a1:20","r1:4","d1"]),
+            ("List<bool> a=new(5); a.Add(true); bool[] b=a.IntoArray(); return b.Length;", ["a1:5","r1:1","d1"]),
+            ("List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;", ["a1:3","r1:1","d1"]),
             ("Leaf[] b=Build(2).IntoArray(); b=Build(1).IntoArray(); return b.Length;", ["a1:16","a2:4","a3:4","a4:8","a5:4","d2","d3","d1","d5","d4"]),
-            ("List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());", ["a1:32","a2:4","a3:8","d1","d2","d3"]),
+            ("List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());", ["a1:32","a2:4","r1:8","d2","d1"]),
             ("int n=0; Leaf[] a=GetShelf(ref n).Values.IntoArray(); return n+a.Length;", ["a1:16","a2:8","a3:4","d1","d3","d2"])
         };
         var iterationCases = new (string Body,string[] Events)[] {
@@ -105,7 +111,7 @@ public sealed class ArrayResourceTests
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
             .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
-            .Concat(listCases.Select(c => (Source: ListCases.Source(c.Body),c.Events)))
+            .Concat(listCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events)))
             .Concat(conversionCases.Select(c => (Source: IntoArrayCases.Source(c.Body),c.Events)))
             .Concat(iterationCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events))))
         {
@@ -113,6 +119,17 @@ public sealed class ArrayResourceTests
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
             var reference=compilation.InterpretWithResources();
             var ir=OwnerNativeTests.Instrument(compilation.EmitLibraryLlvm([new("run","Program.Main")]));
+            if(forceMove)
+                ir=ir.Replace("%resized = call ptr @HeapReAlloc(ptr %heap, i32 0, ptr %object, i64 %size)", """
+                    %allocator = load ptr, ptr @sharpest_test_resize
+                    %resized = call ptr %allocator(ptr %heap, i32 0, ptr %object, i64 %size)
+                    """)+"""
+                    @sharpest_test_resize = internal global ptr null
+                    define void @sharpest_test_set_resize(ptr %callback) {
+                      store ptr %callback, ptr @sharpest_test_resize
+                      ret void
+                    }
+                    """;
             var uninitialized=ir.IndexOf("define internal noalias ptr @sharpest_alloc_uninit",StringComparison.Ordinal);
             if(uninitialized>=0)
             {
@@ -123,15 +140,18 @@ public sealed class ArrayResourceTests
             var objectPath=Path.Combine(directory.Path,"observed.obj");
             var libraryPath=Path.Combine(directory.Path,"observed.dll");
             NativeLlvm.EmitObject(ir,objectPath,optimize,compilation.Lir!.Types);
-            var link=await ProcessRunner.RunAsync(toolchain.LinkerPath,
-                ["/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{libraryPath}",objectPath,toolchain.Kernel32Path,
-                    "/export:run=sharpest_export_run","/export:set_observer=sharpest_test_set_observer"]);
+            var arguments=new List<string> { "/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{libraryPath}",objectPath,toolchain.Kernel32Path,
+                "/export:run=sharpest_export_run","/export:set_observer=sharpest_test_set_observer" };
+            if(forceMove) arguments.Add("/export:set_resize=sharpest_test_set_resize");
+            var link=await ProcessRunner.RunAsync(toolchain.LinkerPath,arguments);
             Assert.True(link.ExitCode==0,link.StandardOutput+link.StandardError);
             var live=new Dictionary<nint,(int Id,long Size)>();
             var events=new List<string>();
             var errors=new List<string>();
             int count=0,peak=0;
-            long total=0,current=0,peakBytes=0;
+            long total=0,current=0,peakBytes=0,resizedBytes=0;
+            int resizes=0;
+            nint pending=0;
             Observer observer=(kind,pointer,size)=>
             {
                 if(kind is 0 or 2)
@@ -147,29 +167,74 @@ public sealed class ArrayResourceTests
                     peak=Math.Max(peak,live.Count);
                     peakBytes=Math.Max(peakBytes,current);
                 }
+                else if(kind==3)
+                {
+                    if(pending!=0 || !live.ContainsKey(pointer) || size==0) errors.Add("invalid resize input");
+                    pending=pointer;
+                }
+                else if(kind==4)
+                {
+                    if(!live.Remove(pending,out var old) || pointer==0 || live.ContainsKey(pointer)) errors.Add("invalid resize result");
+                    // The allocator can keep or move storage. Its internal transient footprint
+                    // is not visible here; track requested live payload after the call.
+                    live[pointer]=(old.Id,(long)size);
+                    if((long)size>old.Size)
+                        Marshal.Copy(Enumerable.Repeat((byte)0xA5,checked((int)((long)size-old.Size))).ToArray(),0,pointer+(int)old.Size,checked((int)((long)size-old.Size)));
+                    current+=(long)size-old.Size;
+                    peakBytes=Math.Max(peakBytes,current);
+                    resizedBytes+=(long)size;
+                    resizes++;
+                    events.Add($"r{old.Id}:{size}");
+                    pending=0;
+                }
                 else if(size==0 || !live.Remove(pointer,out var value)) errors.Add("invalid release");
                 else { current-=value.Size; events.Add($"d{value.Id}"); }
+            };
+            Reallocator resize=(heap,flags,pointer,size)=>
+            {
+                // Allocate while old storage is live: every successful resize must move.
+                // This exercises pointer replacement and owns the temporary footprint.
+                var replacement=HeapAlloc(heap,flags,(nuint)size);
+                if(replacement==0) return 0;
+                var bytes=checked((int)Math.Min(live[pointer].Size,(long)size));
+                var contents=new byte[bytes];
+                Marshal.Copy(pointer,contents,0,bytes);
+                Marshal.Copy(contents,0,replacement,bytes);
+                if(pointer==replacement || !HeapFree(heap,0,pointer)) errors.Add("forced relocation failed");
+                return replacement;
             };
             var handle=NativeLibrary.Load(libraryPath);
             try
             {
                 Marshal.GetDelegateForFunctionPointer<SetObserver>(NativeLibrary.GetExport(handle,"set_observer"))(Marshal.GetFunctionPointerForDelegate(observer));
+                if(forceMove)
+                    Marshal.GetDelegateForFunctionPointer<SetObserver>(NativeLibrary.GetExport(handle,"set_resize"))(Marshal.GetFunctionPointerForDelegate(resize));
                 var result=Marshal.GetDelegateForFunctionPointer<Run>(NativeLibrary.GetExport(handle,"run"))();
                 Assert.Equal(reference.ExitCode,result);
                 Assert.Empty(errors);
                 Assert.Empty(live);
                 Assert.Equal(0,current);
                 Assert.Equal(test.Events,events);
+                Assert.Equal(0,pending);
+                Assert.Equal(reference.ReallocationCount,resizes);
+                Assert.Equal(reference.TotalReallocatedPayloadBytes,resizedBytes);
                 Assert.Equal(reference.AllocationCount,count);
                 Assert.Equal(reference.DropCount,count);
                 Assert.Equal(reference.PeakLiveObjects,peak);
                 Assert.Equal(reference.TotalAllocatedPayloadBytes,total);
                 Assert.Equal(reference.PeakLivePayloadBytes,peakBytes);
             }
-            finally { NativeLibrary.Free(handle); GC.KeepAlive(observer); }
+            finally { NativeLibrary.Free(handle); GC.KeepAlive(observer); GC.KeepAlive(resize); }
         }
     }
 
+    [DllImport("kernel32.dll")]
+    private static extern nint HeapAlloc(nint heap,uint flags,nuint size);
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool HeapFree(nint heap,uint flags,nint pointer);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nint Reallocator(nint heap,uint flags,nint pointer,ulong size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void Observer(int kind,nint pointer,ulong size);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -137,8 +137,18 @@ public sealed class OwnerNativeTests
         // Observed allocations have visible effects and are no longer elidable allocator calls.
         ir = ir.Replace("allockind(\"alloc,zeroed\") \"alloc-family\"=\"sharpest_alloc\"", "")
             .Replace("allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\"", "")
+            .Replace("allockind(\"realloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\"", "")
             .Replace("allockind(\"free\") \"alloc-family\"=\"sharpest_alloc\"", "")
             .Replace("ptr allocptr %object", "ptr %object");
+        ir = ir.Replace("  %resized = call ptr @HeapReAlloc(ptr %heap, i32 0, ptr %object, i64 %size)", """
+              %before = load ptr, ptr @sharpest_test_observer
+              call void %before(i32 3, ptr %object, i64 %size)
+              %resized = call ptr @HeapReAlloc(ptr %heap, i32 0, ptr %object, i64 %size)
+            """).Replace("  ret ptr %resized", """
+              %after = load ptr, ptr @sharpest_test_observer
+              call void %after(i32 4, ptr %resized, i64 %size)
+              ret ptr %resized
+            """);
         return ir.Replace(allocation, """
               %observer = load ptr, ptr @sharpest_test_observer
               call void %observer(i32 0, ptr %object, i64 %size)

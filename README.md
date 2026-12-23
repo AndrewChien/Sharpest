@@ -124,7 +124,7 @@ Span/ReadOnlySpan 已支持数组转换、构造、AsSpan、Slice、Length、索
 
 数组与视图另已支持唯一 class 和含拥有字段的 struct 元素；非空拥有元素数组须提供完整初始化列表，空数组可用常量零长度。正常清理按下标递增递归释放元素，再释放缓冲区。直接/间接按值移出非 Copy 元素或拥有字段会报错，可通过正常返回前恢复有效值的 ref 函数替换并返回旧值。不从输入返回借用的内部 in T[] 调用直接传数据指针和长度，返回根句柄借用的调用仍保留稳定位置。List 到数组的显式消费转换见 RFC 0018，数组运行时工厂和可恢复失败值协议尚未开放，见 `docs/rfcs/0016-owned-array-elements.md`。
 
-List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整体移动、拥有字段、参数/返回及 in/ref。句柄为 `{ ptr data, i32 count, i32 capacity }`，大小 16 B；容量与有效元素数分开，Add 消费拥有值，增长只搬运有效前缀，正常提前返回只释放已加入元素。备用空间不清零，不增加集合包装对象。活跃元素引用阻止 Add，最后使用后可恢复权限；只读借用不能修改集合。IntoArray() 已支持显式消费集合得到拥有数组：满容量复用，空集合释放备用缓冲区，其他情况只搬运有效前缀到精确大小的新缓冲区；当前缩容采用分配/复制/释放，暂无原地 realloc。ToArray() 复制语义、集合初始化器和集合视图仍待实现。这是内建泛型拼写，用户泛型尚未实现，见 `docs/rfcs/0017-initialized-prefix-lists.md`、`0018-consuming-list-to-array.md`。
+List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整体移动、拥有字段、参数/返回及 in/ref。句柄为 `{ ptr data, i32 count, i32 capacity }`，大小 16 B；容量与有效元素数分开，Add 消费拥有值，增长使用重分配保留有效前缀，正常提前返回只释放已加入元素。备用空间不清零，不增加集合包装对象。活跃元素引用阻止 Add，最后使用后可恢复权限；只读借用不能修改集合。IntoArray() 已支持显式消费集合得到拥有数组：满容量复用，空集合释放备用缓冲区，其他非空情况使用重分配保留有效前缀并调整到精确 Count 大小。RFC 0020 已接通 HeapReAlloc 的增长/缩容，可能原地调整或搬迁，不能据此推导 allocator 内部零复制。ToArray() 复制语义、集合初始化器和集合视图仍待实现。这是内建泛型拼写，用户泛型尚未实现，见 `docs/rfcs/0017-initialized-prefix-lists.md`、`0018-consuming-list-to-array.md`。
 
 数组/List 的 IntoIter() 已支持显式转交缓冲区，返回可存储、移动、传参/返回及拥有字段的 OwnedIterator<T>。foreach 消费迭代器并逐项取得拥有元素，游标在循环体前推进；正常离块、continue、break 和 return 均清理当前仍有的值，最终只清理剩余后缀并释放基地址。IntoIter 不新增分配、不缩容，迭代器当前 16 B。foreach 绑定只读，class 负载仍可修改，拥有值/字段可消费。普通借用 foreach、ref/await/解构 foreach 和用户枚举器模式仍待实现，见 `docs/rfcs/0019-consuming-iteration.md`。
 
@@ -178,6 +178,8 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 
 拥有元素数组直接对照 Rust `Box<[Box<Leaf>]>` / `Box<[Entry]>`：`eng/owned-array-codegen.ps1` 与 `eng/verify-owned-array-codegen.py` 核对 140 个输出、57 项指纹。对照发现并修复递归 in 数组句柄间接访问，Sharpest 两个导出中的 alloca 从各一个降为零，保留每轮五/六次真实分配；修复前后批次均保留。完整回归为 **3,007 项及十五个原生示例通过**；六套既有机器码逐字节不变。没有新增计时或进程内存结论；布局、实际 DLL 及未消除差异见 `benchmarks/codegen/2026-12-24-owned-arrays.md`。
 
+集合缓冲区重分配已直接对照 Rust Vec：四组共 700 个输出独立核验，另以 21 个独立进程保存 40,320 个计时输出。65,536 个 int 的 grow/shrink 耗时比 Sharpest/Rust 为 0.8266/0.8359，相对旧 Sharpest 为 0.5493/0.7177；257 元素案例尚无明确提速证据。此为本机探索，不覆盖完整性能或进程内存验收。实现见 `docs/rfcs/0020-buffer-reallocation.md`，证据见 `benchmarks/codegen/2026-12-24-reallocation.md`。
+
 ## 工程与下一阶段
 
 | 路径 | 职责 |
@@ -191,4 +193,4 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，优先处理集合扩容/缩容的 realloc 成本，再扩展集合借用视图、借用 foreach、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，已有扩容/缩容重分配路径，继续扩展集合借用视图、借用 foreach、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。

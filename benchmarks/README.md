@@ -2,6 +2,10 @@
 
 **Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
 
+## 集合重分配：2026-12-24
+
+`eng/reallocation-codegen.ps1` 直接对照 Rust Vec 的 int 动态增长和缩容，连同三个集合历史负载重建批次共核对 700 输出。`eng/measure-reallocation.ps1` 对新 Sharpest、真实上一提交编译器生成的同一负载及 Rust 运行 21 个进程，40,320 个计时输出通过核验。65,536 元素 grow/shrink 的 Sharpest/Rust 成对几何耗时比为 0.8266/0.8359，相对旧版为 0.5493/0.7177；257 元素未确认收益。没有新增进程内存结论，见 `codegen/2026-12-24-reallocation.md`。
+
 ## 显式消费迭代：2026-12-24
 
 `pwsh -NoProfile -File eng/iteration-codegen.ps1` 直接对照 Rust `Vec::IntoIter`，覆盖构造后提前跳出、数组转交、内嵌拥有 struct 的部分字段移动。两个批次各 210 输出、57 指纹独立核验。实际消费 helper 为 Sharpest 200 B、Rust 238 B；Sharpest 无迭代临时存储和重复越界终止调用。迭代器句柄分别 16/32 B，不能据此推导速度或完整内存优势。九套旧机器码逐字节不变；本轮无计时或进程内存测量，见 `codegen/2026-12-24-iteration.md`。

@@ -7,8 +7,8 @@ public static class IntoArrayCases
         yield return Case("convert-empty", "List<Leaf> a=new(); Leaf[] b=a.IntoArray(); return b.Length;",0,0);
         yield return Case("convert-empty-reserved", "List<Leaf> a=new(7); Leaf[] b=a.IntoArray(); return b.Length;",0,1);
         yield return Case("convert-full", "List<Leaf> a=Build(2); Leaf[] b=a.IntoArray(); return b.Length+b[0].Value+b[1].Value;",5,3);
-        yield return Case("convert-spare", "List<Leaf> a=new(7); a.Add(Make(3)); a.Add(Make(5)); Leaf[] b=a.IntoArray(); return b.Length+b[0].Value+b[1].Value;",10,4);
-        yield return Case("convert-grown", "List<Leaf> a=new(1); for(int i=0;i<5;i++) a.Add(Make(i)); Leaf[] b=a.IntoArray(); return b.Length+b[4].Value;",9,10);
+        yield return Case("convert-spare", "List<Leaf> a=new(7); a.Add(Make(3)); a.Add(Make(5)); Leaf[] b=a.IntoArray(); return b.Length+b[0].Value+b[1].Value;",10,3);
+        yield return Case("convert-grown", "List<Leaf> a=new(1); for(int i=0;i<5;i++) a.Add(Make(i)); Leaf[] b=a.IntoArray(); return b.Length+b[4].Value;",9,6);
         yield return Case("convert-temporary", "Leaf[] b=Build(2).IntoArray(); return b[1].Value;",2,3);
         yield return Case("convert-discard", "Build(2).IntoArray(); return 7;",7,3);
         yield return Case("convert-return", "Leaf[] b=Convert(Build(3)); return b.Length+b[2].Value;",6,4);
@@ -25,15 +25,15 @@ public static class IntoArrayCases
         yield return Case("convert-array-in-call", "return SumArray(Build(3).IntoArray());",6,4);
         yield return Case("convert-array-replace", "Leaf[] a=Build(2).IntoArray(); a[0]=Make(7); return a[0].Value+a[1].Value;",9,4);
         yield return Case("convert-entry-full", "List<Entry> a=new(1); a.Add(MakeEntry(3)); Entry[] b=a.IntoArray(); return b[0].Left.Value+b[0].Right.Value+b[0].Tag;",12,3);
-        yield return Case("convert-entry-spare", "List<Entry> a=new(4); a.Add(MakeEntry(3)); Entry[] b=a.IntoArray(); return b[0].Left.Value+b[0].Right.Value+b[0].Tag;",12,4);
-        yield return Case("convert-scalars", "List<int> a=new(5); a.Add(3); a.Add(7); int[] b=a.IntoArray(); b[0]++; return b[0]+b[1];",11,2);
-        yield return Case("convert-bools", "List<bool> a=new(5); a.Add(true); a.Add(false); bool[] b=a.IntoArray(); return b[0] && !b[1] ? b.Length : 0;",2,2);
-        yield return Case("convert-copy-struct", "List<Point> a=new(4); a.Add(new() { X=3,Y=7 }); Point[] b=a.IntoArray(); return b[0].X+b[0].Y;",10,2);
-        yield return Case("convert-empty-struct", "List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;",1,2);
+        yield return Case("convert-entry-spare", "List<Entry> a=new(4); a.Add(MakeEntry(3)); Entry[] b=a.IntoArray(); return b[0].Left.Value+b[0].Right.Value+b[0].Tag;",12,3);
+        yield return Case("convert-scalars", "List<int> a=new(5); a.Add(3); a.Add(7); int[] b=a.IntoArray(); b[0]++; return b[0]+b[1];",11,1);
+        yield return Case("convert-bools", "List<bool> a=new(5); a.Add(true); a.Add(false); bool[] b=a.IntoArray(); return b[0] && !b[1] ? b.Length : 0;",2,1);
+        yield return Case("convert-copy-struct", "List<Point> a=new(4); a.Add(new() { X=3,Y=7 }); Point[] b=a.IntoArray(); return b[0].X+b[0].Y;",10,1);
+        yield return Case("convert-empty-struct", "List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;",1,1);
         yield return Case("convert-loop-break", "for(int i=0;i<3;i++) { Leaf[] a=Build(1).IntoArray(); if(i==1) break; } return 7;",7,4);
         yield return Case("convert-loop-continue", "int n=0; for(int i=0;i<3;i++) { Leaf[] a=Build(1).IntoArray(); if(i==1) continue; n+=a[0].Value; } return n;",2,6);
-        yield return Case("convert-early-return", "List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());",7,3);
-        yield return Case("convert-nested-list-field", "List<BoxedList> a=new(3); a.Add(new() { Values=Build(2) }); BoxedList[] b=a.IntoArray(); return b[0].Values.Count;",2,6);
+        yield return Case("convert-early-return", "List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());",7,2);
+        yield return Case("convert-nested-list-field", "List<BoxedList> a=new(3); a.Add(new() { Values=Build(2) }); BoxedList[] b=a.IntoArray(); return b[0].Values.Count;",2,5);
         yield return Case("convert-field-evaluated-once", "int n=0; Leaf[] a=GetShelf(ref n).Values.IntoArray(); return n+a[0].Value;",2,3);
         yield return Case("convert-assignment", "List<Leaf> a=Build(1); Leaf[] b=(a=Build(2)).IntoArray(); a=new(); return b[1].Value;",2,5);
     }

@@ -2,7 +2,8 @@ namespace Sharpest.Compiler;
 
 public sealed class SharpestPanicException(string message) : Exception(message);
 public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Events, int AllocationCount,
-    int DropCount, int PeakLiveObjects, long TotalAllocatedPayloadBytes, long PeakLivePayloadBytes);
+    int DropCount, int PeakLiveObjects, long TotalAllocatedPayloadBytes, long PeakLivePayloadBytes,
+    int ReallocationCount, long TotalReallocatedPayloadBytes);
 
 // Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
 public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
@@ -14,6 +15,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private readonly List<string> events = [];
     private int allocations;
     private int drops;
+    private int reallocations;
+    private long totalReallocatedPayloadBytes;
     private int live;
     private int peakLive;
     private long livePayloadBytes;
@@ -70,8 +73,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         public int Id { get; } = id;
         public TypeSymbol Type { get; } = type;
-        public RuntimeValue[] Fields { get; } = fields;
-        public long PayloadBytes { get; } = payloadBytes;
+        public RuntimeValue[] Fields { get; set; } = fields;
+        public long PayloadBytes { get; set; } = payloadBytes;
         public bool Alive { get; set; } = true;
     }
 
@@ -81,7 +84,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         var result = Run();
         if (live != 0 || livePayloadBytes != 0) throw new InvalidOperationException("参考执行器检测到拥有对象泄漏。");
-        return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes);
+        return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes,
+            reallocations, totalReallocatedPayloadBytes);
     }
 
     private void Step()
@@ -356,10 +360,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                     Drop(converted.Buffer.Object, 0);
                     return new(conversion.Type, Fields: []);
                 }
-                var prefix = converted.Buffer.Object!.Fields.Take(converted.Count).ToArray();
-                var exact = Allocate(conversion.Type, prefix, (long)converted.Count * TargetLayout.Get(conversion.ArrayType.ElementType).Size);
-                Drop(converted.Buffer.Object, 0);
-                return exact;
+                ResizeBuffer(converted.Buffer, converted.Count, conversion.ArrayType.ElementType);
+                return new(conversion.Type, Object: converted.Buffer.Object);
             case HirNewArray creation:
                 var count = Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");
@@ -483,18 +485,27 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         {
             if (capacity == int.MaxValue) throw new SharpestPanicException("List 元素数超过上限。");
             var nextCapacity = capacity == 0 ? 4 : capacity > int.MaxValue / 2 ? int.MaxValue : capacity * 2;
-            var next = AllocateListBuffer(type, nextCapacity);
-            if (list.Buffer.Object is { } old)
-            {
-                Array.Copy(old.Fields, next.Object!.Fields, list.Count);
-                // Relocation transfers elements; only the old allocation is released.
-                Drop(old, 0);
-            }
-            list.Buffer = next;
+            if (capacity == 0) list.Buffer = AllocateListBuffer(type, nextCapacity);
+            else ResizeBuffer(list.Buffer, nextCapacity, type.ElementType);
         }
         Adopt(value);
         list.Buffer.Object!.Fields[list.Count++] = value;
     }
+    private void ResizeBuffer(RuntimeValue buffer, int capacity, TypeSymbol element)
+    {
+        var resource = buffer.Object!;
+        var bytes = (long)capacity * TargetLayout.Get(element).Size;
+        var fields = Enumerable.Range(0, capacity).Select(i => i < resource.Fields.Length
+            ? resource.Fields[i] : RuntimeValue.Uninitialized(element)).ToArray();
+        events.Add($"resize:{resource.Type}#{resource.Id}:{resource.PayloadBytes}->{bytes}");
+        reallocations++;
+        totalReallocatedPayloadBytes += bytes;
+        livePayloadBytes += bytes - resource.PayloadBytes;
+        peakLivePayloadBytes = Math.Max(peakLivePayloadBytes, livePayloadBytes);
+        resource.Fields = fields;
+        resource.PayloadBytes = bytes;
+    }
+
     private sealed class RuntimeIterator(RuntimeValue buffer, int length)
     {
         public RuntimeValue Buffer { get; } = buffer;

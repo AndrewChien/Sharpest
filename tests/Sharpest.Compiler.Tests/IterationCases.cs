@@ -49,7 +49,7 @@ public static class IterationCases
         yield return Case("iterate-conditional", "bool b=true; var it=b ? GetIterator(1) : GetIterator(3); return SumIter(it);",1,2);
         yield return Case("iterate-source-evaluated-once", "int n=0; int sum=0; foreach(var item in MakeOnce(ref n).IntoIter()) sum+=item.Value; return sum+n;",4,3);
         yield return Case("iterate-owner-current-temp", "int n=0; foreach(var item in Build(2).IntoIter()) { Take(Make(item.Value)); n+=item.Value; } return n;",3,5);
-        yield return Case("iterate-array-conversion", "List<Leaf> a=new(5); a.Add(Make(7)); int n=0; foreach(var item in a.IntoArray().IntoIter()) n+=item.Value; return n;",7,3);
+        yield return Case("iterate-array-conversion", "List<Leaf> a=new(5); a.Add(Make(7)); int n=0; foreach(var item in a.IntoArray().IntoIter()) n+=item.Value; return n;",7,2);
         yield return Case("iterate-nested-owned-iterator", "List<IteratorShelf> a=new(2); a.Add(new() { Values=GetIterator(2) }); int n=0; foreach(var shelf in a.IntoIter()) n+=SumIter(shelf.Values); return n;",3,5);
         yield return Case("iterate-ref-consume-restored", "var it=GetIterator(2); int n=ConsumeAndRestore(ref it); return n+SumIter(it);",3,3);
         yield return Case("iterate-sibling-scopes", "int n=0; foreach(var item in Build(1).IntoIter()) n+=item.Value; foreach(var item in Build(2).IntoIter()) n+=item.Value; return n;",4,5);

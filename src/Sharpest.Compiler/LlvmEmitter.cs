@@ -66,8 +66,6 @@ internal sealed class LlvmEmitter
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
-        if (emitter.lists.Count != 0)
-            emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         foreach (var type in program.Types)
         {
             var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
@@ -217,24 +215,19 @@ internal sealed class LlvmEmitter
             Line("ok:");
             Line("  ret ptr %object");
             Line("}");
-            // Dynamic llvm.memcpy may become a libc call even at O0. Supply the minimal
-            // native runtime symbol because target programs deliberately link without CRT.
-            Line("define ptr @memcpy(ptr noalias %destination, ptr noalias readonly %source, i64 %size) {");
-            Line("entry:");
-            Line("  br label %check");
-            Line("check:");
-            Line("  %index = phi i64 [ 0, %entry ], [ %next, %copy ]");
-            Line("  %more = icmp ult i64 %index, %size");
-            Line("  br i1 %more, label %copy, label %done");
-            Line("copy:");
-            Line("  %from = getelementptr i8, ptr %source, i64 %index");
-            Line("  %byte = load i8, ptr %from");
-            Line("  %to = getelementptr i8, ptr %destination, i64 %index");
-            Line("  store i8 %byte, ptr %to");
-            Line("  %next = add nuw i64 %index, 1");
-            Line("  br label %check");
-            Line("done:");
-            Line("  ret ptr %destination");
+            Line("declare dllimport ptr @HeapReAlloc(ptr, i32, ptr, i64)");
+            // Callers provide non-null storage and a positive size. Failure terminates;
+            // the old allocation stays valid until the allocator reports success.
+            Line("define internal ptr @sharpest_realloc(ptr allocptr %object, i64 %size) noinline allocsize(1) allockind(\"realloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
+            Line("  %heap = call ptr @GetProcessHeap()");
+            Line("  %resized = call ptr @HeapReAlloc(ptr %heap, i32 0, ptr %object, i64 %size)");
+            Line("  %failed = icmp eq ptr %resized, null");
+            Line("  br i1 %failed, label %panic, label %ok");
+            Line("panic:");
+            Line("  call void @ExitProcess(i32 70)");
+            Line("  unreachable");
+            Line("ok:");
+            Line("  ret ptr %resized");
             Line("}");
         }
         foreach (var (list, id) in lists)
@@ -265,16 +258,15 @@ internal sealed class LlvmEmitter
             Line("  %new_capacity = select i1 %zero, i32 4, i32 %bounded");
             Line("  %wide_capacity = zext i32 %new_capacity to i64");
             Line($"  %bytes = mul i64 %wide_capacity, {size}");
-            Line("  %allocation = call ptr @sharpest_alloc_uninit(i64 %bytes)");
-            Line("  %has_data = icmp ne ptr %data, null");
-            Line("  br i1 %has_data, label %relocate, label %install");
+            Line("  br i1 %zero, label %allocate, label %relocate");
+            Line("allocate:");
+            Line("  %initial = call ptr @sharpest_alloc_uninit(i64 %bytes)");
+            Line("  br label %install");
             Line("relocate:");
-            Line("  %wide_count = zext i32 %count to i64");
-            Line($"  %live_bytes = mul i64 %wide_count, {size}");
-            Line("  call void @llvm.memcpy.p0.p0.i64(ptr %allocation, ptr %data, i64 %live_bytes, i1 false)");
-            Line("  call void @sharpest_drop(ptr %data)");
+            Line("  %grown = call ptr @sharpest_realloc(ptr %data, i64 %bytes)");
             Line("  br label %install");
             Line("install:");
+            Line("  %allocation = phi ptr [ %initial, %allocate ], [ %grown, %relocate ]");
             Line("  %with_data = insertvalue %sharpest.list %old, ptr %allocation, 0");
             Line("  %resized = insertvalue %sharpest.list %with_data, i32 %new_capacity, 2");
             Line("  store %sharpest.list %resized, ptr %list");
@@ -347,16 +339,13 @@ internal sealed class LlvmEmitter
             Line("relocate:");
             Line("  %wide_count = zext i32 %count to i64");
             Line($"  %bytes = mul i64 %wide_count, {TargetLayout.Get(list.ElementType).Size}");
-            Line("  %allocation = call ptr @sharpest_alloc_uninit(i64 %bytes)");
-            Line("  call void @llvm.memcpy.p0.p0.i64(ptr %allocation, ptr %data, i64 %bytes, i1 false)");
-            Line("  br label %release");
+            Line("  %allocation = call ptr @sharpest_realloc(ptr %data, i64 %bytes)");
+            Line("  br label %done");
             Line("release:");
-            Line("  %resized = phi ptr [ null, %shrink ], [ %allocation, %relocate ]");
-            // The live prefix now belongs to the result. Do not drop the transferred elements.
             Line("  call void @sharpest_drop(ptr %data)");
             Line("  br label %done");
             Line("done:");
-            Line("  %result_data = phi ptr [ %data, %entry ], [ %resized, %release ]");
+            Line("  %result_data = phi ptr [ %data, %entry ], [ null, %release ], [ %allocation, %relocate ]");
             Line("  %with_data = insertvalue %sharpest.array poison, ptr %result_data, 0");
             Line("  %result = insertvalue %sharpest.array %with_data, i32 %count, 1");
             Line("  ret %sharpest.array %result");
