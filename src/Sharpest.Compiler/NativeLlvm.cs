@@ -76,6 +76,11 @@ public static class NativeLlvm
         if (array != 0 && (LLVMABISizeOfType(layout, array) != 16 || LLVMABIAlignmentOfType(layout, array) != 8 ||
             LLVMCountStructElementTypes(array) != 2 || LLVMOffsetOfElement(layout, array, 0) != 0 || LLVMOffsetOfElement(layout, array, 1) != 8))
             throw new InvalidOperationException("LLVM 与 Sharpest 的数组句柄布局不一致。");
+        var list = LLVMGetTypeByName2(context, "sharpest.list");
+        if (list != 0 && (LLVMABISizeOfType(layout, list) != 16 || LLVMABIAlignmentOfType(layout, list) != 8 ||
+            LLVMCountStructElementTypes(list) != 3 || LLVMOffsetOfElement(layout, list, 0) != 0 ||
+            LLVMOffsetOfElement(layout, list, 1) != 8 || LLVMOffsetOfElement(layout, list, 2) != 12))
+            throw new InvalidOperationException("LLVM 与 Sharpest 的 List 句柄布局不一致。");
         foreach (var type in types.Where(t => !t.IsStatic))
         {
             var actual = LLVMGetTypeByName2(context, $"t{type.Id}");

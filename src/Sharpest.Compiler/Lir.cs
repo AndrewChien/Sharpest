@@ -57,6 +57,21 @@ public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Loc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
 }
+public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Capacity];
+}
+public sealed record LirListAdd(Place List, Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
+public sealed record LirListCapacity(Slot Target, Place List, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirElementAddress(ReferenceValue Target, Place Array, Operand Index, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -424,6 +439,25 @@ internal sealed class Lowering
                 var arrayLength = Temporary(TypeSymbol.Int, expression.Location);
                 current.Instructions.Add(new LirArrayLength(arrayLength, arrayPlace, expression.Location));
                 return Operand.From(arrayLength);
+            case HirNewList list:
+                var capacity = LowerExpression(list.Capacity);
+                var listValue = Temporary(list.Type, expression.Location);
+                current.Instructions.Add(new LirNewList(listValue, capacity, expression.Location));
+                return Operand.From(listValue);
+            case HirListCapacity capacityExpression:
+                var listPlace = LowerBorrowPlace(capacityExpression.Receiver);
+                var listCapacity = Temporary(TypeSymbol.Int, expression.Location);
+                current.Instructions.Add(new LirListCapacity(listCapacity, listPlace, expression.Location));
+                return Operand.From(listCapacity);
+            case HirListAdd add:
+                var addedTo = LowerBorrowPlace(add.Receiver);
+                var addLoan = $"add{loan++}";
+                current.Instructions.Add(new LirBorrowStart(addLoan, addedTo, add.Location, ParameterMode.Ref, TwoPhase: true));
+                var added = LowerExpression(add.Value);
+                current.Instructions.Add(new LirBorrowActivate(addLoan, add.Location));
+                current.Instructions.Add(new LirListAdd(addedTo with { ThroughLoan = addLoan }, added, add.Location));
+                current.Instructions.Add(new LirBorrowEnd(addLoan, add.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirNewArray array:
                 var count = LowerExpression(array.Length);
                 var buffer = Temporary(array.Type, expression.Location);

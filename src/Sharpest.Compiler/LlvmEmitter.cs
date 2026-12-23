@@ -8,7 +8,8 @@ internal sealed class LlvmEmitter
     private readonly StringBuilder text = new();
     private int register;
     private int guard;
-    private readonly Dictionary<ArrayTypeSymbol, int> ownedArrays = [];
+    private readonly Dictionary<SequenceTypeSymbol, int> ownedArrays = [];
+    private readonly Dictionary<ListTypeSymbol, int> lists = [];
     private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
 
@@ -43,23 +44,30 @@ internal sealed class LlvmEmitter
     {
         var emitter = new LlvmEmitter();
         foreach (var array in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
-            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ArrayTypeSymbol>()
-            .Where(a => !a.ElementType.IsCopy).Distinct())
+            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<SequenceTypeSymbol>()
+            .Where(a => a is ArrayTypeSymbol or ListTypeSymbol && !a.ElementType.IsCopy).Distinct())
             emitter.ownedArrays.Add(array, emitter.ownedArrays.Count);
+        foreach (var list in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
+            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ListTypeSymbol>().Distinct())
+            emitter.lists.Add(list, emitter.lists.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
         emitter.Line("%sharpest.array = type { ptr, i32 }");
+        emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
+        if (emitter.lists.Count != 0)
+            emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         foreach (var type in program.Types)
         {
             var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
             emitter.Line($"%t{type.Id} = type {{ {fields} }}");
         }
-        if (program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
+        if (emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
             emitter.EmitHeapRuntime();
+            emitter.EmitListAddHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
@@ -112,13 +120,13 @@ internal sealed class LlvmEmitter
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {
                 Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
-                if (field.Type is ArrayTypeSymbol array && !array.ElementType.IsCopy)
+                if (field.Type is SequenceTypeSymbol array && !array.ElementType.IsCopy)
                 {
                     Line($"  %child{field.Index} = load %sharpest.array, ptr %field{field.Index}");
                     Line($"  call void @sharpest_drop_array{ownedArrays[array]}(%sharpest.array %child{field.Index})");
                     continue;
                 }
-                if (field.Type is ArrayTypeSymbol)
+                if (field.Type is ArrayTypeSymbol or ListTypeSymbol)
                 {
                     Line($"  %child{field.Index} = load ptr, ptr %field{field.Index}");
                     Line($"  call void @sharpest_drop(ptr %child{field.Index})");
@@ -176,6 +184,97 @@ internal sealed class LlvmEmitter
         }
     }
 
+    private void EmitListAddHelpers()
+    {
+        if (lists.Count != 0)
+        {
+            // Only the initialized prefix is observable. Spare list capacity needs no zeroing.
+            Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
+            Line("  %heap = call ptr @GetProcessHeap()");
+            Line("  %object = call ptr @HeapAlloc(ptr %heap, i32 0, i64 %size)");
+            Line("  %failed = icmp eq ptr %object, null");
+            Line("  br i1 %failed, label %panic, label %ok");
+            Line("panic:");
+            Line("  call void @ExitProcess(i32 70)");
+            Line("  unreachable");
+            Line("ok:");
+            Line("  ret ptr %object");
+            Line("}");
+            // Dynamic llvm.memcpy may become a libc call even at O0. Supply the minimal
+            // native runtime symbol because target programs deliberately link without CRT.
+            Line("define ptr @memcpy(ptr noalias %destination, ptr noalias readonly %source, i64 %size) {");
+            Line("entry:");
+            Line("  br label %check");
+            Line("check:");
+            Line("  %index = phi i64 [ 0, %entry ], [ %next, %copy ]");
+            Line("  %more = icmp ult i64 %index, %size");
+            Line("  br i1 %more, label %copy, label %done");
+            Line("copy:");
+            Line("  %from = getelementptr i8, ptr %source, i64 %index");
+            Line("  %byte = load i8, ptr %from");
+            Line("  %to = getelementptr i8, ptr %destination, i64 %index");
+            Line("  store i8 %byte, ptr %to");
+            Line("  %next = add nuw i64 %index, 1");
+            Line("  br label %check");
+            Line("done:");
+            Line("  ret ptr %destination");
+            Line("}");
+        }
+        foreach (var (list, id) in lists)
+        {
+            var element = Type(list.ElementType);
+            var size = TargetLayout.Get(list.ElementType).Size;
+            // Count is the initialized prefix; spare capacity is never loaded as an element.
+            Line($"define internal void @sharpest_list_add{id}(ptr noalias nocapture %list, {element} %value) {{");
+            Line("entry:");
+            Line("  %old = load %sharpest.list, ptr %list");
+            Line("  %data = extractvalue %sharpest.list %old, 0");
+            Line("  %count = extractvalue %sharpest.list %old, 1");
+            Line("  %capacity = extractvalue %sharpest.list %old, 2");
+            Line("  %full = icmp eq i32 %count, %capacity");
+            Line("  br i1 %full, label %grow, label %append");
+            Line("grow:");
+            Line("  %limit = icmp eq i32 %count, 2147483647");
+            Line("  br i1 %limit, label %panic, label %resize");
+            Line("panic:");
+            Line("  call void @ExitProcess(i32 70)");
+            Line("  unreachable");
+            Line("resize:");
+            Line("  %zero = icmp eq i32 %capacity, 0");
+            Line("  %large = icmp sgt i32 %capacity, 1073741823");
+            Line("  %double = shl i32 %capacity, 1");
+            Line("  %bounded = select i1 %large, i32 2147483647, i32 %double");
+            // Match familiar List growth for this prototype; capacity is an observable policy.
+            Line("  %new_capacity = select i1 %zero, i32 4, i32 %bounded");
+            Line("  %wide_capacity = zext i32 %new_capacity to i64");
+            Line($"  %bytes = mul i64 %wide_capacity, {size}");
+            Line("  %allocation = call ptr @sharpest_alloc_uninit(i64 %bytes)");
+            Line("  %has_data = icmp ne ptr %data, null");
+            Line("  br i1 %has_data, label %relocate, label %install");
+            Line("relocate:");
+            Line("  %wide_count = zext i32 %count to i64");
+            Line($"  %live_bytes = mul i64 %wide_count, {size}");
+            Line("  call void @llvm.memcpy.p0.p0.i64(ptr %allocation, ptr %data, i64 %live_bytes, i1 false)");
+            Line("  call void @sharpest_drop(ptr %data)");
+            Line("  br label %install");
+            Line("install:");
+            Line("  %with_data = insertvalue %sharpest.list %old, ptr %allocation, 0");
+            Line("  %resized = insertvalue %sharpest.list %with_data, i32 %new_capacity, 2");
+            Line("  store %sharpest.list %resized, ptr %list");
+            Line("  br label %append");
+            Line("append:");
+            Line("  %storage = phi ptr [ %data, %entry ], [ %allocation, %install ]");
+            Line("  %offset = zext i32 %count to i64");
+            Line($"  %slot = getelementptr {element}, ptr %storage, i64 %offset");
+            Line($"  store {element} %value, ptr %slot");
+            Line("  %next = add nuw nsw i32 %count, 1");
+            Line("  %length_slot = getelementptr %sharpest.list, ptr %list, i32 0, i32 1");
+            Line("  store i32 %next, ptr %length_slot");
+            Line("  ret void");
+            Line("}");
+        }
+    }
+
     private void EmitEntry(FunctionSymbol entry)
     {
         Line("define void @sharpest_entry() {");
@@ -200,8 +299,9 @@ internal sealed class LlvmEmitter
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
         var symbol = function.Symbol;
         // Only the checked return source can escape through the result. Writable inputs remain disjoint.
-        var args = symbol.Parameters.SelectMany((p, i) => symbol.PassesArrayParts(i)
-            ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length" }
+        var args = symbol.Parameters.SelectMany((p, i) => symbol.PassesListParts(i)
+            ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length", $"i32 %a{i}_capacity" }
+            : symbol.PassesArrayParts(i) ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length" }
             : new[] { $"{(p.Mode switch
         {
             ParameterMode.In => symbol.BorrowReturn?.ParameterIndex == i ? "ptr readonly" : "ptr nocapture readonly",
@@ -212,7 +312,7 @@ internal sealed class LlvmEmitter
         Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}) {{");
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
-        payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i))).Select(s => s.Id).ToHashSet();
+        payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i) || symbol.PassesListParts(i))).Select(s => s.Id).ToHashSet();
         foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || payloadParameters.Contains(s.Id)))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
@@ -222,10 +322,12 @@ internal sealed class LlvmEmitter
             {
                 // An in object freezes both the handle and payload for the call. Passing its
                 // payload directly avoids an extra handle load across non-inlined calls.
-                if (symbol.PassesArrayParts(i))
+                if (symbol.PassesArrayParts(i) || symbol.PassesListParts(i))
                 {
-                    var data = Register($"insertvalue %sharpest.array poison, ptr %a{i}_data, 0");
-                    Store(parameters[i], Register($"insertvalue %sharpest.array {data}, i32 %a{i}_length, 1"));
+                    var type = Type(parameters[i].Type);
+                    var data = Register($"insertvalue {type} poison, ptr %a{i}_data, 0");
+                    var length = Register($"insertvalue {type} {data}, i32 %a{i}_length, 1");
+                    Store(parameters[i], symbol.PassesListParts(i) ? Register($"insertvalue {type} {length}, i32 %a{i}_capacity, 2") : length);
                 }
                 else if (payloadParameters.Contains(parameters[i].Id)) Store(parameters[i], $"%a{i}");
                 else Line($"  %v{parameters[i].Id} = getelementptr {Type(parameters[i].Type)}, ptr %a{i}, i32 0");
@@ -282,7 +384,16 @@ internal sealed class LlvmEmitter
                 Store(allocation.Target, Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})"));
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
-            case LirNewArray array: EmitArray(array); break;
+            case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
+            case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
+            case LirListCapacity capacity:
+                var listHandle = Register($"load %sharpest.list, ptr {Address(capacity.List)}");
+                Store(capacity.Target, Register($"extractvalue %sharpest.list {listHandle}, 2"));
+                break;
+            case LirListAdd add:
+                Line($"  call void @sharpest_list_add{lists[(ListTypeSymbol)add.List.Type]}(ptr {Address(add.List)}, {Type(add.Value.Type)} {Read(add.Value)})");
+                if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Clear(added);
+                break;
             case LirViewUse: break;
             case LirNewView view:
                 var original = Register($"load %sharpest.array, ptr {Address(view.Source)}");
@@ -346,7 +457,7 @@ internal sealed class LlvmEmitter
                 break;
             case LirBinary binary: EmitBinary(binary); break;
             case LirCall call:
-                var arguments = call.Arguments.SelectMany((a, i) => call.Function.PassesArrayParts(i)
+                var arguments = call.Arguments.SelectMany((a, i) => call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
                     ? ArrayParts(a.Reference!) : new[] { a.Reference is { } reference
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
@@ -364,10 +475,13 @@ internal sealed class LlvmEmitter
 
     private string[] ArrayParts(Place source)
     {
-        var handle = Register($"load %sharpest.array, ptr {Address(source)}");
-        var data = Register($"extractvalue %sharpest.array {handle}, 0");
-        var length = Register($"extractvalue %sharpest.array {handle}, 1");
-        return [$"ptr {data}", $"i32 {length}"];
+        var type = Type(source.Type);
+        var handle = Register($"load {type}, ptr {Address(source)}");
+        var data = Register($"extractvalue {type} {handle}, 0");
+        var length = Register($"extractvalue {type} {handle}, 1");
+        return source.Type is ListTypeSymbol
+            ? [$"ptr {data}", $"i32 {length}", $"i32 {Register($"extractvalue {type} {handle}, 2")}"]
+            : [$"ptr {data}", $"i32 {length}"];
     }
 
     private static string ReturnType(FunctionSymbol function) =>
@@ -381,13 +495,13 @@ internal sealed class LlvmEmitter
 
     private void DropAt(TypeSymbol type, string address)
     {
-        if (type is ArrayTypeSymbol owned && !owned.ElementType.IsCopy)
+        if (type is SequenceTypeSymbol owned && !owned.ElementType.IsCopy)
         {
             var handle = Register($"load %sharpest.array, ptr {address}");
             Line($"  call void @sharpest_drop_array{ownedArrays[owned]}(%sharpest.array {handle})");
             return;
         }
-        if (type is ArrayTypeSymbol)
+        if (type is ArrayTypeSymbol or ListTypeSymbol)
         {
             var data = Register($"load ptr, ptr {address}");
             Line($"  call void @sharpest_drop(ptr {data})");
@@ -411,9 +525,9 @@ internal sealed class LlvmEmitter
         Line($"ok{id}:");
     }
 
-    private void EmitArray(LirNewArray array)
+    private void EmitBuffer(Slot target, Operand requested)
     {
-        var length = Read(array.Length);
+        var length = Read(requested);
         PanicIf(Register($"icmp slt i32 {length}, 0"));
         var id = guard++;
         var empty = Register($"icmp eq i32 {length}, 0");
@@ -422,14 +536,16 @@ internal sealed class LlvmEmitter
         Line($"  br label %array_done{id}");
         Line($"array_alloc{id}:");
         var wide = Register($"zext i32 {length} to i64");
-        var size = TargetLayout.Get(((ArrayTypeSymbol)array.Target.Type).ElementType).Size;
+        var size = TargetLayout.Get(((SequenceTypeSymbol)target.Type).ElementType).Size;
         var bytes = Register($"mul i64 {wide}, {size}");
-        var allocation = Register($"call ptr @sharpest_alloc(i64 {bytes})");
+        var allocation = Register($"call ptr @{(target.Type is ListTypeSymbol ? "sharpest_alloc_uninit" : "sharpest_alloc")}(i64 {bytes})");
         Line($"  br label %array_done{id}");
         Line($"array_done{id}:");
         var data = Register($"phi ptr [ null, %array_empty{id} ], [ {allocation}, %array_alloc{id} ]");
-        var handle = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
-        Store(array.Target, Register($"insertvalue %sharpest.array {handle}, i32 {length}, 1"));
+        var handleType = Type(target.Type);
+        var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");
+        var withLength = Register($"insertvalue {handleType} {handle}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
+        Store(target, target.Type is ListTypeSymbol ? Register($"insertvalue {handleType} {withLength}, i32 {length}, 2") : withLength);
     }
 
     private void EmitBinary(LirBinary binary)
@@ -513,6 +629,7 @@ internal sealed class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
+        if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";
         if (type == TypeSymbol.Bool) return "i1";

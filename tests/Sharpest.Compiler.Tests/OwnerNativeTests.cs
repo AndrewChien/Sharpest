@@ -19,6 +19,7 @@ public sealed class OwnerNativeTests
     [MemberData(nameof(ArrayCases.Native), MemberType = typeof(ArrayCases))]
     [MemberData(nameof(OwnedArrayCases.Native), MemberType = typeof(OwnedArrayCases))]
     [MemberData(nameof(SpanCases.Native), MemberType = typeof(SpanCases))]
+    [MemberData(nameof(ListCases.Native), MemberType = typeof(ListCases))]
     public async Task Native_owner_programs_match_reference(string name, string source, int expected, int allocations, bool optimize)
     {
         _ = allocations;
@@ -133,6 +134,7 @@ public sealed class OwnerNativeTests
         Assert.Contains(release, ir);
         // Observed allocations have visible effects and are no longer elidable allocator calls.
         ir = ir.Replace("allockind(\"alloc,zeroed\") \"alloc-family\"=\"sharpest_alloc\"", "")
+            .Replace("allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\"", "")
             .Replace("allockind(\"free\") \"alloc-family\"=\"sharpest_alloc\"", "")
             .Replace("ptr allocptr %object", "ptr %object");
         return ir.Replace(allocation, """

@@ -49,6 +49,12 @@ public sealed class ArrayTypeSymbol(TypeSymbol elementType) : SequenceTypeSymbol
     public override bool HasDefaultValue => false;
 }
 
+public sealed class ListTypeSymbol(TypeSymbol elementType) : SequenceTypeSymbol("List<" + elementType + ">", elementType)
+{
+    public override bool IsCopy => false;
+    public override bool HasDefaultValue => false;
+}
+
 public sealed record FieldLayout(FieldSymbol Field, int Offset);
 public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields);
 

@@ -24,6 +24,8 @@ public sealed record FunctionSymbol(
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;
     public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
         BorrowReturn?.ParameterIndex != index;
+    public bool PassesListParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ListTypeSymbol } &&
+        BorrowReturn?.ParameterIndex != index;
     public bool PassesObjectPayload(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
         !(BorrowReturn is { Fields.Count: 0 } source && source.ParameterIndex == index);
 }
@@ -42,6 +44,11 @@ public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceL
     : HirExpression(Field.Type, Location);
 public sealed record HirNewArray(ArrayTypeSymbol ArrayType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
     SourceLocation Location) : HirExpression(ArrayType, Location);
+public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity, SourceLocation Location)
+    : HirExpression(ListType, Location);
+public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
+    : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,

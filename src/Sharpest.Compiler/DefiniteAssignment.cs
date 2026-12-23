@@ -63,6 +63,8 @@ internal static class DefiniteAssignment
                 CheckInputs(instruction.Inputs, initialized, instruction.Location, diagnostics);
                 if (instruction is LirLoad load) CheckPlace(load.Source, initialized, load.Location, diagnostics);
                 if (instruction is LirElementAddress element) CheckPlace(element.Array, initialized, element.Location, diagnostics);
+                if (instruction is LirListAdd add) CheckPlace(add.List, initialized, add.Location, diagnostics);
+                if (instruction is LirListCapacity capacity) CheckPlace(capacity.List, initialized, capacity.Location, diagnostics);
                 if (instruction is LirNewView view) CheckPlace(view.Source, initialized, view.Location, diagnostics);
                 if (instruction is LirArrayLength length) CheckPlace(length.Array, initialized, length.Location, diagnostics);
                 if (instruction is LirBorrowStart borrow)

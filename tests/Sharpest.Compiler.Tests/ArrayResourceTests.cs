@@ -43,14 +43,37 @@ public sealed class ArrayResourceTests
             ("Leaf[] a=MakeArray(1); Span<Leaf> s=a; Fill(s,7); return Sum(a);", ["a1:16","a2:4","a3:4","a4:4","d2","a5:4","d3","d4","d5","d1"]),
             ("Tree t=new() { Value=1,Children=new Tree[] { new() { Value=2,Children=new Tree[0] } } }; return t.Children.Length;", ["a1:24","a2:8","a3:24","d3","d2","d1"])
         };
+        var listCases = new (string Body,string[] Events)[] {
+            ("List<Leaf> a=new(); return a.Count;", []),
+            ("List<Leaf> a=new(4); return a.Count;", ["a1:32","d1"]),
+            ("List<Leaf> a=new(5); a.Add(Make(7)); return a.Count;", ["a1:40","a2:4","d2","d1"]),
+            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); return a.Count;", ["a1:8","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
+            ("List<Leaf> a=new(1); a.Add(Make(7)); a.Add(Make(8)); a.Add(Make(9)); return a.Count;", ["a1:8","a2:4","a3:4","a4:16","d1","a5:4","a6:32","d4","d2","d3","d5","d6"]),
+            ("return BuildUntil(7,3);", ["a1:56","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("return BuildUntil(7,0);", ["a1:56","d1"]),
+            ("List<Leaf> a=new(4); a.Add(Make(7)); a[0]=Make(9); return a.Count;", ["a1:32","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Entry> a=new(1); a.Add(MakeEntry(1)); a.Add(MakeEntry(7)); return a.Count;", ["a1:24","a2:4","a3:4","a4:4","a5:4","a6:48","d1","d2","d3","d4","d5","d6"]),
+            ("List<Leaf> a=Build(1); List<Leaf> b=a; return b.Count;", ["a1:8","a2:4","d2","d1"]),
+            ("List<Leaf> a=Build(1); a=a; return a.Count;", ["a1:8","a2:4","d2","d1"]),
+            ("List<Leaf> a=Build(1); a=Build(1); return a.Count;", ["a1:8","a2:4","a3:8","a4:4","d2","d1","d4","d3"]),
+            ("Build(1).Add(Make(7)); return 0;", ["a1:8","a2:4","a3:4","a4:16","d1","d2","d3","d4"]),
+            ("Tree t=new() { Value=1,Children=new(2) }; t.Children.Add(new() { Value=7,Children=new() }); return t.Children.Count;", ["a1:24","a2:16","a3:24","d3","d2","d1"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
-            .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events))))
+            .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
+            .Concat(listCases.Select(c => (Source: ListCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
             var reference=compilation.InterpretWithResources();
             var ir=OwnerNativeTests.Instrument(compilation.EmitLibraryLlvm([new("run","Program.Main")]));
+            var uninitialized=ir.IndexOf("define internal noalias ptr @sharpest_alloc_uninit",StringComparison.Ordinal);
+            if(uninitialized>=0)
+            {
+                var end=ir.IndexOf("}",uninitialized,StringComparison.Ordinal)+1;
+                ir=ir[..uninitialized]+ir[uninitialized..end].Replace("%observer(i32 0,","%observer(i32 2,")+ir[end..];
+            }
             using var directory=new TestDirectory();
             var objectPath=Path.Combine(directory.Path,"observed.obj");
             var libraryPath=Path.Combine(directory.Path,"observed.dll");
@@ -66,8 +89,11 @@ public sealed class ArrayResourceTests
             long total=0,current=0,peakBytes=0;
             Observer observer=(kind,pointer,size)=>
             {
-                if(kind==0)
+                if(kind is 0 or 2)
                 {
+                    // Poison uninitialized list buffers. A spare element must never be
+                    // read or dropped, even when it resembles a non-null owned pointer.
+                    if(kind==2) Marshal.Copy(Enumerable.Repeat((byte)0xA5,checked((int)size)).ToArray(),0,pointer,checked((int)size));
                     var value=(++count,(long)size);
                     if(pointer==0 || !live.TryAdd(pointer,value)) errors.Add("invalid allocation");
                     events.Add($"a{count}:{size}");

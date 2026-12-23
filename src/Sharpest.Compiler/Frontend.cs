@@ -10,6 +10,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
     private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
+    private readonly Dictionary<TypeSymbol, ListTypeSymbol> lists = [];
     private readonly Dictionary<(TypeSymbol Element, bool ReadOnly), SpanTypeSymbol> spans = [];
     private readonly List<(NamedTypeSymbol Symbol, TypeDeclarationSyntax Syntax)> typeDeclarations = [];
     private int nextVariable;
@@ -72,7 +73,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
             bodies.Add(new(symbol, body));
         }
-        foreach (var sequence in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values))
+        foreach (var sequence in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values))
             if (sequence.ElementType is SequenceTypeSymbol || sequence.ElementType is NamedTypeSymbol { IsStatic: true })
                 diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
@@ -189,6 +190,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             ? qualified : syntax as GenericNameSyntax;
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
             return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
+        var listGeneric = syntax is QualifiedNameSyntax { Right: GenericNameSyntax listName } listQualified &&
+            listQualified.Left.ToString() == "System.Collections.Generic" ? listName : syntax as GenericNameSyntax;
+        if (listGeneric is { Identifier.ValueText: "List", TypeArgumentList.Arguments.Count: 1 })
+            return ListOf(BindType(listGeneric.TypeArgumentList.Arguments[0], false, container));
         if (syntax is ArrayTypeSyntax array)
         {
             if (array.RankSpecifiers.Count != 1 || array.RankSpecifiers[0].Sizes.Count != 1)
@@ -214,6 +219,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     {
         if (!arrays.TryGetValue(element, out var array)) arrays.Add(element, array = new(element));
         return array;
+    }
+
+    private ListTypeSymbol ListOf(TypeSymbol element)
+    {
+        if (!lists.TryGetValue(element, out var list)) lists.Add(element, list = new(element));
+        return list;
     }
 
     private SpanTypeSymbol SpanOf(TypeSymbol element, bool readOnly)
@@ -308,7 +319,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -652,7 +663,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
             var receiver = BindExpression(syntax.Expression, null);
-            if (receiver.Type is SequenceTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
+            if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Capacity" })
+                return new HirListCapacity(receiver, SourceLocation.At(syntax));
+            if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Count" } ||
+                receiver.Type is ArrayTypeSymbol or SpanTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
                 return new HirArrayLength(receiver, SourceLocation.At(syntax));
             if (receiver.Type is NamedTypeSymbol named && syntax.Name is IdentifierNameSyntax name &&
                 named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
@@ -696,6 +710,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindNewStruct(TypeSymbol type, ArgumentListSyntax? arguments,
             InitializerExpressionSyntax? initializer, SyntaxNode syntax)
         {
+            if (type is ListTypeSymbol list)
+            {
+                var args = arguments?.Arguments ?? default;
+                if (initializer is not null || args.Count > 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                    diagnostics.Report("SHP3015", "List 构造当前只接受可选的 int 容量；集合初始化器尚未开放。", syntax);
+                var capacity = args.Count == 0 ? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax)) : BindExpression(args[0].Expression);
+                RequireType(capacity, TypeSymbol.Int, syntax);
+                return new HirNewList(list, capacity, SourceLocation.At(syntax));
+            }
             if (type is SpanTypeSymbol span)
             {
                 var values = arguments?.Arguments.Select(a => BindExpression(a.Expression)).ToArray() ?? [];
@@ -782,6 +805,25 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Add" } } add && IsValueReceiver(add.Expression))
+            {
+                var receiver = BindExpression(add.Expression);
+                if (receiver.Type is ListTypeSymbol list)
+                {
+                    var args = invocation.ArgumentList.Arguments;
+                    if (args.Count != 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                    {
+                        diagnostics.Report("SHP3015", "List.Add 需要一个按值传入的元素。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用向 List 添加元素。", invocation);
+                    var value = BindExpression(args[0].Expression, list.ElementType);
+                    RequireType(value, list.ElementType, invocation);
+                    return new HirListAdd(receiver, value, SourceLocation.At(invocation));
+                }
+                diagnostics.Report("SHP3015", "Add 接收者必须是 List。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax method } member &&
                 method.Identifier.ValueText is "Slice" or "AsSpan" && IsValueReceiver(member.Expression))
             {

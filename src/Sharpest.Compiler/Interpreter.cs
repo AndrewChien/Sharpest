@@ -250,10 +250,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         foreach (var value in roots.AsEnumerable().Reverse()) DropTemporary(value);
         void DropTemporary(RuntimeValue value)
         {
-            if (value.Object is { } resource)
+            if ((value.List?.Buffer.Object ?? value.Object) is { } resource)
             {
                 if ((escaping is null || !Reaches(escaping, resource, [])) &&
-                    !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource);
+                    !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource, value.List?.Count);
             }
             else if (value.Fields is { } fields)
                 foreach (var field in fields) DropTemporary(field);
@@ -298,6 +298,17 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var storage = source.View?.Storage ?? source;
                 var offset = (source.View?.Offset ?? 0) + start;
                 return new(view.Type, View: new(storage, offset, viewLength));
+            case HirNewList creation:
+                var capacity = Evaluate(creation.Capacity, frame).Scalar;
+                if (capacity < 0) throw new SharpestPanicException("List 容量不能为负数。");
+                return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
+            case HirListCapacity listCapacity:
+                return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListAdd add:
+                var destination = BorrowPlace(add.Receiver, frame).Read().RequireInitialized().List!;
+                var added = Evaluate(add.Value, frame);
+                AddToList((ListTypeSymbol)add.Receiver.Type, destination, added);
+                return new(TypeSymbol.Void);
             case HirNewArray creation:
                 var count = Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");
@@ -397,7 +408,42 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }
 
-    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.List?.Count ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private sealed class RuntimeList(RuntimeValue buffer)
+    {
+        public RuntimeValue Buffer { get; set; } = buffer;
+        public int Count { get; set; }
+    }
+    private static int ListCapacity(RuntimeList list) => list.Buffer.Object?.Fields.Length ?? 0;
+
+    private RuntimeValue AllocateListBuffer(ListTypeSymbol type, int capacity)
+    {
+        var fields = Enumerable.Range(0, capacity).Select(_ => RuntimeValue.Uninitialized(type.ElementType)).ToArray();
+        var buffer = capacity == 0 ? new RuntimeValue(type, Fields: fields)
+            : Allocate(type, fields, (long)capacity * TargetLayout.Get(type.ElementType).Size);
+        Adopt(buffer);
+        return buffer;
+    }
+
+    private void AddToList(ListTypeSymbol type, RuntimeList list, RuntimeValue value)
+    {
+        var capacity = ListCapacity(list);
+        if (list.Count == capacity)
+        {
+            if (capacity == int.MaxValue) throw new SharpestPanicException("List 元素数超过上限。");
+            var nextCapacity = capacity == 0 ? 4 : capacity > int.MaxValue / 2 ? int.MaxValue : capacity * 2;
+            var next = AllocateListBuffer(type, nextCapacity);
+            if (list.Buffer.Object is { } old)
+            {
+                Array.Copy(old.Fields, next.Object!.Fields, list.Count);
+                // Relocation transfers elements; only the old allocation is released.
+                Drop(old, 0);
+            }
+            list.Buffer = next;
+        }
+        Adopt(value);
+        list.Buffer.Object!.Fields[list.Count++] = value;
+    }
     private sealed record RuntimeView(RuntimeValue Storage, int Offset, int Length);
 
     private RuntimeValue Allocate(TypeSymbol type, RuntimeValue[] fields, long bytes)
@@ -439,20 +485,21 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     }
 
     private static bool SameOwner(RuntimeValue left, RuntimeValue right) => left.Type == right.Type &&
-        (left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
+        (left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
 
     private void DropValue(RuntimeValue value)
     {
-        if (value.Object is { } resource) Drop(resource);
+        if (value.List is { } list) Drop(list.Buffer.Object, list.Count);
+        else if (value.Object is { } resource) Drop(resource);
         else if (value.Fields is { } fields)
             foreach (var field in fields) DropValue(field);
     }
 
-    private void Drop(OwnedObject? resource)
+    private void Drop(OwnedObject? resource, int? initializedCount = null)
     {
         if (resource is null || !resource.Alive) return;
         resource.Alive = false;
-        foreach (var field in resource.Fields) DropValue(field);
+        foreach (var field in resource.Fields.Take(initializedCount ?? resource.Fields.Length)) DropValue(field);
         drops++;
         live--;
         livePayloadBytes -= resource.PayloadBytes;
@@ -461,6 +508,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private static bool Reaches(RuntimeValue value, OwnedObject target, HashSet<OwnedObject> visited)
     {
+        if (value.List is { } list) return Reaches(list.Buffer, target, visited);
         if (value.Object is not { } resource)
             return value.Fields is { } fields && fields.Any(field => Reaches(field, target, visited));
         if (!visited.Add(resource)) return false;
@@ -470,7 +518,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null, RuntimeView? View = null)
+        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
@@ -488,6 +536,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
         public RuntimeValue WithField(int index, RuntimeValue value)
         {
+            if (List is { } list)
+            {
+                RequireInitialized();
+                list.Buffer.Object!.Fields[index] = value;
+                return this;
+            }
             if (Object is { } resource)
             {
                 RequireInitialized();
@@ -499,7 +553,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             return this with { Fields = fields, Initialized = fields.All(f => f.Initialized) };
         }
 
-        public RuntimeValue ReadField(int index) => Object is { } resource
+        public RuntimeValue ReadField(int index) => List is { } list ? list.Buffer.Object!.Fields[index] : Object is { } resource
             ? RequireInitialized().Object!.Fields[index] : Fields![index];
 
         public RuntimeValue RequireInitialized() => Initialized && Object is not { Alive: false } ? this :

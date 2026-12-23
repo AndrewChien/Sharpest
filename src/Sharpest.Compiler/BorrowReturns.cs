@@ -128,6 +128,9 @@ internal static class BorrowReturns
                 case HirIndex index: Expression(index.Receiver); Expression(index.Index); break;
                 case HirView view: Expression(view.Receiver); if (view.Start is not null) Expression(view.Start); if (view.Length is not null) Expression(view.Length); break;
                 case HirArrayLength length: Expression(length.Receiver); break;
+                case HirNewList list: Expression(list.Capacity); break;
+                case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
+                case HirListCapacity capacity: Expression(capacity.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
                 case HirAssign assign: Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;

@@ -22,6 +22,7 @@ public sealed class CSharpDifferentialTests
     [MemberData(nameof(ArrayCases.All), MemberType = typeof(ArrayCases))]
     [MemberData(nameof(OwnedArrayCases.All), MemberType = typeof(OwnedArrayCases))]
     [MemberData(nameof(SpanCases.All), MemberType = typeof(SpanCases))]
+    [MemberData(nameof(ListCases.All), MemberType = typeof(ListCases))]
     public void Shared_owner_program_values_agree_with_csharp(string name, string source, int expected, int allocations)
     {
         _ = name;

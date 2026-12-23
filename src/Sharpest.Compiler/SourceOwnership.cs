@@ -57,6 +57,14 @@ internal static class SourceOwnership
                         case LirArrayLength length:
                             operations.Add(Access(length.Array, new ReadOwner(Name(length.Array.Canonical.Root), site, Path(length.Array)), site));
                             break;
+                        case LirListCapacity capacity:
+                            operations.Add(Access(capacity.List, new ReadOwner(Name(capacity.List.Canonical.Root), site, Path(capacity.List)), site));
+                            break;
+                        case LirListAdd add:
+                            operations.Add(Access(add.List, new WriteOwner(Name(add.List.Canonical.Root), site, Path(add.List)), site));
+                            if (!add.Value.Type.IsCopy && add.Value.Slot is { } added)
+                                operations.Add(new ConsumeOwner(Name(added), site));
+                            break;
                         case LirMove move:
                             if (move.Value.Slot!.Mode == ParameterMode.In)
                                 diagnostics.Report("OWN2006", "不能从 in 参数移动拥有值；请使用借用参数或显式构造独立对象。", move.Location);
@@ -133,7 +141,7 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
-                    LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
                     .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
@@ -160,7 +168,7 @@ internal static class SourceOwnership
 
         void Add(TypeSymbol type, string path, bool expandClass)
         {
-            if (type is ArrayTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
+            if (type is ArrayTypeSymbol or ListTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
             if (type is not NamedTypeSymbol named) { paths[path] = new(path); return; }
             if (!named.IsStruct)
             {

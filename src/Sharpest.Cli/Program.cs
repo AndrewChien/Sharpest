@@ -85,6 +85,11 @@ static async Task<int> MainAsync(string[] args)
                 {
                     var layout = TargetLayout.Get(array);
                     var element = TargetLayout.Get(array.ElementType);
+                    if (array is ListTypeSymbol)
+                    {
+                        Console.WriteLine($"list {array}: size={layout.Size}, align={layout.Alignment}, data=0, count=8 (i32), capacity=12 (i32), elementSize={element.Size}, elementAlign={element.Alignment}");
+                        continue;
+                    }
                     Console.WriteLine($"{(array is SpanTypeSymbol ? "view" : "array")} {array}: size={layout.Size}, align={layout.Alignment}, data=0, length=8 (i32), elementSize={element.Size}, elementAlign={element.Alignment}");
                 }
                 foreach (var type in compilation.Hir!.Types.Where(t => !t.IsStatic))
