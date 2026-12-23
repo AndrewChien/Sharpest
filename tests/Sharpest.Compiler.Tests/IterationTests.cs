@@ -31,8 +31,6 @@ public sealed class IterationTests
     [InlineData("List<OwnedIterator<Leaf>> a=new(); return 0;", "SHP3012")]
     [InlineData("OwnedIterator<Leaf>[] a=new OwnedIterator<Leaf>[0]; return 0;", "SHP3012")]
     [InlineData("OwnedIterator<List<Leaf>> a; return 0;", "SHP3012")]
-    [InlineData("List<Leaf> a=Build(1); foreach(var item in a) {} return 0;", "SHP3017")]
-    [InlineData("Leaf[] a=MakeArray(1); foreach(var item in a) {} return 0;", "SHP3017")]
     [InlineData("foreach(int item in Build(1).IntoIter()) {} return 0;", "SHP1004")]
     [InlineData("foreach(var item in Build(1).IntoIter()) item=Make(7); return 0;", "SHP3006")]
     [InlineData("foreach(var item in new int[] { 1 }.IntoIter()) item++; return 0;", "SHP3006")]

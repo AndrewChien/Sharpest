@@ -528,7 +528,7 @@ internal sealed class LlvmEmitter
                 var arrayHandle = Register($"load %sharpest.array, ptr {Address(element.Array)}");
                 var count = Register($"extractvalue %sharpest.array {arrayHandle}, 1");
                 var index = Read(element.Index);
-                PanicIf(Register($"icmp uge i32 {index}, {count}"));
+                if (!element.BoundsProven) PanicIf(Register($"icmp uge i32 {index}, {count}"));
                 var data = Register($"extractvalue %sharpest.array {arrayHandle}, 0");
                 var offset = Register($"zext i32 {index} to i64");
                 Line($"  %ref{element.Target.Id} = getelementptr {Type(element.Target.Type)}, ptr {data}, i64 {offset}");

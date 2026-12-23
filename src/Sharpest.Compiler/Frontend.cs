@@ -473,19 +473,37 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirStatement BindForEach(ForEachStatementSyntax loop)
         {
-            if (!loop.AwaitKeyword.IsKind(SyntaxKind.None) || loop.Type is RefTypeSyntax)
-                frontend.Unsupported(loop, "await/ref foreach；当前消费迭代按值取得元素");
+            if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
             var source = BindExpression(loop.Expression);
-            var element = source.Type is IteratorTypeSymbol iterator ? iterator.ElementType : TypeSymbol.Int;
-            if (source.Type is not IteratorTypeSymbol)
-                diagnostics.Report("SHP3017", "消费 foreach 需要拥有迭代器；请先对数组或 List 显式调用 IntoIter()。", loop.Expression);
-            var type = loop.Type.IsVar ? element : frontend.BindType(loop.Type is RefTypeSyntax reference ? reference.Type : loop.Type, false, function.Container);
-            if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与迭代器元素类型相同。", loop.Type);
+            var reference = loop.Type as RefTypeSyntax;
+            var element = source.Type switch
+            {
+                IteratorTypeSymbol iterator => iterator.ElementType,
+                SequenceTypeSymbol sequence => sequence.ElementType,
+                _ => TypeSymbol.Int
+            };
+            var mode = reference is null ? ParameterMode.Value
+                : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+            if (source.Type is IteratorTypeSymbol)
+            {
+                if (reference is not null) frontend.Unsupported(loop, "消费迭代器的 ref foreach");
+            }
+            else if (source.Type is SequenceTypeSymbol)
+            {
+                if (reference is not null && source.Type is not SpanTypeSymbol)
+                    diagnostics.Report("SHP3017", "ref foreach 需要 Span 或 ReadOnlySpan；请显式创建视图。", loop.Expression);
+                if (reference is null && !element.IsCopy) mode = ParameterMode.In;
+                source = MakeView(frontend.SpanOf(element, mode != ParameterMode.Ref), source, null, null, loop.Expression);
+            }
+            else diagnostics.Report("SHP3017", "foreach 需要数组、List、视图或拥有迭代器。", loop.Expression);
+            var typeSyntax = reference?.Type ?? loop.Type;
+            var type = typeSyntax.IsVar ? element : frontend.BindType(typeSyntax, false, function.Container);
+            if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与元素类型相同。", loop.Type);
             var name = loop.Identifier.ValueText;
             scope = new(scope);
             if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                 diagnostics.Report("SHP1003", $"迭代变量 {name} 与当前或嵌套声明空间冲突。", loop);
-            var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop), IsIterationVariable: true);
+            var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop), Mode: mode, IsIterationVariable: mode != ParameterMode.Ref);
             scope.Locals.TryAdd(name, variable);
             loopDepth++;
             var body = BindEmbedded(loop.Statement);
@@ -848,6 +866,18 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (QualifiedName(invocation.Expression) is "CollectionsMarshal.AsSpan" or "System.Runtime.InteropServices.CollectionsMarshal.AsSpan")
+            {
+                var args = invocation.ArgumentList.Arguments;
+                if (args.Count == 1 && args[0].NameColon is null && args[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                {
+                    var receiver = BindExpression(args[0].Expression);
+                    if (receiver.Type is ListTypeSymbol list)
+                        return MakeView(frontend.SpanOf(list.ElementType, false), receiver, null, null, invocation);
+                }
+                diagnostics.Report("SHP3013", "CollectionsMarshal.AsSpan 需要一个按值拼写的 List 来源。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoIter" } } iteration && IsValueReceiver(iteration.Expression))
             {
                 var receiver = BindExpression(iteration.Expression);
@@ -957,7 +987,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
         {
-            if (!type.ReadOnly && IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能从只读来源创建可写视图。", context);
+            if (!type.ReadOnly && (receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(receiver)))
+                diagnostics.Report("SHP3006", "不能从只读来源创建可写视图。", context);
             if (start is not null) RequireType(start, TypeSymbol.Int, context);
             if (length is not null) RequireType(length, TypeSymbol.Int, context);
             return new HirView(type, receiver, start, length, SourceLocation.At(context));

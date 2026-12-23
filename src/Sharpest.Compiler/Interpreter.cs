@@ -211,6 +211,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private Completion ExecuteForEach(HirForEach loop, Frame frame)
     {
+        if (loop.Source.Type is SpanTypeSymbol) return ExecuteBorrowedForEach(loop, frame);
         var value = FullExpression(loop.Source, frame, escape: true);
         Adopt(value);
         frame.HiddenOwners.Add(value);
@@ -237,6 +238,64 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             frame.HiddenOwners.Remove(value);
             DropValue(value);
         }
+    }
+
+    private Completion ExecuteBorrowedForEach(HirForEach loop, Frame frame)
+    {
+        var roots = new List<RuntimeValue>();
+        var owners = new List<RuntimeValue>();
+        RuntimeView view;
+        expressionRoots.Push(roots);
+        try
+        {
+            view = Evaluate(loop.Source, frame, consume: false).View!;
+            owners.AddRange(roots.Where(root => ContainsStorage(root, view.Storage)));
+            frame.HiddenOwners.AddRange(owners);
+        }
+        finally
+        {
+            expressionRoots.Pop();
+            DropTemporaries(roots);
+        }
+        try
+        {
+            for (var index = 0; index < view.Length; index++)
+            {
+                Step();
+                frame.Scopes.Add([]);
+                var place = new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + index);
+                if (loop.Variable.Mode == ParameterMode.Value) frame[loop.Variable.Id] = place.Read().RequireInitialized();
+                else
+                {
+                    frame.Places[loop.Variable.Id] = place;
+                    frame.Borrowed.Add(loop.Variable.Id);
+                    frame.ReferenceLocals.Add(loop.Variable.Id);
+                }
+                frame.Scopes[^1].Add(loop.Variable.Id);
+                Completion completion;
+                try { completion = Execute(loop.Body, frame); }
+                finally { EndScope(frame); }
+                if (completion.Flow == Flow.Return) return completion;
+                if (completion.Flow == Flow.Break) break;
+            }
+            return default;
+        }
+        finally
+        {
+            foreach (var owner in owners.AsEnumerable().Reverse())
+            {
+                frame.HiddenOwners.Remove(owner);
+                DropValue(owner);
+            }
+        }
+    }
+
+    private static bool ContainsStorage(RuntimeValue owner, RuntimeValue storage)
+    {
+        if (SameOwner(owner, storage)) return true;
+        if (owner.List is { } list)
+            return (list.Buffer.Object?.Fields ?? []).Take(list.Count).Any(field => ContainsStorage(field, storage));
+        return (owner.Object?.Fields ?? owner.Fields ?? []).Any(field => ContainsStorage(field, storage));
     }
 
     private void EndScope(Frame frame)

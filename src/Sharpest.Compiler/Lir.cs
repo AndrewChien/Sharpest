@@ -92,7 +92,8 @@ public sealed record LirListCapacity(Slot Target, Place List, SourceLocation Loc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
-public sealed record LirElementAddress(ReferenceValue Target, Place Array, Operand Index, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirElementAddress(ReferenceValue Target, Place Array, Operand Index, SourceLocation Location,
+    bool BoundsProven = false) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Index];
@@ -446,6 +447,11 @@ internal sealed class Lowering
 
     private void LowerForEach(HirForEach loop)
     {
+        if (loop.Source.Type is SpanTypeSymbol)
+        {
+            LowerBorrowedForEach(loop);
+            return;
+        }
         scopes.Add([]);
         var iterator = new Slot(slots.Count, $"$iter{slots.Count}", loop.Source.Type, loop.Location);
         slots.Add(iterator);
@@ -469,6 +475,63 @@ internal sealed class Lowering
         current.Instructions.Add(new LirIteratorNext(element, new(iterator, []), loop.Location));
         LowerStatement(loop.Body);
         EndScope(loop.Location);
+        Goto(test, loop.Location);
+        loops.Pop();
+        current = after;
+        EndScope(loop.Location);
+    }
+
+    private void LowerBorrowedForEach(HirForEach loop)
+    {
+        scopes.Add([]);
+        var source = LowerView(loop.Source);
+        // A temporary owning root survives exactly the loop, including all early exits.
+        var owner = source.Source.Canonical.Root;
+        if (expressionOwners.Remove(owner)) scopes[^1].Add(owner);
+        var snapshot = Temporary(loop.Source.Type, loop.Location);
+        current.Instructions.Add(new LirViewCopy(snapshot, Operand.From(source.Value), loop.Location));
+        var view = BorrowView(snapshot, ViewPlace(source), (SpanTypeSymbol)loop.Source.Type, loop.Location);
+        EndExpression(loop.Location);
+        var index = Temporary(TypeSymbol.Int, loop.Location);
+        current.Instructions.Add(new LirCopy(index, Operand.Int(0), loop.Location));
+        var test = NewBlock();
+        var body = NewBlock();
+        var increment = NewBlock();
+        var after = NewBlock();
+        Goto(test, loop.Location);
+        current = test;
+        current.Instructions.Add(new LirViewUse(view.Value, view.Source, loop.Location));
+        var length = Temporary(TypeSymbol.Int, loop.Location);
+        current.Instructions.Add(new LirArrayLength(length, ViewPlace(view), loop.Location));
+        var predicate = Temporary(TypeSymbol.Bool, loop.Location);
+        current.Instructions.Add(new LirBinary(predicate, Operand.From(index), BinaryOperator.Less, Operand.From(length), loop.Location));
+        current.Terminator = new LirBranch(Operand.From(predicate), body.Id, after.Id, loop.Location);
+        loops.Push((after.Id, increment.Id, scopes.Count));
+        current = body;
+        scopes.Add([]);
+        var address = new ReferenceValue(reference++, loop.Variable.Type);
+        var place = ViewPlace(view);
+        // The private index starts at zero and advances only after index < snapshot.Length.
+        // A successful step is at most int.MaxValue - 1, so its increment cannot wrap.
+        current.Instructions.Add(new LirElementAddress(address, place, Operand.From(index), loop.Location, BoundsProven: true));
+        place = place with { AddressReference = address, ReferenceDepth = 0, ElementDepth = 0 };
+        if (loop.Variable.Mode == ParameterMode.Value)
+        {
+            var element = AddVariable(loop.Variable);
+            current.Instructions.Add(new LirStorageLive(element, loop.Location));
+            Transfer(element, Load(place, loop.Location), loop.Location);
+        }
+        else
+        {
+            var elementLoan = $"each{loan++}";
+            current.Instructions.Add(new LirBorrowStart(elementLoan, place, loop.Location, loop.Variable.Mode));
+            references.Add(loop.Variable.Id, place with { ThroughLoan = elementLoan });
+        }
+        LowerStatement(loop.Body);
+        EndScope(loop.Location);
+        Goto(increment, loop.Location);
+        current = increment;
+        current.Instructions.Add(new LirBinary(index, Operand.From(index), BinaryOperator.Add, Operand.Int(1), loop.Location));
         Goto(test, loop.Location);
         loops.Pop();
         current = after;

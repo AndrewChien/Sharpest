@@ -85,9 +85,9 @@ public sealed class CSharpDifferentialTests
         Assert.Throws<SharpestPanicException>(() => FrontendTests.Compile(source).Interpret());
     }
 
-    internal static int ExecuteCSharp(string source, string? referenceSupport = null)
+    internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12)
     {
-        var options = new CSharpParseOptions(LanguageVersion.CSharp12);
+        var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
         var trees = referenceSupport is null ? new[] { tree } : new[] { tree, CSharpSyntaxTree.ParseText(referenceSupport, options) };
         var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), trees,
