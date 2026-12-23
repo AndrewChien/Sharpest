@@ -185,7 +185,7 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 
 集合缓冲区重分配已直接对照 Rust Vec：四组共 700 个输出独立核验，另以 21 个独立进程保存 40,320 个计时输出。65,536 个 int 的 grow/shrink 耗时比 Sharpest/Rust 为 0.8266/0.8359，相对旧 Sharpest 为 0.5493/0.7177；257 元素案例尚无明确提速证据。此为本机探索，不覆盖完整性能或进程内存验收。实现见 `docs/rfcs/0020-buffer-reallocation.md`，证据见 `benchmarks/codegen/2026-12-24-reallocation.md`。
 
-借用遍历已直接对照 Rust 切片 iter/iter_mut，修正了编译器私有遍历索引的重复边界检查；修正前后各 210 输出和实际 DLL/IR/反汇编证据见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。本轮没有新增计时或进程内存结论。
+借用遍历已直接对照 Rust 切片 iter/iter_mut，修正了编译器私有遍历索引的重复边界检查；修正前后各 210 输出和实际 DLL/IR/反汇编证据见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。随后独立运行 21 个进程，逐项核验 5,244,120 个计时输出：257/65,536 个整数的 Sharpest/Rust 成对几何耗时比为 1.04817/1.07174，仍慢约 4.8%/7.2%；Point 视图负载为 0.78979/0.73161。没有确认先前向量化变化带来回退，五个新降级候选均未采用，编译器保持上一已验证实现。正式统计、失败候选与复核入口见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；本批没有新增进程内存或整体验收结论。
 
 ## 工程与下一阶段
 

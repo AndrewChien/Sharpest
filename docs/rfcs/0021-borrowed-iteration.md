@@ -40,7 +40,7 @@ HIR 复用 HirForEach，按来源区分消费迭代器与借用视图。LIR 复�
 
 44 个共用程序分别核对 C# 值结果、独立 HIR 所有权/资源与 O0/O2 原生输出；30 项权限、类型、来源与逃逸负例；3 项索引证明/实际越界检查。C# 值 oracle 对这些程序使用 C# 13，以识别 .NET 10 Span 枚举器的 ref struct 接口元数据；Sharpest 的解析设置和本 RFC 使用的 C# 12 语法不变。17 条新增手写原生轨迹在真实/必定搬迁分配器与 O0/O2 下核对。
 
-Rust 主对照为 Box 切片与 Vec 的 iter/iter_mut，保存实际 DLL、优化 IR、反汇编和布局。修正前后证据与尚存代码生成差距见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。本轮没有新增计时和进程内存测量，不能由指令或句柄大小推导 Rust 性能/内存目标已完成。
+Rust 主对照为 Box 切片与 Vec 的 iter/iter_mut，保存实际 DLL、优化 IR、反汇编和布局。修正前后证据与尚存代码生成差距见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。RFC 初次实现轮没有新增计时和进程内存测量。随后独立 21 进程计时核验 5,244,120 个输出；integers 仍慢 Rust 约 4.8%–7.2%，mutate 未确认回退，五个新降级候选全部撤回，语言语义和本文私有索引实现不变。补证见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；不能由局部计时、指令或句柄大小推导 Rust 完整性能/内存目标已完成。
 
 await/解构 foreach、自定义枚举器、用户泛型、视图重新绑定/default、动态路径借用返回、多来源生命周期、ref struct、stackalloc、可恢复失败、用户析构和正式健全性评审继续单独推进。
 
