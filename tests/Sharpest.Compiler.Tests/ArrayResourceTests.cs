@@ -26,9 +26,17 @@ public sealed class ArrayResourceTests
     public async Task Actual_array_buffers_match_hand_written_allocation_and_release_traces(bool optimize)
     {
         var toolchain=NativeToolchain.Discover();
-        foreach (var test in Cases)
+        var viewCases = new (string Body,string[] Events)[] {
+            ("int[] a=Make(7); Span<int> s=a; var t=Tail(s); t[0]=11; return a[1];", ["a1:12","d1"]),
+            ("int[] a=Make(7); ReadOnlySpan<int> s=a; var t=s.Slice(1); return s[0]+t[0];", ["a1:12","d1"]),
+            ("int[] a=Make(7); Span<int> s=a; int x=s[1]; a=Make(1); return x+a[0];", ["a1:12","a2:12","d1","d2"]),
+            ("int[] a=new int[0]; Span<int> s=a; return s.Slice(0).Length;", []),
+            ("return Sum(new int[] { 1,2,7 });", ["a1:12","d1"])
+        };
+        foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
+            .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events))))
         {
-            var compilation=FrontendTests.Compile(ArrayCases.Source(test.Body));
+            var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
             var reference=compilation.InterpretWithResources();
             var ir=OwnerNativeTests.Instrument(compilation.EmitLibraryLlvm([new("run","Program.Main")]));

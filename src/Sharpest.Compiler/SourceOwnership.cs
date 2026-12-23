@@ -8,7 +8,7 @@ internal static class SourceOwnership
     {
         foreach (var function in program.Functions)
         {
-            if (!function.Slots.Any(s => !s.Type.IsCopy || s.IsBorrowed) &&
+            if (!function.Slots.Any(s => !s.Type.IsCopy || s.IsBorrowed || s.Type is SpanTypeSymbol) &&
                 !function.Blocks.SelectMany(b => b.Instructions).Any(i => i is LirBorrowStart)) continue;
             var locations = new Dictionary<string, SourceLocation>();
             var blocks = new List<OwnershipBlock>();
@@ -39,17 +39,23 @@ internal static class SourceOwnership
                                 : new ResetOwner(Name(live.Slot), site));
                             break;
                         case LirStorageDead dead:
-                            if (dead.Slot.IsBorrowed) operations.Add(new CheckInitialized(Name(dead.Slot), site));
+                            if (dead.Slot.IsBorrowed || dead.Slot is { IsParameter: true, Type: SpanTypeSymbol }) operations.Add(new CheckInitialized(Name(dead.Slot), site));
                             else operations.Add(new DropOwner(Name(dead.Slot), site));
                             break;
                         case LirDrop drop:
                             operations.Add(new DropOwner(Name(drop.Slot), site));
                             break;
+                        case LirNewView view:
+                            operations.Add(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
+                            break;
+                        case LirViewUse view:
+                            operations.Add(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
+                            break;
                         case LirElementAddress element:
-                            operations.Add(Access(element.Array, new ReadOwner(Name(element.Array.Root), site, Path(element.Array)), site));
+                            operations.Add(Access(element.Array, new ReadOwner(Name(element.Array.Canonical.Root), site, Path(element.Array)), site));
                             break;
                         case LirArrayLength length:
-                            operations.Add(Access(length.Array, new ReadOwner(Name(length.Array.Root), site, Path(length.Array)), site));
+                            operations.Add(Access(length.Array, new ReadOwner(Name(length.Array.Canonical.Root), site, Path(length.Array)), site));
                             break;
                         case LirMove move:
                             if (move.Value.Slot!.Mode == ParameterMode.In)
@@ -60,23 +66,23 @@ internal static class SourceOwnership
                             throw new InvalidOperationException("拥有值不能用 LirCopy 复制。");
                         case LirLoad load:
                             if (load.Source.Type.IsCopy)
-                                operations.Add(Access(load.Source, new ReadOwner(Name(load.Source.Root), site, Path(load.Source)), site));
+                                operations.Add(Access(load.Source, new ReadOwner(Name(load.Source.Canonical.Root), site, Path(load.Source)), site));
                             else
                             {
                                 if (load.Source.Root.Mode == ParameterMode.In)
                                     diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
-                                operations.Add(Access(load.Source, new TakeField(Name(load.Source.Root), Path(load.Source), Name(load.Target), site), site));
+                                operations.Add(Access(load.Source, new TakeField(Name(load.Source.Canonical.Root), Path(load.Source), Name(load.Target), site), site));
                             }
                             break;
                         case LirStore store:
                             operations.Add(Access(store.Target, store.Target.ElementDepth is not null
-                                ? new WriteOwner(Name(store.Target.Root), site, Path(store.Target))
-                                : new InitializeField(Name(store.Target.Root), Path(store.Target), site), site));
+                                ? new WriteOwner(Name(store.Target.Canonical.Root), site, Path(store.Target))
+                                : new InitializeField(Name(store.Target.Canonical.Root), Path(store.Target), site), site));
                             if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved)
                                 operations.Add(new ConsumeOwner(Name(moved), site));
                             break;
                         case LirBorrowStart borrow:
-                            operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Root),
+                            operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Canonical.Root),
                                 borrow.Mode == ParameterMode.Ref ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, borrow.Source.ThroughLoan));
                             break;
                         case LirBorrowActivate activate:
@@ -90,7 +96,7 @@ internal static class SourceOwnership
                             {
                                 var argument = call.Arguments[argumentIndex];
                                 if (argument.Loan is { } loan)
-                                    operations.Add(call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref
+                                    operations.Add((call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
                                         ? new WriteLoan(loan, site) : new ReadLoan(loan, site));
                                 else if (argument.Value is { Slot: { } source } value)
                                     operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), site) : new ConsumeOwner(Name(source), site));
@@ -102,13 +108,17 @@ internal static class SourceOwnership
                 }
                 var endSite = $"{block.Id}:return";
                 locations.Add(endSite, block.Terminator.Location);
+                if (block.Terminator is LirReturn { ViewSource: { } viewSource })
+                    operations.Add(Access(viewSource, function.Symbol.ReturnType is SpanTypeSymbol { ReadOnly: false }
+                        ? new WriteOwner(Name(viewSource.Canonical.Root), endSite, Path(viewSource))
+                        : new ReadOwner(Name(viewSource.Canonical.Root), endSite, Path(viewSource)), endSite));
                 if (block.Terminator is LirReturn { Reference: { } reference })
                     operations.Add(Access(reference, function.Symbol.ReturnMode == ParameterMode.Ref
-                        ? new WriteOwner(Name(reference.Root), endSite, Path(reference))
-                        : new ReadOwner(Name(reference.Root), endSite, Path(reference)), endSite));
+                        ? new WriteOwner(Name(reference.Canonical.Root), endSite, Path(reference))
+                        : new ReadOwner(Name(reference.Canonical.Root), endSite, Path(reference)), endSite));
                 foreach (var value in block.Terminator.Inputs)
                     if (value.Slot is { } source)
-                        operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), endSite) : new ConsumeOwner(Name(source), endSite));
+                        operations.Add(value.Type.IsCopy || value.Type is SpanTypeSymbol ? new ReadOwner(Name(source), endSite) : new ConsumeOwner(Name(source), endSite));
                 OwnershipTerminator terminator = block.Terminator switch
                 {
                     LirGoto jump => new OwnershipGoto(jump.Target),
@@ -121,9 +131,9 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
-                    LirElementAddress e => e.Array, LirArrayLength l => l.Array, _ => null })
+                    LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
-                    .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Root);
+                    .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
             foreach (var diagnostic in result.Diagnostics)
                 diagnostics.Report(diagnostic.Code, diagnostic.Message, locations[diagnostic.Site]);

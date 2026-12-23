@@ -4,15 +4,15 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
     ParameterMode Mode = ParameterMode.Value)
 {
     public bool IsBorrowed => Mode != ParameterMode.Value;
-    public bool OwnsValue => !Type.IsCopy && !IsBorrowed;
+    public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
 }
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
 public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
-    ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null)
+    ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null, Place? Provenance = null)
 {
     public TypeSymbol Type => ElementDepth == Fields.Count ? AddressReference!.Type : Fields.Count == 0 ? Root.Type : Fields[^1].Type;
-    public Place Canonical => ElementDepth is { } depth ? new(Root, Fields.Take(depth).ToArray(), ThroughLoan) : this;
-    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth, ElementDepth);
+    public Place Canonical => Provenance?.Canonical ?? (ElementDepth is { } depth ? new(Root, Fields.Take(depth).ToArray(), ThroughLoan) : this);
+    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth, ElementDepth, Provenance);
     public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
 }
 public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
@@ -61,6 +61,21 @@ public sealed record LirElementAddress(ReferenceValue Target, Place Array, Opera
 {
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Index];
+}
+public sealed record LirViewCopy(Slot Target, Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
+public sealed record LirNewView(Slot Target, Place Source, Operand Start, Operand? Length, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => Length is { } length ? [Start, length] : [Start];
+}
+public sealed record LirViewUse(Slot Handle, Place Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Operand.From(Handle)];
 }
 public sealed record LirArrayLength(Slot Target, Place Array, SourceLocation Location) : LirInstruction(Location)
 {
@@ -115,7 +130,7 @@ public sealed record LirBinary(Slot Target, Operand Left, BinaryOperator Operato
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Left, Right];
 }
-public sealed record LirArgument(Operand? Value, Place? Reference = null, string? Loan = null)
+public sealed record LirArgument(Operand? Value, Place? Reference = null, string? Loan = null, Place? ViewSource = null)
 {
     public TypeSymbol Type => Reference?.Type ?? Value!.Value.Type;
 }
@@ -142,7 +157,7 @@ public sealed record LirBranch(Operand Condition, int WhenTrue, int WhenFalse, S
     public override IEnumerable<int> Successors => [WhenTrue, WhenFalse];
     public override IEnumerable<Operand> Inputs => [Condition];
 }
-public sealed record LirReturn(Operand? Value, SourceLocation Location, Place? Reference = null) : LirTerminator(Location)
+public sealed record LirReturn(Operand? Value, SourceLocation Location, Place? Reference = null, Place? ViewSource = null) : LirTerminator(Location)
 {
     public override IEnumerable<Operand> Inputs => Value is { } value ? [value] : [];
 }
@@ -164,6 +179,8 @@ internal sealed class Lowering
     private readonly List<Slot> slots = [];
     private readonly Dictionary<int, Slot> variables = [];
     private readonly Dictionary<int, Place> references = [];
+    private sealed record ViewValue(Slot Value, Place Source);
+    private readonly Dictionary<int, ViewValue> views = [];
     private readonly List<LirBlock> blocks = [];
     private readonly Stack<(int Break, int Continue, int ScopeDepth)> loops = [];
     private readonly List<List<Slot>> scopes = [];
@@ -178,7 +195,11 @@ internal sealed class Lowering
     private LirFunction LowerFunction(HirFunction function)
     {
         scopes.Add([]);
-        foreach (var parameter in function.Symbol.Parameters) AddVariable(parameter, isParameter: true);
+        foreach (var parameter in function.Symbol.Parameters)
+        {
+            var slot = AddVariable(parameter, isParameter: true);
+            if (parameter.Type is SpanTypeSymbol) views.Add(parameter.Id, new(slot, new(slot, [])));
+        }
         current = NewBlock();
         LowerStatement(function.Body);
         EndScope(function.Symbol.Location);
@@ -214,7 +235,7 @@ internal sealed class Lowering
     {
         var slot = new Slot(slots.Count, $"$t{slots.Count}", type, location);
         slots.Add(slot);
-        if (!type.IsCopy) expressionOwners.Add(slot);
+        if (!type.IsCopy && type is not SpanTypeSymbol) expressionOwners.Add(slot);
         return slot;
     }
 
@@ -270,6 +291,16 @@ internal sealed class Lowering
                 if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
                 break;
             case HirDeclare declaration:
+                if (declaration.Variable.Type is SpanTypeSymbol span)
+                {
+                    var sourceView = LowerView(declaration.Initializer!);
+                    var viewSlot = AddVariable(declaration.Variable);
+                    current.Instructions.Add(new LirStorageLive(viewSlot, statement.Location));
+                    current.Instructions.Add(new LirViewCopy(viewSlot, Operand.From(sourceView.Value), statement.Location));
+                    views.Add(declaration.Variable.Id, BorrowView(viewSlot, ViewPlace(sourceView), span, statement.Location));
+                    EndExpression(statement.Location);
+                    break;
+                }
                 if (declaration.Variable.Mode != ParameterMode.Value)
                 {
                     var source = LowerPlace(((HirBorrowArgument)declaration.Initializer!).Value);
@@ -292,6 +323,16 @@ internal sealed class Lowering
                 FullExpression(expression.Expression, discard: true);
                 break;
             case HirReturn ret:
+                if (ret.Value?.Type is SpanTypeSymbol)
+                {
+                    var returned = LowerView(ret.Value);
+                    var returnSlot = Temporary(ret.Value.Type, ret.Location);
+                    current.Instructions.Add(new LirViewCopy(returnSlot, Operand.From(returned.Value), ret.Location));
+                    EndExpression(ret.Location);
+                    EmitScopeExits(0, ret.Location);
+                    current.Terminator = new LirReturn(Operand.From(returnSlot), ret.Location, ViewSource: returned.Source);
+                    break;
+                }
                 if (ret.Mode != ParameterMode.Value)
                 {
                     var place = LowerPlace(ret.Value!);
@@ -367,6 +408,7 @@ internal sealed class Lowering
 
     private Operand LowerExpression(HirExpression expression)
     {
+        if (expression.Type is SpanTypeSymbol) return Operand.From(LowerView(expression).Value);
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
@@ -471,6 +513,15 @@ internal sealed class Lowering
     {
         var arguments = call.Arguments.Select(a =>
         {
+            if (a.Type is SpanTypeSymbol span)
+            {
+                var view = LowerView(a);
+                var place = ViewPlace(view);
+                var id = $"call{loan++}";
+                current.Instructions.Add(new LirBorrowStart(id, place, a.Location,
+                    span.ReadOnly ? ParameterMode.In : ParameterMode.Ref, TwoPhase: !span.ReadOnly));
+                return new LirArgument(Operand.From(view.Value), Loan: id, ViewSource: place);
+            }
             if (a is HirBorrowArgument borrowed)
             {
                 var place = LowerBorrowPlace(borrowed.Value);
@@ -483,7 +534,7 @@ internal sealed class Lowering
             return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
         }).ToArray();
         for (var i = 0; i < arguments.Length; i++)
-            if (arguments[i].Loan is { } id && call.Function.Parameters[i].Mode == ParameterMode.Ref)
+            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode == ParameterMode.Ref || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
                 current.Instructions.Add(new LirBorrowActivate(id, call.Location));
         return arguments;
     }
@@ -492,6 +543,46 @@ internal sealed class Lowering
     {
         foreach (var argument in arguments.Reverse())
             if (argument.Loan is { } id) current.Instructions.Add(new LirBorrowEnd(id, location));
+    }
+
+    private static Place ViewPlace(ViewValue view) => new(view.Value, [], view.Source.ThroughLoan, Provenance: view.Source.Canonical);
+
+    private ViewValue BorrowView(Slot value, Place source, SpanTypeSymbol type, SourceLocation location)
+    {
+        var id = $"view{loan++}";
+        current.Instructions.Add(new LirBorrowStart(id, source, location, type.ReadOnly ? ParameterMode.In : ParameterMode.Ref));
+        return new(value, source.Canonical with { ThroughLoan = id });
+    }
+
+    private ViewValue LowerView(HirExpression expression)
+    {
+        switch (expression)
+        {
+            case HirVariable variable:
+                var view = views[variable.Variable.Id];
+                current.Instructions.Add(new LirViewUse(view.Value, view.Source, expression.Location));
+                return view;
+            case HirView slice:
+                var source = LowerBorrowPlace(slice.Receiver);
+                var reservation = $"slice{loan++}";
+                current.Instructions.Add(new LirBorrowStart(reservation, source, slice.Location));
+                var start = slice.Start is null ? Operand.Int(0) : LowerExpression(slice.Start);
+                var length = slice.Length is null ? (Operand?)null : LowerExpression(slice.Length);
+                var target = Temporary(slice.Type, slice.Location);
+                current.Instructions.Add(new LirNewView(target, source with { ThroughLoan = reservation }, start, length, slice.Location));
+                current.Instructions.Add(new LirBorrowEnd(reservation, slice.Location));
+                return BorrowView(target, source, slice.ViewType, slice.Location);
+            case HirCall call:
+                var arguments = LowerArguments(call);
+                var result = Temporary(call.Type, call.Location);
+                current.Instructions.Add(new LirCall(result, call.Function, arguments, call.Location));
+                EndArguments(arguments, call.Location);
+                var contract = call.Function.BorrowReturn!;
+                var origin = arguments[contract.ParameterIndex].ViewSource ?? arguments[contract.ParameterIndex].Reference!;
+                foreach (var field in contract.Fields) origin = origin.Field(field);
+                return BorrowView(result, origin, (SpanTypeSymbol)call.Type, call.Location);
+            default: throw new InvalidOperationException("没有已验证来源的视图表达式。");
+        }
     }
 
     private Place LowerReferenceCall(HirCall call)
@@ -560,6 +651,7 @@ internal sealed class Lowering
 
     private Place LowerBorrowPlace(HirExpression expression)
     {
+        if (expression.Type is SpanTypeSymbol) return ViewPlace(LowerView(expression));
         if (expression is HirVariable or HirField or HirIndex or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);

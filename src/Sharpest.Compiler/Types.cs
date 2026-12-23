@@ -30,9 +30,21 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
     bool IsAccessibleOutsideType, SourceLocation Location);
 
-public sealed class ArrayTypeSymbol(TypeSymbol elementType) : TypeSymbol(elementType + "[]")
+public abstract class SequenceTypeSymbol(string name, TypeSymbol elementType) : TypeSymbol(name)
 {
     public TypeSymbol ElementType { get; } = elementType;
+}
+
+public sealed class SpanTypeSymbol(TypeSymbol elementType, bool readOnly)
+    : SequenceTypeSymbol((readOnly ? "ReadOnlySpan<" : "Span<") + elementType + ">", elementType)
+{
+    public bool ReadOnly { get; } = readOnly;
+    public override bool IsCopy => ReadOnly;
+    public override bool HasDefaultValue => false;
+}
+
+public sealed class ArrayTypeSymbol(TypeSymbol elementType) : SequenceTypeSymbol(elementType + "[]", elementType)
+{
     public override bool IsCopy => false;
     public override bool HasDefaultValue => false;
 }
@@ -47,7 +59,7 @@ public static class TargetLayout
     {
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Bool) return new(1, 1, []);
-        if (type is ArrayTypeSymbol) return new(16, 8, []);
+        if (type is SequenceTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, []);
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, []);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));

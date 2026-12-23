@@ -4,7 +4,7 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 **Rust 始终是运行性能、内存占用和代码生成质量的主要参照，.NET JIT/NativeAOT 仅作补充比较。** 按固定代表套件验证 Sharpest/Rust 耗时、布局、分配与存活内存，热点反汇编直接与 Rust 对齐。GC 不再是禁止项；当前主线仍采用原生所有权/借用与确定性释放，可选 GC/混合策略尚未实现。编译器宿主使用 .NET，成本单独计量。完整门槛见根设计第 2.1、17.5 和 17.8 节，目前尚未通过。
 
-**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段和运行时长度的一维 Copy 元素数组。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.cs → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、运行时长度的一维 Copy 元素数组及 Span/ReadOnlySpan 借用视图。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 ## 构建与验证
 
@@ -75,6 +75,9 @@ dotnet run --project src/Sharpest.Cli -- run examples/ref-locals/Program.cs --pr
 # 数组：连续 Point 缓冲区、元素 ref、拥有字段和正常清理
 dotnet run --project src/Sharpest.Cli -- run examples/arrays/Program.cs --profile release
 
+# Span：可写填充、只读切片返回及求和
+dotnet run --project src/Sharpest.Cli -- run examples/spans/Program.cs --profile release
+
 # 生成可从 .NET 或其他 C ABI 调用方加载的原生 DLL；库编译不要求 Main
 dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/Kernels.cs --export integer=Sharpest.Benchmarks.Kernels.Integer --profile release -o artifacts/kernels.dll
 ```
@@ -105,7 +108,9 @@ class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段
 
 运行时长度的一维 T[] 支持 int、bool 和可默认初始化的 Copy struct 元素；包括构造/初始化列表、Length、索引、字段存储、移动/覆盖、参数/返回及 in/ref。句柄为 16 B，int/Point 元素步长为 4/8 B，空数组不分配。元素 ref 绑定已求值的真实位置，借用权限保守覆盖整个数组，活跃时阻止来源替换、移动和冲突写入。默认检查负长度与越界，原生 panic 退出 70；见 `docs/rfcs/0014-owned-arrays.md`。
 
-尚未实现拥有型数组元素、多维/嵌套数组、Span/ReadOnlySpan、用户构造析构及失败构造安全、out/scoped、多来源/动态路径借用返回及 ref 重新绑定、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
+Span/ReadOnlySpan 已支持数组转换、构造、AsSpan、Slice、Length、索引、元素 ref/ref readonly、按值参数再借用和单一输入固定拥有字段来源的视图返回。可写视图的句柄复制建立独占再借用，父权限在子视图最后使用后恢复；只读视图可共享复制。视图不拥有缓冲区，不增加分配或运行时借用表。来源在声明处固定，普通字段不能存视图；尚不支持句柄重新赋值、default、ref/in 视图句柄、ref struct、stackalloc 或区间不相交证明，见 `docs/rfcs/0015-borrowed-spans.md`。
+
+尚未实现拥有型数组元素、多维/嵌套数组、用户构造析构及失败构造安全、out/scoped、多来源/动态路径借用返回及 ref 重新绑定、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
 
 所有权检查位于 `src/Sharpest.Ownership`，覆盖根/字段移动状态、借用活跃性、分支与循环不动点和确定存在的借用；编译器通过 SourceOwnership 接入当前 class/struct/数组子集。HIR 参考执行器另提供 InterpretWithResources，独立核对正常路径的对象图与资源事件。
 
@@ -139,13 +144,15 @@ ref 实参两阶段借用另有直接 Rust 代码生成对照：`pwsh -NoProfile
 
 此前字段赋值的 transfer_owned / Rust Box 对照见 `benchmarks/codegen/2026-12-24-field-assignments.md`。随后改为 `Leaf retained=current.Left=current.Right`，双方实际优化产物仍每轮两次 4 B 分配、无聚合存储；回归结束后单独运行的单进程 smoke 比值为 1.0084，同批六项共 600 个输出正确。该套件 Sharpest 的整个 .text 与上一轮相同，不能把耗时波动视作新收益。
 
-拥有字段赋值另发现并修复堆内聚合存储阻碍分配消除的问题：`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 直接与 Rust 比较。Sharpest 最初保留 40、4、4 B 分配点，改为非 Copy struct 逐字段存储后，该内核双方均消除实际分配与 alloca；修复前后各 117 个输出独立复核。失败批次、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-assignment-expressions.md`。该轮没有新增跨进程性能或完整内存达标结论；最新完整回归见下方数组进展。
+拥有字段赋值另发现并修复堆内聚合存储阻碍分配消除的问题：`pwsh -NoProfile -File eng/assignment-expression-codegen.ps1` 直接与 Rust 比较。Sharpest 最初保留 40、4、4 B 分配点，改为非 Copy struct 逐字段存储后，该内核双方均消除实际分配与 alloca；修复前后各 117 个输出独立复核。失败批次、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-assignment-expressions.md`。该轮没有新增跨进程性能或完整内存达标结论；最新完整回归见下方 Span 进展。
 
 ref/ref readonly 局部已加入 Rust 主对照：`pwsh -NoProfile -File eng/ref-local-codegen.ps1`。整数、Copy struct 不相交字段、混合拥有对象字段三个内核共 210 个输出及 50 项源码/产物指纹独立核验。双方三个热点均无 alloca、load/store 或实际堆分配，仍有循环展开、寄存器分配和 Rust allocator shim 差异；没有新增计时或完整内存结论。实际 DLL、反汇编和限制见 `benchmarks/codegen/2026-12-24-ref-locals.md`。
 
 借用返回继续直接与 Rust 对齐：`pwsh -NoProfile -File eng/borrow-return-codegen.ps1`。标量、Copy struct 字段 accessor 和混合拥有对象转发三个内核共 210 个输出、52 项指纹通过独立核验，双方优化热点都消除临时存储与实际堆分配。实际函数代码 Sharpest/Rust 分别为 100/104、176/303、175/194 B；循环展开不同，不能据此认定性能或应用内存达标。52 个新增共用语义案例通过 C#、HIR、native O0/O2，既有数值/结构体、对象和 ref 局部套件的 .text 与历史产物一致；报告见 `benchmarks/codegen/2026-12-24-borrow-returns.md`。
 
 拥有数组新增 Rust Box<[int/Point]> 主对照：`eng/array-codegen.ps1` 与 `eng/verify-array-codegen.py` 核对 140 个输出、57 项指纹、真实分配与元素访存。完整回归为 **2,601 项及十三个原生示例通过**。回归结束后，`eng/measure-arrays.ps1` 单独运行七对独立进程，13,440 个计时输出通过独立核验；integers/points 的 Sharpest/Rust 成对耗时比为 0.9705/0.6556。本机固定长度探索不替代完整性能或进程内存验收，历史较慢项仍保留；布局、实际 DLL 反汇编和限制见 `benchmarks/codegen/2026-12-24-arrays.md`。
+
+Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng/verify-span-codegen.py` 独立核对 140 个输出、57 项指纹。双方保留真实缓冲区和元素访存，均消除两个内核的切片/元素边界检查，视图没有额外分配；句柄均 16 B、align 8，但长度字段 ABI 不同。最新完整回归为 **2,823 项及十四个原生示例通过**；五套既有 Sharpest .text 与历史产物逐字节相同。本轮没有计时或进程内存结论，历史 Rust 差距仍保留；详见 `benchmarks/codegen/2026-12-24-spans.md`。
 
 ## 工程与下一阶段
 
@@ -160,4 +167,4 @@ ref/ref readonly 局部已加入 Rust 主对照：`pwsh -NoProfile -File eng/ref
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在拥有数组和固定路径借用返回基础上接通 Span/ReadOnlySpan 的唯一可写、共享只读和存储寿命规则，再扩展拥有元素初始化/清理、集合、共享图和真实迁移模块；继续完善来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在已有数组、Span/ReadOnlySpan 与单一来源返回基础上定义并实现拥有元素的初始化/清理，随后扩展集合、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。

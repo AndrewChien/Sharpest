@@ -81,11 +81,11 @@ static async Task<int> MainAsync(string[] args)
                 return 0;
             case "layout":
                 foreach (var array in compilation.Lir!.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
-                    .Concat(compilation.Hir!.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ArrayTypeSymbol>().Distinct())
+                    .Concat(compilation.Hir!.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<SequenceTypeSymbol>().Distinct())
                 {
                     var layout = TargetLayout.Get(array);
                     var element = TargetLayout.Get(array.ElementType);
-                    Console.WriteLine($"array {array}: size={layout.Size}, align={layout.Alignment}, data=0, length=8 (i32), elementSize={element.Size}, elementAlign={element.Alignment}");
+                    Console.WriteLine($"{(array is SpanTypeSymbol ? "view" : "array")} {array}: size={layout.Size}, align={layout.Alignment}, data=0, length=8 (i32), elementSize={element.Size}, elementAlign={element.Alignment}");
                 }
                 foreach (var type in compilation.Hir!.Types.Where(t => !t.IsStatic))
                 {

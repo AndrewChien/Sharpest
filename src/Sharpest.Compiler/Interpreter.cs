@@ -263,7 +263,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private RuntimeValue Evaluate(HirExpression expression, Frame frame, bool consume = true)
     {
         var value = EvaluateCore(expression, frame, consume);
-        if (!value.Type.IsCopy && !expressionRoots.Peek().Any(root => SameOwner(root, value)))
+        if (!value.Type.IsCopy && value.Type is not SpanTypeSymbol && !expressionRoots.Peek().Any(root => SameOwner(root, value)))
             expressionRoots.Peek().Add(value);
         return value;
     }
@@ -276,7 +276,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirConstant constant: return new(constant.Type, constant.Value);
             case HirVariable variable:
                 var variableValue = frame[variable.Variable.Id].RequireInitialized();
-                if (consume && !variable.Type.IsCopy) frame[variable.Variable.Id] = RuntimeValue.Uninitialized(variable.Type);
+                if (consume && !variable.Type.IsCopy && variable.Type is not SpanTypeSymbol) frame[variable.Variable.Id] = RuntimeValue.Uninitialized(variable.Type);
                 return variableValue;
             case HirField field:
                 var fieldPlace = BorrowPlace(field, frame);
@@ -288,7 +288,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return BorrowPlace(index, frame).Read().RequireInitialized();
             case HirArrayLength length:
                 var array = BorrowPlace(length.Receiver, frame).Read().RequireInitialized();
-                return new(TypeSymbol.Int, array.Object?.Fields.Length ?? array.Fields!.Length);
+                return new(TypeSymbol.Int, SequenceLength(array));
+            case HirView view:
+                var source = BorrowPlace(view.Receiver, frame).Read().RequireInitialized();
+                var start = view.Start is null ? 0 : Evaluate(view.Start, frame).Scalar;
+                var viewLength = view.Length is null ? SequenceLength(source) - start : Evaluate(view.Length, frame).Scalar;
+                if ((uint)start > (uint)SequenceLength(source) || (uint)viewLength > (uint)(SequenceLength(source) - start))
+                    throw new SharpestPanicException("切片范围越界。");
+                var storage = source.View?.Storage ?? source;
+                var offset = (source.View?.Offset ?? 0) + start;
+                return new(view.Type, View: new(storage, offset, viewLength));
             case HirNewArray creation:
                 var count = Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");
@@ -378,10 +387,13 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         var source = BorrowPlace(index.Receiver, frame);
         var value = source.Read().RequireInitialized();
         var offset = Evaluate(index.Index, frame).Scalar;
-        var count = value.Object?.Fields.Length ?? value.Fields!.Length;
+        var count = SequenceLength(value);
         if ((uint)offset >= (uint)count) throw new SharpestPanicException("数组索引越界。");
-        return source.Field(offset);
+        return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }
+
+    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private sealed record RuntimeView(RuntimeValue Storage, int Offset, int Length);
 
     private RuntimeValue Allocate(TypeSymbol type, RuntimeValue[] fields, long bytes)
     {
@@ -453,18 +465,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null)
+        OwnedObject? Object = null, RuntimeView? View = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
-            if (type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is null || fields.All(f => f.Initialized));
         }
 
         public static RuntimeValue Uninitialized(TypeSymbol type)
         {
-            if (type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
+            if (type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Uninitialized(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is not null && fields.All(f => f.Initialized));
         }

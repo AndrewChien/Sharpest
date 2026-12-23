@@ -10,6 +10,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
     private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
+    private readonly Dictionary<(TypeSymbol Element, bool ReadOnly), SpanTypeSymbol> spans = [];
     private readonly List<(NamedTypeSymbol Symbol, TypeDeclarationSyntax Syntax)> typeDeclarations = [];
     private int nextVariable;
 
@@ -75,6 +76,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (!array.ElementType.IsCopy || !array.ElementType.HasDefaultValue)
                 diagnostics.Report("SHP3012", $"当前数组元素必须是可默认初始化的 Copy 值：{array.ElementType}。拥有元素和嵌套数组尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
+        foreach (var span in spans.Values)
+            if (!span.ElementType.IsCopy || !span.ElementType.HasDefaultValue)
+                diagnostics.Report("SHP3013", "当前视图元素必须是可默认初始化的 Copy 值。", declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
     }
 
@@ -124,6 +128,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 Unsupported(field, "静态类字段或字段属性");
             CheckModifiers(field.Modifiers, field, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
             var fieldType = BindType(field.Declaration.Type, false, symbol.FullName);
+            if (fieldType is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图不能存入普通 class/struct 字段；ref struct 尚未开放。", field);
             foreach (var item in field.Declaration.Variables)
             {
                 if (item.Initializer is not null) Unsupported(item, "声明处的字段初始值");
@@ -150,6 +155,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         var returnMode = returnReference is null ? ParameterMode.Value :
             returnReference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
         var resultType = BindType(returnReference?.Type ?? method.ReturnType, allowVoid: returnReference is null, container);
+        if (resultType is SpanTypeSymbol && returnMode != ParameterMode.Value)
+            diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", method);
         var parameters = new List<VariableSymbol>();
         foreach (var parameter in method.ParameterList.Parameters)
         {
@@ -163,6 +170,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
                 BindType(parameter.Type!, allowVoid: false, container), SourceLocation.At(parameter), mode));
         }
+        foreach (var parameter in parameters.Where(p => p.Type is SpanTypeSymbol && p.Mode != ParameterMode.Value))
+            diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref 视图句柄参数尚未开放。", parameter.Location);
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode);
@@ -179,6 +188,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
     private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
     {
+        var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
+            ? qualified : syntax as GenericNameSyntax;
+        if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
+            return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
         if (syntax is ArrayTypeSyntax array)
         {
             if (array.RankSpecifiers.Count != 1 || array.RankSpecifiers[0].Sizes.Count != 1)
@@ -204,6 +217,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     {
         if (!arrays.TryGetValue(element, out var array)) arrays.Add(element, array = new(element));
         return array;
+    }
+
+    private SpanTypeSymbol SpanOf(TypeSymbol element, bool readOnly)
+    {
+        if (!spans.TryGetValue((element, readOnly), out var span)) spans.Add((element, readOnly), span = new(element, readOnly));
+        return span;
     }
 
     private NamedTypeSymbol? ResolveType(string name, string container, SyntaxNode context)
@@ -372,6 +391,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if (type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
                 if (initializer is not null) RequireType(initializer, type, item);
+                if (type is SpanTypeSymbol && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
@@ -402,6 +422,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if (mode == ParameterMode.Ref && IsReadOnlyPlace(source))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
+                if (type is SpanTypeSymbol) diagnostics.Report("SHP3013", "ref 视图句柄局部尚未开放。", item);
                 RequireType(source, type, initializer);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
@@ -448,6 +469,16 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
+            var value = BindExpressionCore(expression, expectedType);
+            if (expectedType is SpanTypeSymbol span && value.Type != span &&
+                value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
+                (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
+                return MakeView(span, value, null, null, expression);
+            return value;
+        }
+
+        private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
+        {
             var location = SourceLocation.At(expression);
             switch (expression)
             {
@@ -476,7 +507,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 case ElementAccessExpressionSyntax element:
                     var receiver = BindExpression(element.Expression);
                     var indices = element.ArgumentList.Arguments;
-                    if (receiver.Type is not ArrayTypeSymbol || indices.Count != 1)
+                    if (receiver.Type is not SequenceTypeSymbol || indices.Count != 1)
                     {
                         diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
                         return new HirConstant(0, TypeSymbol.Int, location);
@@ -529,6 +560,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     var whenTrue = BindExpression(conditional.WhenTrue, expectedType);
                     var whenFalse = BindExpression(conditional.WhenFalse, expectedType ?? whenTrue.Type);
                     RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
+                    if (whenTrue.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "条件视图的动态来源合并尚未开放。", conditional);
                     if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
                     return new HirConditional(condition, whenTrue, whenFalse, location);
                 case CheckedExpressionSyntax check when check.IsKind(SyntaxKind.UncheckedExpression):
@@ -556,6 +588,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
             var target = BindPlace(assignment.Left);
+            if (target.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图句柄重新绑定尚未开放；请声明新的视图局部。", assignment);
             var location = SourceLocation.At(assignment);
             HirExpression value;
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);
@@ -596,7 +629,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
             HirField field => IsReadOnlyPlace(field.Receiver),
-            HirIndex index => IsReadOnlyPlace(index.Receiver),
+            HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             _ => false
         };
@@ -605,7 +638,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable => true,
             HirField field => IsPlace(field.Receiver),
-            HirIndex index => IsPlace(index.Receiver),
+            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
@@ -614,7 +647,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             HirVariable => true,
             HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
-            HirIndex index => IsBorrowPlace(index.Receiver),
+            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             _ => false
         };
@@ -622,7 +655,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
             var receiver = BindExpression(syntax.Expression, null);
-            if (receiver.Type is ArrayTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
+            if (receiver.Type is SequenceTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
                 return new HirArrayLength(receiver, SourceLocation.At(syntax));
             if (receiver.Type is NamedTypeSymbol named && syntax.Name is IdentifierNameSyntax name &&
                 named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
@@ -664,6 +697,17 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindNewStruct(TypeSymbol type, ArgumentListSyntax? arguments,
             InitializerExpressionSyntax? initializer, SyntaxNode syntax)
         {
+            if (type is SpanTypeSymbol span)
+            {
+                var values = arguments?.Arguments.Select(a => BindExpression(a.Expression)).ToArray() ?? [];
+                if (initializer is not null || arguments?.Arguments.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)) == true ||
+                    values.Length is not (1 or 3) || values[0].Type is not ArrayTypeSymbol array || array.ElementType != span.ElementType)
+                {
+                    diagnostics.Report("SHP3013", "视图构造需要匹配元素的数组和可选的 start,length。", syntax);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+                }
+                return MakeView(span, values[0], values.Length == 3 ? values[1] : null, values.Length == 3 ? values[2] : null, syntax);
+            }
             if (type is not NamedTypeSymbol named || named.IsStatic)
             {
                 frontend.Unsupported(syntax, "需要可构造的具名类型");
@@ -739,6 +783,22 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax method } member &&
+                method.Identifier.ValueText is "Slice" or "AsSpan" && IsValueReceiver(member.Expression))
+            {
+                var receiver = BindExpression(member.Expression);
+                var values = invocation.ArgumentList.Arguments.Select(a => BindExpression(a.Expression)).ToArray();
+                var valid = method.Identifier.ValueText == "Slice" ? receiver.Type is SpanTypeSymbol && values.Length is 1 or 2
+                    : receiver.Type is ArrayTypeSymbol && values.Length is 0 or 1 or 2;
+                if (!valid || invocation.ArgumentList.Arguments.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                {
+                    diagnostics.Report("SHP3013", "Slice 需要视图和 start[,length]；AsSpan 需要数组和可选 start[,length]。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                var sequence = (SequenceTypeSymbol)receiver.Type;
+                return MakeView(frontend.SpanOf(sequence.ElementType, receiver.Type is SpanTypeSymbol { ReadOnly: true }), receiver,
+                    values.Length > 0 ? values[0] : null, values.Length > 1 ? values[1] : null, invocation);
+            }
             var name = QualifiedName(invocation.Expression);
             FunctionSymbol? target = null;
             if (name is not null && !(invocation.Expression is IdentifierNameSyntax id && scope.Lookup(id.Identifier.ValueText) is not null))
@@ -780,6 +840,21 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             for (var i = 0; i < Math.Min(arguments.Length, target.Parameters.Count); i++)
                 RequireType(arguments[i], target.Parameters[i].Type, invocation.ArgumentList.Arguments[i]);
             return new HirCall(target, arguments, SourceLocation.At(invocation));
+        }
+
+        private bool IsValueReceiver(ExpressionSyntax expression) => expression switch
+        {
+            IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null,
+            MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression),
+            _ => true
+        };
+
+        private HirExpression MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
+        {
+            if (!type.ReadOnly && IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能从只读来源创建可写视图。", context);
+            if (start is not null) RequireType(start, TypeSymbol.Int, context);
+            if (length is not null) RequireType(length, TypeSymbol.Int, context);
+            return new HirView(type, receiver, start, length, SourceLocation.At(context));
         }
 
         private static string? QualifiedName(ExpressionSyntax expression) => expression switch

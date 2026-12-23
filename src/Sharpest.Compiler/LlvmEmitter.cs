@@ -220,6 +220,7 @@ internal sealed class LlvmEmitter
                 EmitLifetime(dead.Slot, start: false);
                 break;
             case LirCopy copy: Store(copy.Target, Read(copy.Value)); break;
+            case LirViewCopy copy: Store(copy.Target, Read(copy.Value)); break;
             case LirMove move:
                 if (move.Target == move.Value.Slot) break;
                 var moving = Read(move.Value);
@@ -232,6 +233,21 @@ internal sealed class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitArray(array); break;
+            case LirViewUse: break;
+            case LirNewView view:
+                var original = Register($"load %sharpest.array, ptr {Address(view.Source)}");
+                var originalLength = Register($"extractvalue %sharpest.array {original}, 1");
+                var start = Read(view.Start);
+                PanicIf(Register($"icmp ugt i32 {start}, {originalLength}"));
+                var remaining = Register($"sub i32 {originalLength}, {start}");
+                var viewLength = view.Length is { } explicitLength ? Read(explicitLength) : remaining;
+                if (view.Length is not null) PanicIf(Register($"icmp ugt i32 {viewLength}, {remaining}"));
+                var originalData = Register($"extractvalue %sharpest.array {original}, 0");
+                var wideStart = Register($"zext i32 {start} to i64");
+                var viewData = Register($"getelementptr {Type(((SpanTypeSymbol)view.Target.Type).ElementType)}, ptr {originalData}, i64 {wideStart}");
+                var viewHandle = Register($"insertvalue %sharpest.array poison, ptr {viewData}, 0");
+                Store(view.Target, Register($"insertvalue %sharpest.array {viewHandle}, i32 {viewLength}, 1"));
+                break;
             case LirArrayLength length:
                 var handle = Register($"load %sharpest.array, ptr {Address(length.Array)}");
                 Store(length.Target, Register($"extractvalue %sharpest.array {handle}, 1"));
@@ -284,7 +300,7 @@ internal sealed class LlvmEmitter
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
                     : $"{Type(a.Type)} {Read(a.Value!.Value)}").ToArray();
-                foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false }))
+                foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false } value && value.Type is not SpanTypeSymbol))
                     Clear(argument.Value!.Value.Slot!);
                 var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
                 if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
@@ -317,7 +333,7 @@ internal sealed class LlvmEmitter
         Line($"  call void @sharpest_drop_type{named.Id}(ptr {argument})");
     }
 
-    private static string Empty(TypeSymbol type) => type is ArrayTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
+    private static string Empty(TypeSymbol type) => type is SequenceTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
     private void Clear(Slot slot) => Store(slot, Empty(slot.Type));
 
     private void PanicIf(string condition)
@@ -432,7 +448,7 @@ internal sealed class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
-        if (type is ArrayTypeSymbol) return "%sharpest.array";
+        if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";
         if (type == TypeSymbol.Bool) return "i1";
         if (type == TypeSymbol.Void) return "void";

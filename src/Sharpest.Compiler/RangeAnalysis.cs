@@ -186,6 +186,8 @@ internal static class RangeAnalysis
                 // Field reads stay unknown, so partial and whole aggregate writes cannot leave stale field facts.
                 case LirStore: break;
                 case LirNewArray array: Write(array.Target, IntRange.Full); break;
+                case LirNewView view: Write(view.Target, IntRange.Full); break;
+                case LirViewCopy view: Write(view.Target, IntRange.Full); break;
                 case LirArrayLength length: Write(length.Target, new(0, int.MaxValue)); break;
                 case LirCall call:
                     for (var i = 0; i < call.Arguments.Count; i++)

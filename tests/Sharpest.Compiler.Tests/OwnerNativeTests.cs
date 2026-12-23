@@ -17,6 +17,7 @@ public sealed class OwnerNativeTests
     [MemberData(nameof(RefLocalCases.Native), MemberType = typeof(RefLocalCases))]
     [MemberData(nameof(BorrowReturnCases.Native), MemberType = typeof(BorrowReturnCases))]
     [MemberData(nameof(ArrayCases.Native), MemberType = typeof(ArrayCases))]
+    [MemberData(nameof(SpanCases.Native), MemberType = typeof(SpanCases))]
     public async Task Native_owner_programs_match_reference(string name, string source, int expected, int allocations, bool optimize)
     {
         _ = allocations;
