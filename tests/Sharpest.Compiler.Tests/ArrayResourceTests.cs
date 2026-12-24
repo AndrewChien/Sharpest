@@ -228,7 +228,8 @@ public sealed class ArrayResourceTests
             .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events)))
             .Concat(patternCases.Select(c => (Source: VariantPatternCases.Source(c.Body),c.Events)))
             .Concat(ByteCases.ResourceTraces.Select(c => (Source: ByteCases.Source(c.Body),c.Events)))
-            .Concat(StringCases.ResourceTraces.Select(c => (Source: StringCases.Source(c.Body),c.Events))))
+            .Concat(StringCases.ResourceTraces.Select(c => (Source: StringCases.Source(c.Body),c.Events)))
+            .Concat(StringConcatCases.ResourceTraces.Select(c => (Source: StringConcatCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
@@ -256,6 +257,7 @@ public sealed class ArrayResourceTests
             var libraryPath=Path.Combine(directory.Path,"observed.dll");
             NativeLlvm.EmitObject(ir,objectPath,optimize,compilation.Lir!.LayoutTypes);
             var arguments=new List<string> { "/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{libraryPath}",objectPath,toolchain.Kernel32Path,
+                toolchain.RuntimeLibraryPath!,Path.Combine(Path.GetDirectoryName(toolchain.RuntimeLibraryPath)!,"libvcruntime.lib"),
                 "/export:run=sharpest_export_run","/export:set_observer=sharpest_test_set_observer" };
             if(forceMove) arguments.Add("/export:set_resize=sharpest_test_set_resize");
             var link=await ProcessRunner.RunAsync(toolchain.LinkerPath,arguments);

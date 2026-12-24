@@ -26,3 +26,14 @@ py -O -X utf8 eng/test-string-cost-evidence.py artifacts/new-string-costs
 RustExploratoryGatePassed 按根设计第 17.8 节检查整体几何均值的校正上界是否 ≤1.10；RustPerCaseExploratoryGatePassed 另存更严格的逐案例诊断。旧分析器曾把逐案例条件用于前一个字段，本轮对齐既定设计，未改阈值或旧归档。单项 >1.25 仍须解释；任何探索标记都不代表完整语言或内存已验收。
 
 内容相等现先比较 64 字节块，再处理 16 字节块和逐字节尾段；循环先确认剩余长度，再创建固定长度的安全 Slice。没有增加新的字符串表示或改变公共语义，扫描和比较仍使用普通安全 .sp。已知边界：ASCII 快径只处理前缀；首次非 ASCII 后按编码宽度直接验证，不构造标量；有效文本的 RuneCount 仍再次遍历字节。整个进程内存、分配器元数据、发布闭包体积和跨主机性能继续待验收。
+
+
+ConcatKernels.sp / concat.rs 是二元字符串拼接的独立同语义对照。双方保留输入并读取结果、原输入的字节；Rust 使用借用切片 concat，不使用消费左侧的 String + &str。ConcatProbe 通过 Unicode 标量构造 BCL 字符串，Python 验证器另用 strict UTF-8 codec 重算输出与手写分配预期。
+
+~~~powershell
+./eng/string-concat.ps1 -OutputDirectory artifacts/new-string-concat
+py -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
+py -O -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
+~~~
+
+此入口保存实际 DLL、IR、DLL 反汇编、每侧 2,256 个输出和 128 份配对堆观察，包含一般、自身、单空和连接链四种内核。结果用未初始化分配并复制已有有效字节；单空输入仍需独立副本，双空输入无需分配。字面量常量折叠、连接链融合和有容量复用的 += 尚未实现。没有正式时序或总进程内存结论，细节见 RFC 0033 与 benchmarks/codegen/2026-12-24-string-concat.md；现有十八项构造/比较时序任务保持原范围。

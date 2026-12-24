@@ -35,6 +35,36 @@ internal sealed partial class LlvmEmitter
         Store(literal.Target, value);
     }
 
+    private void EmitStringConcat(LirStringConcat text)
+    {
+        var left = Register($"load %sharpest.string, ptr {Address(text.Left)}");
+        var right = Register($"load %sharpest.string, ptr {Address(text.Right)}");
+        var leftData = Register($"extractvalue %sharpest.string {left}, 0");
+        var rightData = Register($"extractvalue %sharpest.string {right}, 0");
+        var leftLength = Register($"extractvalue %sharpest.string {left}, 1");
+        var rightLength = Register($"extractvalue %sharpest.string {right}, 1");
+        var leftWide = Register($"zext i32 {leftLength} to i64");
+        var rightWide = Register($"zext i32 {rightLength} to i64");
+        var total = Register($"add nuw i64 {leftWide}, {rightWide}");
+        PanicIf(Register($"icmp ugt i64 {total}, 2147483647"));
+        var id = guard++;
+        Store(text.Target, "zeroinitializer");
+        var empty = Register($"icmp eq i64 {total}, 0");
+        Line($"  br i1 {empty}, label %concat_done{id}, label %concat_alloc{id}");
+        Line($"concat_alloc{id}:");
+        var data = Register($"call ptr @sharpest_alloc_uninit(i64 {total})");
+        Line($"  call void @llvm.memcpy.p0.p0.i64(ptr {data}, ptr {leftData}, i64 {leftWide}, i1 false)");
+        var suffix = Register($"getelementptr i8, ptr {data}, i64 {leftWide}");
+        Line($"  call void @llvm.memcpy.p0.p0.i64(ptr {suffix}, ptr {rightData}, i64 {rightWide}, i1 false)");
+        var length = Register($"trunc i64 {total} to i32");
+        var pointer = Register($"insertvalue %sharpest.string zeroinitializer, ptr {data}, 0");
+        var size = Register($"insertvalue %sharpest.string {pointer}, i32 {length}, 1");
+        var value = Register($"insertvalue %sharpest.string {size}, i32 {length}, 2");
+        Store(text.Target, value);
+        Line($"  br label %concat_done{id}");
+        Line($"concat_done{id}:");
+    }
+
     private void EmitStringFromUtf8(LirStringFromUtf8 text)
     {
         var input = Read(text.Bytes);

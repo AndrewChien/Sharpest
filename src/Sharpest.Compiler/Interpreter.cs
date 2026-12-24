@@ -522,6 +522,15 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
+            case HirBinary { Type: StringTypeSymbol } binary:
+                var textLeft = BorrowPlace(binary.Left, frame).Read().RequireInitialized();
+                var textRight = BorrowPlace(binary.Right, frame).Read().RequireInitialized();
+                var textLength = (long)SequenceLength(textLeft) + SequenceLength(textRight);
+                if (textLength > int.MaxValue) throw new SharpestPanicException("字符串拼接长度溢出。");
+                var textBytes = (textLeft.Object?.Fields ?? textLeft.Fields!)
+                    .Concat(textRight.Object?.Fields ?? textRight.Fields!).ToArray();
+                return textLength == 0 ? new(TypeSymbol.String, Fields: [])
+                    : Allocate(TypeSymbol.String, textBytes, textLength);
             case HirBinary binary:
                 var left = Evaluate(binary.Left, frame).Scalar;
                 if (binary.Operator == BinaryOperator.LogicalAnd && left == 0) return new(TypeSymbol.Bool, 0);

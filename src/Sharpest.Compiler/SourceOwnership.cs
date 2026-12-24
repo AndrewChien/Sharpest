@@ -90,6 +90,10 @@ internal static class SourceOwnership
                         case LirIntoArray conversion:
                             operations.Add(new ConsumeOwner(Name(conversion.Source.Slot!), site));
                             break;
+                        case LirStringConcat text:
+                            operations.Add(Access(text.Left, new ReadOwner(Name(text.Left.Canonical.Root), site, Path(text.Left)), site));
+                            operations.Add(Access(text.Right, new ReadOwner(Name(text.Right.Canonical.Root), site, Path(text.Right)), site));
+                            break;
                         case LirStringFromUtf8 text:
                             operations.Add(new ConsumeOwner(Name(text.Bytes.Slot!), site));
                             break;

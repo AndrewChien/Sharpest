@@ -14,6 +14,10 @@ static class Program
         if(view[0]!=65) return 3;
         var invalid=string.FromUtf8(new byte[] {65,255});
         if(!invalid.IsErr || invalid.UnwrapErr()!=1) return 4;
+        string joined=text+"B";
+        if(joined!="A中😀B" || text!=literal) return 5;
+        text=text+text;
+        if(text.ByteLength!=16 || text.RuneCount!=6) return 6;
         return 0;
     }
 }

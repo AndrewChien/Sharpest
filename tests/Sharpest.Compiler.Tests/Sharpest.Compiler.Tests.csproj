@@ -10,6 +10,8 @@
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/utf8/Probe.cs" Link="Utf8Probe.cs" />
     <Compile Include="../../benchmarks/strings/Probe.cs" Link="StringProbe.cs" />
+    <Compile Include="../../benchmarks/strings/ConcatProbe.cs" Link="StringConcatProbe.cs" />
+    <None Include="../../benchmarks/strings/ConcatKernels.sp" Link="TestInputs/StringConcatKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/strings/CostProbe.cs" Link="StringCostProbe.cs" />
     <None Include="../../benchmarks/strings/CostKernels.sp" Link="TestInputs/StringCostKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/strings/Boundary.sp" Link="TestInputs/StringBoundary.sp" CopyToOutputDirectory="PreserveNewest" />

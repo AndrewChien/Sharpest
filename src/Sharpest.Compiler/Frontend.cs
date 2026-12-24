@@ -1038,6 +1038,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             var target = BindPlace(assignment.Left);
             if (target.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图句柄重新绑定尚未开放；请声明新的视图局部。", assignment);
             var location = SourceLocation.At(assignment);
+            if (target.Type == TypeSymbol.String && assignment.IsKind(SyntaxKind.AddAssignmentExpression))
+                diagnostics.Report("SHP3024", "字符串 += 尚未开放；请使用 s = s + suffix，当前二元拼接借用输入并构造独立结果。", assignment);
             HirExpression value;
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);
             else
@@ -1261,6 +1263,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 frontend.Unsupported(node, $"运算符 {token}");
                 return left;
             }
+            if (op == BinaryOperator.Add && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
+                return new HirBinary(left, op.Value, right, TypeSymbol.String, location ?? SourceLocation.At(node));
             var equality = op is BinaryOperator.Equal or BinaryOperator.NotEqual;
             if (equality && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
             {

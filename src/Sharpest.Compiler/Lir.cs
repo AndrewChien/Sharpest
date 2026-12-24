@@ -67,6 +67,11 @@ public sealed record LirStringFromUtf8(Slot Target, Operand Bytes, FunctionSymbo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Bytes];
 }
+public sealed record LirStringConcat(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -696,6 +701,19 @@ internal sealed class Lowering
                 var unaryResult = Temporary(unary.Type, expression.Location);
                 current.Instructions.Add(new LirUnary(unaryResult, unary.Operator, operand, expression.Location));
                 return Operand.From(unaryResult);
+            case HirBinary { Type: StringTypeSymbol } binary:
+                var textLeft = LowerBorrowPlace(binary.Left);
+                var leftLoan = $"concat{loan++}";
+                current.Instructions.Add(new LirBorrowStart(leftLoan, textLeft, binary.Location));
+                var textRight = LowerBorrowPlace(binary.Right);
+                var rightLoan = $"concat{loan++}";
+                current.Instructions.Add(new LirBorrowStart(rightLoan, textRight, binary.Location));
+                var concatenated = Temporary(TypeSymbol.String, binary.Location);
+                current.Instructions.Add(new LirStringConcat(concatenated,
+                    textLeft with { ThroughLoan = leftLoan }, textRight with { ThroughLoan = rightLoan }, binary.Location));
+                current.Instructions.Add(new LirBorrowEnd(rightLoan, binary.Location));
+                current.Instructions.Add(new LirBorrowEnd(leftLoan, binary.Location));
+                return Operand.From(concatenated);
             case HirBinary binary when binary.Operator is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr:
                 return LowerShortCircuit(binary);
             case HirBinary binary:

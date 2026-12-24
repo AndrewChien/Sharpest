@@ -219,6 +219,7 @@ internal static class RangeAnalysis
                     break;
                 case LirNewArray array: Write(array.Target, IntRange.Full); break;
                 case LirStringLiteral text: Write(text.Target, IntRange.Full); break;
+                case LirStringConcat text: Write(text.Target, IntRange.Full); break;
                 case LirStringFromUtf8 text:
                     Write(text.Bytes.Slot!, IntRange.Full);
                     Write(text.Target, IntRange.Full);

@@ -85,7 +85,7 @@ internal sealed partial class LlvmEmitter
         {
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
-            emitter.EmitListAddHelpers();
+            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat));
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
@@ -229,11 +229,11 @@ internal sealed partial class LlvmEmitter
         }
     }
 
-    private void EmitListAddHelpers()
+    private void EmitListAddHelpers(bool concatenatesStrings)
     {
-        if (lists.Count != 0)
+        if (lists.Count != 0 || concatenatesStrings)
         {
-            // Only the initialized prefix is observable. Spare list capacity needs no zeroing.
+            // Callers initialize every observable byte before publishing a list or string.
             Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
             Line("  %heap = call ptr @GetProcessHeap()");
             Line("  %object = call ptr @HeapAlloc(ptr %heap, i32 0, i64 %size)");
@@ -245,6 +245,9 @@ internal sealed partial class LlvmEmitter
             Line("ok:");
             Line("  ret ptr %object");
             Line("}");
+        }
+        if (lists.Count != 0)
+        {
             Line("declare dllimport ptr @HeapReAlloc(ptr, i32, ptr, i64)");
             // Callers provide non-null storage and a positive size. Failure terminates;
             // the old allocation stays valid until the allocator reports success.
@@ -578,6 +581,7 @@ internal sealed partial class LlvmEmitter
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
+            case LirStringConcat text: EmitStringConcat(text); break;
             case LirStringFromUtf8 text: EmitStringFromUtf8(text); break;
             case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
             case LirVariant variant:
