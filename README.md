@@ -14,6 +14,8 @@ RFC 0028 实现轮新增 Option/Result 状态与 Value/Error 负载模式，支�
 
 新增 byte 标量和紧凑字节缓冲区基础，支持整数提升/转换、byte 数组/视图/List、精确引用及 byte 负载模式。完整 5,116 项测试和 24 个原生示例通过；Rust 字节校验、ASCII 十进制扫描的 200 个输出与 12 份真实堆观察通过独立复核。双方 byte/u8 步长均为 1 B，Option<byte>/Option<u8> 均为 2 B；本轮没有计时或完整内存达标结论，E06 文本迁移仍未完成。见 `docs/rfcs/0029-byte-values.md` 和 `benchmarks/codegen/2026-12-24-bytes.md`。
 
+RFC 0030 新增可复用的 `.sp` UTF-8 文本库，提供严格验证、标量计数和逐个解码。完整 5,192 项测试和 25 个原生示例通过，含 76 项新增专项；实际 C#、原生 O0/O2 各核验全部合法标量及短字节串等 3,108,854 次结果，Rust 标准库主对照与独立 Python 复核通过，保存 60 份实际堆观察。包含 ASCII、中文和混合 Unicode 的编码 payload 对比；没有计时或完整内存验收结论，拥有型 string 与 E06 迁移仍待完成。见 `lib/README.md`、`docs/rfcs/0030-utf8-validation.md` 和 `benchmarks/codegen/2026-12-24-utf8.md`。
+
 ## 构建与验证
 
 当前固定 .NET SDK **10.0.302**、Roslyn **4.14.0** 和 LLVM **20.1.2**。目标程序不需要 .NET；编译器宿主目前需要 .NET。原生链接需要 MSVC x64 构建工具与 Windows 10/11 SDK。

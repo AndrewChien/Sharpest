@@ -4,6 +4,10 @@
 
 现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
 
+## 严格 UTF-8 与标量解码：2026-12-24
+
+`eng/utf8-codegen.ps1` 构建 Sharpest 源码库与 Rust 标准库主对照；双方各完成 3,108,854 次结果核验，Python 严格 codec 独立重放通过。完整缓冲区共 360 个输出，另有 60 份原产物堆观察；ASCII、中文、混合 Unicode 分别记录 UTF-16 码元数，没有用英语推导普遍节省。实际 DLL、IR、反汇编和测试归档见 `codegen/2026-12-24-utf8.md`。未计时，不代表 string/E06 或整体 Rust 性能/内存验收完成。
+
 ## 字节缓冲区基础：2026-12-24
 
 `eng/byte-codegen.ps1` 构建 byte/u8 校验和与十进制 ASCII 扫描两项 Rust 主对照。独立验证 200 个边界输出、72 份指纹、六组布局和 12 份原产物堆观察；byte 步长 1 B，Option<byte> 占 2 B，两侧相同。六套旧基准的 4,100 输出与 Sharpest .text 回归通过。本轮没有计时或完整进程内存结论，不代表 string/Unicode/E06 已完成，见 `codegen/2026-12-24-bytes.md`。

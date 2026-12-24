@@ -1,0 +1,12 @@
+# Sharpest 源码库
+
+这里的 `.sp` 文件由 Sharpest 自身编译。当前通过显式多文件输入使用；包解析、自动导入和二进制包格式仍待实现。
+
+`Sharpest.Text/Utf8.sp` 提供严格 UTF-8 验证、标量计数与逐个解码，输入为借用的 `ReadOnlySpan<byte>`，调用不取得缓冲区所有权，也不建立永久有效性状态。详细契约见 `docs/rfcs/0030-utf8-validation.md`。
+
+```powershell
+dotnet run --project src/Sharpest.Cli -c Release -- build examples/utf8/Program.sp lib/Sharpest.Text/Utf8.sp --profile release -o artifacts/utf8.exe
+artifacts/utf8.exe
+```
+
+库内源码保留现有 C# 表面语法，可以作为 C# 显式编译输入运行行为对照；文件扩展名仍统一为 `.sp`。

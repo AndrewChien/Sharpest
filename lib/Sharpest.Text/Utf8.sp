@@ -1,0 +1,71 @@
+using System;
+
+namespace Sharpest.Text
+{
+    public static class Utf8
+    {
+        // Decode one scalar. Failure leaves byteOffset unchanged and scalar zero.
+        public static bool TryDecodeNext(ReadOnlySpan<byte> data, ref int byteOffset, out int scalar)
+        {
+            scalar=0;
+            int index=byteOffset;
+            if (index<0 || index>=data.Length) return false;
+            int lead=data[index];
+            if (lead<128)
+            {
+                scalar=lead;
+                byteOffset=index+1;
+                return true;
+            }
+
+            int width=0;
+            int mask=0;
+            if (lead>=194 && lead<=223) { width=2; mask=31; }
+            else if (lead>=224 && lead<=239) { width=3; mask=15; }
+            else if (lead>=240 && lead<=244) { width=4; mask=7; }
+            else return false;
+            if (data.Length-index<width) return false;
+
+            int second=data[index+1];
+            if (second<128 || second>191) return false;
+            if (lead==224 && second<160 || lead==237 && second>=160 ||
+                lead==240 && second<144 || lead==244 && second>=144) return false;
+            int value=((lead&mask)<<6) | (second&63);
+            for (int i=2;i<width;i++)
+            {
+                int next=data[index+i];
+                if (next<128 || next>191) return false;
+                value=(value<<6) | (next&63);
+            }
+            scalar=value;
+            byteOffset=index+width;
+            return true;
+        }
+
+        // Strict whole-buffer validation. On failure errorOffset points to the
+        // first invalid sequence, and runeCount is zero (no partial count).
+        public static bool TryCountRunes(ReadOnlySpan<byte> data, out int runeCount, out int errorOffset)
+        {
+            runeCount=0;
+            errorOffset=-1;
+            int offset=0;
+            int count=0;
+            while (offset<data.Length)
+            {
+                if (data[offset]<128) offset++;
+                else
+                {
+                    int scalar;
+                    if (!TryDecodeNext(data,ref offset,out scalar))
+                    {
+                        errorOffset=offset;
+                        return false;
+                    }
+                }
+                count++;
+            }
+            runeCount=count;
+            return true;
+        }
+    }
+}
