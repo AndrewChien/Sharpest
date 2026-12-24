@@ -1432,3 +1432,7 @@ RSS 不能跨操作系统直接比较；代码段、共享页、allocator 缓存
 
 
 2026-12-23 新增保留对象进程内存初测：同一 host 分别只加载 Sharpest 或 Rust DLL，深度 4096、每进程运行 4 次，7 个独立进程；空载宿主另采 7 组。双方输出都为 28357。稳态工作集中位数为 23,236,608/23,322,624 B，峰值工作集为 26,660,864/26,738,688 B，私有提交为 7,430,144/7,446,528 B（Sharpest/Rust）。这些差异很小，指标混合宿主、运行库、映像、allocator 与系统影响，不能推出存活堆大小或宣称 Sharpest 胜过 Rust。IR 显示深度 D 时双方都保留 D+2 个 1,028 B 对象的分配/释放路径；Rust 对未写字段执行清零，Sharpest 使用 Windows HeapAlloc 零初始化。结果、限制及逐进程样本见 `benchmarks/results/2026-12-23-retained-objects-memory-win-x64-verified/report.md`；`eng/verify-retained-objects-memory.ps1` 可复核样本、输出、汇总与分配调用。此初测不通过完整内存验收；本批负载不覆盖 class 直接拥有 class 字段，后续语义与验证见 RFC 0006。
+
+#### 2026-12-24 保留对象原生堆调用观察
+
+对冻结 Sharpest/Rust DLL 的 HeapAlloc/HeapFree IAT 调用进行观察。深度 4096、叶端 20000 轮、seed 7 时，输出均为 28357；两方均分配/释放 4098 个 1028 B 块，峰值同时存活请求量与 HeapSize 总量均为 4,212,744 B，结束时无存活块。Sharpest 使用 HeapAlloc flags 8 请求零初始化，Rust 使用 flags 0 并由生成代码初始化 payload。该结果只适用于此负载，HeapSize 不等于 allocator 元数据、已提交页或整个进程内存，不能据此推出跨负载的内存等价或胜过 Rust。原始 JSON、DLL SHA-256、复核脚本及方法见 benchmarks/results/2026-12-24-retained-objects-heap-win-x64/report.md 和 eng/verify-retained-objects-heap.ps1。E01 的广泛对象寿命和进程内存评估仍待完成。
