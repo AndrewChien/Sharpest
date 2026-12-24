@@ -11,8 +11,9 @@ import shutil
 import tempfile
 
 parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('directory',type=Path)
+parser.add_argument('--analyzer',type=Path,default=Path(__file__).with_name('analyze-bounded-copy.py'))
 args=parser.parse_args();source=args.directory.resolve()
-api=runpy.run_path(str(Path(__file__).with_name('analyze-bounded-copy.py')));baseline=api['analyze'](source)
+api=runpy.run_path(str(args.analyzer));baseline=api['analyze'](source)
 for suite in ('fixed','dynamic'):
     values=baseline['Suites'][suite]['ProcessMediansNsPerCall']
     logs=[math.log(a/b) for a,b in zip(values['Candidate'][0],values['Rust'][0])]

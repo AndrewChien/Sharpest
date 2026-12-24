@@ -68,6 +68,7 @@ internal sealed partial class LlvmEmitter
     private void EmitStringAppendHelper()
     {
         Line("""
+            declare i1 @llvm.is.constant.i1(i1)
             define internal void @sharpest_copy_string_bytes(ptr noalias nocapture writeonly %destination, ptr noalias nocapture readonly %source, i64 %length) alwaysinline {
             entry:
               %large = icmp ugt i64 %length, 16
@@ -170,7 +171,19 @@ internal sealed partial class LlvmEmitter
               %bytes = phi ptr [ %source, %check_capacity ], [ %safe_source, %install ]
               %final_capacity = phi i32 [ %capacity, %check_capacity ], [ %new_capacity, %install ]
               %end = getelementptr i8, ptr %storage, i64 %wide_length
+              %small_suffix = icmp ule i64 %wide_count, 16
+              %same_buffer = icmp eq ptr %data, %source
+              %short_or_self = or i1 %small_suffix, %same_buffer
+              %known_strategy = call i1 @llvm.is.constant.i1(i1 %short_or_self)
+              %inline_copy = and i1 %known_strategy, %short_or_self
+              br i1 %inline_copy, label %copy_small, label %copy_regular
+            copy_small:
               call void @sharpest_copy_string_bytes(ptr %end, ptr %bytes, i64 %wide_count)
+              br label %copied
+            copy_regular:
+              call void @llvm.memcpy.p0.p0.i64(ptr %end, ptr %bytes, i64 %wide_count, i1 false), !sharpest.dynamic.append !{}
+              br label %copied
+            copied:
               %new_length = trunc i64 %required to i32
               %with_data = insertvalue %sharpest.string zeroinitializer, ptr %storage, 0
               %with_length = insertvalue %sharpest.string %with_data, i32 %new_length, 1

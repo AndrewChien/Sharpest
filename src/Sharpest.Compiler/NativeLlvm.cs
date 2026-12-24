@@ -45,13 +45,20 @@ public static class NativeLlvm
                 var options = LLVMCreatePassBuilderOptions();
                 try
                 {
-                    var passes = Environment.GetEnvironmentVariable("SHARPEST_LLVM_PASSES") ?? "default<O2>";
+                    var requestedPasses = Environment.GetEnvironmentVariable("SHARPEST_LLVM_PASSES");
+                    var passes = requestedPasses ?? "default<O2>";
                     var passError = LLVMRunPasses(module, passes, machine, options);
                     if (passError != 0)
                     {
                         var message = LLVMGetErrorMessage(passError);
                         try { throw new InvalidOperationException($"LLVM 优化失败：{Marshal.PtrToStringUTF8(message)}"); }
                         finally { LLVMDisposeErrorMessage(message); }
+                    }
+                    if (requestedPasses is null && OptimizeDynamicAppendLoops(context, module, machine, options))
+                    {
+                        if (LLVMVerifyModule(module, 2, out error) != 0)
+                            throw new InvalidOperationException($"LLVM append optimization verification failed: {TakeMessage(error)}");
+                        if (error != 0) LLVMDisposeMessage(error);
                     }
                 }
                 finally { LLVMDisposePassBuilderOptions(options); }
@@ -68,6 +75,63 @@ public static class NativeLlvm
             if (module != 0) LLVMDisposeModule(module);
             LLVMContextDispose(context);
         }
+    }
+
+    private static bool OptimizeDynamicAppendLoops(nint context, nint module, nint machine, nint options)
+    {
+        const string marker = "sharpest.dynamic.append";
+        var kind = LLVMGetMDKindIDInContext(context, marker, (uint)marker.Length);
+        var functions = new List<nint>();
+        var selected = new HashSet<nint>();
+        for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
+        {
+            if (LLVMCountBasicBlocks(function) == 0) continue;
+            functions.Add(function);
+            for (var block = LLVMGetFirstBasicBlock(function); block != 0 && !selected.Contains(function); block = LLVMGetNextBasicBlock(block))
+                for (var instruction = LLVMGetFirstInstruction(block); instruction != 0; instruction = LLVMGetNextInstruction(instruction))
+                    if (LLVMGetMetadata(instruction, kind) != 0) { selected.Add(function); break; }
+        }
+        if (selected.Count == 0) return false;
+        const uint functionIndex = uint.MaxValue;
+        var optNoneKind = LLVMGetEnumAttributeKindForName("optnone", 7);
+        var noInlineKind = LLVMGetEnumAttributeKindForName("noinline", 8);
+        var alwaysInlineKind = LLVMGetEnumAttributeKindForName("alwaysinline", 12);
+        var optNone = LLVMCreateEnumAttribute(context, optNoneKind, 0);
+        var noInline = LLVMCreateEnumAttribute(context, noInlineKind, 0);
+        var protectedFunctions = new List<(nint Function, nint AlwaysInline, bool HadNoInline, bool HadOptNone)>();
+        try
+        {
+            // The C pass runner accepts a module. Exclude unmarked definitions for
+            // this pass only, then restore their attributes before code generation.
+            foreach (var function in functions.Where(f => !selected.Contains(f)))
+            {
+                var alwaysInline = LLVMGetEnumAttributeAtIndex(function, functionIndex, alwaysInlineKind);
+                var hadNoInline = LLVMGetEnumAttributeAtIndex(function, functionIndex, noInlineKind) != 0;
+                var hadOptNone = LLVMGetEnumAttributeAtIndex(function, functionIndex, optNoneKind) != 0;
+                protectedFunctions.Add((function, alwaysInline, hadNoInline, hadOptNone));
+                if (alwaysInline != 0) LLVMRemoveEnumAttributeAtIndex(function, functionIndex, alwaysInlineKind);
+                if (!hadNoInline) LLVMAddAttributeAtIndex(function, functionIndex, noInline);
+                if (!hadOptNone) LLVMAddAttributeAtIndex(function, functionIndex, optNone);
+            }
+            const string passes = "function(loop-mssa(simple-loop-unswitch<nontrivial>),instsimplify,correlated-propagation,sccp,simplifycfg,loop(loop-deletion),simplifycfg)";
+            var error = LLVMRunPasses(module, passes, machine, options);
+            if (error != 0)
+            {
+                var message = LLVMGetErrorMessage(error);
+                try { throw new InvalidOperationException($"LLVM append optimization failed: {Marshal.PtrToStringUTF8(message)}"); }
+                finally { LLVMDisposeErrorMessage(message); }
+            }
+        }
+        finally
+        {
+            foreach (var (function, alwaysInline, hadNoInline, hadOptNone) in protectedFunctions)
+            {
+                if (!hadOptNone) LLVMRemoveEnumAttributeAtIndex(function, functionIndex, optNoneKind);
+                if (!hadNoInline) LLVMRemoveEnumAttributeAtIndex(function, functionIndex, noInlineKind);
+                if (alwaysInline != 0) LLVMAddAttributeAtIndex(function, functionIndex, alwaysInline);
+            }
+        }
+        return true;
     }
 
     private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<TypeSymbol> types)
@@ -166,6 +230,20 @@ public static class NativeLlvm
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMTargetMachineEmitToFile(nint machine, nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int type, out nint error);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreatePassBuilderOptions();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposePassBuilderOptions(nint options);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMGetMDKindIDInContext(nint context, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint length);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstFunction(nint module);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextFunction(nint function);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMCountBasicBlocks(nint function);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstBasicBlock(nint function);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextBasicBlock(nint block);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstInstruction(nint block);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextInstruction(nint instruction);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetMetadata(nint instruction, uint kind);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMGetEnumAttributeKindForName([MarshalAs(UnmanagedType.LPUTF8Str)] string name, nuint length);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMCreateEnumAttribute(nint context, uint kind, ulong value);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetEnumAttributeAtIndex(nint function, uint index, uint kind);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMAddAttributeAtIndex(nint function, uint index, nint attribute);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMRemoveEnumAttributeAtIndex(nint function, uint index, uint kind);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMRunPasses(nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string passes, nint machine, nint options);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetErrorMessage(nint error);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposeErrorMessage(nint error);

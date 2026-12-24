@@ -7,8 +7,9 @@ $savedTiered=$env:DOTNET_TieredCompilation
 $savedPGO=$env:DOTNET_TieredPGO
 try {
     if(-not (Get-Content src/Sharpest.Compiler/LlvmEmitter.Text.cs -Raw).Contains('llvm.is.constant.i1') -or
-       -not (Get-Content src/Sharpest.Compiler/NativeLlvm.cs -Raw).Contains('simple-loop-unswitch<nontrivial>')) {
-        throw '本轮三个候选均未进入生产。重建实验请使用归档 primary/sources 中的编译器源码及其工具，另建隔离工作区；当前生产编译器保持原版。'
+       -not (Get-Content src/Sharpest.Compiler/NativeLlvm.cs -Raw).Contains('simple-loop-unswitch<nontrivial>') -or
+       (Get-Content src/Sharpest.Compiler/NativeLlvm.cs -Raw).Contains('OptimizeDynamicAppendLoops')) {
+        throw '本轮三个候选均未进入生产。重建实验请使用归档 primary/sources 中的编译器源码及其工具，另建隔离工作区；新的定向追加实验使用 eng/measure-scoped-append.ps1。'
     }
     if(Get-Process -Name testhost,rustc -ErrorAction SilentlyContinue) { throw '等待回归与编译结束后再运行。' }
     if(($env:SHARPEST_TARGET_CPU -and $env:SHARPEST_TARGET_CPU -ne 'x86-64') -or $env:SHARPEST_TARGET_FEATURES -or

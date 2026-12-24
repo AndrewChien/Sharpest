@@ -34,13 +34,13 @@ def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 def helpers(path):return runpy.run_path(str(path))
 
 
-def analyze(root,worktree=None,prepared=False):
+def analyze(root,worktree=None,prepared=False,*,scope=SCOPE,full_regression=5616,focused_regression=124):
     if (root/'archive.json').exists():
         seal=read(root/'archive.json')['SHA256']
         require(set(seal)=={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}-{'archive.json'},'archive coverage')
         for name,value in seal.items():require(not Path(name).is_absolute() and '..' not in Path(name).parts and sha(root/name)==value,'archive: '+name)
     origin=read(root/'origin.json')
-    require((origin['PrimaryBaseline'],origin['FullAcceptance'],origin['CompilerChanged'],origin['Scope'])==('Rust',False,True,SCOPE),'scope')
+    require((origin['PrimaryBaseline'],origin['FullAcceptance'],origin['CompilerChanged'],origin['Scope'])==('Rust',False,True,scope),'scope')
     sources=origin['SourcesSHA256']
     require({'src/Sharpest.Compiler/LlvmEmitter.Text.cs','src/Sharpest.Compiler/NativeLlvm.cs','tests/Sharpest.Compiler.Tests/SmallStringCopyTests.cs',
              'benchmarks/strings/AppendKernels.sp','benchmarks/append-lengths/Kernels.sp','benchmarks/append-lengths/kernels.rs',
@@ -64,7 +64,7 @@ def analyze(root,worktree=None,prepared=False):
     dynamic_matches=(root/'dynamic/native/Candidate/O2/length.dll').read_bytes()==(root/'dynamic/native/Previous/O2/length.dll').read_bytes()
     executable_matches={name:sha(root/f'dynamic/native/Candidate/{name}.exe')==dynamic[f'native/Current/{name}.exe']
                         for name in ('scalar','length1','length16','length17','length257')}
-    for label,expected in (('full',5616),('focused',124)):
+    for label,expected in (('full',full_regression),('focused',focused_regression)):
         counters=next(x for x in ET.parse(root/f'regression/{label}.trx').iter() if x.tag.endswith('Counters')).attrib
         require(int(counters['total'])==int(counters['passed'])==expected and counters['failed']=='0','regression: '+label)
     require('验证通过：构建、回归套件与原生示例。' in (root/'regression/full.log').read_text(encoding='utf-8-sig'),'native examples')
@@ -101,7 +101,7 @@ def analyze(root,worktree=None,prepared=False):
             raise ValueError('quantile')
         return dict(Estimate=math.exp(statistics.mean(logs)),Lower=at(math.floor(.05/family*7**7)),Upper=at(math.ceil((1-.05/family)*7**7)-1))
 
-    result=dict(PrimaryBaseline='Rust',FullAcceptance=False,CompilerChanged=True,Scope=SCOPE,FullRegressionPassed=5616,FocusedPassed=124,
+    result=dict(PrimaryBaseline='Rust',FullAcceptance=False,CompilerChanged=True,Scope=scope,FullRegressionPassed=full_regression,FocusedPassed=focused_regression,
                 BonferroniFamilySize=family,DynamicDllMatchesPrevious=dynamic_matches,ConstantExecutablesMatchCurrent=executable_matches,Suites={})
     for suite in ('fixed','dynamic'):
         stem='append' if suite=='fixed' else 'length'
