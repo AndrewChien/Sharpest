@@ -3,6 +3,13 @@ struct Layouts
 {
     public Option<int> Scalar;
     public Option<bool> Boolean;
+    public Option<Option<bool>> NestedBoolean;
+    public Option<Option<Node>> NestedNode;
+    public Option<Flags> FlagFields;
+    public Result<Flags,int> FlagResult;
+    public Option<Result<Flags,int>> NestedFlagResult;
+    public Option<Result<Node,Node>> NestedNodeResult;
+    public Result<Node,Owner> Reverse;
     public Option<Node> Niche;
     public Option<Point> Fields;
     public Option<Owner> Embedded;

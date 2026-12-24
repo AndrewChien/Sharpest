@@ -18,13 +18,17 @@ try {
     dotnet build src/Sharpest.Cli -c Release --no-restore
     if ($LASTEXITCODE -ne 0) { throw 'CLI 构建失败。' }
     $source = 'benchmarks/variants/Kernels.sp'
-    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $source --export scalar=Sharpest.Variants.Kernels.Scalar --export fields=Sharpest.Variants.Kernels.Fields --export owned=Sharpest.Variants.Kernels.Owned --export niche=Sharpest.Variants.Kernels.Niche --export both=Sharpest.Variants.Kernels.Both --profile release -o "$native/sharpest.dll"
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $source --export scalar=Sharpest.Variants.Kernels.Scalar --export fields=Sharpest.Variants.Kernels.Fields --export owned=Sharpest.Variants.Kernels.Owned --export niche=Sharpest.Variants.Kernels.Niche --export both=Sharpest.Variants.Kernels.Both --export boolean=Sharpest.Variants.Kernels.Boolean --export embedded=Sharpest.Variants.Kernels.Embedded --profile release -o "$native/sharpest.dll"
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 库构建失败。' }
     $rustVersion = rustc -vV
     if ($LASTEXITCODE -ne 0 -or $rustVersion -notcontains 'release: 1.98.1') { throw '本实验固定 Rust 1.98.1。' }
     rustc benchmarks/variants/main.rs --crate-name rust --crate-type cdylib --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=2 -C panic=abort -C target-cpu=x86-64 --emit=link,llvm-ir,asm --out-dir $native
     if ($LASTEXITCODE -ne 0) { throw 'Rust 库构建失败。' }
     & "$PSScriptRoot/inspect-codegen.ps1" -NativeDirectory $native
+    # Include every layout-only type in a real O0 module so NativeLlvm validates
+    # its actual LLVM representation before optimization can erase the type.
+    dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll build-library $source benchmarks/variants/Layout.sp --export scalar=Sharpest.Variants.Kernels.Scalar --profile dev -o "$native/layout-validation.dll"
+    if ($LASTEXITCODE -ne 0) { throw 'Sharpest LLVM 布局核对失败。' }
     dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll layout $source benchmarks/variants/Layout.sp | Set-Content -LiteralPath "$native/codegen/sharpest.layout.txt" -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw 'Sharpest 布局检查失败。' }
     rustc benchmarks/variants/main.rs --crate-name layout_probe --crate-type bin --cfg layout_probe --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=2 -C panic=abort -C target-cpu=x86-64 -o "$native/layout.exe"

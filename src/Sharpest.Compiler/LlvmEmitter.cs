@@ -75,7 +75,8 @@ internal sealed class LlvmEmitter
             // Use a full-width scalar carrier: typed bool/struct carriers could truncate
             // another arm's bits when the whole union is transported by value.
             var carrier = layout.Alignment == 8 ? "ptr" : $"i{layout.Alignment * 8}";
-            var fields = variant.UsesNullNiche ? "ptr" : $"i8, {carrier}, [{layout.TailBytes} x i8]";
+            var fields = variant.UsesNullNiche ? "ptr" : layout.Niche is not null
+                ? $"{carrier}, [{layout.TailBytes} x i8]" : $"i8, {carrier}, [{layout.TailBytes} x i8]";
             emitter.Line($"%sharpest.variant{variant.Id} = type {{ {fields} }}");
         }
         if (emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
@@ -357,15 +358,17 @@ internal sealed class LlvmEmitter
             if (type.UsesNullNiche) DropAt(type.ValueType, "%value");
             else
             {
-                var tag = Register("load i8, ptr %value");
-                var payload = VariantPayload(type, "%value");
+                var layout = TargetLayout.GetVariant(type);
+                var tag = layout.Niche is { } niche
+                    ? Register($"select i1 {VariantMatches(type, "%value", niche.DataTag)}, i8 {niche.DataTag}, i8 {(type.IsOption ? 0 : 3 - niche.DataTag)}")
+                    : Register("load i8, ptr %value");
                 var arms = new[] { (Tag: 1, Type: type.ValueType), (Tag: 2, Type: type.ErrorType) }
                     .Where(a => a.Type is { IsCopy: false }).ToArray();
                 Line($"  switch i8 {tag}, label %done [ {string.Join(" ", arms.Select(a => $"i8 {a.Tag}, label %arm{a.Tag}"))} ]");
                 foreach (var arm in arms)
                 {
                     Line($"arm{arm.Tag}:");
-                    DropAt(arm.Type!, payload);
+                    DropAt(arm.Type!, VariantPayload(type, "%value", arm.Tag));
                     Line("  br label %done");
                 }
                 Line("done:");
@@ -375,14 +378,33 @@ internal sealed class LlvmEmitter
         }
     }
 
-    private string VariantPayload(VariantTypeSymbol type, string address) => type.UsesNullNiche ? address
-        : Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 1");
+    private string ByteOffset(string address, int offset) => offset == 0 ? address
+        : Register($"getelementptr i8, ptr {address}, i64 {offset}");
+
+    private string VariantPayload(VariantTypeSymbol type, string address, int tag)
+    {
+        var layout = TargetLayout.GetVariant(type);
+        return layout.Niche is { } niche ? ByteOffset(address, tag == niche.DataTag ? 0 : niche.OtherOffset)
+            : Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 1");
+    }
 
     private string VariantMatches(VariantTypeSymbol type, string address, int tag)
     {
-        if (type.UsesNullNiche)
-            return Register($"icmp {(tag == 0 ? "eq" : "ne")} ptr {Register($"load ptr, ptr {address}")}, null");
+        if (TargetLayout.GetVariant(type).Niche is { } niche)
+        {
+            var scalarType = niche.Scalar.Bytes == 8 ? "ptr" : "i8";
+            var sentinel = niche.Scalar.Bytes == 8 ? "null" : niche.Scalar.Value.ToString(CultureInfo.InvariantCulture);
+            var value = Register($"load {scalarType}, ptr {ByteOffset(address, niche.Scalar.Offset)}");
+            return Register($"icmp {(tag == niche.DataTag ? "ne" : "eq")} {scalarType} {value}, {sentinel}");
+        }
         return Register($"icmp eq i8 {Register($"load i8, ptr {address}")}, {tag}");
+    }
+
+    private void StoreNiche(string address, ValueNiche niche)
+    {
+        var scalarType = niche.Bytes == 8 ? "ptr" : "i8";
+        var value = niche.Bytes == 8 ? "null" : niche.Value.ToString(CultureInfo.InvariantCulture);
+        Line($"  store {scalarType} {value}, ptr {ByteOffset(address, niche.Offset)}");
     }
 
     private void EmitIntoArrayHelpers()
@@ -522,7 +544,9 @@ internal sealed class LlvmEmitter
                 Store(move.Target, moving);
                 break;
             case LirAllocate allocation:
-                Store(allocation.Target, Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})"));
+                var objectAddress = Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})");
+                Store(allocation.Target, objectAddress);
+                InitializeDefaults(allocation.ObjectType, objectAddress, objectPayload: true);
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
@@ -532,10 +556,14 @@ internal sealed class LlvmEmitter
                 Store(variant.Target, "zeroinitializer");
                 if (variant.Payload is { } payload)
                 {
-                    StoreAt(payload.Type, VariantPayload(variantType, $"%v{variant.Target.Id}"), Read(payload));
+                    StoreAt(payload.Type, VariantPayload(variantType, $"%v{variant.Target.Id}", variant.Tag), Read(payload));
                     if (!payload.Type.IsCopy) Clear(payload.Slot!);
                 }
-                if (!variantType.UsesNullNiche) Line($"  store i8 {variant.Tag}, ptr %v{variant.Target.Id}");
+                if (TargetLayout.GetVariant(variantType).Niche is { } encoding)
+                {
+                    if (variant.Tag != encoding.DataTag) StoreNiche($"%v{variant.Target.Id}", encoding.Scalar);
+                }
+                else Line($"  store i8 {variant.Tag}, ptr %v{variant.Target.Id}");
                 break;
             case LirVariantTest test:
                 Store(test.Target, VariantMatches((VariantTypeSymbol)test.Source.Type, Address(test.Source), test.Tag));
@@ -545,7 +573,7 @@ internal sealed class LlvmEmitter
                 var wrappedAddress = $"%v{unwrap.Source.Slot!.Id}";
                 var matches = VariantMatches(unwrapping, wrappedAddress, unwrap.Tag);
                 PanicIf(Register($"xor i1 {matches}, true"));
-                var extracted = Register($"load {Type(unwrap.Target.Type)}, ptr {VariantPayload(unwrapping, wrappedAddress)}");
+                var extracted = Register($"load {Type(unwrap.Target.Type)}, ptr {VariantPayload(unwrapping, wrappedAddress, unwrap.Tag)}");
                 if (!unwrapping.IsCopy) Clear(unwrap.Source.Slot!);
                 Store(unwrap.Target, extracted);
                 break;
@@ -619,7 +647,10 @@ internal sealed class LlvmEmitter
                 Line($"  %ref{element.Target.Id} = getelementptr {Type(element.Target.Type)}, ptr {data}, i64 {offset}");
                 break;
             case LirBorrowStart or LirBorrowActivate or LirBorrowEnd: break;
-            case LirDefault defaultValue: Store(defaultValue.Target, "zeroinitializer"); break;
+            case LirDefault defaultValue:
+                Store(defaultValue.Target, "zeroinitializer");
+                InitializeDefaults(defaultValue.Target.Type, $"%v{defaultValue.Target.Id}");
+                break;
             case LirLoad load:
                 var source = Address(load.Source);
                 var loaded = Register($"load {Type(load.Source.Type)}, ptr {source}");
@@ -757,9 +788,22 @@ internal sealed class LlvmEmitter
         var size = TargetLayout.Get(((SequenceTypeSymbol)target.Type).ElementType).Size;
         var bytes = Register($"mul i64 {wide}, {size}");
         var allocation = Register($"call ptr @{(target.Type is ListTypeSymbol ? "sharpest_alloc_uninit" : "sharpest_alloc")}(i64 {bytes})");
-        Line($"  br label %array_done{id}");
+        var element = ((SequenceTypeSymbol)target.Type).ElementType;
+        if (target.Type is ArrayTypeSymbol && HasNonzeroDefault(element))
+        {
+            Line($"  br label %array_init{id}");
+            Line($"array_init{id}:");
+            var cursor = Register($"phi i64 [ 0, %array_alloc{id} ], [ %array_next{id}, %array_init{id} ]");
+            var slot = Register($"getelementptr {Type(element)}, ptr {allocation}, i64 {cursor}");
+            InitializeDefaults(element, slot);
+            Line($"  %array_next{id} = add nuw i64 {cursor}, 1");
+            var more = Register($"icmp ult i64 %array_next{id}, {wide}");
+            Line($"  br i1 {more}, label %array_init{id}, label %array_done{id}");
+        }
+        else Line($"  br label %array_done{id}");
         Line($"array_done{id}:");
-        var data = Register($"phi ptr [ null, %array_empty{id} ], [ {allocation}, %array_alloc{id} ]");
+        var allocatedBlock = target.Type is ArrayTypeSymbol && HasNonzeroDefault(element) ? $"array_init{id}" : $"array_alloc{id}";
+        var data = Register($"phi ptr [ null, %array_empty{id} ], [ {allocation}, %{allocatedBlock} ]");
         var handleType = Type(target.Type);
         var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");
         var withLength = Register($"insertvalue {handleType} {handle}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
@@ -830,9 +874,31 @@ internal sealed class LlvmEmitter
 
     private void Store(Slot destination, string value) => Line($"  store {Type(destination.Type)} {value}, ptr %v{destination.Id}");
 
+    private static bool HasNonzeroDefault(TypeSymbol type) => type switch
+    {
+        VariantTypeSymbol { IsOption: true } variant => TargetLayout.GetVariant(variant).Niche?.Scalar.Value is > 0,
+        NamedTypeSymbol { IsStruct: true } named => named.Fields.Any(f => HasNonzeroDefault(f.Type)),
+        _ => false
+    };
+
+    // Storage clearing remains all-zero and drop-safe. Logical defaults may use
+    // a nonzero niche sentinel and must be installed before exposing a value.
+    private void InitializeDefaults(TypeSymbol type, string address, bool objectPayload = false)
+    {
+        if (type is VariantTypeSymbol { IsOption: true } variant &&
+            TargetLayout.GetVariant(variant).Niche is { Scalar.Value: > 0 } niche)
+            StoreNiche(address, niche.Scalar);
+        else if (type is NamedTypeSymbol named && (named.IsStruct || objectPayload))
+            foreach (var field in named.Fields.Where(f => HasNonzeroDefault(f.Type)))
+                InitializeDefaults(field.Type, Register($"getelementptr %t{named.Id}, ptr {address}, i32 0, i32 {field.Index}"));
+    }
+
     private void StoreAt(TypeSymbol type, string address, string value)
     {
-        if (type is NamedTypeSymbol { IsStruct: true, IsCopy: false, Fields.Count: > 0 } aggregate)
+        if (type == TypeSymbol.Bool)
+            Line($"  store i8 {Register($"zext i1 {value} to i8")}, ptr {address}");
+        else if (type is NamedTypeSymbol { IsStruct: true, Fields.Count: > 0 } aggregate &&
+            (!aggregate.IsCopy || TargetLayout.Get(aggregate).Niche is { Bytes: 1 }))
         {
             // Scalar field stores expose embedded pointers to LLVM's allocation elimination.
             foreach (var field in aggregate.Fields)

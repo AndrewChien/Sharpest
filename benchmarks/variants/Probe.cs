@@ -32,11 +32,15 @@ public static class VariantProbe
             else
             {
                 long input=(seed+17*i)&65535;
-                if ((input & (export is "scalar" or "niche" ? 7 : 15))==0) total+=31;
+                if ((input & (export is "scalar" or "niche" or "boolean" ? 7 : 15))==0) total+=31;
                 else
                 {
-                    total+=(input*3+1)&65535;
-                    if (export is "fields" or "both") total+=3*((input*5+7)&65535);
+                    if (export=="boolean") total+=(input&1)!=0 ? 17 : 7;
+                    else
+                    {
+                        total+=(input*3+1)&65535;
+                        if (export is "fields" or "both" or "embedded") total+=3*((input*5+7)&65535);
+                    }
                 }
             }
         }
@@ -53,7 +57,7 @@ public static class VariantProbe
             var handle = NativeLibrary.Load(paths[implementation]);
             try
             {
-                foreach (string export in new[] { "scalar", "fields", "owned", "niche", "both" })
+                foreach (string export in new[] { "scalar", "fields", "owned", "niche", "both", "boolean", "embedded" })
                 {
                     var kernel = Marshal.GetDelegateForFunctionPointer<Kernel>(NativeLibrary.GetExport(handle,export));
                     foreach (int rounds in new[] { -1,0,1,2,31,257,4096 })

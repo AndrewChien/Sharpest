@@ -30,16 +30,18 @@ def oracle(export, rounds, seed):
                 (index + 1) * ((base + 17 * index) % 65536) for index in range(count))
         else:
             value = (seed + 17 * step) % 65536
-            if value % (8 if export in ("scalar", "niche") else 16) == 0:
+            if value % (8 if export in ("scalar", "niche", "boolean") else 16) == 0:
                 total += 31
+            elif export == "boolean":
+                total += 17 if value % 2 else 7
             else:
                 total += (3 * value + 1) % 65536
-                if export in ("fields", "both"):
+                if export in ("fields", "both", "embedded"):
                     total += 3 * ((5 * value + 7) % 65536)
     return total % 65536
 
 
-def pe_text(path, expected_exports=("scalar", "fields", "owned", "niche", "both")):
+def pe_text(path, expected_exports=("scalar", "fields", "owned", "niche", "both", "boolean", "embedded")):
     data = path.read_bytes()
     pe = struct.unpack_from("<I", data, 0x3C)[0]
     machine, count = struct.unpack_from("<HH", data, pe + 4)
@@ -75,7 +77,7 @@ def pe_text(path, expected_exports=("scalar", "fields", "owned", "niche", "both"
                   "ExportRVAs": {name: f"0x{rva:X}" for name, rva in exports.items()}}
 
 
-def ir_functions(path, prefix, exports=("scalar", "fields", "owned", "niche", "both")):
+def ir_functions(path, prefix, exports=("scalar", "fields", "owned", "niche", "both", "boolean", "embedded")):
     ir = path.read_text(encoding="utf-8-sig")
     functions = {}
     for export in exports:
@@ -100,7 +102,7 @@ def verify(directory):
     outputs = json.loads((directory / "outputs.json").read_text(encoding="utf-8-sig"))
     expected_cases = {(implementation, export, rounds, seed)
                       for implementation in ("Sharpest", "Rust")
-                      for export in ("scalar", "fields", "owned", "niche", "both")
+                      for export in ("scalar", "fields", "owned", "niche", "both", "boolean", "embedded")
                       for rounds in (-1, 0, 1, 2, 31, 257, 4096)
                       for seed in (-2147483648, -17, 0, 7, 2147483647)}
     require(len(outputs) == summary["ValidatedOutputs"] == len(expected_cases), "incomplete output count")
@@ -113,6 +115,7 @@ def verify(directory):
     images = {}
     for name in ("sharpest", "rust"):
         _, images[name] = pe_text(native / (name + ".dll"))
+    _, layout_validation = pe_text(native / "layout-validation.dll", ("scalar",))
     manifest = json.loads((native / "codegen/manifest.json").read_text(encoding="utf-8-sig"))
     require(manifest["PrimaryBaseline"] == "Rust", "wrong disassembly baseline")
     for binary in manifest["Binaries"]:
@@ -122,17 +125,21 @@ def verify(directory):
         text = (native / "codegen" / (implementation + ".layout.txt")).read_text(encoding="utf-8-sig")
         layouts[implementation] = {name: {"Size": int(size), "Alignment": int(alignment)}
             for name, size, alignment in re.findall(r"(?:variant )?((?:Option|Result)<[^\n:]+>): size=(\d+), align=(\d+)", text)}
-    expected_sharpest = {"Option<int>": (8,4), "Option<bool>": (2,1), "Option<Node>": (8,8),
-        "Option<Point>": (12,4), "Option<Owner>": (24,8), "Result<Owner,Node>": (24,8),
-        "Result<List<Node>,int>": (24,8)}
+    expected_sharpest = {"Option<int>": (8,4), "Option<bool>": (1,1), "Option<Node>": (8,8),
+        "Option<Point>": (12,4), "Option<Owner>": (16,8), "Result<Owner,Node>": (16,8),
+        "Result<List<Node>,int>": (24,8), "Option<Option<bool>>": (1,1), "Option<Option<Node>>": (16,8),
+        "Option<Flags>": (8,4), "Result<Flags,int>": (8,4), "Option<Result<Flags,int>>": (8,4),
+        "Option<Result<Node,Node>>": (16,8), "Result<Node,Owner>": (16,8)}
     # Sharpest uses qualified type names in output; normalize this module's prefix.
     layouts["sharpest"] = {key.replace("Sharpest.Variants.", ""): value for key, value in layouts["sharpest"].items()}
     for name, (size, alignment) in expected_sharpest.items():
         require(layouts["sharpest"].get(name) == {"Size": size, "Alignment": alignment}, f"wrong Sharpest layout: {name}")
-    require(layouts["rust"].get("Option<Node>") == {"Size": 8, "Alignment": 8}, "Rust Box niche mismatch")
     require(set(layouts["rust"]) == set(expected_sharpest), "incomplete Rust layouts")
+    # The Sharpest closure can also report internal nested payload variants.
+    require({name: layouts["sharpest"][name] for name in expected_sharpest} == layouts["rust"],
+            "Rust layout size/alignment mismatch")
     return {"Layouts": layouts, "PrimaryBaseline": "Rust", "FullAcceptance": False, "VerifiedOutputs": len(outputs),
-            "VerifiedFingerprints": len(summary["SHA256"]), "Images": images,
+            "VerifiedFingerprints": len(summary["SHA256"]), "Images": images, "LayoutValidationImage": layout_validation,
             "OptimizedIR": {"Sharpest": ir_functions(native / "sharpest.codegen.ll", "sharpest_export_"),
                             "Rust": ir_functions(native / "rust.ll", "")},
             "VerifierSHA256": sha256(Path(__file__).read_bytes()),

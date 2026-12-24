@@ -83,8 +83,11 @@ static async Task<int> MainAsync(string[] args)
                 foreach (var variant in compilation.Lir!.LayoutTypes.OfType<VariantTypeSymbol>())
                 {
                     var layout = TargetLayout.Get(variant);
+                    var encoding = TargetLayout.GetVariant(variant);
                     Console.WriteLine($"variant {variant}: size={layout.Size}, align={layout.Alignment}, Copy={variant.IsCopy}, default={variant.HasDefaultValue}, " +
-                        (variant.UsesNullNiche ? "niche=null, payload=0" : $"tag=0 (i8), payload={TargetLayout.GetVariant(variant).PayloadOffset}"));
+                        (encoding.Niche is { } niche
+                            ? $"niche={(niche.Scalar.Bytes == 8 ? "ptr" : "i8")}@{niche.Scalar.Offset}={niche.Scalar.Value}, dataTag={niche.DataTag}, otherPayload={niche.OtherOffset}"
+                            : $"tag=0 (i8), payload={encoding.PayloadOffset}"));
                 }
                 foreach (var array in compilation.Lir!.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
                     .Concat(compilation.Hir!.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<SequenceTypeSymbol>().Distinct())

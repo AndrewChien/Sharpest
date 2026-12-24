@@ -155,9 +155,25 @@ public sealed class ArrayResourceTests
             ("var a=Build(3,-1); var b=a.Unwrap(); return b.Count;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
             ("var a=Build(4,2); return a.UnwrapErr().Value;", ["a1:32","a2:4","a3:4","a4:4","d2","d3","d1","d4"]),
             ("Option<Leaf>[] a=new Option<Leaf>[3]; a[1]=Find(7); return 7;", ["a1:24","a2:4","d2","d1"]),
-            ("Result<Owner,Leaf>[] a={ Result<Owner,Leaf>.Ok(Own(1)), Result<Owner,Leaf>.Err(New(7)) }; return 7;", ["a1:48","a2:4","a3:4","d2","d3","d1"]),
-            ("List<Option<Owner>> a=new(1); a.Add(Option<Owner>.Some(Own(1))); a.Add(Option<Owner>.None); Option<Owner>[] b=a.IntoArray(); return 7;", ["a1:24","a2:4","r1:48","d2","d1"]),
+            ("Result<Owner,Leaf>[] a={ Result<Owner,Leaf>.Ok(Own(1)), Result<Owner,Leaf>.Err(New(7)) }; return 7;", ["a1:32","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Option<Owner>> a=new(1); a.Add(Option<Owner>.Some(Own(1))); a.Add(Option<Owner>.None); Option<Owner>[] b=a.IntoArray(); return 7;", ["a1:16","a2:4","r1:32","d2","d1"]),
             ("Leaf[] a={ New(7),New(9) }; var r=Result<OwnedIterator<Leaf>,int>.Ok(a.IntoIter()); foreach(var x in r.Unwrap()) return x.Value; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"])
+        };
+        var nicheCases = new (string Body,string[] Events)[] {
+            ("Option<bool>[] a=new Option<bool>[3]; return a[2].IsNone ? 7 : 0;", ["a1:3","d1"]),
+            ("Defaults[] a=new Defaults[3]; return a[2].Nested.IsNone ? 7 : 0;", ["a1:6","d1"]),
+            ("DefaultsBox a=new() { Child=New(7) }; return a.Flag.IsNone ? a.Child.Value : 0;", ["a1:16","a2:4","d2","d1"]),
+            ("OwnDefaults[] a={ new() { Child=New(7) } }; return a[0].Value.Flag.IsNone ? 7 : 0;", ["a1:16","a2:4","d2","d1"]),
+            ("Option<BoolOwner>[] a=new Option<BoolOwner>[2]; a[1]=Option<BoolOwner>.Some(OwnBool(7)); return 7;", ["a1:48","a2:4","d2","d1"]),
+            ("Option<OwnDefaults>[] a=new Option<OwnDefaults>[2]; a[1]=Option<OwnDefaults>.Some(new() { Child=New(7) }); return 7;", ["a1:32","a2:4","d2","d1"]),
+            ("Result<BoolOwner,int>[] a={ BoolResult(-7),BoolResult(7) }; return 7;", ["a1:48","a2:4","d2","d1"]),
+            ("Option<Result<Leaf,Leaf>>[] a=new Option<Result<Leaf,Leaf>>[3]; a[1]=Option<Result<Leaf,Leaf>>.Some(Result<Leaf,Leaf>.Err(New(7))); return 7;", ["a1:48","a2:4","d2","d1"]),
+            ("var a=Reverse(-1); a=Reverse(7); return 7;", ["a1:4","a2:4","d1","d2"]),
+            ("var a=Option<BoolOwner>.Some(OwnBool(6)); a=Option<BoolOwner>.None; return 7;", ["a1:4","d1"]),
+            ("var a=Option<OwnDefaults>.Some(new() { Child=New(7) }); var b=a.Unwrap(); return 7;", ["a1:4","d1"]),
+            ("var a=Result<OwnDefaults,Leaf>.Err(New(7)); var b=a.UnwrapErr(); return 7;", ["a1:4","d1"]),
+            ("var a=Option<Result<BoolOwner,int>>.Some(BoolResult(6)); var b=a.Unwrap().Unwrap(); return 7;", ["a1:4","d1"]),
+            ("List<Option<BoolOwner>> a=new(1); a.Add(Option<BoolOwner>.Some(OwnBool(6))); a.Add(Option<BoolOwner>.None); foreach(var x in a.IntoIter()) break; return 7;", ["a1:24","a2:4","r1:48","d2","d1"])
         };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
@@ -168,7 +184,8 @@ public sealed class ArrayResourceTests
             .Concat(borrowedCases.Select(c => (Source: BorrowedIterationCases.Source(c.Body),c.Events)))
             .Concat(outputCases.Select(c => (Source: OutParameterCases.Source(c.Body,
                 "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
-            .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events))))
+            .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
+            .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

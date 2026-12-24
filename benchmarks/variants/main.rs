@@ -3,6 +3,39 @@ struct Point { x: i32, y: i32 }
 #[repr(C)]
 struct Node { value: i32 }
 
+fn make_flag(input: i32) -> Option<bool> {
+    if input & 7 == 0 { None } else { Some(input & 1 != 0) }
+}
+fn maybe_owner(input: i32) -> Option<Owner> {
+    if input & 15 == 0 { None }
+    else { Some(Owner {
+        child: Box::new(Node { value: input.wrapping_mul(3).wrapping_add(1) & 65535 }),
+        tag: input.wrapping_mul(5).wrapping_add(7) & 65535,
+    }) }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn boolean(rounds: i32, seed: i32) -> i32 {
+    if rounds < 0 { return -1; }
+    let mut total: i32 = 0;
+    for i in 0..rounds {
+        total = total.wrapping_add(match make_flag(seed.wrapping_add(i.wrapping_mul(17)) & 65535) {
+            None => 31, Some(false) => 7, Some(true) => 17,
+        });
+    }
+    total & 65535
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn embedded(rounds: i32, seed: i32) -> i32 {
+    if rounds < 0 { return -1; }
+    let mut total: i32 = 0;
+    for i in 0..rounds {
+        total = total.wrapping_add(match maybe_owner(seed.wrapping_add(i.wrapping_mul(17)) & 65535) {
+            None => 31, Some(owner) => owner.child.value.wrapping_add(3 * owner.tag),
+        });
+    }
+    total & 65535
+}
+
 fn try_fold(input: i32) -> Option<i32> {
     if input & 7 == 0 { None }
     else { Some(input.wrapping_mul(3).wrapping_add(1) & 65535) }
@@ -71,6 +104,8 @@ pub extern "C" fn owned(rounds: i32, seed: i32) -> i32 {
 
 #[repr(C)]
 struct Owner { child: Box<Node>, tag: i32 }
+#[repr(C)]
+struct Flags { flag: bool, value: i32 }
 
 fn make_node(input: i32) -> Option<Box<Node>> {
     if input & 7 == 0 { None }
@@ -116,6 +151,13 @@ fn main() {
     }
     layout!("Option<int>", Option<i32>);
     layout!("Option<bool>", Option<bool>);
+    layout!("Option<Option<bool>>", Option<Option<bool>>);
+    layout!("Option<Option<Node>>", Option<Option<Box<Node>>>);
+    layout!("Option<Flags>", Option<Flags>);
+    layout!("Result<Flags,int>", Result<Flags,i32>);
+    layout!("Option<Result<Flags,int>>", Option<Result<Flags,i32>>);
+    layout!("Option<Result<Node,Node>>", Option<Result<Box<Node>,Box<Node>>>);
+    layout!("Result<Node,Owner>", Result<Box<Node>,Owner>);
     layout!("Option<Node>", Option<Box<Node>>);
     layout!("Option<Point>", Option<Point>);
     layout!("Option<Owner>", Option<Owner>);

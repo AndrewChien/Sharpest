@@ -90,11 +90,13 @@ public static class NativeLlvm
         {
             var actual = LLVMGetTypeByName2(context, $"sharpest.variant{variant.Id}");
             var expected = TargetLayout.Get(variant);
+            var encoding = TargetLayout.GetVariant(variant);
             if (actual == 0 || LLVMABISizeOfType(layout, actual) != (ulong)expected.Size ||
                 LLVMABIAlignmentOfType(layout, actual) != (uint)expected.Alignment ||
-                LLVMCountStructElementTypes(actual) != (variant.UsesNullNiche ? 1u : 3u) ||
-                LLVMOffsetOfElement(layout, actual, variant.UsesNullNiche ? 0u : 1u) !=
-                    (ulong)(variant.UsesNullNiche ? 0 : TargetLayout.GetVariant(variant).PayloadOffset))
+                LLVMCountStructElementTypes(actual) != (variant.UsesNullNiche ? 1u : encoding.Niche is null ? 3u : 2u) ||
+                LLVMOffsetOfElement(layout, actual, encoding.Niche is null ? 1u : 0u) != (ulong)encoding.PayloadOffset ||
+                encoding.Niche is not null && !variant.UsesNullNiche &&
+                    LLVMOffsetOfElement(layout, actual, 1) != (ulong)encoding.Alignment)
                 throw new InvalidOperationException($"LLVM 与 Sharpest 的 {variant} 分支布局不一致。");
         }
         foreach (var type in types.OfType<NamedTypeSymbol>().Where(t => !t.IsStatic))

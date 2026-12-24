@@ -6,7 +6,7 @@
 
 ## Option / Result 活动分支值：2026-12-24
 
-`pwsh -NoProfile -File eng/variant-codegen.ps1` 对照实际 Rust Option/Result：scalar、fields、niche、both、owned 五项覆盖标量、Copy struct、唯一对象、双拥有分支和失败前缀清理。`py -X utf8 eng/verify-variant-codegen.py <新结果目录> --save` 独立核对 350 个输出、56 项源码/产物指纹和布局探针。Option<Node> 两侧均 8 B；Option<bool> 为 2/1 B，Option<Owner> 和 Result<Owner,Node> 均为 24/16 B。fields 的 Sharpest 循环仍标量，Rust 已向量化；其余可消除分配的任务允许双方消除，不强制保留 new/Box。本轮没有计时或进程内存结论，详见 `codegen/2026-12-24-variants.md`。
+`pwsh -NoProfile -File eng/variant-codegen.ps1` 已扩展为 scalar、fields、niche、both、owned、boolean、embedded 七项，核对 490 个输出和十四组布局；RFC 0024 压缩后的 Option<bool> 为 1 B，Option<Owner>/Result<Owner,Node> 为 16 B，十四组大小/对齐与本批 Rust 相同，见 `codegen/2026-12-24-variant-niches.md`。以下保留最初批次：scalar、fields、niche、both、owned 五项覆盖标量、Copy struct、唯一对象、双拥有分支和失败前缀清理。`py -X utf8 eng/verify-variant-codegen.py <新结果目录> --save` 独立核对 350 个输出、56 项源码/产物指纹和布局探针。Option<Node> 两侧均 8 B；Option<bool> 为 2/1 B，Option<Owner> 和 Result<Owner,Node> 均为 24/16 B。fields 的 Sharpest 循环仍标量，Rust 已向量化；其余可消除分配的任务允许双方消除，不强制保留 new/Box。本轮没有计时或进程内存结论，详见 `codegen/2026-12-24-variants.md`。
 
 ## out 初始化与 Try 工厂：2026-12-24
 

@@ -30,7 +30,7 @@ return r.UnwrapErr();
 
 union 采用匹配最大对齐的全宽 LLVM 标量（i8/i32/ptr）作为 carrier，必要时追加尾部字节；不得用含 i1 字段的臂类型运输其他臂的任意位表示；按最大负载大小向最大对齐取整。载体按位运输不说明非活动臂存在有效逻辑值；不对其附加 nonnull/noundef。构造先清空物理存储，再写标签和有效负载；后端核对实际 LLVM 大小、对齐和 payload 偏移。按值内嵌递归必须诊断；经由唯一 class 指针的递归允许。
 
-该轮仅压缩唯一 class 的 Option。bool、拥有 struct、嵌套分支和 Result 的 niche 优化尚未承诺，因此不能声称所有实例与 Rust 等大。实际布局与 Rust 同任务输出、优化 IR、机器码分别记录，.NET 只作补充。
+本 RFC 的初始批次仅压缩唯一 class 的 Option；RFC 0024 已扩展 bool、结构体字段和嵌套分支的已证明编码，当前物理表示以 RFC 0024 为准。以下是初始批次的边界：该轮仅压缩唯一 class 的 Option。bool、拥有 struct、嵌套分支和 Result 的 niche 优化尚未承诺，因此不能声称所有实例与 Rust 等大。实际布局与 Rust 同任务输出、优化 IR、机器码分别记录，.NET 只作补充。
 
 ## 验证契约
 

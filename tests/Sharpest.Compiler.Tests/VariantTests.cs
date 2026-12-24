@@ -142,11 +142,11 @@ public sealed class VariantTests
 
     [Theory]
     [InlineData("Option<int>", 8, 4, true, true)]
-    [InlineData("Option<bool>", 2, 1, true, true)]
+    [InlineData("Option<bool>", 1, 1, true, true)]
     [InlineData("Option<Leaf>", 8, 8, false, true)]
-    [InlineData("Option<Owner>", 24, 8, false, true)]
+    [InlineData("Option<Owner>", 16, 8, false, true)]
     [InlineData("Result<Leaf,Leaf>", 16, 8, false, false)]
-    [InlineData("Result<Owner,Leaf>", 24, 8, false, false)]
+    [InlineData("Result<Owner,Leaf>", 16, 8, false, false)]
     [InlineData("Result<Flags,Numbers>", 12, 4, true, false)]
     [InlineData("Result<Leaf,Wide>", 24, 8, false, false)]
     public void Union_layout_overlaps_the_payload_and_keeps_copy_and_default_contracts(string type, int size, int alignment, bool copy, bool hasDefault)

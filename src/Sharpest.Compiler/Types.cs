@@ -97,9 +97,12 @@ internal static class TypeClosure
     }
 }
 
-public sealed record VariantLayout(int TailBytes, int PayloadOffset, int PayloadSize, int Alignment);
+// Invalid scalar representations guaranteed by the language, never padding bytes.
+public sealed record ValueNiche(int Offset, int Bytes, int Value, int Count);
+public sealed record VariantNiche(int DataTag, ValueNiche Scalar, int OtherOffset);
+public sealed record VariantLayout(int TailBytes, int PayloadOffset, int PayloadSize, int Alignment, VariantNiche? Niche = null);
 public sealed record FieldLayout(FieldSymbol Field, int Offset);
-public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields);
+public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields, ValueNiche? Niche = null);
 
 // Current target is Windows x64. No packing, explicit layout or field reordering is implied.
 public static class TargetLayout
@@ -110,14 +113,17 @@ public static class TargetLayout
     {
         if (type is VariantTypeSymbol variant)
         {
-            if (variant.UsesNullNiche) return new(8, 8, []);
             var payload = GetVariant(variant, active);
-            return new(checked(payload.PayloadOffset + payload.PayloadSize), payload.Alignment, []);
+            var available = payload.Niche?.Scalar;
+            var remaining = available is { Count: > 1 }
+                ? available with { Value = available.Value + 1, Count = available.Count - 1 } : null;
+            return new(checked(payload.PayloadOffset + payload.PayloadSize), payload.Alignment, [],
+                payload.Niche is null ? new(0, 1, variant.IsOption ? 2 : 3, variant.IsOption ? 254 : 253) : remaining);
         }
         if (type == TypeSymbol.Int) return new(4, 4, []);
-        if (type == TypeSymbol.Bool) return new(1, 1, []);
+        if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
         if (type is SequenceTypeSymbol or IteratorTypeSymbol) return new(16, 8, []);
-        if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, []);
+        if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, [], new(0, 8, 0, 1));
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, active);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));
     }
@@ -136,8 +142,17 @@ public static class TargetLayout
         var error = type.ErrorType is { } arm ? Get(arm, active) : new TypeLayout(0, 1, []);
         var alignment = Math.Max(value.Alignment, error.Alignment);
         var size = Align(Math.Max(value.Size, error.Size), alignment);
-        return new(size - alignment,
-            Align(1, alignment), size, alignment);
+        // The other arm must fit wholly before or after the discriminant scalar.
+        // A byte carrier preserves every arm's bits, including inactive bool niches.
+        var niche = Fit(value, error, 1) ?? (type.IsOption ? null : Fit(error, value, 2));
+        return new(size - alignment, niche is null ? Align(1, alignment) : 0, size, alignment, niche);
+
+        VariantNiche? Fit(TypeLayout data, TypeLayout other, int tag)
+        {
+            if (data.Niche is not { } scalar) return null;
+            var offset = other.Size <= scalar.Offset ? 0 : Align(scalar.Offset + scalar.Bytes, other.Alignment);
+            return offset <= size - other.Size ? new(tag, scalar, offset) : null;
+        }
     }
 
     private static TypeLayout Aggregate(NamedTypeSymbol type, HashSet<NamedTypeSymbol> active)
@@ -148,15 +163,18 @@ public static class TargetLayout
             var size = 0;
             var alignment = 1;
             var fields = new List<FieldLayout>();
+            ValueNiche? niche = null;
             foreach (var field in type.Fields)
             {
                 var layout = Get(field.Type, active);
                 size = Align(size, layout.Alignment);
                 fields.Add(new(field, size));
+                if (layout.Niche is { } scalar && (niche is null || scalar.Count > niche.Count))
+                    niche = scalar with { Offset = checked(size + scalar.Offset) };
                 size = checked(size + layout.Size);
                 alignment = Math.Max(alignment, layout.Alignment);
             }
-            return new(Math.Max(1, Align(size, alignment)), alignment, fields);
+            return new(Math.Max(1, Align(size, alignment)), alignment, fields, niche);
         }
         finally { active.Remove(type); }
     }

@@ -31,6 +31,9 @@ static class Program
         foreach(var value in success.Unwrap().IntoIter()) sum+=value.Value;
         var found=Find(sum);
         if(!found.IsSome || found.Unwrap().Value!=6) return 3;
+        Option<bool>[] flags=new Option<bool>[2];
+        flags[1]=Option<bool>.Some(false);
+        if(!flags[0].IsNone || !flags[1].IsSome || flags[1].Unwrap()) return 4;
         return 0;
     }
 }

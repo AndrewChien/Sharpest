@@ -89,6 +89,7 @@ public static class VariantCases
         yield return Case("lossless_overlay", "var a=Result<Flags,Numbers>.Err(new() { First=123456789,Second=7 }); var b=a; var c=b.UnwrapErr(); return c.First==123456789 ? c.Second : 0;", 7, 0);
         yield return Case("wide_overlay", "var a=Result<Leaf,Wide>.Err(new() { A=123456789,B=-123456789,C=7 }); var b=a; Wide c=b.UnwrapErr(); return c.A+c.B+c.C;", 7, 0);
         yield return Case("qualified", "Sharpest.Option<int> a=Sharpest.Option<int>.Some(7); Sharpest.Result<int,bool> b=Sharpest.Result<int,bool>.Ok(a.Unwrap()); return b.Unwrap();", 7, 0);
+        foreach (var test in VariantNicheCases.All()) yield return test;
     }
 
     private static object[] Case(string name, string body, int expected, int allocations) => [name, Source(body), expected, allocations];

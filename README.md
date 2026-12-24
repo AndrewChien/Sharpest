@@ -121,7 +121,7 @@ in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子�
 
 out 已支持已有局部、字段、ref 位置及数组/List/可写视图元素，类型覆盖当前标量、Copy/拥有 struct、唯一 class、数组、List 和拥有迭代器。所有正常返回路径（包括 false）必须初始化完整输出；实参先从左到右求值，随后释放旧拥有值并进入被调用方。两阶段独占检查允许已有值快照，阻止地址失效和重叠输出；out 修改使旧整数区间事实失效。当前仍需事先声明位置，out var、out T name、丢弃位置和视图句柄输出尚未开放；可恢复 OOM 仍待实现。Option/Result 值另见 RFC 0023；out 契约见 `docs/rfcs/0022-output-parameters.md`。
 
-内建 `Option<T>` / `Result<T,E>` 已支持 Some/None、Ok/Err、IsSome/IsNone/IsOk/IsErr 和消费式 Unwrap/UnwrapErr，可存入字段、数组/List，传参/返回及 in/ref/out。只有全部可能负载均 Copy 时才可隐式复制；拥有失败值整体移动，正常清理只释放活动分支。default Option 为 None，Result 必须显式选择分支，错误解包 panic 70。Option<唯一 class> 复用空指针，其余使用标签与重叠负载，不增加包装堆对象。当前尚无模式匹配、借用负载 API、自动错误传播和广义 niche 压缩；实测 Option<bool> 为 2 B（Rust 1 B），Option<拥有 struct> 及部分 Result 也有布局差距。规格见 `docs/rfcs/0023-variant-values.md`。
+内建 `Option<T>` / `Result<T,E>` 已支持 Some/None、Ok/Err、IsSome/IsNone/IsOk/IsErr 和消费式 Unwrap/UnwrapErr，可存入字段、数组/List，传参/返回及 in/ref/out。只有全部可能负载均 Copy 时才可隐式复制；拥有失败值整体移动，正常清理只释放活动分支。default Option 为 None，Result 必须显式选择分支，错误解包 panic 70。Option/Result 已复用 bool、唯一 class 及结构体/嵌套分支中可证明无效的编码，不增加包装堆对象；不能安全容纳另一分支时保留显式标签。Option<bool> 为 1 B，Option<Owner> 与 Result<Owner,Node> 为 16 B，十四组探针大小/对齐与本批 Rust 相同。非零 None 的局部、字段和数组默认值另行初始化，移动后的物理清空仍须可安全 drop。当前尚无模式匹配、借用负载 API、自动错误传播或通用最优布局保证。语义见 `docs/rfcs/0023-variant-values.md`，表示与验证边界见 `docs/rfcs/0024-niche-layouts.md`。
 
 `ref T alias=ref source` 和 `ref readonly T alias=ref source` 支持局部、参数及其字段的静态来源，也支持单变量 ref var 推断。别名绑定原位置，按 CFG 最后使用结束借用，并跟踪父子来源与字段冲突；不增加运行时 alias 槽或资源拥有者。可以从 ref 局部再借用不相交字段，readonly 子树不能修改或移出。RFC 0013 后续开放单一 in/ref 输入的固定路径借用返回；结果可继续绑定局部、访问字段或作为 in/ref 实参，返回真实指针并保持来源保护。局部/临时地址逃逸、多输入与动态返回路径仍拒绝。见 `docs/rfcs/0012-ref-locals.md`、`0013-borrow-returns.md`。
 
@@ -199,7 +199,7 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 
 借用遍历已直接对照 Rust 切片 iter/iter_mut，修正了编译器私有遍历索引的重复边界检查；修正前后各 210 输出和实际 DLL/IR/反汇编证据见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。随后独立运行 21 个进程，逐项核验 5,244,120 个计时输出：257/65,536 个整数的 Sharpest/Rust 成对几何耗时比为 1.04817/1.07174，仍慢约 4.8%/7.2%；Point 视图负载为 0.78979/0.73161。没有确认先前向量化变化带来回退，五个新降级候选均未采用，编译器保持上一已验证实现。正式统计、失败候选与复核入口见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；本批没有新增进程内存或整体验收结论。
 
-Option/Result 的 `eng/variant-codegen.ps1` 直接对照 Rust 同任务，`eng/verify-variant-codegen.py` 独立核对 350 个输出、56 项源码/产物指纹及七组真实布局，保存实际 DLL、优化 IR 和反汇编。标量、唯一对象与双拥有分支的测试内核消除实际分配；Point 分支 Sharpest 仍为标量循环，Rust 已向量化，布局也有明确差距，均不宣称速度或完整内存达标。详见 `benchmarks/codegen/2026-12-24-variants.md`。
+Option/Result 的 `eng/variant-codegen.ps1` 直接对照 Rust 同任务，`eng/verify-variant-codegen.py` 独立核对七个内核的 490 个输出、62 项源码/产物指纹及十四组真实布局，保存实际 DLL、优化 IR 和反汇编。RFC 0024 缩小了 bool/内嵌拥有值及适用 Result 的表示；Point 分支 Sharpest 仍为标量循环，Rust 已向量化。静态布局相同不等于速度或完整内存达标，见 `benchmarks/codegen/2026-12-24-variant-niches.md`；最初未压缩批次继续保存在 `benchmarks/codegen/2026-12-24-variants.md`。
 
 out/Try 工厂直接对照 Rust Option/Result：`eng/out-parameter-codegen.ps1` 和 `eng/verify-out-parameter-codegen.py` 核对 210 个输出、51 项源码/产物指纹及实际 DLL 反汇编。标量和 Copy struct 两侧均消除输出槽与临时访存；拥有集合仍保留真实分配和有效前缀清理。三个热点 Sharpest/Rust 为 491/492、567/584、760/782 B，不据此推导速度或完整内存胜出；完整验证为 3,979 项及二十个原生示例通过，十二套旧 .text 逐字节不变。本轮没有新增计时或进程内存测量，见 `benchmarks/codegen/2026-12-24-out-parameters.md`。
 
@@ -216,4 +216,4 @@ out/Try 工厂直接对照 Rust Option/Result：`eng/out-parameter-codegen.ps1` 
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，已有扩容/缩容重分配路径，集合借用视图与借用 foreach 也已接通，已有 out/Try 初始化基础，继续扩展 Result/Option 等失败值协议、共享图和真实迁移模块；继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，已有扩容/缩容重分配路径，集合借用视图与借用 foreach 也已接通，已有 out/Try 初始化、Option/Result 与可证明的 niche 压缩，继续完善失败值协议、共享图和真实迁移模块；已复现的 Windows 大栈帧 `__chkstk` 链接缺口优先补齐，继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
