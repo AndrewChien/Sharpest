@@ -159,6 +159,12 @@ public sealed class ArrayResourceTests
             ("List<Option<Owner>> a=new(1); a.Add(Option<Owner>.Some(Own(1))); a.Add(Option<Owner>.None); Option<Owner>[] b=a.IntoArray(); return 7;", ["a1:16","a2:4","r1:32","d2","d1"]),
             ("Leaf[] a={ New(7),New(9) }; var r=Result<OwnedIterator<Leaf>,int>.Ok(a.IntoIter()); foreach(var x in r.Unwrap()) return x.Value; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"])
         };
+        var returnCases = new (string Body,string[] Events)[] {
+            ("var a=OwnedResult(3,4); return a.Unwrap().Child.Value;", ["a1:4","d1"]),
+            ("var a=Option<Owner>.Some(Own(1)); var b=ExchangeLarge(ref a,7); return b.Unwrap().Child.Value+a.Unwrap().Child.Value;", ["a1:4","a2:4","d2","d1"]),
+            ("Shelf h=new() { Item=Option<Owner>.Some(Own(1)),Outcome=Result<Leaf,Leaf>.Err(New(2)) }; h.Item=Upgrade(in h.Item,7); return 0;", ["a1:32","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
+            ("var a=Option<Owner>.None; var b=Upgrade(a,7); return b.IsNone ? 7 : 0;", [])
+        };
         var nicheCases = new (string Body,string[] Events)[] {
             ("Option<bool>[] a=new Option<bool>[3]; return a[2].IsNone ? 7 : 0;", ["a1:3","d1"]),
             ("Defaults[] a=new Defaults[3]; return a[2].Nested.IsNone ? 7 : 0;", ["a1:6","d1"]),
@@ -185,6 +191,7 @@ public sealed class ArrayResourceTests
             .Concat(outputCases.Select(c => (Source: OutParameterCases.Source(c.Body,
                 "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
             .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
+            .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
             .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);

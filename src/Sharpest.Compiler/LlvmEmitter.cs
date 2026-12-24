@@ -61,6 +61,7 @@ internal sealed class LlvmEmitter
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
+        emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -471,6 +472,7 @@ internal sealed class LlvmEmitter
             ParameterMode.Ref or ParameterMode.Out => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
             _ => Type(p.Type)
         })} %a{i}" });
+        if (UsesIndirectVariantReturn(symbol)) args = args.Prepend($"ptr noalias sret({Type(symbol.ReturnType)}) %return");
         Line($"; {symbol.FullName}");
         Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}) {{");
         Line("entry:");
@@ -511,7 +513,16 @@ internal sealed class LlvmEmitter
                     Line($"  br i1 {Read(branch.Condition)}, label %b{branch.WhenTrue}, label %b{branch.WhenFalse}");
                     break;
                 case LirReturn { Reference: { } reference }: Line($"  ret ptr {Address(reference)}"); break;
-                case LirReturn { Value: { } value }: Line($"  ret {Type(value.Type)} {Read(value)}"); break;
+                case LirReturn { Value: { } value }:
+                    if (UsesIndirectVariantReturn(symbol))
+                    {
+                        // Copy the opaque representation from its live storage. Loading the
+                        // whole union first can strand an aggregate phi after inlining.
+                        Line($"  call void @llvm.memcpy.p0.p0.i64(ptr %return, ptr %v{value.Slot!.Id}, i64 {TargetLayout.Get(value.Type).Size}, i1 false)");
+                        Line("  ret void");
+                    }
+                    else Line($"  ret {Type(value.Type)} {Read(value)}");
+                    break;
                 case LirReturn: Line("  ret void"); break;
                 case LirMissingReturn: Line("  unreachable"); break;
                 default: throw new InvalidOperationException("Unterminated LIR block.");
@@ -701,7 +712,12 @@ internal sealed class LlvmEmitter
                         DropAt(output.Type, address);
                         StoreAt(output.Type, address, Empty(output.Type));
                     }
+                // Lowering gives every value-returning call a fresh temporary, disjoint
+                // from its arguments and any later assignment destination.
+                if (UsesIndirectVariantReturn(call.Function))
+                    arguments = arguments.Prepend($"ptr sret({Type(call.Function.ReturnType)}) %v{call.Target!.Id}").ToArray();
                 var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
+                if (UsesIndirectVariantReturn(call.Function)) { Line($"  {invocation}"); break; }
                 if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
                 else if (call.Target is { } target) Store(target, Register(invocation));
                 else Line($"  {invocation}");
@@ -721,8 +737,12 @@ internal sealed class LlvmEmitter
             : [$"ptr {data}", $"i32 {length}"];
     }
 
-    private static string ReturnType(FunctionSymbol function) =>
-        function.ReturnMode == ParameterMode.Value ? Type(function.ReturnType) : "ptr";
+    private static bool UsesIndirectVariantReturn(FunctionSymbol function) =>
+        function.ReturnMode == ParameterMode.Value && function.ReturnType is VariantTypeSymbol &&
+        TargetLayout.Get(function.ReturnType).Size > 8;
+
+    private static string ReturnType(FunctionSymbol function) => function.ReturnMode != ParameterMode.Value ? "ptr" :
+        UsesIndirectVariantReturn(function) ? "void" : Type(function.ReturnType);
 
     private void Drop(Slot slot)
     {

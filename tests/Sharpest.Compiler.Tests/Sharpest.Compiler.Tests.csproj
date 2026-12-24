@@ -14,6 +14,7 @@
     <ProjectReference Include="../../src/Sharpest.Ownership/Sharpest.Ownership.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../../benchmarks/variants/Kernels.sp" Link="TestInputs/VariantKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/stack-probes/Probe.cs" Link="StackProbe.cs" />
     <None Include="../../benchmarks/stack-probes/*.ll" Link="StackProbeInputs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/owned-objects/Kernels.sp" Link="TestInputs/OwnedObjectKernels.sp" CopyToOutputDirectory="PreserveNewest" />

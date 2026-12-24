@@ -199,7 +199,7 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 
 借用遍历已直接对照 Rust 切片 iter/iter_mut，修正了编译器私有遍历索引的重复边界检查；修正前后各 210 输出和实际 DLL/IR/反汇编证据见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。随后独立运行 21 个进程，逐项核验 5,244,120 个计时输出：257/65,536 个整数的 Sharpest/Rust 成对几何耗时比为 1.04817/1.07174，仍慢约 4.8%/7.2%；Point 视图负载为 0.78979/0.73161。没有确认先前向量化变化带来回退，五个新降级候选均未采用，编译器保持上一已验证实现。正式统计、失败候选与复核入口见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；本批没有新增进程内存或整体验收结论。
 
-Option/Result 的 `eng/variant-codegen.ps1` 直接对照 Rust 同任务，`eng/verify-variant-codegen.py` 独立核对七个内核的 490 个输出、62 项源码/产物指纹及十四组真实布局，保存实际 DLL、优化 IR 和反汇编。RFC 0024 缩小了 bool/内嵌拥有值及适用 Result 的表示；Point 分支 Sharpest 仍为标量循环，Rust 已向量化。静态布局相同不等于速度或完整内存达标，见 `benchmarks/codegen/2026-12-24-variant-niches.md`；最初未压缩批次继续保存在 `benchmarks/codegen/2026-12-24-variants.md`。
+Option/Result 的 `eng/variant-codegen.ps1` 直接对照 Rust 同任务，`eng/verify-variant-codegen.py` 独立核对七个内核的 490 个输出、62 项源码/产物指纹及十四组真实布局，保存实际 DLL、优化 IR 和反汇编。RFC 0024 缩小了 bool/内嵌拥有值及适用 Result 的表示；随后 RFC 0026 调整大变体的内部返回存储，让 Point 字段循环恢复向量化。21 个独立进程的 2,787,120 个计时输出正确，短/长 fields 相对父版本耗时比为 0.24943/0.21445，对 Rust 为 1.01145/1.05400；长循环仍有明确差距，owned/recursive 尚无明确提速结论。完整 4,417 项 Release 测试及 21 个原生示例通过，十三套旧 .text 不变；报告及全部样本见 `benchmarks/codegen/2026-12-24-variant-returns.md`。静态布局与本机计时不等于完整内存或性能达标；早期批次继续保留。
 
 out/Try 工厂直接对照 Rust Option/Result：`eng/out-parameter-codegen.ps1` 和 `eng/verify-out-parameter-codegen.py` 核对 210 个输出、51 项源码/产物指纹及实际 DLL 反汇编。标量和 Copy struct 两侧均消除输出槽与临时访存；拥有集合仍保留真实分配和有效前缀清理。三个热点 Sharpest/Rust 为 491/492、567/584、760/782 B，不据此推导速度或完整内存胜出；完整验证为 3,979 项及二十个原生示例通过，十二套旧 .text 逐字节不变。本轮没有新增计时或进程内存测量，见 `benchmarks/codegen/2026-12-24-out-parameters.md`。
 
@@ -216,4 +216,4 @@ out/Try 工厂直接对照 Rust Option/Result：`eng/out-parameter-codegen.ps1` 
 | `docs/进度.md` | 按设计门槛记录的完成状态与下一步 |
 | `docs/rfcs` | 语义规格、范围与决策 |
 
-下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，已有扩容/缩容重分配路径，集合借用视图与借用 foreach 也已接通，已有 out/Try 初始化、Option/Result 与可证明的 niche 压缩，继续完善失败值协议、共享图和真实迁移模块；已复现的 Windows 大栈帧 `__chkstk` 链接缺口优先补齐，继续完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
+下一阶段在已有拥有元素数组、Span/ReadOnlySpan、List 逐项构造与前缀清理、IntoArray 转换和 IntoIter/foreach 消费迭代基础上，已有扩容/缩容重分配路径，集合借用视图与借用 foreach 也已接通，已有 out/Try 初始化、Option/Result 与可证明的 niche 压缩，继续完善失败值协议、共享图和真实迁移模块；Windows 大栈帧 `__chkstk` 链接缺口已由 RFC 0025 补齐，大变体字段循环的向量化已接通，继续缩小实际 Rust 差距并完善视图重新绑定、栈存储、来源契约、真实分配和独立内存报告。每轮完成并验证后进行 Git 提交；整个语言目标保持进行中，当前测试通过仅证明已覆盖的原型范围。
