@@ -4,6 +4,9 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../benchmarks/memory-primitives/Probe.cs" Link="MemoryPrimitiveProbe.cs" />
+    <None Include="../../benchmarks/memory-primitives/Kernels.sp" Link="TestInputs/MemoryKernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../benchmarks/memory-primitives/intrinsics.ll" Link="TestInputs/MemoryIntrinsics.ll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/utf8/Probe.cs" Link="Utf8Probe.cs" />
     <Compile Include="../../benchmarks/strings/Probe.cs" Link="StringProbe.cs" />

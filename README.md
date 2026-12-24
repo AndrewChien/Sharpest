@@ -20,6 +20,8 @@ RFC 0031 已接通不可变 UTF-8 string：静态字面量、移动语义、Byte
 
 字符串分块优化已完成首批 Rust 时序对照：完整 5,335 项测试及 26 个原生示例通过。21 个独立计时进程核对 11,702,880 个输出，三方各 11,996 个边界输出正确；十八项当前/旧版耗时几何均值 0.5983，当前/Rust 仍为 1.2879，长比较约 2.04 倍，Rust 探索门槛未通过。ASCII 前缀与八字节比较保持原公共语义和分配行为；完整性能/内存验收仍未完成。证据与限制见 benchmarks/codegen/2026-12-24-string-costs.md。
 
+原生内存辅助函数链接已补齐：合法 .sp 填充循环产生的 memset 现可在 EXE/DLL 中链接；同版 libcmt.lib 与相邻 libvcruntime.lib 按需提供支持。完整 5,343 项测试、26 个原生示例通过；Rust O0/O2 主对照共核验 116,280 项结果、12 次 null/零长度调用与 72 份实际堆观察。26 个旧 EXE 和两份字符串 DLL 的 .text/导入表不变。28 项证据破坏检查在 Python 普通及 -O 下拒绝；静态辅助函数保持 SSE2 默认分派，本轮没有计时或完整内存验收。见 docs/rfcs/0032-native-memory-primitives.md 和 benchmarks/codegen/2026-12-24-memory-primitives.md。
+
 ## 构建与验证
 
 当前固定 .NET SDK **10.0.302**、Roslyn **4.14.0** 和 LLVM **20.1.2**。目标程序不需要 .NET；编译器宿主目前需要 .NET。原生链接需要 MSVC x64 构建工具与 Windows 10/11 SDK。
@@ -33,7 +35,7 @@ dotnet test Sharpest.sln --no-restore
 .\eng\verify.ps1
 ```
 
-链接器与 SDK 默认自动发现；自定义安装可设置 `SHARPEST_LINKER` 为 x64 `link.exe` 完整路径，`SHARPEST_KERNEL32_LIB` 为 x64 `kernel32.lib` 完整路径。链接还需要同版 MSVC x64 `libcmt.lib`，默认从链接器目录推导，也可用 `SHARPEST_NATIVE_RUNTIME_LIB` 指定。链接器按需取出大栈帧 `__chkstk` 等实际引用的辅助代码；当前产物不引入 CRT 启动或运行库 DLL，验证范围见 `docs/rfcs/0025-windows-stack-probes.md`。编译器通过 NuGet 原生依赖加载固定版本的 LLVM，不要求安装 Clang，也不会调用 rustc 编译 Sharpest 程序。
+链接器与 SDK 默认自动发现；自定义安装可设置 `SHARPEST_LINKER` 为 x64 `link.exe` 完整路径，`SHARPEST_KERNEL32_LIB` 为 x64 `kernel32.lib` 完整路径。链接还需要同版 MSVC x64 `libcmt.lib` 和同目录 `libvcruntime.lib`，默认从链接器目录推导，也可用 `SHARPEST_NATIVE_RUNTIME_LIB` 指定其中的 libcmt.lib。缺少相邻内存库时在创建输出前失败。链接器按需取出大栈帧 `__chkstk`、`memset/memcpy/memmove` 等实际引用的辅助代码；本轮产物不引入 CRT 启动或运行库 DLL，当前内存函数保留 SSE2 默认分派。验证范围见 `docs/rfcs/0025-windows-stack-probes.md` 和 `docs/rfcs/0032-native-memory-primitives.md`。编译器通过 NuGet 原生依赖加载固定版本的 LLVM，不要求安装 Clang，也不会调用 rustc 编译 Sharpest 程序。
 
 ## 使用原型
 

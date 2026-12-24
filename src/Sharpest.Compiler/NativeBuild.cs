@@ -52,6 +52,14 @@ public sealed record NativeToolchain(string LinkerPath, string Kernel32Path, str
         return path;
     }
 
+    internal string ResolveMemoryLibrary()
+    {
+        var path = Path.Combine(Path.GetDirectoryName(ResolveRuntimeLibrary())!, "libvcruntime.lib");
+        if (!File.Exists(path))
+            throw new InvalidOperationException($"找不到同版本 MSVC x64 libvcruntime.lib：{path}；请安装 C++ x64 运行库，或通过 SHARPEST_NATIVE_RUNTIME_LIB 指定包含 libcmt.lib 和 libvcruntime.lib 的目录中的 libcmt.lib。");
+        return path;
+    }
+
     private static IEnumerable<string> VersionedDirectories(string root) => !Directory.Exists(root) ? [] :
         Directory.EnumerateDirectories(root).Select(path => (Path: path, Version: ParseVersion(path)))
             .Where(item => item.Version is not null).OrderByDescending(item => item.Version).Select(item => item.Path);
@@ -75,6 +83,7 @@ public static class NativeBuild
         var ir = compilation.EmitLlvm();
         toolchain ??= NativeToolchain.Discover();
         var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
+        var memoryLibrary = toolchain.ResolveMemoryLibrary();
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
@@ -82,7 +91,7 @@ public static class NativeBuild
         NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath,
             ["/nologo", "/machine:x64", "/subsystem:console", "/entry:sharpest_entry", "/nodefaultlib",
-                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary]);
+                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary]);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"原生链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
         return new(outputPath, objectPath, llvmPath);
@@ -98,6 +107,7 @@ public static class NativeBuild
         var ir = compilation.EmitLibraryLlvm(exports);
         toolchain ??= NativeToolchain.Discover();
         var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
+        var memoryLibrary = toolchain.ResolveMemoryLibrary();
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
@@ -107,7 +117,7 @@ public static class NativeBuild
         var arguments = new List<string>
         {
             "/nologo", "/machine:x64", "/dll", "/noentry", "/nodefaultlib", "/opt:ref", "/opt:icf", "/Brepro",
-            $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path, runtimeLibrary
+            $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
         arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
