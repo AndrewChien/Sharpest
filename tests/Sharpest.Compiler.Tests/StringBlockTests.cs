@@ -64,10 +64,32 @@ public sealed class StringBlockTests
         try
         {
             var compare=Marshal.GetDelegateForFunctionPointer<Utf8Probe.Three>(NativeLibrary.GetExport(module,"compare_at"));
-            foreach(int length in Enumerable.Range(0,34).Concat(new[] {63,64,65,127,128,129,255,256,257}))
+            foreach(int length in Enumerable.Range(0,130).Concat(new[] {191,192,193,255,256,257,511,512,513}))
             for(int index=-1;index<length;index++)
             foreach(int difference in new[] {1,64,127})
                 Assert.Equal(index<0 ? 1 : 0,compare(length,index,difference));
+        }
+        finally {NativeLibrary.Free(module);}
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_equality_checks_multibyte_differences_in_large_blocks(bool optimize)
+    {
+        var compilation=Compiler.Compilation.CreateLibrary(new SourceFile("blocks.sp",Input("StringBlockKernels")));
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildLibraryAsync(compilation,Path.Combine(directory.Path,"unicode.dll"),
+            [new("compare_utf8","Sharpest.StringBench.BlockKernels.CompareUtf8At")],optimize);
+        var module=NativeLibrary.Load(build.LibraryPath);
+        try
+        {
+            var compare=Marshal.GetDelegateForFunctionPointer<Utf8Probe.Three>(NativeLibrary.GetExport(module,"compare_utf8"));
+            foreach(int scalars in Enumerable.Range(0,34).Concat(new[] {47,48,49,63,64,65,127,128,129}))
+            for(int index=-1;index<scalars;index++)
+            foreach(int difference in new[] {1,31,63})
+                Assert.Equal(index<0 ? 1 : 0,compare(scalars,index,difference));
         }
         finally {NativeLibrary.Free(module);}
     }

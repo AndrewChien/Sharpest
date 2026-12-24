@@ -1,5 +1,5 @@
 param([string]$OutputDirectory="benchmarks/results/$(Get-Date -Format 'yyyy-MM-dd-HHmmss')-string-costs-win-x64",
-      [string]$PreviousArchive='benchmarks/results/2026-12-24-string-packed-win-x64')
+      [string]$PreviousArchive='benchmarks/results/2026-12-24-utf8-sequences-win-x64')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $previousTiered=$env:DOTNET_TieredCompilation
