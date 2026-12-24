@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Sharpest.Compiler/Sharpest.Compiler.csproj" />
+    <Compile Include="../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
+  </ItemGroup>
+</Project>
