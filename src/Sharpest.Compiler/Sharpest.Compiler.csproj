@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="Sharpest.Compiler.Tests" />
     <EmbeddedResource Include="../../lib/Sharpest.Text/Utf8.sp" LogicalName="Sharpest.Compiler.Utf8.sp" />
     <EmbeddedResource Include="Runtime/Text.sp" LogicalName="Sharpest.Compiler.Text.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />

@@ -89,9 +89,14 @@ public static class NativeBuild
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
         await File.WriteAllTextAsync(llvmPath, ir);
         NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
-        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath,
-            ["/nologo", "/machine:x64", "/subsystem:console", "/entry:sharpest_entry", "/nodefaultlib",
-                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary]);
+        var startup = NativeCpuStartup.Emit(objectPath, library: false, optimize);
+        var arguments = new List<string>
+        {
+            "/nologo", "/machine:x64", "/subsystem:console", startup is null ? "/entry:sharpest_entry" : "/entry:sharpest_runtime_entry", "/nodefaultlib",
+            "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
+        };
+        if (startup is not null) arguments.Add(startup);
+        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"原生链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
         return new(outputPath, objectPath, llvmPath);
@@ -113,12 +118,14 @@ public static class NativeBuild
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
         await File.WriteAllTextAsync(llvmPath, ir);
         NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
+        var startup = NativeCpuStartup.Emit(objectPath, library: true, optimize);
         var importLibrary = Path.ChangeExtension(outputPath, ".lib");
         var arguments = new List<string>
         {
-            "/nologo", "/machine:x64", "/dll", "/noentry", "/nodefaultlib", "/opt:ref", "/opt:icf", "/Brepro",
+            "/nologo", "/machine:x64", "/dll", startup is null ? "/noentry" : "/entry:sharpest_dll_entry", "/nodefaultlib", "/opt:ref", "/opt:icf", "/Brepro",
             $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
+        if (startup is not null) arguments.Add(startup);
         arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
         if (result.ExitCode != 0)

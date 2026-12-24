@@ -6,7 +6,7 @@ RFC 0031 的常量填充回归暴露了链接缺口。合法 `.sp` 循环经 LLV
 
 ## 链接契约
 
-EXE 和 DLL 两个生产入口均显式提供同一 MSVC x64 库目录中的 `libcmt.lib` 和 `libvcruntime.lib`。链接器按实际未解析引用取出成员；继续 `/nodefaultlib`、EXE 的 `sharpest_entry` 和 DLL 的 `/noentry`，不添加 CRT 启动。当前安装的 MSVC 14.51.36231 符号表和实际 map 确认，memset 来自 libvcruntime:memset.obj，memcpy/memmove 来自 libvcruntime:memcpy.obj，后两者在该实现共用地址。CPU 分派数据来自 libcmt:cpu_disp.obj。
+EXE 和 DLL 两个生产入口均显式提供同一 MSVC x64 库目录中的 `libcmt.lib` 和 `libvcruntime.lib`。链接器按实际未解析引用取出成员；继续 `/nodefaultlib`，不添加完整 CRT 启动。后续 RFC 0035 已按最终 COFF 实际引用增加最小 CPU 启动对象；不需要检测的 EXE 保留 `sharpest_entry`，DLL 保留 `/noentry`。当前安装的 MSVC 14.51.36231 符号表和实际 map 确认，memset 来自 libvcruntime:memset.obj，memcpy/memmove 来自 libvcruntime:memcpy.obj，后两者在该实现共用地址。CPU 分派数据来自 libcmt:cpu_disp.obj。
 
 辅助库仍通过 `NativeToolchain.RuntimeLibraryPath`、`SHARPEST_NATIVE_RUNTIME_LIB` 或链接器标准目录定位 libcmt.lib，再要求其相邻存在 libvcruntime.lib。不增加公共配置或构造参数；既有两参数 NativeToolchain 继续可用。两入口在创建输出目录或写出 IR/对象之前检查库存在性。自定义库目录须同时包含这两个同版 x64 库，不能只复制 libcmt.lib。
 
@@ -26,10 +26,10 @@ Rust 1.98.1、x86-64、opt-level=0/2、panic=abort 的等价 DLL 是主对照。
 
 ## 分派状态与成本边界
 
-当前 Sharpest 不运行 CRT CPU 初始化。在实际后端 DLL 的 map 与 PE 数据中，__isa_available=1、__isa_enabled=2、__isa_inverted=UINT64_MAX；memset 快速字符串/非临时阈值分别为 524,288/33,554,432 B。这是当前静态库的 SSE2 默认状态，验证器检查实际映像字节，不假设已经按运行主机选用 AVX/ERMS。以后更换运行库或添加 CPU 初始化必须重验依赖和成本。
+本 RFC 原链接轮次没有运行 CRT CPU 初始化；这些历史后端 DLL 保持原字节。在其 map 与 PE 数据中，__isa_available=1、__isa_enabled=2、__isa_inverted=UINT64_MAX；memset 快速字符串/非临时阈值分别为 524,288/33,554,432 B。这是当前静态库的 SSE2 默认状态，验证器检查实际映像字节，不假设已经按运行主机选用 AVX/ERMS。以后更换运行库或添加 CPU 初始化必须重验依赖和成本。
 
 本轮是链接正确性修复，没有计时。Rust cdylib 包含自己的启动与动态运行依赖，Sharpest 使用静态辅助函数与自定义入口，两边完整 DLL 大小不能直接作为体积或内存胜出证据。O2 源码任务导出的 .pdata 范围为 Sharpest 527 B、Rust 618 B，不含独立 helper，也不证明执行更快。叶子跳转包装没有 .pdata 时不猜测函数大小。
 
 完整回归 5,343 项、26 个原生示例通过；新增八项专项覆盖生产入口、后端边界、相邻库缺失提前失败和含空格的重定位目录。28 种证据破坏检查在普通 Python 和 -O 下均拒绝，包括重新计算文件指纹后仍错误的数据、PE、分派状态和符号提供者。复现、实际产物及限制见 `benchmarks/codegen/2026-12-24-memory-primitives.md`。
 
-后续独立 CPU 分派诊断已完成，见 `benchmarks/codegen/2026-12-24-cpu-dispatch.md`。同一诊断 DLL 在调用 MSVC 检测前后进行干预，实际数据与机器码表明本机可启用 AVX2/增强字符串路径；长二元连接差距明显收窄。生产 EXE/DLL 仍保持本 RFC 的默认状态，下一步须单独验证初始化时机、并发安全、旧 CPU、启动和体积成本；不能将该诊断当成已修改本契约。
+后续独立 CPU 分派诊断已完成，见 `benchmarks/codegen/2026-12-24-cpu-dispatch.md`。同一诊断 DLL 在调用 MSVC 检测前后进行干预，实际数据与机器码表明本机可启用 AVX2/增强字符串路径；长二元连接差距明显收窄。后续 RFC 0035 已将按需初始化接入生产 EXE/DLL，并完成首次调用、并发、启动/体积与 Rust 时序对照；具体触发条件和边界以该 RFC 为准。旧 CPU 实际执行与普通追加的布局回退仍待处理，见 `benchmarks/codegen/2026-12-24-cpu-startup.md`。历史无入口后端诊断产物继续保留默认数据，不能与新生产加载后的状态混淆。

@@ -38,7 +38,7 @@ public sealed class MemoryPrimitiveTests
         using var directory=new TestDirectory();
         var path=await Probe.BuildBackendAsync(Input("MemoryIntrinsics.ll"),Path.Combine(directory.Path,"memory.dll"),optimize);
         _=Probe.Run(path);
-        AssertNative(path,true);
+        AssertNative(path,true,production:false);
     }
 
     [WindowsTheory]
@@ -78,12 +78,13 @@ public sealed class MemoryPrimitiveTests
         Assert.Equal(910,Probe.RunSource(build.LibraryPath).Count);
     }
 
-    private static void AssertNative(string path,bool library)
+    private static void AssertNative(string path,bool library,bool production=true)
     {
         using var pe=new PEReader(File.OpenRead(path));
         Assert.False(pe.HasMetadata);
         Assert.Null(pe.PEHeaders.CorHeader);
         Assert.Equal(Machine.Amd64,pe.PEHeaders.CoffHeader.Machine);
-        Assert.Equal(library,pe.PEHeaders.PEHeader!.AddressOfEntryPoint==0);
+        bool initialized=production && NativeCpuStartup.NeedsInitialization(Path.ChangeExtension(path,".obj"));
+        Assert.Equal(library && !initialized,pe.PEHeaders.PEHeader!.AddressOfEntryPoint==0);
     }
 }

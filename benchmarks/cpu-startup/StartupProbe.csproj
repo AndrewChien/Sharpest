@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Sharpest.Compiler/Sharpest.Compiler.csproj" />
+    <Compile Include="../strings/AppendProbe.cs" Link="AppendProbe.cs" />
+    <Compile Include="../memory-primitives/Probe.cs" Link="MemoryProbe.cs" />
+  </ItemGroup>
+</Project>
