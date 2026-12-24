@@ -90,6 +90,12 @@ internal static class SourceOwnership
                         case LirIntoArray conversion:
                             operations.Add(new ConsumeOwner(Name(conversion.Source.Slot!), site));
                             break;
+                        case LirStringSnapshot text:
+                            operations.Add(Access(text.Source, new ReadOwner(Name(text.Source.Canonical.Root), site, Path(text.Source)), site));
+                            break;
+                        case LirStringAppend text:
+                            operations.Add(Access(text.Target, new WriteOwner(Name(text.Target.Canonical.Root), site, Path(text.Target)), site));
+                            break;
                         case LirStringConcat text:
                             operations.Add(Access(text.Left, new ReadOwner(Name(text.Left.Canonical.Root), site, Path(text.Left)), site));
                             operations.Add(Access(text.Right, new ReadOwner(Name(text.Right.Canonical.Root), site, Path(text.Right)), site));
@@ -177,6 +183,7 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
+                    LirStringSnapshot t => t.Source, LirStringAppend t => t.Target,
                     LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
                     .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);

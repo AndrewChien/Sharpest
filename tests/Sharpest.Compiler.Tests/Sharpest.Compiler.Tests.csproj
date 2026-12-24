@@ -11,6 +11,8 @@
     <Compile Include="../../benchmarks/utf8/Probe.cs" Link="Utf8Probe.cs" />
     <Compile Include="../../benchmarks/strings/Probe.cs" Link="StringProbe.cs" />
     <Compile Include="../../benchmarks/strings/ConcatProbe.cs" Link="StringConcatProbe.cs" />
+    <Compile Include="../../benchmarks/strings/AppendProbe.cs" Link="StringAppendProbe.cs" />
+    <None Include="../../benchmarks/strings/AppendKernels.sp" Link="TestInputs/StringAppendKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/strings/ConcatKernels.sp" Link="TestInputs/StringConcatKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/strings/CostProbe.cs" Link="StringCostProbe.cs" />
     <None Include="../../benchmarks/strings/CostKernels.sp" Link="TestInputs/StringCostKernels.sp" CopyToOutputDirectory="PreserveNewest" />

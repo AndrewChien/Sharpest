@@ -81,11 +81,13 @@ internal sealed partial class LlvmEmitter
                 ? $"{carrier}, [{layout.TailBytes} x i8]" : $"i8, {carrier}, [{layout.TailBytes} x i8]";
             emitter.Line($"%sharpest.variant{variant.Id} = type {{ {fields} }}");
         }
-        if (emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
+        var appendsStrings = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringAppend);
+        if (appendsStrings || emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
-            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat));
+            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat), appendsStrings);
+            if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
@@ -229,9 +231,9 @@ internal sealed partial class LlvmEmitter
         }
     }
 
-    private void EmitListAddHelpers(bool concatenatesStrings)
+    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings)
     {
-        if (lists.Count != 0 || concatenatesStrings)
+        if (lists.Count != 0 || concatenatesStrings || appendsStrings)
         {
             // Callers initialize every observable byte before publishing a list or string.
             Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
@@ -246,7 +248,7 @@ internal sealed partial class LlvmEmitter
             Line("  ret ptr %object");
             Line("}");
         }
-        if (lists.Count != 0)
+        if (lists.Count != 0 || appendsStrings)
         {
             Line("declare dllimport ptr @HeapReAlloc(ptr, i32, ptr, i64)");
             // Callers provide non-null storage and a positive size. Failure terminates;
@@ -582,6 +584,12 @@ internal sealed partial class LlvmEmitter
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
             case LirStringConcat text: EmitStringConcat(text); break;
+            case LirStringSnapshot text:
+                Line($"  %text_snapshot{text.Snapshot.Id} = load %sharpest.string, ptr {Address(text.Source)}");
+                break;
+            case LirStringAppend text:
+                Line($"  call void @sharpest_append_string(ptr {Address(text.Target)}, %sharpest.string %text_snapshot{text.Suffix.Id})");
+                break;
             case LirStringFromUtf8 text: EmitStringFromUtf8(text); break;
             case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
             case LirVariant variant:

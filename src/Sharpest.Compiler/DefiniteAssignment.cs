@@ -68,6 +68,8 @@ internal static class DefiniteAssignment
                 if (instruction is LirIteratorHasNext next) CheckPlace(next.Iterator, initialized, next.Location, diagnostics);
                 if (instruction is LirIteratorNext advance) CheckPlace(advance.Iterator, initialized, advance.Location, diagnostics);
                 if (instruction is LirListAdd add) CheckPlace(add.List, initialized, add.Location, diagnostics);
+                if (instruction is LirStringSnapshot text) CheckPlace(text.Source, initialized, text.Location, diagnostics);
+                if (instruction is LirStringAppend append) CheckPlace(append.Target, initialized, append.Location, diagnostics);
                 if (instruction is LirListCapacity capacity) CheckPlace(capacity.List, initialized, capacity.Location, diagnostics);
                 if (instruction is LirNewView view) CheckPlace(view.Source, initialized, view.Location, diagnostics);
                 if (instruction is LirArrayLength length) CheckPlace(length.Array, initialized, length.Location, diagnostics);

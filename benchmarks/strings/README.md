@@ -36,4 +36,16 @@ py -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
 py -O -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
 ~~~
 
-此入口保存实际 DLL、IR、DLL 反汇编、每侧 2,256 个输出和 128 份配对堆观察，包含一般、自身、单空和连接链四种内核。结果用未初始化分配并复制已有有效字节；单空输入仍需独立副本，双空输入无需分配。字面量常量折叠、连接链融合和有容量复用的 += 尚未实现。没有正式时序或总进程内存结论，细节见 RFC 0033 与 benchmarks/codegen/2026-12-24-string-concat.md；现有十八项构造/比较时序任务保持原范围。
+此入口保存实际 DLL、IR、DLL 反汇编、每侧 2,256 个输出和 128 份配对堆观察，包含一般、自身、单空和连接链四种内核。结果用未初始化分配并复制已有有效字节；单空输入仍需独立副本，双空输入无需分配。字面量常量折叠和连接链融合尚未实现；有容量复用的 += 已由 RFC 0034 接通，使用下方独立入口。没有正式时序或总进程内存结论，细节见 RFC 0033 与 benchmarks/codegen/2026-12-24-string-concat.md；现有十八项构造/比较时序任务保持原范围。
+
+## 容量复用追加
+
+AppendKernels.sp / append.rs 覆盖空初值循环追加、循环二元连接赋回、动态初值自身追加和动态初值追加固定后缀。普通追加对照 Rust String::push_str，自身追加对照 String::extend_from_within(..)，二元循环对照借用切片 concat。AppendProbe 和 Python 分别用 Unicode 标量/严格 UTF-8 codec 重算结果，不复用原生字节填充器。
+
+```powershell
+./eng/string-append.ps1 -OutputDirectory 'artifacts/new string append'
+py -X utf8 eng/test-string-append-evidence.py 'artifacts/new string append'
+py -O -X utf8 eng/test-string-append-evidence.py 'artifacts/new string append'
+```
+
+本入口保存每侧 1,748 个输出、128 份实际堆观察、DLL、IR 与真实反汇编，检查容量复用、realloc、最终释放、flags 和峰值请求。后缀包括 ASCII、中文、emoji、组合符号和 NUL。空后缀无分配，动态扩容保留旧前缀，自身来源随搬迁更新；不用重复 UTF-8 验证。没有正式计时、总进程内存或完整语言验收结论；现有十八项构造/比较时序任务不包含本批追加。契约见 RFC 0034，实际 Rust 证据见 benchmarks/codegen/2026-12-24-string-append.md。

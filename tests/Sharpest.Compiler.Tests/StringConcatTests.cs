@@ -89,7 +89,6 @@ public sealed class StringConcatTests
     [InlineData("string[] a={\"A\"}; string s=a[0]+(a[0]=\"B\"); return 0;","OWN2002")]
     [InlineData("string s=\"A\"+1; return 0;","SHP1004")]
     [InlineData("string s=1+\"A\"; return 0;","SHP1004")]
-    [InlineData("string s=\"A\"; s+=\"B\"; return 0;","SHP3024")]
     public void Unsafe_or_undefined_concatenations_are_rejected(string body,string code)
     {
         var compilation=FrontendTests.Compile(StringConcatCases.Source(body));

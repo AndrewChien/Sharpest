@@ -7,6 +7,8 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
     public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
 }
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
+// A non-owning header used only by the immediately following append lowering.
+public sealed record StringSnapshot(int Id);
 public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
     ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null, Place? Provenance = null)
 {
@@ -70,6 +72,16 @@ public sealed record LirStringFromUtf8(Slot Target, Operand Bytes, FunctionSymbo
 public sealed record LirStringConcat(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirStringSnapshot(StringSnapshot Snapshot, Place Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirStringAppend(Place Target, StringSnapshot Suffix, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [];
 }
 public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Location) : LirInstruction(Location)
@@ -1012,6 +1024,23 @@ internal sealed class Lowering
     private Place LowerAssignment(HirAssign assignment)
     {
         var target = LowerPlace(assignment.Target);
+        if (assignment.Type == TypeSymbol.String && assignment.CompoundOperator == BinaryOperator.Add)
+        {
+            var appendLoan = $"append{loan++}";
+            current.Instructions.Add(new LirBorrowStart(appendLoan, target, assignment.Location, ParameterMode.Ref, TwoPhase: true));
+            var suffix = LowerBorrowPlace(assignment.Value);
+            var suffixLoan = $"append{loan++}";
+            current.Instructions.Add(new LirBorrowStart(suffixLoan, suffix, assignment.Location));
+            var snapshot = new StringSnapshot(reference++);
+            current.Instructions.Add(new LirStringSnapshot(snapshot, suffix with { ThroughLoan = suffixLoan }, assignment.Location));
+            current.Instructions.Add(new LirBorrowEnd(suffixLoan, assignment.Location));
+            // No user code or owner drop can run between the snapshot and append.
+            // The append helper retargets an owning self-source after a possible realloc.
+            current.Instructions.Add(new LirBorrowActivate(appendLoan, assignment.Location));
+            current.Instructions.Add(new LirStringAppend(target with { ThroughLoan = appendLoan }, snapshot, assignment.Location));
+            current.Instructions.Add(new LirBorrowEnd(appendLoan, assignment.Location));
+            return target;
+        }
         string? reservation = null;
         if (target.ElementDepth is not null || target.Fields.Count != 0 && !target.Root.Type.IsCopy)
         {

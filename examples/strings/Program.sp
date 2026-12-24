@@ -18,6 +18,11 @@ static class Program
         if(joined!="A中😀B" || text!=literal) return 5;
         text=text+text;
         if(text.ByteLength!=16 || text.RuneCount!=6) return 6;
+        string grown=default;
+        for(int i=0;i<100;i++) grown+="中";
+        if(grown.ByteLength!=300 || grown.RuneCount!=100) return 7;
+        grown+=grown;
+        if(grown.ByteLength!=600 || grown.RuneCount!=200) return 8;
         return 0;
     }
 }

@@ -527,8 +527,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var textRight = BorrowPlace(binary.Right, frame).Read().RequireInitialized();
                 var textLength = (long)SequenceLength(textLeft) + SequenceLength(textRight);
                 if (textLength > int.MaxValue) throw new SharpestPanicException("字符串拼接长度溢出。");
-                var textBytes = (textLeft.Object?.Fields ?? textLeft.Fields!)
-                    .Concat(textRight.Object?.Fields ?? textRight.Fields!).ToArray();
+                var textBytes = (textLeft.Object?.Fields ?? textLeft.Fields!).Take(SequenceLength(textLeft))
+                    .Concat((textRight.Object?.Fields ?? textRight.Fields!).Take(SequenceLength(textRight))).ToArray();
                 return textLength == 0 ? new(TypeSymbol.String, Fields: [])
                     : Allocate(TypeSymbol.String, textBytes, textLength);
             case HirBinary binary:
@@ -634,7 +634,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }
 
-    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.List?.Count ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.List?.Count ?? value.TextLength ?? value.Object?.Fields.Length ?? value.Fields!.Length;
     private sealed class RuntimeList(RuntimeValue buffer)
     {
         public RuntimeValue Buffer { get; set; } = buffer;
@@ -703,6 +703,31 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private RuntimePlace Assign(HirAssign assignment, Frame frame)
     {
         var place = BorrowPlace(assignment.Target, frame);
+        if (assignment.Type == TypeSymbol.String && assignment.CompoundOperator == BinaryOperator.Add)
+        {
+            var prefix = place.Read().RequireInitialized();
+            var suffix = BorrowPlace(assignment.Value, frame).Read().RequireInitialized();
+            var prefixLength = SequenceLength(prefix);
+            var suffixBytes = (suffix.Object?.Fields ?? suffix.Fields!).Take(SequenceLength(suffix)).ToArray();
+            var required = (long)prefixLength + suffixBytes.Length;
+            if (required > int.MaxValue) throw new SharpestPanicException("字符串追加长度溢出。");
+            if (suffixBytes.Length == 0) return place;
+            var capacity = prefix.Object?.Fields.Length ?? 0;
+            var storage = prefix;
+            if (required > capacity)
+            {
+                var grown = (int)Math.Min(int.MaxValue, Math.Max(8, Math.Max(required, (long)capacity * 2)));
+                if (capacity == 0)
+                {
+                    storage = Allocate(TypeSymbol.String, Enumerable.Range(0, grown).Select(_ => RuntimeValue.Uninitialized(TypeSymbol.Byte)).ToArray(), grown);
+                    Array.Copy(prefix.Fields!, storage.Object!.Fields, prefixLength);
+                }
+                else ResizeBuffer(storage, grown, TypeSymbol.Byte);
+            }
+            Array.Copy(suffixBytes, 0, storage.Object!.Fields, prefixLength, suffixBytes.Length);
+            Assign(place, storage with { TextLength = (int)required });
+            return place;
+        }
         var previous = assignment.CompoundOperator is null ? null : place.Read().RequireInitialized();
         var value = Evaluate(assignment.Value, frame);
         if (assignment.CompoundOperator is { } op)
@@ -773,7 +798,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null)
+        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null, int? TextLength = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
