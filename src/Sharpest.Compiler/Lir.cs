@@ -688,14 +688,14 @@ internal sealed class Lowering
                 var place = LowerBorrowPlace(borrowed.Value);
                 var id = $"call{loan++}";
                 current.Instructions.Add(new LirBorrowStart(id, place, borrowed.Location, borrowed.Mode,
-                    TwoPhase: borrowed.Mode == ParameterMode.Ref));
+                    TwoPhase: borrowed.Mode is ParameterMode.Ref or ParameterMode.Out));
                 return new LirArgument(null, place, id);
             }
             var argument = LowerExpression(a);
             return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
         }).ToArray();
         for (var i = 0; i < arguments.Length; i++)
-            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode == ParameterMode.Ref || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
+            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
                 current.Instructions.Add(new LirBorrowActivate(id, call.Location));
         return arguments;
     }

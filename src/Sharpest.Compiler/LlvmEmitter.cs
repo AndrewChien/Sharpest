@@ -383,7 +383,7 @@ internal sealed class LlvmEmitter
             : new[] { $"{(p.Mode switch
         {
             ParameterMode.In => symbol.BorrowReturn?.ParameterIndex == i ? "ptr readonly" : "ptr nocapture readonly",
-            ParameterMode.Ref => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
+            ParameterMode.Ref or ParameterMode.Out => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
             _ => Type(p.Type)
         })} %a{i}" });
         Line($"; {symbol.FullName}");
@@ -575,6 +575,16 @@ internal sealed class LlvmEmitter
                     : $"{Type(a.Type)} {Read(a.Value!.Value)}" }).ToArray();
                 foreach (var argument in call.Arguments.Where(a => a.Value is { Type.IsCopy: false } value && value.Type is not SpanTypeSymbol))
                     Clear(argument.Value!.Value.Slot!);
+                // All argument expressions are already evaluated. The callee receives an empty
+                // owning slot; its first assignment must never drop uninitialized caller bytes.
+                for (var i = 0; i < call.Arguments.Count; i++)
+                    if (call.Function.Parameters[i].Mode == ParameterMode.Out && !call.Function.Parameters[i].Type.IsCopy)
+                    {
+                        var output = call.Arguments[i].Reference!;
+                        var address = Address(output);
+                        DropAt(output.Type, address);
+                        StoreAt(output.Type, address, Empty(output.Type));
+                    }
                 var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
                 if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
                 else if (call.Target is { } target) Store(target, Register(invocation));

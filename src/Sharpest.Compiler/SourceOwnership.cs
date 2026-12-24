@@ -16,7 +16,7 @@ internal static class SourceOwnership
             {
                 var operations = new List<OwnershipOperation>();
                 if (block.Id == 0)
-                    foreach (var parameter in function.Slots.Where(s => s.IsParameter))
+                    foreach (var parameter in function.Slots.Where(s => s.IsParameter && (s.Mode != ParameterMode.Out || s.Type.IsCopy)))
                     {
                         var site = $"parameter:{parameter.Id}";
                         locations.Add(site, parameter.Location);
@@ -105,7 +105,7 @@ internal static class SourceOwnership
                             break;
                         case LirBorrowStart borrow:
                             operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Canonical.Root),
-                                borrow.Mode == ParameterMode.Ref ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, borrow.Source.ThroughLoan));
+                                borrow.Mode is ParameterMode.Ref or ParameterMode.Out ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, borrow.Source.ThroughLoan, Output: borrow.Mode == ParameterMode.Out));
                             break;
                         case LirBorrowActivate activate:
                             operations.Add(new ActivateLoan(activate.Loan, site));
@@ -118,8 +118,12 @@ internal static class SourceOwnership
                             {
                                 var argument = call.Arguments[argumentIndex];
                                 if (argument.Loan is { } loan)
-                                    operations.Add((call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
+                                {
+                                    if (call.Function.Parameters[argumentIndex].Mode == ParameterMode.Out)
+                                        operations.Add(new AccessThroughLoan(loan, new InitializeField(Name(argument.Reference!.Canonical.Root), Path(argument.Reference), site), site));
+                                    else operations.Add((call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
                                         ? new WriteLoan(loan, site) : new ReadLoan(loan, site));
+                                }
                                 else if (argument.Value is { Slot: { } source } value)
                                     operations.Add(value.Type.IsCopy ? new ReadOwner(Name(source), site) : new ConsumeOwner(Name(source), site));
                             }

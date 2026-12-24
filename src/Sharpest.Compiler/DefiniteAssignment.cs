@@ -33,7 +33,7 @@ internal static class DefiniteAssignment
             foreach (var successor in Successors(block.Terminator)) predecessors[successor].Add(block.Id);
 
         var all = function.Slots.SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
-        var parameters = function.Slots.Where(s => s.IsParameter).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
+        var parameters = function.Slots.Where(s => s.IsParameter && s.Mode != ParameterMode.Out).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
         var input = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         var output = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         bool changed;
@@ -71,7 +71,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirArrayLength length) CheckPlace(length.Array, initialized, length.Location, diagnostics);
                 if (instruction is LirBorrowStart borrow)
                 {
-                    if (borrow.AddressOnly) CheckAddress(borrow.Source, initialized, borrow.Location, diagnostics);
+                    if (borrow.AddressOnly || borrow.Mode == ParameterMode.Out) CheckAddress(borrow.Source, initialized, borrow.Location, diagnostics);
                     else CheckPlace(borrow.Source, initialized, borrow.Location, diagnostics);
                 }
                 if (instruction is LirStore store)
@@ -81,6 +81,9 @@ internal static class DefiniteAssignment
             CheckInputs(block.Terminator.Inputs, initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirReturn { Reference: { } reference })
                 CheckPlace(reference, initialized, block.Terminator.Location, diagnostics);
+            if (block.Terminator is LirReturn)
+                foreach (var parameter in function.Slots.Where(s => s.IsParameter && s.Mode == ParameterMode.Out))
+                    CheckPlace(new Place(parameter, []), initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirMissingReturn)
                 diagnostics.Report("SHP2002", $"{function.Symbol.FullName} 并非所有正常路径都返回值。", block.Terminator.Location);
         }
@@ -92,6 +95,10 @@ internal static class DefiniteAssignment
         else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
         else if (instruction is LirStore { Target.ElementDepth: null } store) initialized.UnionWith(Leaves(store.Target));
         else if (instruction.Destination is { } destination) initialized.UnionWith(Leaves(new Place(destination, [])));
+        if (instruction is LirCall call)
+            for (var i = 0; i < call.Arguments.Count; i++)
+                if (call.Function.Parameters[i].Mode == ParameterMode.Out && call.Arguments[i].Reference is { ElementDepth: null } output)
+                    initialized.UnionWith(Leaves(output));
     }
 
     private static IEnumerable<string> Leaves(Place place)

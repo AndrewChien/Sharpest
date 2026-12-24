@@ -495,10 +495,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         }
     }
 
-    private RuntimeArgument Invoke(HirCall call, Frame frame) =>
-        Call(call.Function, call.Arguments.Select(a => a is HirBorrowArgument borrowed
+    private RuntimeArgument Invoke(HirCall call, Frame frame)
+    {
+        var arguments = call.Arguments.Select(a => a is HirBorrowArgument borrowed
             ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
-            : new RuntimeArgument(Evaluate(a, frame))).ToArray());
+            : new RuntimeArgument(Evaluate(a, frame))).ToArray();
+        for (var i = 0; i < arguments.Length; i++)
+            if (call.Function.Parameters[i].Mode == ParameterMode.Out)
+                Assign(arguments[i].Reference!, RuntimeValue.Uninitialized(call.Function.Parameters[i].Type));
+        return Call(call.Function, arguments);
+    }
 
     private RuntimePlace BorrowPlace(HirExpression expression, Frame frame) => expression switch
     {

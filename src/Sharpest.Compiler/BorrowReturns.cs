@@ -14,7 +14,7 @@ internal static class BorrowReturns
         {
             returns[function.Symbol.Id] = [];
             Statement(function.Body, returns[function.Symbol.Id]);
-            if (function.Symbol.HasBorrowedResult && function.Symbol.Parameters.Count(p => p.Mode != ParameterMode.Value || p.Type is SpanTypeSymbol) != 1)
+            if (function.Symbol.HasBorrowedResult && function.Symbol.Parameters.Count(p => p.Mode is ParameterMode.In or ParameterMode.Ref || p.Type is SpanTypeSymbol) != 1)
                 diagnostics.Report("SHP3010", "当前借用返回必须有且只有一个 in/ref 或视图输入来源；多来源契约尚未开放。", function.Symbol.Location);
         }
 
@@ -67,7 +67,7 @@ internal static class BorrowReturns
                 case HirVariable variable:
                     if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origin(source, function);
                     for (var i = 0; i < function.Parameters.Count; i++)
-                        if (function.Parameters[i].Id == variable.Variable.Id && (variable.Variable.Mode != ParameterMode.Value || variable.Type is SpanTypeSymbol))
+                        if (function.Parameters[i].Id == variable.Variable.Id && (variable.Variable.Mode is ParameterMode.In or ParameterMode.Ref || variable.Type is SpanTypeSymbol))
                             return new(i, []);
                     return null;
                 case HirView view: return Origin(view.Receiver, function);

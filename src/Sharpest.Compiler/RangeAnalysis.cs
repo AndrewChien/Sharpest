@@ -210,7 +210,7 @@ internal static class RangeAnalysis
                 case LirArrayLength length: Write(length.Target, new(0, int.MaxValue)); break;
                 case LirCall call:
                     for (var i = 0; i < call.Arguments.Count; i++)
-                        if (call.Function.Parameters[i].Mode == ParameterMode.Ref && call.Arguments[i].Reference is { } reference)
+                        if (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out && call.Arguments[i].Reference is { } reference)
                             Write(reference.Root, IntRange.Full);
                     if (call.Target is { } target) Write(target, IntRange.Full);
                     break;

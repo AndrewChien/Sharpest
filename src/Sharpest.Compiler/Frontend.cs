@@ -162,16 +162,17 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             var mode = parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.InKeyword)
                 ? ParameterMode.In : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.RefKeyword)
-                    ? ParameterMode.Ref : ParameterMode.Value;
+                    ? ParameterMode.Ref : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.OutKeyword)
+                        ? ParameterMode.Out : ParameterMode.Value;
             if ((parameter.Modifiers.Count != 0 && mode == ParameterMode.Value) || parameter.Default is not null || parameter.AttributeLists.Count != 0)
-                Unsupported(parameter, "in/ref 之外的参数修饰符、属性或默认值");
+                Unsupported(parameter, "in/ref/out 之外的参数修饰符、属性或默认值");
             if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
                 diagnostics.Report("SHP1003", "参数名称重复。", parameter);
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
                 BindType(parameter.Type!, allowVoid: false, container), SourceLocation.At(parameter), mode));
         }
         foreach (var parameter in parameters.Where(p => p.Type is SpanTypeSymbol && p.Mode != ParameterMode.Value))
-            diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref 视图句柄参数尚未开放。", parameter.Location);
+            diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode);
@@ -953,15 +954,16 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var matches = mode switch
                 {
                     ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
+                    ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
                     ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
                     _ => modifier == SyntaxKind.None
                 };
                 if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
                 var value = BindExpression(argument.Expression, parameter?.Type);
-                if ((mode == ParameterMode.Ref || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
-                    diagnostics.Report("SHP3004", "显式 in/ref 实参需要变量、字段或借用调用位置。", argument);
-                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(value) || IsIterationStorage(value)))
-                    diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref。", argument);
+                if ((mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
+                    diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
+                if (mode is ParameterMode.Ref or ParameterMode.Out && (IsReadOnlyPlace(value) || IsIterationStorage(value)))
+                    diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref/out。", argument);
                 return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
             }).ToArray();
             if (target is null)

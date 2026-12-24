@@ -129,6 +129,15 @@ internal sealed class TestDirectory : IDisposable
         var resolved = System.IO.Path.GetFullPath(Path);
         if (!resolved.StartsWith(Root + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("测试临时目录超出 Sharpest.Tests 范围。");
-        Directory.Delete(resolved, recursive: true);
+        for (var attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(resolved, recursive: true); return; }
+            catch (Exception error) when (OperatingSystem.IsWindows() && attempt < 5 &&
+                error is IOException or UnauthorizedAccessException)
+            {
+                // Windows may briefly retain a just-exited image; persistent failures still throw.
+                Thread.Sleep(50 << attempt);
+            }
+        }
     }
 }

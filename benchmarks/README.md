@@ -4,6 +4,10 @@
 
 现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
 
+## out 初始化与 Try 工厂：2026-12-24
+
+`pwsh -NoProfile -File eng/out-parameter-codegen.ps1` 直接对照 Rust Option/Result 工厂，`py -X utf8 eng/verify-out-parameter-codegen.py <新结果目录> --save` 独立核对 210 个输出及 51 项源码/产物指纹。输入分别覆盖成功/失败标量、逐字段输出和拥有集合有效前缀；双方允许正常消除输出槽和分配。标量/Copy struct 热点都无 alloca、load/store 或实际分配；拥有集合保留真实缓冲区与节点分配。实际函数代码 Sharpest/Rust 为 491/492、567/584、760/782 B，不能作为性能或内存达标证明。本轮没有计时或进程内存测量，详见 `codegen/2026-12-24-out-parameters.md`。
+
 ## 集合重分配：2026-12-24
 
 `eng/reallocation-codegen.ps1` 直接对照 Rust Vec 的 int 动态增长和缩容，连同三个集合历史负载重建批次共核对 700 输出。`eng/measure-reallocation.ps1` 对新 Sharpest、真实上一提交编译器生成的同一负载及 Rust 运行 21 个进程，40,320 个计时输出通过核验。65,536 元素 grow/shrink 的 Sharpest/Rust 成对几何耗时比为 0.8266/0.8359，相对旧版为 0.5493/0.7177；257 元素未确认收益。没有新增进程内存结论，见 `codegen/2026-12-24-reallocation.md`。

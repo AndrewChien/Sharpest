@@ -8,7 +8,7 @@ public enum BinaryOperator
     LogicalAnd, LogicalOr
 }
 
-public enum ParameterMode { Value, In, Ref }
+public enum ParameterMode { Value, In, Ref, Out }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
     ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false);
 

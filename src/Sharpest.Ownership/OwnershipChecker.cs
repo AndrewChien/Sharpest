@@ -164,7 +164,7 @@ public static class OwnershipChecker
             case Borrow borrow:
                 if (borrow.ParentLoan is { } parent)
                     RequireValueLoan(parent, borrow.Kind == BorrowKind.Exclusive);
-                RequireInitialized(borrow.Owner, borrow.Path, borrow.AddressOnly, includeHandle: !borrow.AddressOnly);
+                RequireInitialized(borrow.Owner, borrow.Path, borrow.AddressOnly || borrow.Output, includeHandle: !borrow.AddressOnly && !borrow.Output);
                 CheckConflict(borrow.Owner, writing: borrow.Kind == BorrowKind.Exclusive && !borrow.TwoPhase,
                     borrow.Path, except: borrow.ParentLoan);
                 state.Loans[borrow.Loan] = borrow.TwoPhase ? LoanPhase.Reserved : LoanPhase.Active;
@@ -359,6 +359,8 @@ public static class OwnershipChecker
                     (take.Source == take.Target || program.Locals.First(l => l.Name == take.Source).Paths is not { } fields ||
                         !fields.Any(p => Contains(take.Path, p.Path))))
                     diagnostics.Add(new("OWN0001", "字段移动要求已声明的源路径和独立目标拥有者。", operation.Site));
+                if (operation is Borrow { Output: true } output && (output.Kind != BorrowKind.Exclusive || output.AddressOnly || !output.TwoPhase))
+                    diagnostics.Add(new("OWN0001", "out 初始化借用必须是两阶段独占值位置，不能混作地址保留。", operation.Site));
                 if (operation is Borrow { TwoPhase: true, Kind: not BorrowKind.Exclusive })
                     diagnostics.Add(new("OWN0001", "只有独占借用可以分阶段保留和激活。", operation.Site));
                 if (operation is Borrow { AddressOnly: true } address && (address.Kind != BorrowKind.Shared || address.TwoPhase))

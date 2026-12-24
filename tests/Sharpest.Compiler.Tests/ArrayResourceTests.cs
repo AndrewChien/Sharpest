@@ -127,13 +127,29 @@ public sealed class ArrayResourceTests
             ("int n=0; foreach(var item in MakeShelfList(ref n)[0].Values) {} return n;", ["a1:24","a2:16","a3:16","a4:4","a5:4","d4","d5","d3","d2","d1"]),
             ("int n=0; foreach(ref var item in CollectionsMarshal.AsSpan(MakeShelfList(ref n)[0].Values)) { item.Value++; return n; } return 0;", ["a1:24","a2:16","a3:16","a4:4","a5:4","d4","d5","d3","d2","d1"])
         };
+        var outputCases = new (string Body,string[] Events)[] {
+            ("Leaf x; Make(out x,7); return x.Value;", ["a1:4","d1"]),
+            ("Leaf x=New(2); Make(out x,x.Value+5); return x.Value;", ["a1:4","d1","a2:4","d2"]),
+            ("Leaf x; MakeTwice(out x,7); return x.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Owner o; o.Left=New(1); MakeOwner(out o,3); return o.Left.Value;", ["a1:4","d1","a2:4","a3:4","d2","d3"]),
+            ("Holder h=NewHolder(2); Make(out h.Child,h.Child.Value+5); return h.Child.Value;", ["a1:16","a2:4","d2","a3:4","d3","d1"]),
+            ("Leaf[] a; MakeArray(out a,3); Make(out a[0],7); return a[0].Value;", ["a1:16","a2:4","a3:4","d2","a4:4","d4","d3","d1"]),
+            ("List<Leaf> a; TryBuild(5,2,out a); return a.Count;", ["a1:4","a2:32","a3:4","d1","d3","d2"]),
+            ("List<Leaf> a; TryBuild(3,-1,out a); return a.Count;", ["a1:4","a2:32","a3:4","a4:4","d1","d3","d4","d2"]),
+            ("List<Leaf> a; TryBuild(2,-1,out a); Make(out a[1],7); return a[1].Value;", ["a1:4","a2:32","a3:4","d3","a4:4","d1","d4","d2"]),
+            ("List<Leaf> a; TryBuild(2,-1,out a); TryBuild(1,-1,out a); return a.Count;", ["a1:4","a2:32","a3:4","d1","d3","d2","a4:4","a5:32","d4","d5"]),
+            ("OwnedIterator<Leaf> it; BuildOutputIterator(out it); foreach(var x in it) break; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("OwnedIterator<Leaf> it; BuildOutputIterator(out it); BuildOutputIterator(out it); foreach(var x in it) break; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1","a4:16","a5:4","a6:4","d5","d6","d4"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
             .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
             .Concat(listCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events)))
             .Concat(conversionCases.Select(c => (Source: IntoArrayCases.Source(c.Body),c.Events)))
             .Concat(iterationCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events)))
-            .Concat(borrowedCases.Select(c => (Source: BorrowedIterationCases.Source(c.Body),c.Events))))
+            .Concat(borrowedCases.Select(c => (Source: BorrowedIterationCases.Source(c.Body),c.Events)))
+            .Concat(outputCases.Select(c => (Source: OutParameterCases.Source(c.Body,
+                "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

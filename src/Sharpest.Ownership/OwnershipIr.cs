@@ -16,7 +16,7 @@ public sealed record DisposeOwner(string Owner, string Site = "dispose") : Owner
 public sealed record DropOwner(string Owner, string Site = "drop-if-present") : OwnershipOperation(Site);
 public sealed record ResetOwner(string Owner, string Site = "storage-live") : OwnershipOperation(Site);
 public sealed record ConsumeOwner(string Owner, string Site = "consume") : OwnershipOperation(Site);
-public sealed record Borrow(string Loan, string Owner, BorrowKind Kind, string Site = "borrow", string Path = "", bool AddressOnly = false, bool TwoPhase = false, string? ParentLoan = null) : OwnershipOperation(Site);
+public sealed record Borrow(string Loan, string Owner, BorrowKind Kind, string Site = "borrow", string Path = "", bool AddressOnly = false, bool TwoPhase = false, string? ParentLoan = null, bool Output = false) : OwnershipOperation(Site);
 public sealed record AccessThroughLoan(string Loan, OwnershipOperation Access, string Site = "access-through-loan") : OwnershipOperation(Site);
 public sealed record ActivateLoan(string Loan, string Site = "activate-loan") : OwnershipOperation(Site);
 public sealed record ReadLoan(string Loan, string Site = "read-loan") : OwnershipOperation(Site);
