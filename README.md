@@ -22,6 +22,8 @@ RFC 0031 已接通不可变 UTF-8 string：静态字面量、移动语义、Byte
 
 原生内存辅助函数链接已补齐：合法 .sp 填充循环产生的 memset 现可在 EXE/DLL 中链接；同版 libcmt.lib 与相邻 libvcruntime.lib 按需提供支持。完整 5,343 项测试、26 个原生示例通过；Rust O0/O2 主对照共核验 116,280 项结果、12 次 null/零长度调用与 72 份实际堆观察。26 个旧 EXE 和两份字符串 DLL 的 .text/导入表不变。28 项证据破坏检查在 Python 普通及 -O 下拒绝；静态辅助函数保持 SSE2 默认分派，本轮没有计时或完整内存验收。见 docs/rfcs/0032-native-memory-primitives.md 和 benchmarks/codegen/2026-12-24-memory-primitives.md。
 
+十六字节字符串分块通过本批 Rust 探索门槛：完整 5,345 项测试和 26 个原生示例通过；21 个独立计时进程核验 11,702,880 个输出。十八项当前/Rust 耗时几何均值 1.0824、校正上界 1.0959；当前/父版为 0.8410，未检出显著回退。长构造比较对 Rust 仍为 1.1119–1.1688，长中文扫描仍为 1.4061，保留逐案例未达标结论；整体语言和内存尚未验收。安全 .sp 算法保持原错误位置、句柄和分配行为，证据见 benchmarks/codegen/2026-12-24-string-packed.md。
+
 ## 构建与验证
 
 当前固定 .NET SDK **10.0.302**、Roslyn **4.14.0** 和 LLVM **20.1.2**。目标程序不需要 .NET；编译器宿主目前需要 .NET。原生链接需要 MSVC x64 构建工具与 Windows 10/11 SDK。

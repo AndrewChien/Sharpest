@@ -1,5 +1,5 @@
 param([string]$OutputDirectory="benchmarks/results/$(Get-Date -Format 'yyyy-MM-dd-HHmmss')-string-costs-win-x64",
-      [string]$PreviousArchive='benchmarks/results/2026-12-24-strings-win-x64')
+      [string]$PreviousArchive='benchmarks/results/2026-12-24-memory-primitives-win-x64')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 $previousTiered=$env:DOTNET_TieredCompilation
@@ -22,6 +22,11 @@ try {
     $baseline=Join-Path $root ('artifacts/string-costs-parent-'+[Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $baseline | Out-Null
     Copy-Item src/Sharpest.Cli/bin/Release/net10.0/* -Destination $baseline -Recurse
+    $previousSources=Join-Path $archive 'sources'
+    if(!(Test-Path -LiteralPath "$previousSources/lib/Sharpest.Text/Utf8.sp")) {
+        $previousSources=Join-Path $baseline 'sources'
+        [IO.Compression.ZipFile]::ExtractToDirectory("$archive/verification/sources.zip",$previousSources)
+    }
     $previousManifest=Get-Content -Raw "$archive/verification/manifest.json" | ConvertFrom-Json -AsHashtable
     foreach($path in $previousManifest.Sources.Keys) {
         if($path.StartsWith('src/') -and $path -ne 'src/Sharpest.Compiler/Runtime/Text.sp' -and
@@ -35,8 +40,8 @@ try {
     Copy-Item "$baseline/Sharpest.Compiler.dll" -Destination "$output/compilers/previous.dll"
     Copy-Item "$archive/verification/manifest.json" -Destination "$output/compilers/previous-manifest.json"
     Copy-Item src/Sharpest.Cli/bin/Release/net10.0/Sharpest.Compiler.dll -Destination "$output/compilers/sharpest.dll"
-    Copy-Item "$archive/sources/lib/Sharpest.Text/Utf8.sp" -Destination "$output/compilers/previous-Utf8.sp"
-    Copy-Item "$archive/sources/src/Sharpest.Compiler/Runtime/Text.sp" -Destination "$output/compilers/previous-Text.sp"
+    Copy-Item "$previousSources/lib/Sharpest.Text/Utf8.sp" -Destination "$output/compilers/previous-Utf8.sp"
+    Copy-Item "$previousSources/src/Sharpest.Compiler/Runtime/Text.sp" -Destination "$output/compilers/previous-Text.sp"
     Copy-Item lib/Sharpest.Text/Utf8.sp -Destination "$output/compilers/sharpest-Utf8.sp"
     Copy-Item src/Sharpest.Compiler/Runtime/Text.sp -Destination "$output/compilers/sharpest-Text.sp"
     Copy-Item benchmarks/variant-patterns/host/bin/Release/net10.0/* -Destination "$output/host" -Exclude '*.pdb'
@@ -46,7 +51,7 @@ try {
         '--export','prefix=Sharpest.StringBench.Boundary.Prefix')
     foreach($impl in @('previous','sharpest')) {
         $cli=if($impl -eq 'previous') { "$baseline/sharpest.dll" } else { "$root/src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll" }
-        $utf8=if($impl -eq 'previous') { "$archive/sources/lib/Sharpest.Text/Utf8.sp" } else { 'lib/Sharpest.Text/Utf8.sp' }
+        $utf8=if($impl -eq 'previous') { "$previousSources/lib/Sharpest.Text/Utf8.sp" } else { 'lib/Sharpest.Text/Utf8.sp' }
         dotnet $cli build-library benchmarks/strings/Kernels.sp benchmarks/strings/CostKernels.sp benchmarks/strings/Boundary.sp $utf8 @exports --profile release -o "$output/native/$impl.dll"
         if($LASTEXITCODE -ne 0) { throw "Sharpest 构建失败：$impl" }
     }

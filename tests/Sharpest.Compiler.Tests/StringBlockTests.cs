@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Runtime.InteropServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Sharpest.Compiler;
@@ -26,7 +27,9 @@ public sealed class StringBlockTests
         try
         {
             var method=context.LoadFromStream(buffer).GetType("Sharpest.StringBench.Boundary")!.GetMethod("Prefix",BindingFlags.Static|BindingFlags.Public)!;
-            Assert.Equal(9360,StringCostProbe.Validate(method.CreateDelegate<StringCostProbe.Five>()).Count);
+            var prefix=method.CreateDelegate<StringCostProbe.Five>();
+            Assert.Equal(9360,StringCostProbe.Validate(prefix).Count);
+            Assert.Equal(168960,StringCostProbe.ValidateInvalidBytes(prefix));
         }
         finally {context.Unload();}
     }
@@ -44,5 +47,28 @@ public sealed class StringBlockTests
             [new("prefix","Sharpest.StringBench.Boundary.Prefix"),new("construct","Sharpest.StringBench.CostKernels.Construct"),
              new("compare","Sharpest.StringBench.CostKernels.Compare")],optimize);
         _=StringCostProbe.Run(build.LibraryPath);
+        Assert.Equal(168960,StringCostProbe.RunInvalidBytes(build.LibraryPath));
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_equality_checks_every_byte_position_in_blocks_and_tails(bool optimize)
+    {
+        var compilation=Compiler.Compilation.CreateLibrary(new SourceFile("blocks.sp",Input("StringBlockKernels")));
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildLibraryAsync(compilation,Path.Combine(directory.Path,"blocks.dll"),
+            [new("compare_at","Sharpest.StringBench.BlockKernels.CompareAt")],optimize);
+        var module=NativeLibrary.Load(build.LibraryPath);
+        try
+        {
+            var compare=Marshal.GetDelegateForFunctionPointer<Utf8Probe.Three>(NativeLibrary.GetExport(module,"compare_at"));
+            foreach(int length in Enumerable.Range(0,34).Concat(new[] {63,64,65,127,128,129,255,256,257}))
+            for(int index=-1;index<length;index++)
+            foreach(int difference in new[] {1,64,127})
+                Assert.Equal(index<0 ? 1 : 0,compare(length,index,difference));
+        }
+        finally {NativeLibrary.Free(module);}
     }
 }

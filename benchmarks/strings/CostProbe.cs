@@ -68,4 +68,26 @@ public static class StringCostProbe
         }
         finally {NativeLibrary.Free(module);}
     }
+
+    public static int ValidateInvalidBytes(Five prefix)
+    {
+        int checks=0;
+        for(int offset=0;offset<66;offset++)
+        for(int value=128;value<256;value++)
+        foreach(int suffix in new[] {0,1,15,16,17})
+        foreach(int padding in new[] {0,1,7,15})
+        {
+            int actual=prefix(offset,value,1,suffix,padding);
+            if(actual!=~offset) throw new Exception($"invalid byte {offset}/{value}/{suffix}/{padding}: {actual}");
+            checks++;
+        }
+        return checks;
+    }
+
+    public static int RunInvalidBytes(string path)
+    {
+        var module=NativeLibrary.Load(path);
+        try {return ValidateInvalidBytes(Marshal.GetDelegateForFunctionPointer<Five>(NativeLibrary.GetExport(module,"prefix")));}
+        finally {NativeLibrary.Free(module);}
+    }
 }

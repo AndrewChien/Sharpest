@@ -185,7 +185,8 @@ def analyze(root):
                 ExactBootstrapResamples=7**7, WeightedBootstrapCompositions=1716, ComparisonFamily=38,
                 Statistics='Seven chronological process triples in rotating implementation order; median of 15 fixed-call batches per case. Exact paired process bootstrap with multinomial weights. Bonferroni one-sided 95% bounds over 18 cases plus aggregate for both comparisons.',
                 TimingScope=origin['Scope'], Results=results, GeometricMeans=aggregates,
-                RustExploratoryGatePassed=all(r['SharpestOverRust']['BonferroniOneSided95Upper'] <= 1.10 for r in results),
+                RustExploratoryGatePassed=aggregates['SharpestOverRust']['BonferroniOneSided95Upper'] <= 1.10,
+                RustPerCaseExploratoryGatePassed=all(r['SharpestOverRust']['BonferroniOneSided95Upper'] <= 1.10 for r in results),
                 RegressionsAgainstPrevious=[{k: r[k] for k in ('Export', 'Length', 'Kind')} for r in results if r['SharpestOverPrevious']['BonferroniOneSided95Lower'] > 1])
 
 

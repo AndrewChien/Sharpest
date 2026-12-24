@@ -52,13 +52,17 @@ namespace Sharpest.Text
             int count=0;
             // Skip an ASCII prefix in blocks; the scalar decoder below retains
             // the exact first-error position for every non-ASCII sequence.
-            while (data.Length-offset>=8)
+            while (data.Length-offset>=16)
             {
-                var block=data.Slice(offset,8);
-                int bits=block[0]|block[1]|block[2]|block[3]|block[4]|block[5]|block[6]|block[7];
-                if (bits>=128) break;
-                offset+=8;
-                count+=8;
+                var block=data.Slice(offset,16);
+                int bits=(block[0]|(block[1]<<8)|(block[2]<<16)|(block[3]<<24))
+                    |(block[4]|(block[5]<<8)|(block[6]<<16)|(block[7]<<24))
+                    |(block[8]|(block[9]<<8)|(block[10]<<16)|(block[11]<<24))
+                    |(block[12]|(block[13]<<8)|(block[14]<<16)|(block[15]<<24));
+                // Signed 0x80808080 tests every byte's high bit after packing.
+                if ((bits&-2139062144)!=0) break;
+                offset+=16;
+                count+=16;
             }
             while (offset<data.Length)
             {
