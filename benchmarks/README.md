@@ -1,5 +1,7 @@
 # 对照工程与结果解释
 
+新增字符串追加修正实验：三个候选均拒绝，生产编译器保持原版。第三候选总体优于 Rust，但固定片段相对 Current 最坏回退 16.1%，完整逐项时序、失败 LLVM 诊断与三批原始证据见 codegen/2026-12-24-bounded-copy.md。现行 eng/measure-bounded-copy.ps1 拒绝用生产源码冒充候选，重建需隔离恢复归档源码。
+
 新增动态长度套件：`eng/measure-append-lengths.ps1` 与 `append-lengths/protocol.md`。Rust 主对照的四十项总体耗时比为 1.025155，相对短复制前生产版有 23 项明确回退；105 个独立原生 EXE 与 252 份原 DLL 堆观察分别报告进程峰值和逻辑请求。完整范围及不利结果见 `codegen/2026-12-24-append-lengths.md`，不能用上轮固定片段收益替代一般动态长度验收。
 
 **Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
