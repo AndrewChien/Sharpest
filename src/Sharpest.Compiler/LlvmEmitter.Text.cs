@@ -68,7 +68,60 @@ internal sealed partial class LlvmEmitter
     private void EmitStringAppendHelper()
     {
         Line("""
-            define internal void @sharpest_append_string(ptr nocapture %target, %sharpest.string %suffix) {
+            define internal void @sharpest_copy_string_bytes(ptr noalias nocapture writeonly %destination, ptr noalias nocapture readonly %source, i64 %length) alwaysinline {
+            entry:
+              %large = icmp ugt i64 %length, 16
+              br i1 %large, label %copy_large, label %check8
+            copy_large:
+              call void @llvm.memcpy.p0.p0.i64(ptr %destination, ptr %source, i64 %length, i1 false)
+              ret void
+            check8:
+              %has8 = icmp uge i64 %length, 8
+              br i1 %has8, label %copy8, label %check4
+            copy8:
+              %offset8 = sub nuw i64 %length, 8
+              %source8 = getelementptr i8, ptr %source, i64 %offset8
+              %destination8 = getelementptr i8, ptr %destination, i64 %offset8
+              %head8 = load i64, ptr %source, align 1
+              %tail8 = load i64, ptr %source8, align 1
+              store i64 %head8, ptr %destination, align 1
+              store i64 %tail8, ptr %destination8, align 1
+              ret void
+            check4:
+              %has4 = icmp uge i64 %length, 4
+              br i1 %has4, label %copy4, label %check2
+            copy4:
+              %offset4 = sub nuw i64 %length, 4
+              %source4 = getelementptr i8, ptr %source, i64 %offset4
+              %destination4 = getelementptr i8, ptr %destination, i64 %offset4
+              %head4 = load i32, ptr %source, align 1
+              %tail4 = load i32, ptr %source4, align 1
+              store i32 %head4, ptr %destination, align 1
+              store i32 %tail4, ptr %destination4, align 1
+              ret void
+            check2:
+              %has2 = icmp uge i64 %length, 2
+              br i1 %has2, label %copy2, label %check1
+            copy2:
+              %offset2 = sub nuw i64 %length, 2
+              %source2 = getelementptr i8, ptr %source, i64 %offset2
+              %destination2 = getelementptr i8, ptr %destination, i64 %offset2
+              %head2 = load i16, ptr %source, align 1
+              %tail2 = load i16, ptr %source2, align 1
+              store i16 %head2, ptr %destination, align 1
+              store i16 %tail2, ptr %destination2, align 1
+              ret void
+            check1:
+              %has1 = icmp ne i64 %length, 0
+              br i1 %has1, label %copy1, label %done
+            copy1:
+              %byte = load i8, ptr %source, align 1
+              store i8 %byte, ptr %destination, align 1
+              br label %done
+            done:
+              ret void
+            }
+            define internal void @sharpest_append_string(ptr nocapture %target, %sharpest.string %suffix) alwaysinline {
             entry:
               %old = load %sharpest.string, ptr %target
               %data = extractvalue %sharpest.string %old, 0
@@ -117,7 +170,7 @@ internal sealed partial class LlvmEmitter
               %bytes = phi ptr [ %source, %check_capacity ], [ %safe_source, %install ]
               %final_capacity = phi i32 [ %capacity, %check_capacity ], [ %new_capacity, %install ]
               %end = getelementptr i8, ptr %storage, i64 %wide_length
-              call void @llvm.memcpy.p0.p0.i64(ptr %end, ptr %bytes, i64 %wide_count, i1 false)
+              call void @sharpest_copy_string_bytes(ptr %end, ptr %bytes, i64 %wide_count)
               %new_length = trunc i64 %required to i32
               %with_data = insertvalue %sharpest.string zeroinitializer, ptr %storage, 0
               %with_length = insertvalue %sharpest.string %with_data, i32 %new_length, 1

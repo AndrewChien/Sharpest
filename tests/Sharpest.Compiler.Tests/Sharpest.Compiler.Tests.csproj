@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../benchmarks/memory-primitives/Probe.cs" Link="MemoryPrimitiveProbe.cs" />
+    <Compile Include="../../benchmarks/memory-primitives/SmallCopyProbe.cs" Link="SmallCopyProbe.cs" />
     <None Include="../../benchmarks/memory-primitives/Kernels.sp" Link="TestInputs/MemoryKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/memory-primitives/intrinsics.ll" Link="TestInputs/MemoryIntrinsics.ll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
