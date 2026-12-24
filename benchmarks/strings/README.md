@@ -49,3 +49,15 @@ py -O -X utf8 eng/test-string-append-evidence.py 'artifacts/new string append'
 ```
 
 本入口保存每侧 1,748 个输出、128 份实际堆观察、DLL、IR 与真实反汇编，检查容量复用、realloc、最终释放、flags 和峰值请求。后缀包括 ASCII、中文、emoji、组合符号和 NUL。空后缀无分配，动态扩容保留旧前缀，自身来源随搬迁更新；不用重复 UTF-8 验证。没有正式计时、总进程内存或完整语言验收结论；现有十八项构造/比较时序任务不包含本批追加。契约见 RFC 0034，实际 Rust 证据见 benchmarks/codegen/2026-12-24-string-append.md。
+
+## 追加成本与独立进程内存
+
+```powershell
+./eng/measure-string-append-costs.ps1 -OutputDirectory 'artifacts/new string append costs'
+py -X utf8 eng/analyze-string-append-costs.py 'artifacts/new string append costs'
+py -O -X utf8 eng/test-string-append-cost-evidence.py 'artifacts/new string append costs'
+```
+
+此入口直接使用追加归档的同一对冻结 DLL，不重新编译内核。32 个固定任务包括四种操作、两档规模及四种文本；每侧七个独立进程，交替执行，每进程十次预热和十五个随机批次，保存全部计时输出。另以 Empty/Sharpest/Rust 各七个独立进程观察百万次 emoji 追加，堆回调在最后单独运行。冻结观察宿主通过本轮框架依赖配置显式启动，不要求复制完整自包含运行时。
+
+首批总体 Sharpest/Rust 耗时比 0.949188、校正上界 0.970010，完整重放为 0.946850/0.976149；两批分别保留。长二元连接的中文、emoji 和组合文本仍有明确差距，ASCII 跨批波动，不以平均通过覆盖单项失败。双方百万次追加的峰值请求均为 4 MiB；AfterWork 已释放缓冲区，工作集/私有提交混有宿主、映像和 allocator 缓存，不能视为存活文本大小。统计家族为 32 个任务及总体的 33 项，逐项与总体门槛分开报告；方法与限制见 benchmarks/codegen/2026-12-24-string-append-costs.md。原有十八项构造/比较任务保持原范围，当前编译器沿用完整 5,594 项回归，不新增整体语言或 GC 速度验收结论。
