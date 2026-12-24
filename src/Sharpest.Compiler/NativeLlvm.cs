@@ -113,7 +113,7 @@ public static class NativeLlvm
                 if (!hadNoInline) LLVMAddAttributeAtIndex(function, functionIndex, noInline);
                 if (!hadOptNone) LLVMAddAttributeAtIndex(function, functionIndex, optNone);
             }
-            const string passes = "function(loop-mssa(simple-loop-unswitch<nontrivial>),instsimplify,correlated-propagation,sccp,simplifycfg,loop(loop-deletion),simplifycfg)";
+            const string passes = "function(loop-mssa(simple-loop-unswitch<nontrivial>),instsimplify,correlated-propagation,simplifycfg,loop(loop-deletion))";
             var error = LLVMRunPasses(module, passes, machine, options);
             if (error != 0)
             {
