@@ -922,6 +922,8 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 当前 Windows x64 原型在两个生产链接入口显式提供同版 MSVC x64 libcmt.lib 与相邻 libvcruntime.lib，按需满足 __chkstk 及 LLVM 生成的 memset/memcpy/memmove；保持 /nodefaultlib、自定义 EXE 入口和 DLL /noentry。SHARPEST_NATIVE_RUNTIME_LIB 仍指定 libcmt.lib，缺少相邻内存库时提前失败。实际测试产物没有新增运行库 DLL 或 CRT 启动，辅助函数依赖的 CPU 数据保持 SSE2 默认值，尚未实施运行时 CPU 初始化或 helper 性能验收。契约、实际符号/依赖与范围见 RFC 0025/0032；未来更换工具链需重验。
 
+后续四方 CPU 分派诊断使用同一诊断 DLL 比较检测前后状态，确认本机长字符串连接的默认分派成本明显；原始 Sharpest 与 Rust 仍作为对照，全部 32 项任务、短任务小回退和宿主回收记录保留。生产初始化尚未更改，诊断不等于已交付性能；下一步验证按需 EXE/DLL 初始化、并发、旧 CPU 回退及启动/体积成本。证据见 benchmarks/codegen/2026-12-24-cpu-dispatch.md。
+
 ### 13.5 全局、TLS 与结束顺序
 
 常量和不可变静态数据优先编译期初始化。拥有型静态状态只能通过受控的延迟初始化/全局拥有者 API 构造；可变静态访问需要同步或 `unsafe`。
