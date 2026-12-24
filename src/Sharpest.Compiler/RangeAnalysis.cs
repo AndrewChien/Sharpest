@@ -195,6 +195,7 @@ internal static class RangeAnalysis
                     if (variant.Payload is { Type.IsCopy: false, Slot: { } payload }) Write(payload, IntRange.Full);
                     Write(variant.Target, IntRange.Full);
                     break;
+                case LirVariantPeek peek: Write(peek.Target, peek.Target.Type == TypeSymbol.Bool ? new(0, 1) : IntRange.Full); break;
                 case LirVariantTest test: Write(test.Target, new(0, 1)); break;
                 case LirVariantUnwrap unwrap:
                     if (!unwrap.Source.Type.IsCopy) Write(unwrap.Source.Slot!, IntRange.Full);

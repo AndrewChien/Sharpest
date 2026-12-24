@@ -478,7 +478,7 @@ internal sealed class LlvmEmitter
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
         payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i) || symbol.PassesListParts(i))).Select(s => s.Id).ToHashSet();
-        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || payloadParameters.Contains(s.Id)))
+        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || !s.IsParameter || payloadParameters.Contains(s.Id)))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
         for (var i = 0; i < parameters.Length; i++)
@@ -578,6 +578,13 @@ internal sealed class LlvmEmitter
                 break;
             case LirVariantTest test:
                 Store(test.Target, VariantMatches((VariantTypeSymbol)test.Source.Type, Address(test.Source), test.Tag));
+                break;
+            case LirVariantPeek peek:
+                if (!peek.Target.Type.IsCopy && peek.Target.Mode != ParameterMode.In)
+                    throw new InvalidOperationException("Owning pattern observations require readonly guard storage.");
+                var observedAddress = Address(peek.Source);
+                var payloadAddress = peek.Tag == -1 ? observedAddress : VariantPayload((VariantTypeSymbol)peek.Source.Type, observedAddress, peek.Tag);
+                Store(peek.Target, Register($"load {Type(peek.Target.Type)}, ptr {payloadAddress}"));
                 break;
             case LirVariantUnwrap unwrap:
                 var unwrapping = (VariantTypeSymbol)unwrap.Source.Type;

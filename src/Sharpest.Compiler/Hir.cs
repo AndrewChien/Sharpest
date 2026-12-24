@@ -87,6 +87,13 @@ public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IRe
 public sealed record HirSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirSwitchArm> Arms,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 
+public sealed record VariantPatternCase(int Tag, IReadOnlyList<ScalarPatternRange> Matches);
+public sealed record VariantPatternBinding(VariableSymbol Variable, VariableSymbol? GuardVariable, int Tag);
+public sealed record HirVariantSwitchArm(IReadOnlyList<VariantPatternCase> Cases, IReadOnlyList<VariantPatternBinding> Bindings,
+    HirExpression? Guard, HirExpression Value);
+public sealed record HirVariantSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirVariantSwitchArm> Arms,
+    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
+
 public abstract record HirStatement(SourceLocation Location) : HirNode(Location);
 public sealed record HirBlock(IReadOnlyList<HirStatement> Statements, SourceLocation Location,
     SourceLocation? EndLocation = null, bool CreatesScope = true) : HirStatement(Location);

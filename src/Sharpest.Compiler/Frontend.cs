@@ -676,8 +676,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType)
         {
             var input = BindExpression(syntax.GoverningExpression);
+            if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
             if (input.Type != TypeSymbol.Int && input.Type != TypeSymbol.Bool)
-                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int 或 bool；负载模式尚未开放。", syntax.GoverningExpression);
+                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、bool 或 Option/Result。", syntax.GoverningExpression);
             ScalarPatternRange[] domain = [input.Type == TypeSymbol.Bool ? new(0, 1) : new(int.MinValue, int.MaxValue)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
@@ -687,7 +688,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             {
                 scope = new(scope);
                 var bindings = new List<VariableSymbol>();
-                var matches = Pattern(arm.Pattern, bindings, allowBinding: true);
+                var matches = BindScalarPattern(arm.Pattern, input.Type, bindings, allowBinding: true);
                 if (ScalarPatterns.Except(matches, covered).Count == 0)
                     diagnostics.Report("SHP3022", "switch 分支不可达，模式没有剩余可匹配的选择值。", arm.Pattern);
                 var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
@@ -707,56 +708,220 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (ScalarPatterns.Except(domain, covered).Count != 0)
                 diagnostics.Report("SHP3021", "switch 表达式必须覆盖所有选择值；守卫不保证匹配，请补充无守卫的兜底模式。", syntax);
             return new HirSwitch(input, variable, arms, resultType ?? TypeSymbol.Int, SourceLocation.At(syntax));
+        }
 
-            IReadOnlyList<ScalarPatternRange> Pattern(PatternSyntax pattern, List<VariableSymbol> bindings, bool allowBinding)
+        private HirExpression BindVariantSwitch(SwitchExpressionSyntax syntax, HirExpression input, VariantTypeSymbol type, TypeSymbol? expectedType)
+        {
+            var location = SourceLocation.At(syntax);
+            var snapshot = new VariableSymbol(frontend.nextVariable++, "<match>", type, location);
+            var tags = type.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
+            var covered = tags.ToDictionary(tag => tag, _ => (IReadOnlyList<ScalarPatternRange>)[]);
+            var arms = new List<HirVariantSwitchArm>();
+            var resultType = expectedType;
+            foreach (var arm in syntax.Arms)
+            {
+                scope = new(scope);
+                var bindings = new List<VariantPatternBinding>();
+                var cases = Pattern(arm.Pattern, bindings, true);
+                if (cases.All(c => ScalarPatterns.Except(c.Matches, covered[c.Tag]).Count == 0))
+                    diagnostics.Report("SHP3022", "switch 分支不可达，活动分支与负载模式没有剩余匹配值。", arm.Pattern);
+                if (bindings.Count(b => !b.Variable.Type.IsCopy) > 1 ||
+                    !type.IsCopy && bindings.Any(b => b.Tag == -1) && bindings.Count > 1)
+                    diagnostics.Report("SHP3023", "同一拥有负载不能在一个模式中绑定多个拥有者。", arm.Pattern);
+                // Owned bindings are immutable observations until the guard accepts.
+                foreach (var binding in bindings.Where(b => b.GuardVariable is not null))
+                    scope.Locals[binding.Variable.Name] = binding.GuardVariable!;
+                var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
+                if (arm.WhenClause is { } when && ScalarPatterns.Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
+                    guard = constant;
+                foreach (var binding in bindings) scope.Locals[binding.Variable.Name] = binding.Variable;
+                if (guard is null or HirConstant { Value: not 0 })
+                    foreach (var item in cases) covered[item.Tag] = ScalarPatterns.Union(covered[item.Tag].Concat(item.Matches));
+                var value = BindExpression(arm.Expression, resultType);
+                resultType ??= value.Type;
+                RequireType(value, resultType, arm.Expression);
+                if (value.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "switch 视图结果的动态来源合并尚未开放。", arm.Expression);
+                if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
+                arms.Add(new(cases, bindings, guard, value));
+                PopScope();
+            }
+            if (tags.Any(tag => ScalarPatterns.Except(Domain(tag), covered[tag]).Count != 0))
+                diagnostics.Report("SHP3021", "switch 必须覆盖所有活动分支和负载值；守卫不保证匹配。", syntax);
+            return new HirVariantSwitch(input, snapshot, arms, resultType ?? TypeSymbol.Int, location);
+
+            TypeSymbol PayloadType(int tag) => tag == 1 ? type.ValueType : tag == 2 ? type.ErrorType! : TypeSymbol.Int;
+            IReadOnlyList<ScalarPatternRange> Domain(int tag) => tag == 0 ? [new(0, 0)]
+                : PayloadType(tag) == TypeSymbol.Bool ? [new(0, 1)] : [new(int.MinValue, int.MaxValue)];
+            IReadOnlyList<VariantPatternCase> All() => tags.Select(tag => new VariantPatternCase(tag, Domain(tag))).ToArray();
+            IReadOnlyList<VariantPatternCase> Combine(IReadOnlyList<VariantPatternCase> left, IReadOnlyList<VariantPatternCase> right, bool intersect) =>
+                tags.Select(tag => new VariantPatternCase(tag, intersect
+                    ? ScalarPatterns.Intersect(left.Where(c => c.Tag == tag).SelectMany(c => c.Matches).ToArray(), right.Where(c => c.Tag == tag).SelectMany(c => c.Matches).ToArray())
+                    : ScalarPatterns.Union(left.Concat(right).Where(c => c.Tag == tag).SelectMany(c => c.Matches))))
+                    .Where(c => c.Matches.Count != 0).ToArray();
+
+            IReadOnlyList<VariantPatternCase> Pattern(PatternSyntax pattern, List<VariantPatternBinding> bindings, bool allowBinding)
             {
                 switch (pattern)
                 {
-                    case DiscardPatternSyntax: return domain;
+                    case DiscardPatternSyntax: return All();
                     case ParenthesizedPatternSyntax parentheses: return Pattern(parentheses.Pattern, bindings, allowBinding);
                     case UnaryPatternSyntax negated when negated.IsKind(SyntaxKind.NotPattern):
-                        return ScalarPatterns.Except(domain, Pattern(negated.Pattern, bindings, false));
+                        var excluded = Pattern(negated.Pattern, bindings, false);
+                        return tags.Select(tag => new VariantPatternCase(tag, ScalarPatterns.Except(Domain(tag),
+                            excluded.Where(c => c.Tag == tag).SelectMany(c => c.Matches).ToArray()))).Where(c => c.Matches.Count != 0).ToArray();
                     case BinaryPatternSyntax binary:
-                        var isAnd = binary.IsKind(SyntaxKind.AndPattern);
-                        var left = Pattern(binary.Left, bindings, allowBinding && isAnd);
-                        var right = Pattern(binary.Right, bindings, allowBinding && isAnd);
-                        return isAnd ? ScalarPatterns.Intersect(left, right) : ScalarPatterns.Union(left.Concat(right));
+                        var and = binary.IsKind(SyntaxKind.AndPattern);
+                        return Combine(Pattern(binary.Left, bindings, allowBinding && and), Pattern(binary.Right, bindings, allowBinding && and), and);
                     case VarPatternSyntax capture:
-                        BindName(capture.Designation, bindings, allowBinding);
-                        return domain;
+                        Capture(capture.Designation, type, -1, bindings, allowBinding);
+                        return All();
                     case DeclarationPatternSyntax declaration:
-                        if (frontend.BindType(declaration.Type, false, function.Container) != input.Type)
-                            diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", declaration.Type);
-                        BindName(declaration.Designation, bindings, allowBinding);
-                        return domain;
+                        RequirePatternType(declaration.Type, type);
+                        Capture(declaration.Designation, type, -1, bindings, allowBinding);
+                        return All();
                     case TypePatternSyntax typed:
-                        if (frontend.BindType(typed.Type, false, function.Container) != input.Type)
-                            diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", typed.Type);
-                        return domain;
-                    case ConstantPatternSyntax constant:
-                        if (ScalarPatterns.Constant(constant.Expression) is { } value && value.Type == input.Type)
-                            return [new(value.Value, value.Value)];
-                        diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
-                        return [];
-                    case RelationalPatternSyntax relation:
-                        if (input.Type == TypeSymbol.Int && ScalarPatterns.Constant(relation.Expression) is { Type: var type } bound && type == TypeSymbol.Int)
+                        RequirePatternType(typed.Type, type);
+                        return All();
+                    case RecursivePatternSyntax recursive when recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is not null:
+                        if (recursive.Type is not null) RequirePatternType(recursive.Type, type);
+                        if (recursive.Designation is not null) Capture(recursive.Designation, type, -1, bindings, allowBinding);
+                        var properties = recursive.PropertyPatternClause.Subpatterns;
+                        var remaining = All();
+                        var names = new HashSet<string>();
+                        foreach (var property in properties)
                         {
-                            long low = int.MinValue, high = int.MaxValue;
-                            switch (relation.OperatorToken.Kind())
+                            var name = property.NameColon?.Name.Identifier.ValueText;
+                            if (name is null || !names.Add(name))
+                                diagnostics.Report("SHP3023", "属性模式需要唯一的内建属性名。", property);
+                            if (name is not ("IsSome" or "IsNone" or "IsOk" or "IsErr")) continue;
+                            if (type.IsOption ? name is not ("IsSome" or "IsNone") : name is not ("IsOk" or "IsErr"))
                             {
-                                case SyntaxKind.LessThanToken: high = (long)bound.Value - 1; break;
-                                case SyntaxKind.LessThanEqualsToken: high = bound.Value; break;
-                                case SyntaxKind.GreaterThanToken: low = (long)bound.Value + 1; break;
-                                case SyntaxKind.GreaterThanEqualsToken: low = bound.Value; break;
+                                diagnostics.Report("SHP3023", "状态属性与 Option/Result 类型不匹配。", property);
+                                continue;
                             }
-                            return low <= high ? [new((int)low, (int)high)] : [];
+                            if (property.Pattern is not ConstantPatternSyntax status || ScalarPatterns.Constant(status.Expression) is not { Type: var statusType } flag || statusType != TypeSymbol.Bool)
+                            {
+                                diagnostics.Report("SHP3023", "活动状态属性模式需要 bool 常量。", property);
+                                continue;
+                            }
+                            var positive = name is "IsSome" or "IsOk";
+                            var tag = (flag.Value != 0) == positive ? 1 : type.IsOption ? 0 : 2;
+                            remaining = remaining.Where(c => c.Tag == tag).ToArray();
                         }
-                        diagnostics.Report("SHP3020", "关系模式需要 int 选择值与有效的 int 编译期常量。", relation);
-                        return [];
+                        foreach (var property in properties)
+                        {
+                            var name = property.NameColon?.Name.Identifier.ValueText;
+                            if (name is "IsSome" or "IsNone" or "IsOk" or "IsErr") continue;
+                            var tag = name == "Value" ? 1 : name == "Error" && !type.IsOption ? 2 : -1;
+                            if (tag == -1 || remaining.Count != 1 || remaining[0].Tag != tag)
+                            {
+                                diagnostics.Report("SHP3023", "Value/Error 负载模式需要在同一属性模式中明确唯一且匹配的活动状态。", property);
+                                continue;
+                            }
+                            var payloadType = PayloadType(tag);
+                            IReadOnlyList<ScalarPatternRange> matches;
+                            if (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Bool)
+                            {
+                                var scalarBindings = new List<VariableSymbol>();
+                                matches = BindScalarPattern(property.Pattern, payloadType, scalarBindings, allowBinding);
+                                bindings.AddRange(scalarBindings.Select(variable => new VariantPatternBinding(variable, null, tag)));
+                            }
+                            else
+                            {
+                                matches = Domain(tag);
+                                switch (property.Pattern)
+                                {
+                                    case DiscardPatternSyntax: break;
+                                    case VarPatternSyntax captured: Capture(captured.Designation, payloadType, tag, bindings, allowBinding); break;
+                                    case DeclarationPatternSyntax declared:
+                                        RequirePatternType(declared.Type, payloadType);
+                                        Capture(declared.Designation, payloadType, tag, bindings, allowBinding); break;
+                                    case TypePatternSyntax payloadPattern: RequirePatternType(payloadPattern.Type, payloadType); break;
+                                    default: diagnostics.Report("SHP3023", "当前聚合负载模式支持丢弃或同类型绑定；嵌套属性模式尚未开放。", property.Pattern); break;
+                                }
+                            }
+                            remaining = Combine(remaining, [new(tag, matches)], true);
+                        }
+                        return remaining;
                     default:
-                        frontend.Unsupported(pattern, "尚未支持的 switch 模式");
+                        diagnostics.Report("SHP3023", "Option/Result 需要状态与负载属性模式、同类型捕获或逻辑组合。", pattern);
                         return [];
                 }
+            }
+
+            void RequirePatternType(TypeSyntax syntax, TypeSymbol expected)
+            {
+                if (frontend.BindType(syntax, false, function.Container) != expected)
+                    diagnostics.Report("SHP3023", "模式类型必须与匹配值类型相同。", syntax);
+            }
+            void Capture(VariableDesignationSyntax designation, TypeSymbol capturedType, int tag, List<VariantPatternBinding> bindings, bool allowBinding)
+            {
+                if (designation is DiscardDesignationSyntax) return;
+                if (designation is not SingleVariableDesignationSyntax named)
+                {
+                    diagnostics.Report("SHP3023", "负载模式解构尚未开放。", designation);
+                    return;
+                }
+                if (!allowBinding) diagnostics.Report("SHP3020", "not/or 模式中不能声明变量。", named);
+                var name = named.Identifier.ValueText;
+                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                    diagnostics.Report("SHP1003", $"模式变量 {name} 与已有声明空间冲突。", named);
+                var variable = new VariableSymbol(frontend.nextVariable++, name, capturedType, SourceLocation.At(named));
+                var guardVariable = capturedType.IsCopy ? null : new VariableSymbol(frontend.nextVariable++, name, capturedType, variable.Location, ParameterMode.In);
+                scope.Locals.TryAdd(name, variable);
+                bindings.Add(new(variable, guardVariable, tag));
+            }
+        }
+
+        private IReadOnlyList<ScalarPatternRange> BindScalarPattern(PatternSyntax pattern, TypeSymbol inputType, List<VariableSymbol> bindings, bool allowBinding)
+        {
+            ScalarPatternRange[] domain = [inputType == TypeSymbol.Bool ? new(0, 1) : new(int.MinValue, int.MaxValue)];
+            switch (pattern)
+            {
+                case DiscardPatternSyntax: return domain;
+                case ParenthesizedPatternSyntax parentheses: return BindScalarPattern(parentheses.Pattern, inputType, bindings, allowBinding);
+                case UnaryPatternSyntax negated when negated.IsKind(SyntaxKind.NotPattern):
+                    return ScalarPatterns.Except(domain, BindScalarPattern(negated.Pattern, inputType, bindings, false));
+                case BinaryPatternSyntax binary:
+                    var isAnd = binary.IsKind(SyntaxKind.AndPattern);
+                    var left = BindScalarPattern(binary.Left, inputType, bindings, allowBinding && isAnd);
+                    var right = BindScalarPattern(binary.Right, inputType, bindings, allowBinding && isAnd);
+                    return isAnd ? ScalarPatterns.Intersect(left, right) : ScalarPatterns.Union(left.Concat(right));
+                case VarPatternSyntax capture:
+                    BindName(capture.Designation, bindings, allowBinding);
+                    return domain;
+                case DeclarationPatternSyntax declaration:
+                    if (frontend.BindType(declaration.Type, false, function.Container) != inputType)
+                        diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", declaration.Type);
+                    BindName(declaration.Designation, bindings, allowBinding);
+                    return domain;
+                case TypePatternSyntax typed:
+                    if (frontend.BindType(typed.Type, false, function.Container) != inputType)
+                        diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", typed.Type);
+                    return domain;
+                case ConstantPatternSyntax constant:
+                    if (ScalarPatterns.Constant(constant.Expression) is { } value && value.Type == inputType)
+                        return [new(value.Value, value.Value)];
+                    diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
+                    return [];
+                case RelationalPatternSyntax relation:
+                    if (inputType == TypeSymbol.Int && ScalarPatterns.Constant(relation.Expression) is { Type: var type } bound && type == TypeSymbol.Int)
+                    {
+                        long low = int.MinValue, high = int.MaxValue;
+                        switch (relation.OperatorToken.Kind())
+                        {
+                            case SyntaxKind.LessThanToken: high = (long)bound.Value - 1; break;
+                            case SyntaxKind.LessThanEqualsToken: high = bound.Value; break;
+                            case SyntaxKind.GreaterThanToken: low = (long)bound.Value + 1; break;
+                            case SyntaxKind.GreaterThanEqualsToken: low = bound.Value; break;
+                        }
+                        return low <= high ? [new((int)low, (int)high)] : [];
+                    }
+                    diagnostics.Report("SHP3020", "关系模式需要 int 选择值与有效的 int 编译期常量。", relation);
+                    return [];
+                default:
+                    frontend.Unsupported(pattern, "尚未支持的 switch 模式");
+                    return [];
             }
 
             void BindName(VariableDesignationSyntax designation, List<VariableSymbol> bindings, bool allowBinding)
@@ -771,7 +936,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var name = named.Identifier.ValueText;
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"模式变量 {name} 与已有声明空间冲突。", named);
-                var binding = new VariableSymbol(frontend.nextVariable++, name, input.Type, SourceLocation.At(named));
+                var binding = new VariableSymbol(frontend.nextVariable++, name, inputType, SourceLocation.At(named));
                 scope.Locals.TryAdd(name, binding);
                 bindings.Add(binding);
             }

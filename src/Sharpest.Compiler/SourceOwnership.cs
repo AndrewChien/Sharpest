@@ -35,7 +35,7 @@ internal static class SourceOwnership
                     {
                         case LirStorageLive live:
                             // Copy storage exists before all its fields are initialized; DA checks actual reads.
-                            operations.Add(live.Slot.Type.IsCopy ? new Allocate(Name(live.Slot), "storage", site)
+                            operations.Add(live.Slot.Type.IsCopy || live.Slot.IsBorrowed ? new Allocate(Name(live.Slot), "storage", site)
                                 : new ResetOwner(Name(live.Slot), site));
                             break;
                         case LirStorageDead dead:
@@ -71,6 +71,9 @@ internal static class SourceOwnership
                             break;
                         case LirVariantUnwrap unwrap:
                             if (!unwrap.Source.Type.IsCopy) operations.Add(new ConsumeOwner(Name(unwrap.Source.Slot!), site));
+                            break;
+                        case LirVariantPeek peek:
+                            operations.Add(Access(peek.Source, new ReadOwner(Name(peek.Source.Canonical.Root), site, Path(peek.Source)), site));
                             break;
                         case LirVariantTest test:
                             operations.Add(Access(test.Source, new ReadOwner(Name(test.Source.Canonical.Root), site, Path(test.Source)), site));
@@ -167,7 +170,7 @@ internal static class SourceOwnership
             }
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
-                    LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
                     .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));

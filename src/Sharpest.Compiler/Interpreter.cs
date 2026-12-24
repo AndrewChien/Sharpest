@@ -487,6 +487,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var returnedValue = returnedPlace.Read().RequireInitialized();
                 if (consume && !call.Type.IsCopy) returnedPlace.Write(RuntimeValue.Uninitialized(call.Type));
                 return returnedValue;
+            case HirVariantSwitch variantSelection:
+                return EvaluateVariantSwitch(variantSelection, frame);
             case HirSwitch selection:
                 return EvaluateSwitch(selection, frame);
             case HirConditional conditional:
@@ -509,6 +511,46 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(binary.Type, EvaluateBinary(left, binary.Operator, right));
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
+    }
+
+    private RuntimeValue EvaluateVariantSwitch(HirVariantSwitch selection, Frame frame)
+    {
+        var input = Evaluate(selection.Input, frame);
+        frame.Scopes.Add([]);
+        frame[selection.Variable.Id] = input;
+        frame.Scopes[^1].Add(selection.Variable.Id);
+        Adopt(input);
+        try
+        {
+            foreach (var arm in selection.Arms)
+            {
+                var active = input.Variant!;
+                var scalar = active.Payload?.Scalar ?? 0;
+                if (!arm.Cases.Any(c => c.Tag == active.Tag && c.Matches.Any(r => scalar >= r.Min && scalar <= r.Max))) continue;
+                frame.Scopes.Add([]);
+                try
+                {
+                    foreach (var binding in arm.Bindings)
+                    {
+                        var variable = binding.GuardVariable ?? binding.Variable;
+                        frame[variable.Id] = binding.Tag == -1 ? input : active.Payload!;
+                        frame.Scopes[^1].Add(variable.Id);
+                        if (binding.GuardVariable is not null) frame.Borrowed.Add(variable.Id);
+                    }
+                    if (arm.Guard is not null && Evaluate(arm.Guard, frame).Scalar == 0) continue;
+                    foreach (var binding in arm.Bindings.Where(b => b.GuardVariable is not null))
+                    {
+                        frame[binding.Variable.Id] = binding.Tag == -1 ? input : active.Payload!;
+                        frame.Scopes[^1].Add(binding.Variable.Id);
+                        frame[selection.Variable.Id] = RuntimeValue.Uninitialized(input.Type);
+                    }
+                    return Evaluate(arm.Value, frame);
+                }
+                finally { EndScope(frame); }
+            }
+            throw new InvalidOperationException("Exhaustive variant switch had no matching arm.");
+        }
+        finally { EndScope(frame); }
     }
 
     private RuntimeValue EvaluateSwitch(HirSwitch selection, Frame frame)

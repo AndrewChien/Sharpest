@@ -82,6 +82,13 @@ public sealed record LirVariantTest(Slot Target, Place Source, int Tag, SourceLo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
+// A non-consuming payload observation after its tag has matched. An owning
+// target is a compiler-only readonly guard binding; it never owns or drops bytes.
+public sealed record LirVariantPeek(Slot Target, Place Source, int Tag, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirVariantUnwrap(Slot Target, Operand Source, int Tag, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -683,6 +690,8 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location));
                 EndArguments(arguments, call.Location);
                 return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
+            case HirVariantSwitch variantSelection:
+                return LowerVariantSwitch(variantSelection);
             case HirSwitch selection:
                 return LowerSwitch(selection);
             case HirConditional conditional:
@@ -706,6 +715,86 @@ internal sealed class Lowering
         }
     }
 
+    private Operand LowerVariantSwitch(HirVariantSwitch selection)
+    {
+        var location = selection.Location;
+        scopes.Add([]);
+        var input = LowerExpression(selection.Input);
+        var snapshot = AddVariable(selection.Variable);
+        current.Instructions.Add(new LirStorageLive(snapshot, location));
+        Transfer(snapshot, input, location);
+        var source = new Place(snapshot, []);
+        var result = Temporary(selection.Type, location);
+        var join = NewBlock();
+        for (var i = 0; i < selection.Arms.Count; i++)
+        {
+            var arm = selection.Arms[i];
+            var next = i + 1 < selection.Arms.Count ? NewBlock() : null;
+            if (next is not null)
+            {
+                var matched = NewBlock();
+                for (var c = 0; c < arm.Cases.Count; c++)
+                {
+                    var item = arm.Cases[c];
+                    var failure = c + 1 < arm.Cases.Count ? NewBlock() : next;
+                    var active = Temporary(TypeSymbol.Bool, location);
+                    current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
+                    var payloadType = item.Tag == 1 ? ((VariantTypeSymbol)snapshot.Type).ValueType : ((VariantTypeSymbol)snapshot.Type).ErrorType;
+                    if (item.Tag != 0 && (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Bool) &&
+                        !(item.Matches.Count == 1 && (payloadType == TypeSymbol.Bool
+                            ? item.Matches[0] == new ScalarPatternRange(0, 1)
+                            : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
+                    {
+                        var inspect = NewBlock();
+                        current.Terminator = new LirBranch(Operand.From(active), inspect.Id, failure.Id, location);
+                        current = inspect;
+                        var payload = Temporary(payloadType!, location);
+                        current.Instructions.Add(new LirVariantPeek(payload, source, item.Tag, location));
+                        current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(payload), item.Matches, location), matched.Id, failure.Id, location);
+                    }
+                    else current.Terminator = new LirBranch(Operand.From(active), matched.Id, failure.Id, location);
+                    current = failure;
+                }
+                if (arm.Cases.Count == 0) Goto(next, location);
+                current = matched;
+            }
+            // Exhaustiveness makes the final pure tag/payload test redundant.
+            scopes.Add([]);
+            foreach (var binding in arm.Bindings)
+            {
+                var variable = binding.GuardVariable ?? binding.Variable;
+                var capture = AddVariable(variable);
+                current.Instructions.Add(new LirStorageLive(capture, variable.Location));
+                current.Instructions.Add(new LirVariantPeek(capture, source, binding.Tag, variable.Location));
+            }
+            if (arm.Guard is not null && next is not null)
+            {
+                var guard = LowerExpression(arm.Guard);
+                var accepted = NewBlock();
+                var rejected = NewBlock();
+                current.Terminator = new LirBranch(guard, accepted.Id, rejected.Id, location);
+                current = rejected;
+                EmitScopeExits(scopes.Count - 1, location);
+                Goto(next, location);
+                current = accepted;
+            }
+            foreach (var binding in arm.Bindings.Where(b => b.GuardVariable is not null))
+            {
+                var capture = AddVariable(binding.Variable);
+                current.Instructions.Add(new LirStorageLive(capture, binding.Variable.Location));
+                if (binding.Tag == -1) Transfer(capture, Operand.From(snapshot), location);
+                else current.Instructions.Add(new LirVariantUnwrap(capture, Operand.From(snapshot), binding.Tag, location));
+            }
+            Transfer(result, LowerExpression(arm.Value), arm.Value.Location);
+            EndScope(location);
+            Goto(join, location);
+            if (next is not null) current = next;
+        }
+        current = join;
+        EndScope(location);
+        return Operand.From(result);
+    }
+
     private Operand LowerSwitch(HirSwitch selection)
     {
         var location = selection.Location;
@@ -725,7 +814,7 @@ internal sealed class Lowering
             if (next is not null)
             {
                 var matched = NewBlock();
-                current.Terminator = new LirBranch(Membership(arm.Matches), matched.Id, next.Id, location);
+                current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(snapshot), arm.Matches, location), matched.Id, next.Id, location);
                 current = matched;
             }
             scopes.Add([]);
@@ -754,12 +843,29 @@ internal sealed class Lowering
         current = join;
         EndScope(location);
         return Operand.From(result);
+    }
+
+    private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
+    {
+        Operand? union = null;
+        foreach (var range in ranges)
+        {
+            var part = range.Min == int.MinValue && range.Max == int.MaxValue ||
+                input.Type == TypeSymbol.Bool && range.Min == 0 && range.Max == 1 ? Operand.Bool(true)
+                : range.Min == range.Max ? Compare(BinaryOperator.Equal, range.Min)
+                : range.Min == int.MinValue ? Compare(BinaryOperator.LessOrEqual, range.Max)
+                : range.Max == int.MaxValue ? Compare(BinaryOperator.GreaterOrEqual, range.Min)
+                : Combine(Compare(BinaryOperator.GreaterOrEqual, range.Min), BinaryOperator.BitAnd,
+                    Compare(BinaryOperator.LessOrEqual, range.Max));
+            union = union is { } prior ? Combine(prior, BinaryOperator.BitOr, part) : part;
+        }
+        return union ?? Operand.Bool(false);
 
         Operand Compare(BinaryOperator op, int bound)
         {
             var target = Temporary(TypeSymbol.Bool, location);
-            var constant = new Operand(snapshot.Type, null, bound);
-            current.Instructions.Add(new LirBinary(target, Operand.From(snapshot), op, constant, location));
+            var constant = new Operand(input.Type, null, bound);
+            current.Instructions.Add(new LirBinary(target, input, op, constant, location));
             return Operand.From(target);
         }
         Operand Combine(Operand left, BinaryOperator op, Operand right)
@@ -767,22 +873,6 @@ internal sealed class Lowering
             var target = Temporary(TypeSymbol.Bool, location);
             current.Instructions.Add(new LirBinary(target, left, op, right, location));
             return Operand.From(target);
-        }
-        Operand Membership(IReadOnlyList<ScalarPatternRange> ranges)
-        {
-            Operand? union = null;
-            foreach (var range in ranges)
-            {
-                var part = range.Min == int.MinValue && range.Max == int.MaxValue ||
-                    snapshot.Type == TypeSymbol.Bool && range.Min == 0 && range.Max == 1 ? Operand.Bool(true)
-                    : range.Min == range.Max ? Compare(BinaryOperator.Equal, range.Min)
-                    : range.Min == int.MinValue ? Compare(BinaryOperator.LessOrEqual, range.Max)
-                    : range.Max == int.MaxValue ? Compare(BinaryOperator.GreaterOrEqual, range.Min)
-                    : Combine(Compare(BinaryOperator.GreaterOrEqual, range.Min), BinaryOperator.BitAnd,
-                        Compare(BinaryOperator.LessOrEqual, range.Max));
-                union = union is { } prior ? Combine(prior, BinaryOperator.BitOr, part) : part;
-            }
-            return union ?? Operand.Bool(false);
         }
     }
 

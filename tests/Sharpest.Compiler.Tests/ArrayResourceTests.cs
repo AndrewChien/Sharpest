@@ -165,6 +165,24 @@ public sealed class ArrayResourceTests
             ("Shelf h=new() { Item=Option<Owner>.Some(Own(1)),Outcome=Result<Leaf,Leaf>.Err(New(2)) }; h.Item=Upgrade(in h.Item,7); return 0;", ["a1:32","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
             ("var a=Option<Owner>.None; var b=Upgrade(a,7); return b.IsNone ? 7 : 0;", [])
         };
+        var patternCases = new (string Body,string[] Events)[] {
+            ("return Find(7) switch { {IsSome:true,Value:var x}=>x.Value, _=>0 };", ["a1:4","d1"]),
+            ("return Find(-1) switch { {IsSome:true,Value:var x} when Probe(New(99),true)=>x.Value, _=>7 };", []),
+            ("return Find(7) switch { {IsSome:true,Value:var x} when Probe(in x,false)=>99, {IsSome:true,Value:var x}=>x.Value, _=>0 };", ["a1:4","d1"]),
+            ("return Find(7) switch { {IsSome:true,Value:var x} when Probe(New(1),false)=>99, {IsSome:true,Value:var x} when Probe(New(2),true)=>x.Value, _=>0 };", ["a1:4","a2:4","a3:4","d1","d3","d2"]),
+            ("return Find(7) switch { {IsSome:true,Value:var x} when Probe(in x,false)=>99, _=>7 };", ["a1:4","d1"]),
+            ("Leaf a=Find(7) switch { {IsSome:true,Value:var x}=>x, _=>New(99) }; return a.Value;", ["a1:4","d1"]),
+            ("Leaf a=New(1); a=Find(7) switch { {IsSome:true,Value:var x}=>x, _=>New(99) }; return a.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("return Option<Owner>.Some(Own(3)) switch { {IsSome:true,Value:var x}=>x.Child.Value+x.Tag, _=>0 };", ["a1:4","d1"]),
+            ("return Select(false).Value;", ["a1:4","d1"]),
+            ("return Option<Option<Leaf>>.Some(Find(7)) switch { {IsSome:true,Value:var x}=>x switch { {IsSome:true,Value:var y}=>y.Value, _=>0 }, _=>0 };", ["a1:4","d1"]),
+            ("return Option<Leaf[]>.Some(new Leaf[]{New(3),New(4)}) switch { {IsSome:true,Value:var x}=>x[0].Value+x[1].Value, _=>0 };", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Leaf> a=new(1); a.Add(New(7)); return Option<List<Leaf>>.Some(a) switch { {IsSome:true,Value:var x}=>x[0].Value, _=>0 };", ["a1:8","a2:4","d2","d1"]),
+            ("Shelf h=new() { Item=Option<Owner>.Some(Own(7)),Outcome=Result<Leaf,Leaf>.Err(New(1)) }; return h.Item switch { {IsSome:true,Value:var x}=>x.Child.Value, _=>0 };", ["a1:32","a2:4","a3:4","d2","d3","d1"]),
+            ("return Find(7) switch { var x when x.IsNone=>99, var y=>y.Unwrap().Value };", ["a1:4","d1"]),
+            ("return Find(7) switch { {}=>7 };", ["a1:4","d1"]),
+            ("int n=0; for(int i=0;i<2;i++) n+=Find(i) switch { {IsSome:true,Value:var x} when Probe(in x,true)=>x.Value, _=>0 }; return n;", ["a1:4","d1","a2:4","d2"])
+        };
         var switchCases = new (string Body,string[] Events)[] {
             ("Leaf a=1 switch { 0=>New(99), _=>New(7) }; return a.Value;", ["a1:4","d1"]),
             ("Leaf a=New(1); a=1 switch { 1=>New(7), _=>New(99) }; return a.Value;", ["a1:4","a2:4","d1","d2"]),
@@ -207,7 +225,8 @@ public sealed class ArrayResourceTests
             .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
             .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
             .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events)))
-            .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events))))
+            .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events)))
+            .Concat(patternCases.Select(c => (Source: VariantPatternCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
