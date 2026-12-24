@@ -1436,3 +1436,6 @@ RSS 不能跨操作系统直接比较；代码段、共享页、allocator 缓存
 #### 2026-12-24 保留对象原生堆调用观察
 
 对冻结 Sharpest/Rust DLL 的 HeapAlloc/HeapFree IAT 调用进行观察。深度 4096、叶端 20000 轮、seed 7 时，输出均为 28357；两方均分配/释放 4098 个 1028 B 块，峰值同时存活请求量与 HeapSize 总量均为 4,212,744 B，结束时无存活块。Sharpest 使用 HeapAlloc flags 8 请求零初始化，Rust 使用 flags 0 并由生成代码初始化 payload。该结果只适用于此负载，HeapSize 不等于 allocator 元数据、已提交页或整个进程内存，不能据此推出跨负载的内存等价或胜过 Rust。原始 JSON、DLL SHA-256、复核脚本及方法见 benchmarks/results/2026-12-24-retained-objects-heap-win-x64/report.md 和 eng/verify-retained-objects-heap.ps1。E01 的广泛对象寿命和进程内存评估仍待完成。
+#### 2026-12-24 List/Vec 重分配原生堆观察
+
+使用 RFC 0017/0018 已有的 grow 与预留容量后 IntoArray shrink 内核，直接观察冻结 Sharpest/Rust DLL 的 HeapAlloc、HeapReAlloc 和 HeapFree。count=257/65536 时双方 grow 分别执行 7/14 次 realloc，峰值同时存活请求量 2,048/262,144 B；shrink 各执行一次缩容请求，原始容量峰值 2,060/524,292 B。各项输出、调用次数、请求字节与 HeapSize 报告在两方相同，返回前所有块已释放。HeapReAlloc 目标字节和物理复制量不同；本实验没有测量实际搬移字节、allocator 元数据或进程提交内存，只能证明这两个 Windows 工作负载的原生堆调用行为相同。配对 JSON、完整边界、复核脚本与限制见 benchmarks/results/2026-12-24-reallocation-win-x64/heap-observation/report.md。

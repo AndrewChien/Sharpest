@@ -11,6 +11,22 @@ static class HeapObservation
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     private delegate nint Resize(nint heap, uint flags, nint pointer, nuint bytes);
     private sealed record Block(int Id, long Requested, long Extent);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int BufferKernel(int count, int seed);
+
+    public static object RunBuffer(string path, string export, int count, int seed)
+    {
+        nint module = NativeLibrary.Load(path);
+        try
+        {
+            var kernel = Marshal.GetDelegateForFunctionPointer<BufferKernel>(NativeLibrary.GetExport(module, export));
+            _ = kernel(0, seed);
+            using var observer = new Observer(module);
+            int output = kernel(count, seed);
+            return observer.BufferResult(export, count, seed, output);
+        }
+        finally { NativeLibrary.Free(module); }
+    }
 
     public static object Run(string path, int depth, int rounds, int seed)
     {
@@ -35,7 +51,7 @@ static class HeapObservation
         private readonly Release release, originalRelease;
         private readonly Resize? resize, originalResize;
         private int allocations, frees, reallocations, peakBlocks;
-        private long totalRequested, currentRequested, peakRequested, currentExtent, peakExtent;
+        private long totalRequested, totalResizeRequested, currentRequested, peakRequested, currentExtent, peakExtent;
         private readonly Dictionary<string, int> histogram = [];
 
         public Observer(nint module)
@@ -73,13 +89,28 @@ static class HeapObservation
             {
                 PrimaryBaseline = "Rust", Depth = depth, Rounds = rounds, Seed = seed, Output = output,
                 Allocations = allocations, Frees = frees, Reallocations = reallocations,
-                TotalRequestedBytes = totalRequested, PeakLiveRequestedBytes = peakRequested,
+                TotalRequestedBytes = totalRequested, TotalResizeRequestedBytes = totalResizeRequested, PeakLiveRequestedBytes = peakRequested,
                 PeakLiveHeapBytes = peakExtent, PeakLiveBlocks = peakBlocks,
                 RemainingBlocks = live.Count, RemainingRequestedBytes = currentRequested,
                 AllocationHistogram = histogram
             };
         }
 
+        public object BufferResult(string export, int count, int seed, int output)
+        {
+            if (errors.Count != 0) throw new InvalidOperationException(string.Join("; ", errors));
+            if (live.Count != 0 || currentRequested != 0 || currentExtent != 0)
+                throw new InvalidOperationException("Observed heap did not balance.");
+            return new
+            {
+                PrimaryBaseline = "Rust", Export = export, Count = count, Seed = seed, Output = output,
+                Allocations = allocations, Frees = frees, Reallocations = reallocations,
+                TotalRequestedBytes = totalRequested, TotalResizeRequestedBytes = totalResizeRequested, PeakLiveRequestedBytes = peakRequested,
+                PeakLiveHeapBytes = peakExtent, PeakLiveBlocks = peakBlocks,
+                RemainingBlocks = live.Count, RemainingRequestedBytes = currentRequested,
+                AllocationHistogram = histogram
+            };
+        }
         private nint OnAllocate(nint heap, uint flags, nuint bytes)
         {
             nint pointer = originalAllocate(heap, flags, bytes);
@@ -110,6 +141,7 @@ static class HeapObservation
         {
             nint replacement = originalResize!(heap, flags, pointer, bytes);
             reallocations++;
+            totalResizeRequested += checked((long)bytes);
             if (replacement == 0 || !live.Remove(pointer, out Block? block))
             { errors.Add("Invalid HeapReAlloc."); return replacement; }
             try
