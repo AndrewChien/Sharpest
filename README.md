@@ -6,7 +6,7 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移已有 C# 代码时，先将源文件改名为 `.sp`，再处理 Sharpest 语义差异。编译器实现、测试宿主及 .NET 对照仍使用 `.cs`。
 
-**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 ## 构建与验证
 
@@ -86,6 +86,9 @@ dotnet run --project src/Sharpest.Cli -- run examples/owned-arrays/Program.sp --
 # 集合：运行时逐项构造、拥有元素扩容及提前返回清理
 dotnet run --project src/Sharpest.Cli -- run examples/lists/Program.sp --profile release
 
+# Option / Result：成功返回拥有集合，失败释放已构造前缀
+dotnet run --project src/Sharpest.Cli -- run examples/variants/Program.sp --profile release
+
 # out 初始化与 Try 工厂：成功返回拥有集合，失败清理已构造前缀
 dotnet run --project src/Sharpest.Cli -- run examples/out-parameters/Program.sp --profile release
 
@@ -116,7 +119,9 @@ dotnet run --project src/Sharpest.Cli -- build-library benchmarks/steady-state/K
 
 in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子集，借用保持到调用结束；不相交字段可分别借用。in 冻结位置和负载，不能修改或移出拥有值；ref 可以替换调用者拥有值，暂时移出后须在每条正常返回路径恢复。调用点可省略 in 并借用临时值，ref 必须显式且要求位置。ref 实参支持两阶段借用，`Replace(ref n,n.Value+1)` 与 `Replace(ref n,Read(in n)+1)` 可直接编译；求其他实参期间仍禁止重叠写入和移动，同一调用的 ref/ref 或 ref/in 不得重叠。内部 in class 直接传 payload，ref class 传句柄位置，struct 借用传聚合地址；规格见 `docs/rfcs/0005-borrowed-parameters.md`、`0007-owned-structs.md`、`0009-two-phase-ref-arguments.md`。
 
-out 已支持已有局部、字段、ref 位置及数组/List/可写视图元素，类型覆盖当前标量、Copy/拥有 struct、唯一 class、数组、List 和拥有迭代器。所有正常返回路径（包括 false）必须初始化完整输出；实参先从左到右求值，随后释放旧拥有值并进入被调用方。两阶段独占检查允许已有值快照，阻止地址失效和重叠输出；out 修改使旧整数区间事实失效。当前仍需事先声明位置，out var、out T name、丢弃位置和视图句柄输出尚未开放；可恢复 OOM 与 Result/Option 也未实现，见 `docs/rfcs/0022-output-parameters.md`。
+out 已支持已有局部、字段、ref 位置及数组/List/可写视图元素，类型覆盖当前标量、Copy/拥有 struct、唯一 class、数组、List 和拥有迭代器。所有正常返回路径（包括 false）必须初始化完整输出；实参先从左到右求值，随后释放旧拥有值并进入被调用方。两阶段独占检查允许已有值快照，阻止地址失效和重叠输出；out 修改使旧整数区间事实失效。当前仍需事先声明位置，out var、out T name、丢弃位置和视图句柄输出尚未开放；可恢复 OOM 仍待实现。Option/Result 值另见 RFC 0023；out 契约见 `docs/rfcs/0022-output-parameters.md`。
+
+内建 `Option<T>` / `Result<T,E>` 已支持 Some/None、Ok/Err、IsSome/IsNone/IsOk/IsErr 和消费式 Unwrap/UnwrapErr，可存入字段、数组/List，传参/返回及 in/ref/out。只有全部可能负载均 Copy 时才可隐式复制；拥有失败值整体移动，正常清理只释放活动分支。default Option 为 None，Result 必须显式选择分支，错误解包 panic 70。Option<唯一 class> 复用空指针，其余使用标签与重叠负载，不增加包装堆对象。当前尚无模式匹配、借用负载 API、自动错误传播和广义 niche 压缩；实测 Option<bool> 为 2 B（Rust 1 B），Option<拥有 struct> 及部分 Result 也有布局差距。规格见 `docs/rfcs/0023-variant-values.md`。
 
 `ref T alias=ref source` 和 `ref readonly T alias=ref source` 支持局部、参数及其字段的静态来源，也支持单变量 ref var 推断。别名绑定原位置，按 CFG 最后使用结束借用，并跟踪父子来源与字段冲突；不增加运行时 alias 槽或资源拥有者。可以从 ref 局部再借用不相交字段，readonly 子树不能修改或移出。RFC 0013 后续开放单一 in/ref 输入的固定路径借用返回；结果可继续绑定局部、访问字段或作为 in/ref 实参，返回真实指针并保持来源保护。局部/临时地址逃逸、多输入与动态返回路径仍拒绝。见 `docs/rfcs/0012-ref-locals.md`、`0013-borrow-returns.md`。
 
@@ -132,7 +137,7 @@ class 可以直接拥有 class 字段，new 必须填齐没有默认值的字段
 
 Span/ReadOnlySpan 已支持数组转换、构造、AsSpan、Slice、Length、索引、元素 ref/ref readonly、按值参数再借用和单一输入固定拥有字段来源的视图返回。可写视图的句柄复制建立独占再借用，父权限在子视图最后使用后恢复；只读视图可共享复制。视图不拥有缓冲区，不增加分配或运行时借用表。来源在声明处固定，普通字段不能存视图；尚不支持句柄重新赋值、default、ref/in/out 视图句柄、ref struct、stackalloc 或区间不相交证明，见 `docs/rfcs/0015-borrowed-spans.md`。
 
-数组与视图另已支持唯一 class 和含拥有字段的 struct 元素；非空拥有元素数组须提供完整初始化列表，空数组可用常量零长度。正常清理按下标递增递归释放元素，再释放缓冲区。直接/间接按值移出非 Copy 元素或拥有字段会报错，可通过正常返回前恢复有效值的 ref 函数替换并返回旧值。不从输入返回借用的内部 in T[] 调用直接传数据指针和长度，返回根句柄借用的调用仍保留稳定位置。List 到数组的显式消费转换见 RFC 0018，数组运行时工厂和可恢复失败值协议尚未开放，见 `docs/rfcs/0016-owned-array-elements.md`。
+数组与视图另已支持唯一 class 和含拥有字段的 struct 元素；非空拥有元素数组须提供完整初始化列表，空数组可用常量零长度。正常清理按下标递增递归释放元素，再释放缓冲区。直接/间接按值移出非 Copy 元素或拥有字段会报错，可通过正常返回前恢复有效值的 ref 函数替换并返回旧值。不从输入返回借用的内部 in T[] 调用直接传数据指针和长度，返回根句柄借用的调用仍保留稳定位置。List 到数组的显式消费转换见 RFC 0018，数组运行时逐项构造工厂与可恢复 OOM 仍待扩展，见 `docs/rfcs/0016-owned-array-elements.md`。
 
 List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整体移动、拥有字段、参数/返回及 in/ref。句柄为 `{ ptr data, i32 count, i32 capacity }`，大小 16 B；容量与有效元素数分开，Add 消费拥有值，增长使用重分配保留有效前缀，正常提前返回只释放已加入元素。备用空间不清零，不增加集合包装对象。活跃元素引用阻止 Add，最后使用后可恢复权限；只读借用不能修改集合。IntoArray() 已支持显式消费集合得到拥有数组：满容量复用，空集合释放备用缓冲区，其他非空情况使用重分配保留有效前缀并调整到精确 Count 大小。RFC 0020 已接通 HeapReAlloc 的增长/缩容，可能原地调整或搬迁，不能据此推导 allocator 内部零复制。ToArray() 复制语义和集合初始化器仍待实现。这是内建泛型拼写，用户泛型尚未实现，见 `docs/rfcs/0017-initialized-prefix-lists.md`、`0018-consuming-list-to-array.md`。
 
@@ -193,6 +198,8 @@ Span 继续直接对照 Rust `&[T]`/`&mut [T]`：`eng/span-codegen.ps1` 与 `eng
 集合缓冲区重分配已直接对照 Rust Vec：四组共 700 个输出独立核验，另以 21 个独立进程保存 40,320 个计时输出。65,536 个 int 的 grow/shrink 耗时比 Sharpest/Rust 为 0.8266/0.8359，相对旧 Sharpest 为 0.5493/0.7177；257 元素案例尚无明确提速证据。此为本机探索，不覆盖完整性能或进程内存验收。实现见 `docs/rfcs/0020-buffer-reallocation.md`，证据见 `benchmarks/codegen/2026-12-24-reallocation.md`。
 
 借用遍历已直接对照 Rust 切片 iter/iter_mut，修正了编译器私有遍历索引的重复边界检查；修正前后各 210 输出和实际 DLL/IR/反汇编证据见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。随后独立运行 21 个进程，逐项核验 5,244,120 个计时输出：257/65,536 个整数的 Sharpest/Rust 成对几何耗时比为 1.04817/1.07174，仍慢约 4.8%/7.2%；Point 视图负载为 0.78979/0.73161。没有确认先前向量化变化带来回退，五个新降级候选均未采用，编译器保持上一已验证实现。正式统计、失败候选与复核入口见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；本批没有新增进程内存或整体验收结论。
+
+Option/Result 的 `eng/variant-codegen.ps1` 直接对照 Rust 同任务，`eng/verify-variant-codegen.py` 独立核对 350 个输出、56 项源码/产物指纹及七组真实布局，保存实际 DLL、优化 IR 和反汇编。标量、唯一对象与双拥有分支的测试内核消除实际分配；Point 分支 Sharpest 仍为标量循环，Rust 已向量化，布局也有明确差距，均不宣称速度或完整内存达标。详见 `benchmarks/codegen/2026-12-24-variants.md`。
 
 out/Try 工厂直接对照 Rust Option/Result：`eng/out-parameter-codegen.ps1` 和 `eng/verify-out-parameter-codegen.py` 核对 210 个输出、51 项源码/产物指纹及实际 DLL 反汇编。标量和 Copy struct 两侧均消除输出槽与临时访存；拥有集合仍保留真实分配和有效前缀清理。三个热点 Sharpest/Rust 为 491/492、567/584、760/782 B，不据此推导速度或完整内存胜出；完整验证为 3,979 项及二十个原生示例通过，十二套旧 .text 逐字节不变。本轮没有新增计时或进程内存测量，见 `benchmarks/codegen/2026-12-24-out-parameters.md`。
 

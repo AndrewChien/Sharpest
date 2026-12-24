@@ -293,6 +293,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private static bool ContainsStorage(RuntimeValue owner, RuntimeValue storage)
     {
         if (SameOwner(owner, storage)) return true;
+        if (owner.Variant?.Payload is { } payload) return ContainsStorage(payload, storage);
         if (owner.List is { } list)
             return (list.Buffer.Object?.Fields ?? []).Take(list.Count).Any(field => ContainsStorage(field, storage));
         return (owner.Object?.Fields ?? owner.Fields ?? []).Any(field => ContainsStorage(field, storage));
@@ -350,6 +351,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 if ((escaping is null || !Reaches(escaping, resource, [])) &&
                     !frames.Any(f => f.Values.Any(v => Reaches(v, resource, [])))) Drop(resource, value.Iterator?.Length ?? value.List?.Count, value.Iterator?.Next ?? 0);
             }
+            else if (value.Variant?.Payload is { } payload) DropTemporary(payload);
             else if (value.Fields is { } fields)
                 foreach (var field in fields) DropTemporary(field);
         }
@@ -404,6 +406,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var added = Evaluate(add.Value, frame);
                 AddToList((ListTypeSymbol)add.Receiver.Type, destination, added);
                 return new(TypeSymbol.Void);
+            case HirVariant variant:
+                var payload = variant.Payload is null ? null : Evaluate(variant.Payload, frame);
+                if (payload is not null) Adopt(payload);
+                return new(variant.Type, Variant: new(variant.Tag, payload));
+            case HirVariantTest test:
+                var tested = BorrowPlace(test.Receiver, frame).Read().RequireInitialized();
+                return new(TypeSymbol.Bool, tested.Variant!.Tag == test.Tag ? 1 : 0);
+            case HirVariantUnwrap unwrap:
+                var consumedVariant = Evaluate(unwrap.Receiver, frame);
+                if (consumedVariant.Variant!.Tag != unwrap.Tag) throw new SharpestPanicException("失败值分支与解包操作不匹配。");
+                Adopt(consumedVariant);
+                return consumedVariant.Variant.Payload!;
             case HirIntoIterator iteration:
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
@@ -618,11 +632,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     }
 
     private static bool SameOwner(RuntimeValue left, RuntimeValue right) => left.Type == right.Type &&
-        (left.Iterator is { } iterator ? ReferenceEquals(iterator, right.Iterator) : left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
+        (left.Variant is { } variant ? ReferenceEquals(variant, right.Variant) : left.Iterator is { } iterator ? ReferenceEquals(iterator, right.Iterator) : left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
 
     private void DropValue(RuntimeValue value)
     {
-        if (value.Iterator is { } iterator) Drop(iterator.Buffer.Object, iterator.Length, iterator.Next);
+        if (value.Variant?.Payload is { } payload) DropValue(payload);
+        else if (value.Iterator is { } iterator) Drop(iterator.Buffer.Object, iterator.Length, iterator.Next);
         else if (value.List is { } list) Drop(list.Buffer.Object, list.Count);
         else if (value.Object is { } resource) Drop(resource);
         else if (value.Fields is { } fields)
@@ -642,6 +657,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private static bool Reaches(RuntimeValue value, OwnedObject target, HashSet<OwnedObject> visited)
     {
+        if (value.Variant is { } variant) return variant.Payload is { } payload && Reaches(payload, target, visited);
         if (value.Iterator is { } iterator)
         {
             if (iterator.Buffer.Object is not { } buffer || !visited.Add(buffer)) return false;
@@ -656,12 +672,15 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         return resource.Fields.Any(field => Reaches(field, target, visited));
     }
 
+    private sealed record RuntimeVariant(int Tag, RuntimeValue? Payload);
+
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null)
+        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
+            if (type is VariantTypeSymbol variant) return new(type, Initialized: variant.IsOption, Variant: new(0, null));
             if (type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is null || fields.All(f => f.Initialized));
@@ -669,6 +688,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
         public static RuntimeValue Uninitialized(TypeSymbol type)
         {
+            if (type is VariantTypeSymbol) return new(type, Initialized: false, Variant: new(0, null));
             if (type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Uninitialized(f.Type)).ToArray() : null;
             return new(type, Fields: fields, Initialized: fields is not null && fields.All(f => f.Initialized));

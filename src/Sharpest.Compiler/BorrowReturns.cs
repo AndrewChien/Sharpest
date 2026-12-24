@@ -132,6 +132,9 @@ internal static class BorrowReturns
                 case HirNewList list: Expression(list.Capacity); break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListCapacity capacity: Expression(capacity.Receiver); break;
+                case HirVariant variant: if (variant.Payload is not null) Expression(variant.Payload); break;
+                case HirVariantTest test: Expression(test.Receiver); break;
+                case HirVariantUnwrap unwrap: Expression(unwrap.Receiver); break;
                 case HirIntoIterator iteration: Expression(iteration.Receiver); break;
                 case HirIntoArray conversion: Expression(conversion.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;

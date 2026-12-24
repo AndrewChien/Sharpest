@@ -53,6 +53,12 @@ public sealed record HirIntoArray(ArrayTypeSymbol ArrayType, HirExpression Recei
     : HirExpression(ArrayType, Location);
 public sealed record HirIntoIterator(IteratorTypeSymbol IteratorType, HirExpression Receiver, SourceLocation Location)
     : HirExpression(IteratorType, Location);
+public sealed record HirVariant(VariantTypeSymbol VariantType, int Tag, HirExpression? Payload, SourceLocation Location)
+    : HirExpression(VariantType, Location);
+public sealed record HirVariantTest(HirExpression Receiver, int Tag, SourceLocation Location)
+    : HirExpression(TypeSymbol.Bool, Location);
+public sealed record HirVariantUnwrap(HirExpression Receiver, int Tag, SourceLocation Location)
+    : HirExpression(Tag == 2 ? ((VariantTypeSymbol)Receiver.Type).ErrorType! : ((VariantTypeSymbol)Receiver.Type).ValueType, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,

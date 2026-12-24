@@ -65,7 +65,7 @@ public static class NativeBuild
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
         await File.WriteAllTextAsync(llvmPath, ir);
-        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.Types, Path.ChangeExtension(outputPath, ".codegen.ll"));
+        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath,
             ["/nologo", "/machine:x64", "/subsystem:console", "/entry:sharpest_entry", "/nodefaultlib",
                 "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path]);
@@ -87,7 +87,7 @@ public static class NativeBuild
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
         await File.WriteAllTextAsync(llvmPath, ir);
-        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.Types, Path.ChangeExtension(outputPath, ".codegen.ll"));
+        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
         var importLibrary = Path.ChangeExtension(outputPath, ".lib");
         var arguments = new List<string>
         {

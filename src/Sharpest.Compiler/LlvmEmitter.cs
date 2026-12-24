@@ -45,18 +45,16 @@ internal sealed class LlvmEmitter
     private static LlvmEmitter EmitModule(LirProgram program)
     {
         var emitter = new LlvmEmitter();
-        foreach (var array in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
-            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<SequenceTypeSymbol>()
+        var valueTypes = program.LayoutTypes;
+        foreach (var array in valueTypes.OfType<SequenceTypeSymbol>()
             .Where(a => a is ArrayTypeSymbol or ListTypeSymbol && !a.ElementType.IsCopy).Distinct())
             emitter.ownedArrays.Add(array, emitter.ownedArrays.Count);
-        foreach (var list in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
-            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<ListTypeSymbol>().Distinct())
+        foreach (var list in valueTypes.OfType<ListTypeSymbol>())
             emitter.lists.Add(list, emitter.lists.Count);
         foreach (var list in program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
             .OfType<LirIntoArray>().Select(c => (ListTypeSymbol)c.Source.Type).Distinct())
             emitter.arrayConversions.Add(list, emitter.arrayConversions.Count);
-        foreach (var iterator in program.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
-            .Concat(program.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<IteratorTypeSymbol>().Distinct())
+        foreach (var iterator in valueTypes.OfType<IteratorTypeSymbol>())
             emitter.iterators.Add(iterator, emitter.iterators.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
@@ -71,6 +69,15 @@ internal sealed class LlvmEmitter
             var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
             emitter.Line($"%t{type.Id} = type {{ {fields} }}");
         }
+        foreach (var variant in valueTypes.OfType<VariantTypeSymbol>())
+        {
+            var layout = TargetLayout.GetVariant(variant);
+            // Use a full-width scalar carrier: typed bool/struct carriers could truncate
+            // another arm's bits when the whole union is transported by value.
+            var carrier = layout.Alignment == 8 ? "ptr" : $"i{layout.Alignment * 8}";
+            var fields = variant.UsesNullNiche ? "ptr" : $"i8, {carrier}, [{layout.TailBytes} x i8]";
+            emitter.Line($"%sharpest.variant{variant.Id} = type {{ {fields} }}");
+        }
         if (emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
             emitter.EmitHeapRuntime();
@@ -78,6 +85,7 @@ internal sealed class LlvmEmitter
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
+            emitter.EmitVariantDropHelpers(valueTypes.OfType<VariantTypeSymbol>().Where(v => !v.IsCopy));
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
         foreach (var function in program.Functions) emitter.EmitFunction(function);
@@ -147,6 +155,11 @@ internal sealed class LlvmEmitter
                     Line($"  call void @sharpest_drop(ptr %child{field.Index})");
                     continue;
                 }
+                if (field.Type is VariantTypeSymbol variant)
+                {
+                    Line($"  call void @sharpest_drop_variant{variant.Id}(ptr %field{field.Index})");
+                    continue;
+                }
                 var childType = (NamedTypeSymbol)field.Type;
                 if (childType.IsStruct)
                     Line($"  call void @sharpest_drop_type{childType.Id}(ptr %field{field.Index})");
@@ -172,7 +185,7 @@ internal sealed class LlvmEmitter
     {
         foreach (var (array, id) in ownedArrays)
         {
-            var elementType = (NamedTypeSymbol)array.ElementType;
+            var elementType = array.ElementType;
             Line($"define internal void @sharpest_drop_array{id}(%sharpest.array %array) {{");
             Line("entry:");
             Line("  %data = extractvalue %sharpest.array %array, 0");
@@ -186,8 +199,14 @@ internal sealed class LlvmEmitter
             Line("element:");
             Line("  %offset = zext i32 %index to i64");
             Line($"  %slot = getelementptr {Type(elementType)}, ptr %data, i64 %offset");
-            if (!elementType.IsStruct) Line("  %value = load ptr, ptr %slot");
-            Line($"  call void @sharpest_drop_type{elementType.Id}(ptr {(elementType.IsStruct ? "%slot" : "%value")})");
+            if (elementType is VariantTypeSymbol variant)
+                Line($"  call void @sharpest_drop_variant{variant.Id}(ptr %slot)");
+            else
+            {
+                var named = (NamedTypeSymbol)elementType;
+                if (!named.IsStruct) Line("  %value = load ptr, ptr %slot");
+                Line($"  call void @sharpest_drop_type{named.Id}(ptr {(named.IsStruct ? "%slot" : "%value")})");
+            }
             Line("  %next = add nuw i32 %index, 1");
             Line("  br label %check");
             Line("release:");
@@ -297,7 +316,7 @@ internal sealed class LlvmEmitter
             Line("  br i1 %empty, label %done, label %release");
             if (!iterator.ElementType.IsCopy)
             {
-                var element = (NamedTypeSymbol)iterator.ElementType;
+                var element = iterator.ElementType;
                 // Begin at the cursor. Already yielded elements belong to their new owners.
                 Line("release:");
                 Line("  br label %check");
@@ -308,8 +327,14 @@ internal sealed class LlvmEmitter
                 Line("element:");
                 Line("  %offset = zext i32 %index to i64");
                 Line($"  %slot = getelementptr {Type(element)}, ptr %data, i64 %offset");
-                if (!element.IsStruct) Line("  %value = load ptr, ptr %slot");
-                Line($"  call void @sharpest_drop_type{element.Id}(ptr {(element.IsStruct ? "%slot" : "%value")})");
+                if (element is VariantTypeSymbol variant)
+                    Line($"  call void @sharpest_drop_variant{variant.Id}(ptr %slot)");
+                else
+                {
+                    var named = (NamedTypeSymbol)element;
+                    if (!named.IsStruct) Line("  %value = load ptr, ptr %slot");
+                    Line($"  call void @sharpest_drop_type{named.Id}(ptr {(named.IsStruct ? "%slot" : "%value")})");
+                }
                 Line("  %following = add nuw i32 %index, 1");
                 Line("  br label %check");
             }
@@ -320,6 +345,44 @@ internal sealed class LlvmEmitter
             Line("  ret void");
             Line("}");
         }
+    }
+
+    private void EmitVariantDropHelpers(IEnumerable<VariantTypeSymbol> types)
+    {
+        foreach (var type in types)
+        {
+            register = 0;
+            Line($"define internal void @sharpest_drop_variant{type.Id}(ptr %value) {{");
+            Line("entry:");
+            if (type.UsesNullNiche) DropAt(type.ValueType, "%value");
+            else
+            {
+                var tag = Register("load i8, ptr %value");
+                var payload = VariantPayload(type, "%value");
+                var arms = new[] { (Tag: 1, Type: type.ValueType), (Tag: 2, Type: type.ErrorType) }
+                    .Where(a => a.Type is { IsCopy: false }).ToArray();
+                Line($"  switch i8 {tag}, label %done [ {string.Join(" ", arms.Select(a => $"i8 {a.Tag}, label %arm{a.Tag}"))} ]");
+                foreach (var arm in arms)
+                {
+                    Line($"arm{arm.Tag}:");
+                    DropAt(arm.Type!, payload);
+                    Line("  br label %done");
+                }
+                Line("done:");
+            }
+            Line("  ret void");
+            Line("}");
+        }
+    }
+
+    private string VariantPayload(VariantTypeSymbol type, string address) => type.UsesNullNiche ? address
+        : Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 1");
+
+    private string VariantMatches(VariantTypeSymbol type, string address, int tag)
+    {
+        if (type.UsesNullNiche)
+            return Register($"icmp {(tag == 0 ? "eq" : "ne")} ptr {Register($"load ptr, ptr {address}")}, null");
+        return Register($"icmp eq i8 {Register($"load i8, ptr {address}")}, {tag}");
     }
 
     private void EmitIntoArrayHelpers()
@@ -464,6 +527,28 @@ internal sealed class LlvmEmitter
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirNewList list: EmitBuffer(list.Target, list.Capacity); break;
+            case LirVariant variant:
+                var variantType = (VariantTypeSymbol)variant.Target.Type;
+                Store(variant.Target, "zeroinitializer");
+                if (variant.Payload is { } payload)
+                {
+                    StoreAt(payload.Type, VariantPayload(variantType, $"%v{variant.Target.Id}"), Read(payload));
+                    if (!payload.Type.IsCopy) Clear(payload.Slot!);
+                }
+                if (!variantType.UsesNullNiche) Line($"  store i8 {variant.Tag}, ptr %v{variant.Target.Id}");
+                break;
+            case LirVariantTest test:
+                Store(test.Target, VariantMatches((VariantTypeSymbol)test.Source.Type, Address(test.Source), test.Tag));
+                break;
+            case LirVariantUnwrap unwrap:
+                var unwrapping = (VariantTypeSymbol)unwrap.Source.Type;
+                var wrappedAddress = $"%v{unwrap.Source.Slot!.Id}";
+                var matches = VariantMatches(unwrapping, wrappedAddress, unwrap.Tag);
+                PanicIf(Register($"xor i1 {matches}, true"));
+                var extracted = Register($"load {Type(unwrap.Target.Type)}, ptr {VariantPayload(unwrapping, wrappedAddress)}");
+                if (!unwrapping.IsCopy) Clear(unwrap.Source.Slot!);
+                Store(unwrap.Target, extracted);
+                break;
             case LirIntoIterator iteration:
                 var sourceHandle = Read(iteration.Source);
                 var iteratorData = Register($"extractvalue {Type(iteration.Source.Type)} {sourceHandle}, 0");
@@ -616,6 +701,12 @@ internal sealed class LlvmEmitter
 
     private void DropAt(TypeSymbol type, string address)
     {
+        if (type.IsCopy) return;
+        if (type is VariantTypeSymbol variant)
+        {
+            Line($"  call void @sharpest_drop_variant{variant.Id}(ptr {address})");
+            return;
+        }
         if (type is IteratorTypeSymbol iterator)
         {
             var value = Register($"load %sharpest.iterator, ptr {address}");
@@ -639,7 +730,7 @@ internal sealed class LlvmEmitter
         Line($"  call void @sharpest_drop_type{named.Id}(ptr {argument})");
     }
 
-    private static string Empty(TypeSymbol type) => type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
+    private static string Empty(TypeSymbol type) => type is SequenceTypeSymbol or IteratorTypeSymbol or VariantTypeSymbol or NamedTypeSymbol { IsStruct: true } ? "zeroinitializer" : "null";
     private void Clear(Slot slot) => Store(slot, Empty(slot.Type));
 
     private void PanicIf(string condition)
@@ -756,6 +847,7 @@ internal sealed class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
+        if (type is VariantTypeSymbol variant) return variant.UsesNullNiche ? "ptr" : $"%sharpest.variant{variant.Id}";
         if (type is IteratorTypeSymbol) return "%sharpest.iterator";
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";

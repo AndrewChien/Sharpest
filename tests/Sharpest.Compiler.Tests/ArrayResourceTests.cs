@@ -141,6 +141,24 @@ public sealed class ArrayResourceTests
             ("OwnedIterator<Leaf> it; BuildOutputIterator(out it); foreach(var x in it) break; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
             ("OwnedIterator<Leaf> it; BuildOutputIterator(out it); BuildOutputIterator(out it); foreach(var x in it) break; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1","a4:16","a5:4","a6:4","d5","d6","d4"])
         };
+        var variantCases = new (string Body,string[] Events)[] {
+            ("var a=Option<Owner>.None; return a.IsNone ? 7 : 0;", []),
+            ("var a=Find(7); return a.Unwrap().Value;", ["a1:4","d1"]),
+            ("var a=Find(1); a=Find(7); return a.Unwrap().Value;", ["a1:4","a2:4","d1","d2"]),
+            ("var a=Find(7); a=Option<Leaf>.None; return 7;", ["a1:4","d1"]),
+            ("var a=Result<Owner,Leaf>.Ok(Own(1)); a=Result<Owner,Leaf>.Err(New(7)); return 7;", ["a1:4","a2:4","d1","d2"]),
+            ("Option<Owner>.Some(Own(7)); return 7;", ["a1:4","d1"]),
+            ("Option<Owner>.Some(Own(7)).Unwrap(); return 7;", ["a1:4","d1"]),
+            ("var a=Option<Result<Owner,Leaf>>.Some(Result<Owner,Leaf>.Err(New(7))); return 7;", ["a1:4","d1"]),
+            ("var a=Find(1); Leaf b=Replace(ref a,7); return b.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Result<Leaf,int> a; Make(out a,7); Make(out a,-1); return 7;", ["a1:4","d1"]),
+            ("var a=Build(3,-1); var b=a.Unwrap(); return b.Count;", ["a1:24","a2:4","a3:4","a4:4","d2","d3","d4","d1"]),
+            ("var a=Build(4,2); return a.UnwrapErr().Value;", ["a1:32","a2:4","a3:4","a4:4","d2","d3","d1","d4"]),
+            ("Option<Leaf>[] a=new Option<Leaf>[3]; a[1]=Find(7); return 7;", ["a1:24","a2:4","d2","d1"]),
+            ("Result<Owner,Leaf>[] a={ Result<Owner,Leaf>.Ok(Own(1)), Result<Owner,Leaf>.Err(New(7)) }; return 7;", ["a1:48","a2:4","a3:4","d2","d3","d1"]),
+            ("List<Option<Owner>> a=new(1); a.Add(Option<Owner>.Some(Own(1))); a.Add(Option<Owner>.None); Option<Owner>[] b=a.IntoArray(); return 7;", ["a1:24","a2:4","r1:48","d2","d1"]),
+            ("Leaf[] a={ New(7),New(9) }; var r=Result<OwnedIterator<Leaf>,int>.Ok(a.IntoIter()); foreach(var x in r.Unwrap()) return x.Value; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"])
+        };
         foreach (var test in Cases.Select(c => (Source: ArrayCases.Source(c.Body),c.Events))
             .Concat(viewCases.Select(c => (Source: SpanCases.Source(c.Body),c.Events)))
             .Concat(ownedCases.Select(c => (Source: OwnedArrayCases.Source(c.Body),c.Events)))
@@ -149,7 +167,8 @@ public sealed class ArrayResourceTests
             .Concat(iterationCases.Select(c => (Source: IterationCases.Source(c.Body),c.Events)))
             .Concat(borrowedCases.Select(c => (Source: BorrowedIterationCases.Source(c.Body),c.Events)))
             .Concat(outputCases.Select(c => (Source: OutParameterCases.Source(c.Body,
-                "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events))))
+                "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
+            .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
@@ -175,7 +194,7 @@ public sealed class ArrayResourceTests
             using var directory=new TestDirectory();
             var objectPath=Path.Combine(directory.Path,"observed.obj");
             var libraryPath=Path.Combine(directory.Path,"observed.dll");
-            NativeLlvm.EmitObject(ir,objectPath,optimize,compilation.Lir!.Types);
+            NativeLlvm.EmitObject(ir,objectPath,optimize,compilation.Lir!.LayoutTypes);
             var arguments=new List<string> { "/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{libraryPath}",objectPath,toolchain.Kernel32Path,
                 "/export:run=sharpest_export_run","/export:set_observer=sharpest_test_set_observer" };
             if(forceMove) arguments.Add("/export:set_resize=sharpest_test_set_resize");

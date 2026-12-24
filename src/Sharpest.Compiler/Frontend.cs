@@ -10,6 +10,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
     private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
+    private readonly Dictionary<(TypeSymbol Value, TypeSymbol? Error), VariantTypeSymbol> variants = [];
     private readonly Dictionary<TypeSymbol, ListTypeSymbol> lists = [];
     private readonly Dictionary<TypeSymbol, IteratorTypeSymbol> iterators = [];
     private readonly Dictionary<(TypeSymbol Element, bool ReadOnly), SpanTypeSymbol> spans = [];
@@ -79,6 +80,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true })
                 diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
+        foreach (var variant in variants.Values)
+        {
+            try { _ = TargetLayout.Get(variant); }
+            catch (Exception error) when (error is ArgumentException or OverflowException)
+            {
+                diagnostics.Report("SHP3002", $"无法计算 {variant} 的有限布局：{error.Message}",
+                    declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
+            }
+        }
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
     }
 
@@ -189,6 +199,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
     private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
     {
+        if (VariantName(syntax) is { } variant) return BindVariant(variant, container);
         var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
             ? qualified : syntax as GenericNameSyntax;
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
@@ -220,6 +231,33 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         }
         Unsupported(syntax, $"类型 {syntax}");
         return TypeSymbol.Int;
+    }
+
+    private static GenericNameSyntax? VariantName(SyntaxNode syntax) => syntax switch
+    {
+        GenericNameSyntax generic when generic.Identifier.ValueText is "Option" or "Result" => generic,
+        QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "Sharpest" }, Right: GenericNameSyntax generic }
+            when generic.Identifier.ValueText is "Option" or "Result" => generic,
+        MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Sharpest" }, Name: GenericNameSyntax generic }
+            when generic.Identifier.ValueText is "Option" or "Result" => generic,
+        _ => null
+    };
+
+    private TypeSymbol BindVariant(GenericNameSyntax syntax, string container)
+    {
+        var args = syntax.TypeArgumentList.Arguments;
+        if (args.Count != (syntax.Identifier.ValueText == "Option" ? 1 : 2))
+        {
+            diagnostics.Report("SHP3019", "Option 需要一个类型实参，Result 需要两个类型实参。", syntax);
+            return TypeSymbol.Int;
+        }
+        var value = BindType(args[0], false, container);
+        var error = args.Count == 2 ? BindType(args[1], false, container) : null;
+        if (value is SpanTypeSymbol || error is SpanTypeSymbol)
+            diagnostics.Report("SHP3019", "失败值不能拥有借用视图负载。", syntax);
+        if (!variants.TryGetValue((value, error), out var type))
+            variants.Add((value, error), type = new(variants.Count, value, error));
+        return type;
     }
 
     private ArrayTypeSymbol ArrayOf(TypeSymbol element)
@@ -332,7 +370,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirIntoIterator and not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -724,7 +762,18 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
+            if (VariantName(syntax.Expression) is { } generic)
+            {
+                var type = frontend.BindVariant(generic, function.Container);
+                if (type is VariantTypeSymbol { IsOption: true } option && syntax.Name.Identifier.ValueText == "None")
+                    return new HirVariant(option, 0, null, SourceLocation.At(syntax));
+                diagnostics.Report("SHP3019", "只有 Option<T>.None 是失败值的静态属性。", syntax);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             var receiver = BindExpression(syntax.Expression, null);
+            if (receiver.Type is VariantTypeSymbol variant && syntax.Name is IdentifierNameSyntax query &&
+                (variant.IsOption ? query.Identifier.ValueText is "IsSome" or "IsNone" : query.Identifier.ValueText is "IsOk" or "IsErr"))
+                return new HirVariantTest(receiver, query.Identifier.ValueText is "IsSome" or "IsOk" ? 1 : variant.IsOption ? 0 : 2, SourceLocation.At(syntax));
             if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Capacity" })
                 return new HirListCapacity(receiver, SourceLocation.At(syntax));
             if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Count" } ||
@@ -867,6 +916,37 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
+            {
+                var bound = frontend.BindVariant(generic, function.Container);
+                var args = invocation.ArgumentList.Arguments;
+                var branchName = factory.Name.Identifier.ValueText;
+                if (bound is not VariantTypeSymbol type || factory.Name is not IdentifierNameSyntax ||
+                    (type.IsOption ? branchName != "Some" : branchName is not ("Ok" or "Err")) ||
+                    args.Count != 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                {
+                    diagnostics.Report("SHP3019", "失败值工厂需要有效分支名和一个按值实参。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                var tag = branchName == "Err" ? 2 : 1;
+                var payloadType = tag == 2 ? type.ErrorType! : type.ValueType;
+                var payload = BindExpression(args[0].Expression, payloadType);
+                RequireType(payload, payloadType, args[0]);
+                return new HirVariant(type, tag, payload, SourceLocation.At(invocation));
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax unwrap } extraction &&
+                unwrap.Identifier.ValueText is "Unwrap" or "UnwrapErr" && IsValueReceiver(extraction.Expression))
+            {
+                var receiver = BindExpression(extraction.Expression);
+                if (receiver.Type is not VariantTypeSymbol type || type.IsOption && unwrap.Identifier.ValueText == "UnwrapErr" ||
+                    invocation.ArgumentList.Arguments.Count != 0)
+                {
+                    diagnostics.Report("SHP3019", "Unwrap 需要 Option/Result，UnwrapErr 需要 Result；两者均不接收实参。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                if (!type.IsCopy && IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的失败值。", invocation);
+                return new HirVariantUnwrap(receiver, unwrap.Identifier.ValueText == "UnwrapErr" ? 2 : 1, SourceLocation.At(invocation));
+            }
             if (QualifiedName(invocation.Expression) is "CollectionsMarshal.AsSpan" or "System.Runtime.InteropServices.CollectionsMarshal.AsSpan")
             {
                 var args = invocation.ArgumentList.Arguments;

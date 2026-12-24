@@ -9,7 +9,7 @@ public static class NativeLlvm
     private static readonly Lazy<bool> Initialized = new(Initialize);
 
     public static void EmitObject(string llvmIr, string outputPath, bool optimize,
-        IReadOnlyList<NamedTypeSymbol>? types = null, string? codegenIrPath = null)
+        IReadOnlyList<TypeSymbol>? types = null, string? codegenIrPath = null)
     {
         _ = Initialized.Value;
         var context = LLVMContextCreate();
@@ -70,7 +70,7 @@ public static class NativeLlvm
         }
     }
 
-    private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<NamedTypeSymbol> types)
+    private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<TypeSymbol> types)
     {
         var array = LLVMGetTypeByName2(context, "sharpest.array");
         if (array != 0 && (LLVMABISizeOfType(layout, array) != 16 || LLVMABIAlignmentOfType(layout, array) != 8 ||
@@ -86,7 +86,18 @@ public static class NativeLlvm
             LLVMCountStructElementTypes(iterator) != 3 || LLVMOffsetOfElement(layout, iterator, 0) != 0 ||
             LLVMOffsetOfElement(layout, iterator, 1) != 8 || LLVMOffsetOfElement(layout, iterator, 2) != 12))
             throw new InvalidOperationException("LLVM 与 Sharpest 的拥有迭代器布局不一致。");
-        foreach (var type in types.Where(t => !t.IsStatic))
+        foreach (var variant in types.OfType<VariantTypeSymbol>())
+        {
+            var actual = LLVMGetTypeByName2(context, $"sharpest.variant{variant.Id}");
+            var expected = TargetLayout.Get(variant);
+            if (actual == 0 || LLVMABISizeOfType(layout, actual) != (ulong)expected.Size ||
+                LLVMABIAlignmentOfType(layout, actual) != (uint)expected.Alignment ||
+                LLVMCountStructElementTypes(actual) != (variant.UsesNullNiche ? 1u : 3u) ||
+                LLVMOffsetOfElement(layout, actual, variant.UsesNullNiche ? 0u : 1u) !=
+                    (ulong)(variant.UsesNullNiche ? 0 : TargetLayout.GetVariant(variant).PayloadOffset))
+                throw new InvalidOperationException($"LLVM 与 Sharpest 的 {variant} 分支布局不一致。");
+        }
+        foreach (var type in types.OfType<NamedTypeSymbol>().Where(t => !t.IsStatic))
         {
             var actual = LLVMGetTypeByName2(context, $"t{type.Id}");
             if (actual == 0) throw new InvalidOperationException($"LLVM 缺少类型 {type} 的布局。");

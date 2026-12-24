@@ -80,6 +80,12 @@ static async Task<int> MainAsync(string[] args)
                 Console.Write(compilation.EmitLlvm());
                 return 0;
             case "layout":
+                foreach (var variant in compilation.Lir!.LayoutTypes.OfType<VariantTypeSymbol>())
+                {
+                    var layout = TargetLayout.Get(variant);
+                    Console.WriteLine($"variant {variant}: size={layout.Size}, align={layout.Alignment}, Copy={variant.IsCopy}, default={variant.HasDefaultValue}, " +
+                        (variant.UsesNullNiche ? "niche=null, payload=0" : $"tag=0 (i8), payload={TargetLayout.GetVariant(variant).PayloadOffset}"));
+                }
                 foreach (var array in compilation.Lir!.Functions.SelectMany(f => f.Slots).Select(s => s.Type)
                     .Concat(compilation.Hir!.Types.SelectMany(t => t.Fields).Select(f => f.Type)).OfType<SequenceTypeSymbol>().Distinct())
                 {

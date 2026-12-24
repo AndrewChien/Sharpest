@@ -62,19 +62,63 @@ public sealed class IteratorTypeSymbol(TypeSymbol elementType) : TypeSymbol("Own
     public override bool HasDefaultValue => false;
 }
 
+public sealed class VariantTypeSymbol(int id, TypeSymbol valueType, TypeSymbol? errorType)
+    : TypeSymbol(errorType is null ? $"Option<{valueType}>" : $"Result<{valueType},{errorType}>")
+{
+    public int Id { get; } = id;
+    public TypeSymbol ValueType { get; } = valueType;
+    public TypeSymbol? ErrorType { get; } = errorType;
+    public bool IsOption => ErrorType is null;
+    public bool UsesNullNiche => IsOption && ValueType is NamedTypeSymbol { IsStruct: false, IsStatic: false };
+    public override bool IsCopy => ValueType.IsCopy && (ErrorType?.IsCopy ?? true);
+    public override bool HasDefaultValue => IsOption;
+}
+
+internal static class TypeClosure
+{
+    public static IReadOnlyList<TypeSymbol> Expand(IEnumerable<TypeSymbol> roots)
+    {
+        // Keep direct roots first, preserving helper numbering in existing modules.
+        var result = roots.Distinct().ToList();
+        var seen = result.ToHashSet();
+        for (var i = 0; i < result.Count; i++)
+        {
+            IEnumerable<TypeSymbol> children = result[i] switch
+            {
+                NamedTypeSymbol named => named.Fields.Select(f => f.Type),
+                SequenceTypeSymbol sequence => [sequence.ElementType],
+                IteratorTypeSymbol iterator => [iterator.ElementType],
+                VariantTypeSymbol variant => variant.ErrorType is { } error ? [variant.ValueType, error] : [variant.ValueType],
+                _ => []
+            };
+            foreach (var child in children) if (seen.Add(child)) result.Add(child);
+        }
+        return result;
+    }
+}
+
+public sealed record VariantLayout(int TailBytes, int PayloadOffset, int PayloadSize, int Alignment);
 public sealed record FieldLayout(FieldSymbol Field, int Offset);
 public sealed record TypeLayout(int Size, int Alignment, IReadOnlyList<FieldLayout> Fields);
 
 // Current target is Windows x64. No packing, explicit layout or field reordering is implied.
 public static class TargetLayout
 {
-    public static TypeLayout Get(TypeSymbol type)
+    public static TypeLayout Get(TypeSymbol type) => Get(type, []);
+
+    private static TypeLayout Get(TypeSymbol type, HashSet<NamedTypeSymbol> active)
     {
+        if (type is VariantTypeSymbol variant)
+        {
+            if (variant.UsesNullNiche) return new(8, 8, []);
+            var payload = GetVariant(variant, active);
+            return new(checked(payload.PayloadOffset + payload.PayloadSize), payload.Alignment, []);
+        }
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Bool) return new(1, 1, []);
         if (type is SequenceTypeSymbol or IteratorTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, []);
-        if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, []);
+        if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, active);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));
     }
 
@@ -82,6 +126,18 @@ public static class TargetLayout
     {
         if (type.IsStruct || type.IsStatic) throw new ArgumentException("需要非静态 class。", nameof(type));
         return Aggregate(type, []);
+    }
+
+    public static VariantLayout GetVariant(VariantTypeSymbol type) => GetVariant(type, []);
+
+    private static VariantLayout GetVariant(VariantTypeSymbol type, HashSet<NamedTypeSymbol> active)
+    {
+        var value = Get(type.ValueType, active);
+        var error = type.ErrorType is { } arm ? Get(arm, active) : new TypeLayout(0, 1, []);
+        var alignment = Math.Max(value.Alignment, error.Alignment);
+        var size = Align(Math.Max(value.Size, error.Size), alignment);
+        return new(size - alignment,
+            Align(1, alignment), size, alignment);
     }
 
     private static TypeLayout Aggregate(NamedTypeSymbol type, HashSet<NamedTypeSymbol> active)
@@ -94,7 +150,7 @@ public static class TargetLayout
             var fields = new List<FieldLayout>();
             foreach (var field in type.Fields)
             {
-                var layout = field.Type is NamedTypeSymbol { IsStruct: true } child ? Aggregate(child, active) : Get(field.Type);
+                var layout = Get(field.Type, active);
                 size = Align(size, layout.Alignment);
                 fields.Add(new(field, size));
                 size = checked(size + layout.Size);

@@ -72,6 +72,21 @@ public sealed record LirIntoIterator(Slot Target, Operand Source, SourceLocation
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Source];
 }
+public sealed record LirVariant(Slot Target, int Tag, Operand? Payload, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => Payload is { } value ? [value] : [];
+}
+public sealed record LirVariantTest(Slot Target, Place Source, int Tag, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirVariantUnwrap(Slot Target, Operand Source, int Tag, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Source];
+}
 public sealed record LirIteratorHasNext(Slot Target, Place Iterator, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -208,7 +223,11 @@ public sealed class LirBlock(int id)
 
 public sealed record LirFunction(FunctionSymbol Symbol, IReadOnlyList<Slot> Slots, IReadOnlyList<LirBlock> Blocks);
 public sealed record LirProgram(IReadOnlyList<LirFunction> Functions, FunctionSymbol? EntryPoint,
-    IReadOnlyList<NamedTypeSymbol> Types);
+    IReadOnlyList<NamedTypeSymbol> Types)
+{
+    public IReadOnlyList<TypeSymbol> LayoutTypes => TypeClosure.Expand(Functions.SelectMany(f => f.Slots).Select(s => s.Type)
+        .Concat(Types.SelectMany(t => t.Fields).Select(f => f.Type)).Concat(Types));
+}
 
 internal sealed class Lowering
 {
@@ -566,6 +585,21 @@ internal sealed class Lowering
                 var listCapacity = Temporary(TypeSymbol.Int, expression.Location);
                 current.Instructions.Add(new LirListCapacity(listCapacity, listPlace, expression.Location));
                 return Operand.From(listCapacity);
+            case HirVariant variant:
+                var payload = variant.Payload is null ? (Operand?)null : LowerExpression(variant.Payload);
+                var wrapped = Temporary(variant.Type, variant.Location);
+                current.Instructions.Add(new LirVariant(wrapped, variant.Tag, payload, variant.Location));
+                return Operand.From(wrapped);
+            case HirVariantTest test:
+                var tested = LowerBorrowPlace(test.Receiver);
+                var testResult = Temporary(TypeSymbol.Bool, test.Location);
+                current.Instructions.Add(new LirVariantTest(testResult, tested, test.Tag, test.Location));
+                return Operand.From(testResult);
+            case HirVariantUnwrap unwrap:
+                var extracted = LowerExpression(unwrap.Receiver);
+                var unwrapped = Temporary(unwrap.Type, unwrap.Location);
+                current.Instructions.Add(new LirVariantUnwrap(unwrapped, extracted, unwrap.Tag, unwrap.Location));
+                return Operand.From(unwrapped);
             case HirIntoIterator iteration:
                 var iteratedSource = LowerExpression(iteration.Receiver);
                 var newIterator = Temporary(iteration.Type, iteration.Location);

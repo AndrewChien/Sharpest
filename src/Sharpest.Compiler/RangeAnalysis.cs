@@ -191,6 +191,15 @@ internal static class RangeAnalysis
                     Write(add.List.Root, IntRange.Full);
                     if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Write(added, IntRange.Full);
                     break;
+                case LirVariant variant:
+                    if (variant.Payload is { Type.IsCopy: false, Slot: { } payload }) Write(payload, IntRange.Full);
+                    Write(variant.Target, IntRange.Full);
+                    break;
+                case LirVariantTest test: Write(test.Target, new(0, 1)); break;
+                case LirVariantUnwrap unwrap:
+                    if (!unwrap.Source.Type.IsCopy) Write(unwrap.Source.Slot!, IntRange.Full);
+                    Write(unwrap.Target, unwrap.Target.Type == TypeSymbol.Bool ? new(0, 1) : IntRange.Full);
+                    break;
                 case LirIntoIterator iteration:
                     Write(iteration.Source.Slot!, IntRange.Full);
                     Write(iteration.Target, IntRange.Full);
