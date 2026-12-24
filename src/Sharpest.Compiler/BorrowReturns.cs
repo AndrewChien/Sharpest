@@ -1,8 +1,10 @@
 namespace Sharpest.Compiler;
 
-// Whole-source inference for the current single-input, fixed-path return contract.
+// Anchored, whole-source candidate inference. Multi-candidate lowering is not yet enabled.
 internal static class BorrowReturns
 {
+    private const int MaximumSources = 64;
+
     public static void Check(HirProgram program, DiagnosticBag diagnostics)
     {
 
@@ -14,44 +16,51 @@ internal static class BorrowReturns
         {
             returns[function.Symbol.Id] = [];
             Statement(function.Body, returns[function.Symbol.Id]);
-            if (function.Symbol.HasBorrowedResult && function.Symbol.Parameters.Count(p => p.Mode is ParameterMode.In or ParameterMode.Ref || p.Type is SpanTypeSymbol) != 1)
-                diagnostics.Report("SHP3010", "当前借用返回必须有且只有一个 in/ref 或视图输入来源；多来源契约尚未开放。", function.Symbol.Location);
         }
 
         bool changed;
         do
         {
             changed = false;
-            foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult && f.Symbol.BorrowReturn is null))
-                foreach (var ret in returns[function.Symbol.Id])
-                    if (ret.Value is not null && Origin(ret.Value, function.Symbol) is { } source)
-                    {
-                        function.Symbol.BorrowReturn = source;
-                        changed = true;
-                        break;
-                    }
+            foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
+            {
+                var sources = Normalize(function.Symbol.BorrowReturnSources.Concat(returns[function.Symbol.Id]
+                    .Where(r => r.Value is not null).SelectMany(r => Origins(r.Value!, function.Symbol))));
+                if (sources.Count > MaximumSources)
+                {
+                    diagnostics.Report("SHP3011", "借用返回来源超过 64 个候选；不能截断递归扩展的来源路径。", function.Symbol.Location);
+                    return;
+                }
+                if (!sources.SequenceEqual(function.Symbol.BorrowReturnSources, SourceComparer.Instance))
+                {
+                    function.Symbol.BorrowReturnSources = sources;
+                    changed = true;
+                }
+            }
         } while (changed);
 
         foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
         {
-            if (function.Symbol.BorrowReturn is null)
-                diagnostics.Report("SHP3010", "不能证明返回地址来自唯一借用输入；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
+            if (function.Symbol.BorrowReturnSources.Count == 0)
+                diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
+            else if (function.Symbol.BorrowReturnSources.Count != 1)
+                diagnostics.Report("SHP3011", "已推断多个返回来源；候选 loan 与动态位置降低尚未开放。", function.Symbol.Location);
             foreach (var ret in returns[function.Symbol.Id])
                 if (ret.Value is not null)
                 {
-                    var source = Origin(ret.Value, function.Symbol);
-                    if (source is null)
+                    var sources = Origins(ret.Value, function.Symbol);
+                    if (sources.Count == 0)
                         diagnostics.Report("SHP3010", "返回地址必须来自借用输入或它的固定字段路径，不能返回本函数拥有的存储。", ret.Location);
-                    else if (function.Symbol.BorrowReturn is { } expected &&
-                        (source.ParameterIndex != expected.ParameterIndex || !source.Fields.SequenceEqual(expected.Fields)))
-                        diagnostics.Report("SHP3011", "当前借用返回的所有路径必须指向同一输入的同一固定字段；动态路径尚未开放。", ret.Location);
                 }
         }
-        foreach (var call in calls.Where(c => c.Function.HasBorrowedResult && c.Function.BorrowReturn is not null))
+        foreach (var call in calls.Where(c => c.Function.HasBorrowedResult))
         {
-            var input = Input(call, call.Function.BorrowReturn!.ParameterIndex);
-            if (!Stable(input))
-                diagnostics.Report("SHP3010", "借用返回调用的来源必须是已有局部、参数、字段或同样稳定的借用调用，不能依赖临时存储。", input.Location);
+            foreach (var index in call.Function.BorrowReturnSources.Select(s => s.ParameterIndex).Distinct())
+            {
+                var input = Input(call, index);
+                if (!Stable(input))
+                    diagnostics.Report("SHP3010", "借用返回调用的来源必须是已有局部、参数、字段或同样稳定的借用调用，不能依赖临时存储。", input.Location);
+            }
         }
 
         foreach (var view in views)
@@ -60,23 +69,29 @@ internal static class BorrowReturns
 
         static HirExpression Input(HirCall call, int index) => call.Arguments[index] is HirBorrowArgument borrowed ? borrowed.Value : call.Arguments[index];
 
-        BorrowReturnSource? Origin(HirExpression expression, FunctionSymbol function)
+        IReadOnlyList<BorrowReturnSource> Origins(HirExpression expression, FunctionSymbol function)
         {
             switch (expression)
             {
                 case HirVariable variable:
-                    if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origin(source, function);
+                    if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origins(source, function);
                     for (var i = 0; i < function.Parameters.Count; i++)
                         if (function.Parameters[i].Id == variable.Variable.Id && (variable.Variable.Mode is ParameterMode.In or ParameterMode.Ref || variable.Type is SpanTypeSymbol))
-                            return new(i, []);
-                    return null;
-                case HirView view: return Origin(view.Receiver, function);
+                            return [new(i, [])];
+                    return [];
+                case HirView view: return Origins(view.Receiver, function);
                 case HirField field:
-                    return Origin(field.Receiver, function) is { } owner ? owner with { Fields = [.. owner.Fields, field.Field] } : null;
-                case HirCall { Function.BorrowReturn: { } contract } call:
-                    return Origin(Input(call, contract.ParameterIndex), function) is { } input
-                        ? input with { Fields = [.. input.Fields, .. contract.Fields] } : null;
-                default: return null;
+                    return Normalize(Origins(field.Receiver, function).Select(owner => owner with { Fields = [.. owner.Fields, field.Field] }));
+                case HirCall call when call.Function.HasBorrowedResult:
+                    var result = new List<BorrowReturnSource>();
+                    foreach (var candidate in call.Function.BorrowReturnSources)
+                    {
+                        var inputs = Origins(Input(call, candidate.ParameterIndex), function);
+                        if (inputs.Count == 0) return [];
+                        result.AddRange(inputs.Select(input => input with { Fields = [.. input.Fields, .. candidate.Fields] }));
+                    }
+                    return Normalize(result);
+                default: return [];
             }
         }
 
@@ -86,7 +101,8 @@ internal static class BorrowReturns
             HirView view => Stable(view.Receiver),
             HirField field => Stable(field.Receiver),
             HirIndex index => Stable(index.Receiver),
-            HirCall { Function.BorrowReturn: { } contract } call => Stable(Input(call, contract.ParameterIndex)),
+            HirCall call when call.Function.HasBorrowedResult => call.Function.BorrowReturnSources.Count != 0 &&
+                call.Function.BorrowReturnSources.All(source => Stable(Input(call, source.ParameterIndex))),
             _ => false
         };
 
@@ -163,6 +179,24 @@ internal static class BorrowReturns
                 case HirNewStruct created: foreach (var field in created.Initializers) Expression(field.Value); break;
                 case HirNewObject created: foreach (var field in created.Initializers) Expression(field.Value); break;
             }
+        }
+    }
+
+    private static IReadOnlyList<BorrowReturnSource> Normalize(IEnumerable<BorrowReturnSource> sources) => sources
+        .Distinct(SourceComparer.Instance).Take(MaximumSources + 1).OrderBy(s => s.ParameterIndex)
+        .ThenBy(s => string.Join('.', s.Fields.Select(f => f.Index)), StringComparer.Ordinal).ToArray();
+
+    private sealed class SourceComparer : IEqualityComparer<BorrowReturnSource>
+    {
+        public static readonly SourceComparer Instance = new();
+        public bool Equals(BorrowReturnSource? left, BorrowReturnSource? right) =>
+            left is not null && right is not null && left.ParameterIndex == right.ParameterIndex && left.Fields.SequenceEqual(right.Fields);
+        public int GetHashCode(BorrowReturnSource source)
+        {
+            var hash = new HashCode();
+            hash.Add(source.ParameterIndex);
+            foreach (var field in source.Fields) hash.Add(field);
+            return hash.ToHashCode();
         }
     }
 }

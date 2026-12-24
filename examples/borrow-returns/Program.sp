@@ -6,6 +6,7 @@ public static class Program
     static ref Node Child(ref Owner owner) => ref owner.Child;
     static ref Node Forward(ref Owner owner) => ref Child(ref owner);
     static ref readonly Node Frozen(in Node node) => ref node;
+    static ref int CountAndBorrow(ref int count,ref int target) { count++; return ref target; }
     static ref int Recurse(ref int value,int depth)
     {
         if(depth<=0) return ref value;
@@ -22,6 +23,10 @@ public static class Program
         int snapshot=frozen.Value;
         ref int value=ref Recurse(ref child.Value,3);
         value+=owner.Tag;
-        return snapshot+owner.Child.Value-22;
+        int count=0;
+        ref int counted=ref CountAndBorrow(ref count,ref owner.Tag);
+        count++;
+        counted+=count;
+        return snapshot+owner.Child.Value+owner.Tag-32;
     }
 }

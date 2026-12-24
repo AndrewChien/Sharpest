@@ -20,7 +20,9 @@ public sealed record FunctionSymbol(
     ParameterMode ReturnMode = ParameterMode.Value)
 {
     public string FullName => $"{Container}.{Name}";
-    public BorrowReturnSource? BorrowReturn { get; internal set; }
+    public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
+    // Lowering currently supports only the single-candidate contract.
+    public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;
     public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
         BorrowReturn?.ParameterIndex != index;

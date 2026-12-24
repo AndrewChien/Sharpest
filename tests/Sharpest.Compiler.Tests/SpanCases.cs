@@ -47,6 +47,12 @@ public static class SpanCases
         yield return Case("span-readonly-ref-element", "int[] a=Make(7); ReadOnlySpan<int> s=a; ref readonly int r=ref s[1]; return r;", 8, 1);
         yield return Case("span-temporary-element", "int[] a=Make(7); Span<int> s=a; s.Slice(1,1)[0]+=3; return a[1];", 11, 1);
         yield return Case("span-return-readonly-array", "int[] a=Make(7); var s=ReadArray(in a); return s[1];", 8, 1);
+        yield return Case("span-extra-input", "int[] a=Make(1); int[] b=Make(7); var s=Second(a,b); a[0]=4; s[1]=11; return a[0]+b[1];", 15, 2);
+        yield return Case("span-extra-input-temporary", "int[] b=Make(7); var s=Second(new int[] { 1,2,3 },b); s[1]=11; return b[1];", 11, 2);
+        yield return Case("span-extra-shared-input", "int[] b=Make(7); var s=ReadSecond(b,b); return s[1]+b[0];", 15, 1);
+        yield return Case("span-extra-array-input", "int[] a=Make(1); int[] b=Make(7); var s=ArraySecond(in a,ref b); a=Make(4); s[1]=11; return a[0]+b[1];", 15, 3);
+        yield return Case("span-extra-input-recursion", "int[] a=Make(1); int[] b=Make(7); var s=Multi(a,b,2); a[0]=4; return a[0]+s[0];", 13, 2);
+        yield return Case("span-extra-input-branch", "int[] a=Make(1); int[] b=Make(7); var s=BranchSecond(a,b,true); a[0]=4; return a[0]+s[1];", 12, 2);
 
     }
 
@@ -73,6 +79,11 @@ public static class SpanCases
             static Span<int> Choose(Span<int> s,int n) { if(n==0) return s; return s.Slice(1); }
             static Span<int> Recurse(Span<int> s,int n) { if(n==0) return s.Slice(1); return Recurse(s,n-1); }
             static ref int Scalar(ref int n) => ref n;
+            static Span<int> Second(Span<int> a,Span<int> b) { a[0]++; return b; }
+            static ReadOnlySpan<int> ReadSecond(ReadOnlySpan<int> a,ReadOnlySpan<int> b) => b;
+            static Span<int> ArraySecond(in int[] a,ref int[] b) => b;
+            static Span<int> Multi(Span<int> a,Span<int> b,int n) { if(n<=0) return b; return Multi(a,b.Slice(1),n-1); }
+            static Span<int> BranchSecond(Span<int> a,Span<int> b,bool choose) { if(choose) return b; return b.Slice(1); }
             static int Replace(ref int[] a) { a=Make(7); return 0; }
             static int Next(ref int n) { int old=n; n++; return old; }
             public static int Main()

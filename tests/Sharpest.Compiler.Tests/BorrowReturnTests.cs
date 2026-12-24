@@ -40,7 +40,6 @@ public sealed class BorrowReturnTests
     [InlineData("static ref int Bad(in int input) => ref input;", "SHP3006")]
     [InlineData("static ref int Bad(in Node input) => ref input.Value;", "SHP3006")]
     [InlineData("static ref int Bad(ref int input) => ref GetFrozenInt(in input);", "SHP3006")]
-    [InlineData("static ref int Bad(ref int left,ref int right) => ref left;", "SHP3010")]
     [InlineData("static ref int Bad(ref Coord p,bool choose) { if(choose) return ref p.X; return ref p.Y; }", "SHP3011")]
     [InlineData("static ref int Bad(ref Coord p,bool choose) { ref int x=ref p.X; ref int y=ref p.Y; if(choose) return ref x; return ref y; }", "SHP3011")]
     [InlineData("static ref int Bad(ref int input) => ref Bad(ref input);", "SHP3010")]
@@ -63,8 +62,8 @@ public sealed class BorrowReturnTests
         {
             var line = Regex.Match(ir, @"^define internal ptr @s" + function.Symbol.Id + @"\([^\r\n]+", RegexOptions.Multiline).Value;
             Assert.NotEmpty(line);
-            Assert.DoesNotContain("nocapture", line);
             Assert.NotNull(function.Symbol.BorrowReturn);
+            Assert.DoesNotContain("nocapture", line.Split('(')[1].Split(',')[function.Symbol.BorrowReturn.ParameterIndex]);
         }
         Assert.Contains("ptr nocapture readonly", ir);
         Assert.Contains(functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).OfType<LirCall>(), c => c.ReferenceTarget is not null);

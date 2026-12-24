@@ -6,7 +6,7 @@
 
 ## 语法与契约
 
-沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。当前方法必须有且只有一个 `in` / `ref` 输入，可以另有按值输入；返回位置必须来自这个借用输入的根位置或固定具名字段链。
+沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。最初要求方法有且只有一个 `in` / `ref` 输入；RFC 0037 第一阶段现已允许额外借用输入，但所有返回仍须来自同一输入的根位置或同一固定具名字段链。
 
 ```csharp
 static ref Node Child(ref Owner owner) => ref owner.Child;
@@ -35,7 +35,7 @@ return frozen.Value;
 
 - 返回局部值、局部对象字段、按值参数拥有的存储或它们的局部别名。
 - 借用返回调用的来源实参依赖临时值，即使本次调用立即取值也保守拒绝。
-- 多个 in/ref 输入、不同返回字段、条件 ref 位置、ref 重新绑定以及无锚点递归。
+- 不同返回来源或字段、条件 ref 位置、ref 重新绑定以及无锚点递归。额外 in/ref/视图输入本身已不再拒绝，具体见 RFC 0037。
 - 可写返回引用来自 in 参数或 readonly 返回位置。
 - ref 输入的拥有值在正常退出时仍处于整体或部分移动状态。
 

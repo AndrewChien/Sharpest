@@ -21,6 +21,9 @@ public sealed class RangeAnalysisTests
         ("RefReturnRead", "int x = 5; ref int r = ref Get(ref x); r = -5; return r % 31;", false),
         ("RefReturnGuard", "int x = input; bool positive = x >= 0; Get(ref x) = -5; if (positive) return x % 31; return -17;", false),
         ("RefReturnReadonly", "int x = -5; ref readonly int r = ref Freeze(in x); return r % 31;", false),
+        ("RefMultiInputWrite", "int auxiliary=5; int target=5; Second(ref auxiliary,ref target)=-5; return target % 31;", false),
+        ("RefMultiInputAuxiliary", "int auxiliary=5; int target=5; int snapshot=Second(ref auxiliary,ref target); return auxiliary % 31;", false),
+        ("RefMultiInputGuard", "int auxiliary=5; int target=input; bool positive=target>=0; Second(ref auxiliary,ref target)=-5; if(positive) return target % 31; return -17;", false),
         ("ArrayElementFacts", "int[] a=new int[] { 5,-5 }; a[0]=7; return a[1] % 31;", false),
         ("ArrayElementAlias", "int[] a=new int[] { 5 }; ref int r=ref a[0]; r=-5; return a[0] % 31;", false),
         ("ArrayElementCall", "int[] a=new int[] { 5 }; SetNegative(ref Get(ref a[0])); return a[0] % 31;", false),
@@ -66,6 +69,7 @@ public sealed class RangeAnalysisTests
     private static string Source => "public class Box { public int Number; } public struct Value { public int Number; } public static class Api { " +
         "static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
         "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
+        "static ref int Second(ref int auxiliary,ref int target) { auxiliary=-5; return ref target; } " +
         string.Join("\n", Cases.Select(item => $"public static int {item.Name}(int input) {{ {item.Body} }}")) + " }";
 
     public static IEnumerable<object[]> Remainders => Cases.Select(item => new object[] { item.Name, item.Body, item.Unsigned });
@@ -77,6 +81,7 @@ public sealed class RangeAnalysisTests
         var compilation = Compilation.CreateLibrary(new SourceFile("range.sp",
             "class Box { public int Number; } struct Value { public int Number; } static class Api { static int Negative(int value) => -(value & 31) - 1; static void SetNegative(ref int n) { n=-5; } " +
             "static ref int Get(ref int n) => ref n; static ref readonly int Freeze(in int n) => ref n; " +
+            "static ref int Second(ref int auxiliary,ref int target) { auxiliary=-5; return ref target; } " +
             $"public static int {name}(int input) {{ {body} }} }}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var ir = compilation.EmitLibraryLlvm([new("test", "Api." + name)]);

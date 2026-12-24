@@ -1,7 +1,15 @@
 # RFC 0037: Multi-source borrow returns
 
 Date: 2026-12-25
-Status: Design; not implemented. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
+Status: Partial implementation: auxiliary borrowed inputs and candidate inference are implemented; multiple result candidates and dynamic loan lowering remain unavailable. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
+
+## Current implementation
+
+Functions may take multiple in/ref/Span inputs when every return identifies the same input and fixed field path. Nonreturned inputs retain their ordinary call-scoped loans and must satisfy restoration on normal exit. Only the selected source must outlive the result; nonreturned temporary inputs are cleaned at the full-expression boundary. Returning the second input preserves its real pointer and its root-handle ABI.
+
+Inference collects structural candidate sets through aliases, forwarding, and anchored mutual recursion, including parameter permutations. Sets are deduplicated and ordered by parameter index and ordinal field-index path. More than 64 distinct candidates is diagnosed, including recursive path expansion; the compiler never accepts a truncated set. Every candidate argument is checked for temporary escape. A multi-candidate result is diagnosed before LIR; the single-source accessor deliberately returns no source for such contracts. Syntactically present returns are currently analyzed conservatively even when later CFG analysis could prove a path unreachable. Reachability refinement and dynamic ownership alternatives belong to the remaining implementation.
+
+The first-stage shared programs cover scalar and owned values, disjoint fields, readonly class handles, auxiliary replacement/restoration, last use, loops, nested calls, swapped recursive inputs, Span slices, and temporary cleanup. Candidate, escape, permission, ABI, and signed-remainder tests accompany them. The expanded Rust primary comparison and its frozen DLL/IR/disassembly evidence are documented in benchmarks/codegen/2026-12-25-multi-input-borrow-returns.md. The final Release gate passed 5,732 tests and 27 native examples. No complete multi-source soundness or performance acceptance is claimed.
 
 ## Goal and terms
 
@@ -19,7 +27,7 @@ The result borrows every possible source place. Reject an access or invalidation
 
 When a result comes from an existing alias, preserve its parent-loan chain. Each candidate records shared/exclusive mode, readonly subtree restrictions, and parent loan. Use CFG fixed-point liveness for loops, branches, and early exits; release all candidate permissions after last use. The returning function must restore borrowed input ownership on every normal exit.
 
-LLVM returns remain ptr. Remove nocapture from every borrowed input that may be returned; never claim noalias for an input aliased by the result. Emit readonly and exclusivity attributes only when every candidate path permits them. Root class-handle sources require passing each relevant handle address; field sources may retain payload ABI.
+LLVM returns remain ptr. Remove nocapture from every borrowed input that may be returned. An exclusive input may retain parameter noalias under the existing checked disjoint-input contract: returning a derived pointer does not by itself contradict that attribute. Do not add result noalias merely because an input was exclusive. Emit readonly and exclusivity attributes only when every candidate path permits them. Root class-handle sources require passing each relevant handle address; field sources may retain payload ABI.
 
 ## Implementation order and verification gates
 

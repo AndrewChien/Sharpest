@@ -56,6 +56,21 @@ public static class BorrowReturnCases
         yield return Case("ret-expired-path", "Box b=MakeBox(1); ref Node r=ref BoxChild(ref b); int x=r.Value; Box old=b; MakeNode(8); return x+old.Value.Child.Value;", 2, 4);
         yield return Case("ret-in-argument", "int n=7; return ReadInt(in GetFrozenInt(in n));", 7, 0);
         yield return Case("ret-ref-argument", "int n=1; SetInt(ref GetInt(ref n),7); return n;", 7, 0);
+        yield return Case("ret-extra-ref-second", "int a=1; int b=2; ref int r=ref Second(ref a,ref b); a=4; r+=5; return a+b;", 11, 0);
+        yield return Case("ret-extra-ref-first", "int a=1; int b=2; ref int r=ref First(ref a,ref b); b=4; r+=5; return a+b;", 10, 0);
+        yield return Case("ret-extra-ref-fields", "Coord c=new() { X=1,Y=2 }; ref int r=ref Second(ref c.Y,ref c.X); c.Y=4; r+=5; return c.X+c.Y;", 10, 0);
+        yield return Case("ret-extra-shared-same", "int n=7; ref readonly int r=ref ReadSecond(in n,in n); return r+n;", 14, 0);
+        yield return Case("ret-extra-input-temporary", "int n=7; ref readonly int r=ref FrozenSecond(MakeNode(1),in n); return r;", 7, 1);
+        yield return Case("ret-extra-class-handle", "Node a=MakeNode(1); Node b=MakeNode(7); ref readonly Node r=ref FrozenNodeSecond(in a,in b); a=MakeNode(2); return r.Value+a.Value;", 9, 3);
+        yield return Case("ret-extra-class-field", "Node a=MakeNode(1); Node b=MakeNode(7); ref readonly int r=ref FrozenFieldSecond(in a,in b); a=MakeNode(2); return r+a.Value;", 9, 3);
+        yield return Case("ret-extra-owned-replace", "Node a=MakeNode(1); Node b=MakeNode(2); ref Node r=ref NodeSecond(ref a,ref b); a=MakeNode(4); r=MakeNode(7); return a.Value+b.Value;", 11, 4);
+        yield return Case("ret-extra-owned-restore", "Node a=MakeNode(1); Node b=MakeNode(2); ref Node r=ref RestoredSecond(ref a,ref b); r=MakeNode(7); return a.Value+b.Value;", 15, 4);
+        yield return Case("ret-extra-mutual-swap", "int a=1; int b=2; ref int r=ref MultiA(ref a,ref b,4); a=5; r=7; return a+b;", 12, 0);
+        yield return Case("ret-extra-loop", "int a=0; int b=0; for(int i=0;i<4;i++) { ref int r=ref Second(ref a,ref b); a+=i; r+=i; if(i==2) continue; r++; } return a+b;", 19, 0);
+        yield return Case("ret-extra-branch", "int a=1; int b=2; ref int r=ref BranchSecond(ref a,ref b,true); a=4; r=7; return a+b;", 11, 0);
+        yield return Case("ret-extra-branch-call", "int a=1; int b=2; ref int r=ref BranchSecond(ref a,ref b,false); r=7; return a+b;", 9, 0);
+        yield return Case("ret-extra-nested-once", "int a=1; int b=2; int c=3; ref int r=ref Second(ref a,ref Second(ref b,ref c)); r=7; return a*100+b*10+c;", 237, 0);
+        yield return Case("ret-extra-expired-source", "Node a=MakeNode(1); Node b=MakeNode(7); ref readonly Node r=ref FrozenNodeSecond(in a,in b); int x=r.Value; Node moved=b; return moved.Value+x+a.Value;", 15, 2);
     }
 
     public static IEnumerable<object[]> Native()
@@ -91,6 +106,17 @@ public static class BorrowReturnCases
         static ref readonly Node FrozenBoxChild(in Box b) => ref b.Value.Child;
         static ref Node ReplaceAndRef(ref Node n,int value) { n=MakeNode(value); return ref n; }
         static ref Node TakeAndRestore(ref Node n) { Node old=n; n=MakeNode(8); return ref n; }
+        static ref int First(ref int a,ref int b) { b++; return ref a; }
+        static ref int Second(ref int a,ref int b) { a++; return ref b; }
+        static ref readonly int ReadSecond(in int a,in int b) => ref b;
+        static ref readonly int FrozenSecond(in Node a,in int b) => ref b;
+        static ref readonly Node FrozenNodeSecond(in Node a,in Node b) => ref b;
+        static ref readonly int FrozenFieldSecond(in Node a,in Node b) => ref b.Value;
+        static ref Node NodeSecond(ref Node a,ref Node b) => ref b;
+        static ref Node RestoredSecond(ref Node a,ref Node b) { Node old=a; a=MakeNode(8); return ref b; }
+        static ref int MultiA(ref int a,ref int b,int n) { if(n<=0) return ref b; return ref MultiB(ref b,ref a,n-1); }
+        static ref int MultiB(ref int x,ref int y,int n) => ref MultiA(ref y,ref x,n);
+        static ref int BranchSecond(ref int a,ref int b,bool choose) { if(choose) return ref b; return ref Second(ref a,ref b); }
         public static int Main()
         """);
 }

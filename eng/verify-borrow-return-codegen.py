@@ -25,7 +25,7 @@ for implementation, functions in report["OptimizedIR"].items():
                           f"unexpected residual allocation: {implementation}/{export}")
 report["SharedVerifierSHA256"] = report["VerifierSHA256"]
 report["VerifierSHA256"] = shared["sha256"](Path(__file__).read_bytes())
-report["Scope"] = "Single-input fixed-path borrowed returns; no timing, process memory or full language claim."
+report["Scope"] = "Fixed-source borrowed returns, including auxiliary borrowed inputs; no timing, process memory or full language claim."
 text = json.dumps(report, ensure_ascii=False, indent=2)
 if args.save:
     with (directory / "codegen-verification.json").open("x", encoding="utf-8") as output:

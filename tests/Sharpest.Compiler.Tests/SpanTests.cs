@@ -40,7 +40,6 @@ public sealed class SpanTests
     [Theory]
     [InlineData("static Span<int> Bad() { int[] a=Make(1); return a; }", "SHP3010")]
     [InlineData("static Span<int> Bad(int[] a) => a;", "SHP3010")]
-    [InlineData("static Span<int> Bad(Span<int> a,Span<int> b) => a;", "SHP3010")]
     [InlineData("static Span<int> Bad(in int[] a) => a;", "SHP3006")]
     [InlineData("static void Bad(in Span<int> s) { }", "SHP3013")]
     [InlineData("static void Bad(ref Span<int> s) { }", "SHP3013")]
