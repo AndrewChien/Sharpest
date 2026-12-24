@@ -81,6 +81,11 @@ public sealed record HirBorrowArgument(HirExpression Value, ParameterMode Mode, 
     : HirExpression(Value.Type, Location);
 public sealed record HirConditional(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,
     SourceLocation Location) : HirExpression(WhenTrue.Type, Location);
+public readonly record struct ScalarPatternRange(int Min, int Max);
+public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings,
+    HirExpression? Guard, HirExpression Value);
+public sealed record HirSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirSwitchArm> Arms,
+    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 
 public abstract record HirStatement(SourceLocation Location) : HirNode(Location);
 public sealed record HirBlock(IReadOnlyList<HirStatement> Statements, SourceLocation Location,

@@ -165,6 +165,20 @@ public sealed class ArrayResourceTests
             ("Shelf h=new() { Item=Option<Owner>.Some(Own(1)),Outcome=Result<Leaf,Leaf>.Err(New(2)) }; h.Item=Upgrade(in h.Item,7); return 0;", ["a1:32","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
             ("var a=Option<Owner>.None; var b=Upgrade(a,7); return b.IsNone ? 7 : 0;", [])
         };
+        var switchCases = new (string Body,string[] Events)[] {
+            ("Leaf a=1 switch { 0=>New(99), _=>New(7) }; return a.Value;", ["a1:4","d1"]),
+            ("Leaf a=New(1); a=1 switch { 1=>New(7), _=>New(99) }; return a.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Leaf a=New(7); Leaf b=New(3); Leaf c=false switch { true=>b, false=>a }; return c.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Leaf a=1 switch { var n when Probe(New(1),false)=>New(99), _=>New(7) }; return a.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Leaf a=1 switch { var n when Probe(New(1),true)=>New(7), _=>New(99) }; return a.Value;", ["a1:4","a2:4","d1","d2"]),
+            ("Leaf a=1 switch { 0 when Probe(New(99),true)=>New(99), _=>New(7) }; return a.Value;", ["a1:4","d1"]),
+            ("Owner a=true switch { true=>Own(3), false=>Own(99) }; return a.Child.Value;", ["a1:4","d1"]),
+            ("var a=Result<Owner,Leaf>.Err(New(7)); Leaf b=a.IsOk switch { true=>a.Unwrap().Child, false=>a.UnwrapErr() }; return b.Value;", ["a1:4","d1"]),
+            ("Leaf[] a=1 switch { 0=>new Leaf[]{New(99)}, _=>new Leaf[]{New(3),New(4)} }; return a[0].Value;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("var a=false switch { true=>Iterate(3), false=>Iterate(2) }; foreach(var x in a) return x.Value; return 0;", ["a1:16","a2:4","a3:4","d2","d3","d1"]),
+            ("Shelf a=new() { Item=Option<Owner>.Some(Own(1)), Outcome=Result<Leaf,Leaf>.Ok(New(2)) }; a.Item=true switch { true=>Option<Owner>.Some(Own(7)), false=>Option<Owner>.None }; return 0;", ["a1:32","a2:4","a3:4","a4:4","d2","d4","d3","d1"]),
+            ("for(int i=0;i<2;i++) { Leaf a=i switch { 0=>New(1), var n=>New(n) }; } return 0;", ["a1:4","d1","a2:4","d2"])
+        };
         var nicheCases = new (string Body,string[] Events)[] {
             ("Option<bool>[] a=new Option<bool>[3]; return a[2].IsNone ? 7 : 0;", ["a1:3","d1"]),
             ("Defaults[] a=new Defaults[3]; return a[2].Nested.IsNone ? 7 : 0;", ["a1:6","d1"]),
@@ -192,7 +206,8 @@ public sealed class ArrayResourceTests
                 "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
             .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
             .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
-            .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events))))
+            .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events)))
+            .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

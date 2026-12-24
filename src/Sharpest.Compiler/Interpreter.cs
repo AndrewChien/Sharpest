@@ -487,6 +487,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var returnedValue = returnedPlace.Read().RequireInitialized();
                 if (consume && !call.Type.IsCopy) returnedPlace.Write(RuntimeValue.Uninitialized(call.Type));
                 return returnedValue;
+            case HirSwitch selection:
+                return EvaluateSwitch(selection, frame);
             case HirConditional conditional:
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
@@ -507,6 +509,28 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(binary.Type, EvaluateBinary(left, binary.Operator, right));
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
+    }
+
+    private RuntimeValue EvaluateSwitch(HirSwitch selection, Frame frame)
+    {
+        var input = Evaluate(selection.Input, frame);
+        foreach (var arm in selection.Arms)
+        {
+            if (!arm.Matches.Any(range => input.Scalar >= range.Min && input.Scalar <= range.Max)) continue;
+            frame.Scopes.Add([]);
+            try
+            {
+                foreach (var binding in arm.Bindings)
+                {
+                    frame[binding.Id] = input;
+                    frame.Scopes[^1].Add(binding.Id);
+                }
+                if (arm.Guard is not null && Evaluate(arm.Guard, frame).Scalar == 0) continue;
+                return Evaluate(arm.Value, frame);
+            }
+            finally { EndScope(frame); }
+        }
+        throw new InvalidOperationException("Exhaustive switch had no matching arm.");
     }
 
     private RuntimeArgument Invoke(HirCall call, Frame frame)

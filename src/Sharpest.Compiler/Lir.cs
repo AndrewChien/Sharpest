@@ -683,6 +683,8 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location));
                 EndArguments(arguments, call.Location);
                 return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
+            case HirSwitch selection:
+                return LowerSwitch(selection);
             case HirConditional conditional:
                 var condition = LowerExpression(conditional.Condition);
                 var whenTrue = NewBlock();
@@ -701,6 +703,86 @@ internal sealed class Lowering
                 current = join;
                 return Operand.From(selected);
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
+        }
+    }
+
+    private Operand LowerSwitch(HirSwitch selection)
+    {
+        var location = selection.Location;
+        scopes.Add([]);
+        var input = LowerExpression(selection.Input);
+        var snapshot = AddVariable(selection.Variable);
+        current.Instructions.Add(new LirStorageLive(snapshot, location));
+        Transfer(snapshot, input, location);
+        var result = Temporary(selection.Type, location);
+        var join = NewBlock();
+        for (var i = 0; i < selection.Arms.Count; i++)
+        {
+            var arm = selection.Arms[i];
+            var next = i + 1 < selection.Arms.Count ? NewBlock() : null;
+            // The binder proves exhaustive coverage. With no earlier match, the
+            // last arm's pure pattern and absent/constant-true guard must match.
+            if (next is not null)
+            {
+                var matched = NewBlock();
+                current.Terminator = new LirBranch(Membership(arm.Matches), matched.Id, next.Id, location);
+                current = matched;
+            }
+            scopes.Add([]);
+            foreach (var binding in arm.Bindings)
+            {
+                var capture = AddVariable(binding);
+                current.Instructions.Add(new LirStorageLive(capture, binding.Location));
+                Transfer(capture, Operand.From(snapshot), binding.Location);
+            }
+            if (arm.Guard is not null && next is not null)
+            {
+                var guard = LowerExpression(arm.Guard);
+                var accepted = NewBlock();
+                var rejected = NewBlock();
+                current.Terminator = new LirBranch(guard, accepted.Id, rejected.Id, location);
+                current = rejected;
+                EmitScopeExits(scopes.Count - 1, location);
+                Goto(next, location);
+                current = accepted;
+            }
+            Transfer(result, LowerExpression(arm.Value), arm.Value.Location);
+            EndScope(location);
+            Goto(join, location);
+            if (next is not null) current = next;
+        }
+        current = join;
+        EndScope(location);
+        return Operand.From(result);
+
+        Operand Compare(BinaryOperator op, int bound)
+        {
+            var target = Temporary(TypeSymbol.Bool, location);
+            var constant = new Operand(snapshot.Type, null, bound);
+            current.Instructions.Add(new LirBinary(target, Operand.From(snapshot), op, constant, location));
+            return Operand.From(target);
+        }
+        Operand Combine(Operand left, BinaryOperator op, Operand right)
+        {
+            var target = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirBinary(target, left, op, right, location));
+            return Operand.From(target);
+        }
+        Operand Membership(IReadOnlyList<ScalarPatternRange> ranges)
+        {
+            Operand? union = null;
+            foreach (var range in ranges)
+            {
+                var part = range.Min == int.MinValue && range.Max == int.MaxValue ||
+                    snapshot.Type == TypeSymbol.Bool && range.Min == 0 && range.Max == 1 ? Operand.Bool(true)
+                    : range.Min == range.Max ? Compare(BinaryOperator.Equal, range.Min)
+                    : range.Min == int.MinValue ? Compare(BinaryOperator.LessOrEqual, range.Max)
+                    : range.Max == int.MaxValue ? Compare(BinaryOperator.GreaterOrEqual, range.Min)
+                    : Combine(Compare(BinaryOperator.GreaterOrEqual, range.Min), BinaryOperator.BitAnd,
+                        Compare(BinaryOperator.LessOrEqual, range.Max));
+                union = union is { } prior ? Combine(prior, BinaryOperator.BitOr, part) : part;
+            }
+            return union ?? Operand.Bool(false);
         }
     }
 

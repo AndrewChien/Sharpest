@@ -6,7 +6,9 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移已有 C# 代码时，先将源文件改名为 `.sp`，再处理 Sharpest 语义差异。编译器实现、测试宿主及 .NET 对照仍使用 `.cs`。
 
-**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/bool 的穷尽 switch 表达式、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+
+本轮新增标量 `switch` 表达式、常量/关系/逻辑模式、when 守卫与捕获，接入拥有结果转移及穷尽检查。完整 4,644 项测试和 22 个原生示例通过；四个 Rust 主对照内核的 1,560 个边界输出正确，ranges 热点 115 B 机器码相同。十二条新手写资源轨迹覆盖 O0/O2 与真实/强制搬迁分配器；没有新增计时或进程内存结论。语义见 `docs/rfcs/0027-scalar-switch-expressions.md`，证据见 `benchmarks/codegen/2026-12-24-switch-expressions.md`。
 
 ## 构建与验证
 
@@ -89,6 +91,9 @@ dotnet run --project src/Sharpest.Cli -- run examples/lists/Program.sp --profile
 # Option / Result：成功返回拥有集合，失败释放已构造前缀
 dotnet run --project src/Sharpest.Cli -- run examples/variants/Program.sp --profile release
 
+# 标量模式、守卫和拥有结果转移
+dotnet run --project src/Sharpest.Cli -- run examples/switch-expressions/Program.sp --profile release
+
 # out 初始化与 Try 工厂：成功返回拥有集合，失败清理已构造前缀
 dotnet run --project src/Sharpest.Cli -- run examples/out-parameters/Program.sp --profile release
 
@@ -121,7 +126,7 @@ in/ref 支持标量、Copy struct、拥有型 struct 和当前唯一 class 子�
 
 out 已支持已有局部、字段、ref 位置及数组/List/可写视图元素，类型覆盖当前标量、Copy/拥有 struct、唯一 class、数组、List 和拥有迭代器。所有正常返回路径（包括 false）必须初始化完整输出；实参先从左到右求值，随后释放旧拥有值并进入被调用方。两阶段独占检查允许已有值快照，阻止地址失效和重叠输出；out 修改使旧整数区间事实失效。当前仍需事先声明位置，out var、out T name、丢弃位置和视图句柄输出尚未开放；可恢复 OOM 仍待实现。Option/Result 值另见 RFC 0023；out 契约见 `docs/rfcs/0022-output-parameters.md`。
 
-内建 `Option<T>` / `Result<T,E>` 已支持 Some/None、Ok/Err、IsSome/IsNone/IsOk/IsErr 和消费式 Unwrap/UnwrapErr，可存入字段、数组/List，传参/返回及 in/ref/out。只有全部可能负载均 Copy 时才可隐式复制；拥有失败值整体移动，正常清理只释放活动分支。default Option 为 None，Result 必须显式选择分支，错误解包 panic 70。Option/Result 已复用 bool、唯一 class 及结构体/嵌套分支中可证明无效的编码，不增加包装堆对象；不能安全容纳另一分支时保留显式标签。Option<bool> 为 1 B，Option<Owner> 与 Result<Owner,Node> 为 16 B，十四组探针大小/对齐与本批 Rust 相同。非零 None 的局部、字段和数组默认值另行初始化，移动后的物理清空仍须可安全 drop。当前尚无模式匹配、借用负载 API、自动错误传播或通用最优布局保证。语义见 `docs/rfcs/0023-variant-values.md`，表示与验证边界见 `docs/rfcs/0024-niche-layouts.md`。
+内建 `Option<T>` / `Result<T,E>` 已支持 Some/None、Ok/Err、IsSome/IsNone/IsOk/IsErr 和消费式 Unwrap/UnwrapErr，可存入字段、数组/List，传参/返回及 in/ref/out。只有全部可能负载均 Copy 时才可隐式复制；拥有失败值整体移动，正常清理只释放活动分支。default Option 为 None，Result 必须显式选择分支，错误解包 panic 70。Option/Result 已复用 bool、唯一 class 及结构体/嵌套分支中可证明无效的编码，不增加包装堆对象；不能安全容纳另一分支时保留显式标签。Option<bool> 为 1 B，Option<Owner> 与 Result<Owner,Node> 为 16 B，十四组探针大小/对齐与本批 Rust 相同。非零 None 的局部、字段和数组默认值另行初始化，移动后的物理清空仍须可安全 drop。当前已支持 int/bool 模式匹配；Option/Result 的直接负载模式、借用负载 API、自动错误传播或通用最优布局保证仍未实现。语义见 `docs/rfcs/0023-variant-values.md`，表示与验证边界见 `docs/rfcs/0024-niche-layouts.md`。
 
 `ref T alias=ref source` 和 `ref readonly T alias=ref source` 支持局部、参数及其字段的静态来源，也支持单变量 ref var 推断。别名绑定原位置，按 CFG 最后使用结束借用，并跟踪父子来源与字段冲突；不增加运行时 alias 槽或资源拥有者。可以从 ref 局部再借用不相交字段，readonly 子树不能修改或移出。RFC 0013 后续开放单一 in/ref 输入的固定路径借用返回；结果可继续绑定局部、访问字段或作为 in/ref 实参，返回真实指针并保持来源保护。局部/临时地址逃逸、多输入与动态返回路径仍拒绝。见 `docs/rfcs/0012-ref-locals.md`、`0013-borrow-returns.md`。
 

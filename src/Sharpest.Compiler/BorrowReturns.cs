@@ -143,6 +143,14 @@ internal static class BorrowReturns
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
                 case HirConditional conditional: Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
+                case HirSwitch selection:
+                    Expression(selection.Input);
+                    foreach (var arm in selection.Arms)
+                    {
+                        if (arm.Guard is not null) Expression(arm.Guard);
+                        Expression(arm.Value);
+                    }
+                    break;
                 case HirNewStruct created: foreach (var field in created.Initializers) Expression(field.Value); break;
                 case HirNewObject created: foreach (var field in created.Initializers) Expression(field.Value); break;
             }
