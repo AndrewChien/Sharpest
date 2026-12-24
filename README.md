@@ -21,7 +21,7 @@ dotnet test Sharpest.sln --no-restore
 .\eng\verify.ps1
 ```
 
-链接器与 SDK 默认自动发现；自定义安装可设置 `SHARPEST_LINKER` 为 x64 `link.exe` 完整路径，`SHARPEST_KERNEL32_LIB` 为 x64 `kernel32.lib` 完整路径。编译器通过 NuGet 原生依赖加载固定版本的 LLVM，不要求安装 Clang，也不会调用 rustc 编译 Sharpest 程序。
+链接器与 SDK 默认自动发现；自定义安装可设置 `SHARPEST_LINKER` 为 x64 `link.exe` 完整路径，`SHARPEST_KERNEL32_LIB` 为 x64 `kernel32.lib` 完整路径。链接还需要同版 MSVC x64 `libcmt.lib`，默认从链接器目录推导，也可用 `SHARPEST_NATIVE_RUNTIME_LIB` 指定。链接器按需取出大栈帧 `__chkstk` 等实际引用的辅助代码；当前产物不引入 CRT 启动或运行库 DLL，验证范围见 `docs/rfcs/0025-windows-stack-probes.md`。编译器通过 NuGet 原生依赖加载固定版本的 LLVM，不要求安装 Clang，也不会调用 rustc 编译 Sharpest 程序。
 
 ## 使用原型
 

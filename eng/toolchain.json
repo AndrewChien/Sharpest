@@ -6,6 +6,7 @@
   "nativeTarget": "x86_64-pc-windows-msvc",
   "linker": "MSVC x64 link.exe; detected with vswhere or SHARPEST_LINKER",
   "platformLibrary": "Windows SDK x64 kernel32.lib or SHARPEST_KERNEL32_LIB",
+  "nativeRuntimeLibrary": "MSVC x64 libcmt.lib beside the selected toolchain, or SHARPEST_NATIVE_RUNTIME_LIB; archive members selected on demand",
   "baseline": { "rust": "1.98.1", "nativeAotRuntime": "10.0.14" },
   "notes": [
     "The linker and Windows SDK are discovered, not universally version pinned; record actual local versions in experiment reports.",

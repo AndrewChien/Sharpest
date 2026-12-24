@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Sharpest.Compiler;
 
-public sealed record NativeToolchain(string LinkerPath, string Kernel32Path)
+public sealed record NativeToolchain(string LinkerPath, string Kernel32Path, string? RuntimeLibraryPath = null)
 {
     public static NativeToolchain Discover()
     {
@@ -36,7 +36,20 @@ public sealed record NativeToolchain(string LinkerPath, string Kernel32Path)
             throw new InvalidOperationException("找不到 MSVC x64 link.exe；请安装 C++ 构建工具或设置 SHARPEST_LINKER。");
         if (string.IsNullOrWhiteSpace(kernel32) || !File.Exists(kernel32))
             throw new InvalidOperationException("找不到 Windows SDK x64 kernel32.lib；请安装 SDK 或设置 SHARPEST_KERNEL32_LIB。");
-        return new(Path.GetFullPath(linker), Path.GetFullPath(kernel32));
+        var toolchain = new NativeToolchain(Path.GetFullPath(linker), Path.GetFullPath(kernel32));
+        return toolchain with { RuntimeLibraryPath = toolchain.ResolveRuntimeLibrary() };
+    }
+
+    internal string ResolveRuntimeLibrary()
+    {
+        var path = RuntimeLibraryPath ?? Environment.GetEnvironmentVariable("SHARPEST_NATIVE_RUNTIME_LIB");
+        if (string.IsNullOrWhiteSpace(path))
+            path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(LinkerPath))!,
+                "..", "..", "..", "lib", "x64", "libcmt.lib");
+        path = Path.GetFullPath(path);
+        if (!File.Exists(path))
+            throw new InvalidOperationException($"找不到 MSVC x64 libcmt.lib：{path}；请安装 C++ x64 运行库，或设置 SHARPEST_NATIVE_RUNTIME_LIB。");
+        return path;
     }
 
     private static IEnumerable<string> VersionedDirectories(string root) => !Directory.Exists(root) ? [] :
@@ -61,6 +74,7 @@ public static class NativeBuild
             throw new ArgumentException("当前输出必须使用 .exe 扩展名。", nameof(outputPath));
         var ir = compilation.EmitLlvm();
         toolchain ??= NativeToolchain.Discover();
+        var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
@@ -68,7 +82,7 @@ public static class NativeBuild
         NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath,
             ["/nologo", "/machine:x64", "/subsystem:console", "/entry:sharpest_entry", "/nodefaultlib",
-                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path]);
+                "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary]);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"原生链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
         return new(outputPath, objectPath, llvmPath);
@@ -83,6 +97,7 @@ public static class NativeBuild
             throw new ArgumentException("原生库输出必须使用 .dll 扩展名。", nameof(outputPath));
         var ir = compilation.EmitLibraryLlvm(exports);
         toolchain ??= NativeToolchain.Discover();
+        var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
@@ -92,7 +107,7 @@ public static class NativeBuild
         var arguments = new List<string>
         {
             "/nologo", "/machine:x64", "/dll", "/noentry", "/nodefaultlib", "/opt:ref", "/opt:icf", "/Brepro",
-            $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path
+            $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path, runtimeLibrary
         };
         arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
         var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
