@@ -50,8 +50,8 @@ namespace Sharpest.Text
             errorOffset=-1;
             int offset=0;
             int count=0;
-            // Skip an ASCII prefix in blocks; the scalar decoder below retains
-            // the exact first-error position for every non-ASCII sequence.
+            // Skip an ASCII prefix in blocks; sequence checks below retain
+            // the exact first-error position without decoding scalar values.
             while (data.Length-offset>=16)
             {
                 var block=data.Slice(offset,16);
@@ -64,19 +64,46 @@ namespace Sharpest.Text
                 offset+=16;
                 count+=16;
             }
+            while (offset<data.Length && data[offset]<128)
+            {
+                offset++;
+                count++;
+            }
             while (offset<data.Length)
             {
-                if (data[offset]<128) offset++;
+                int lead=data[offset];
+                if (lead<128) offset++;
+                else if (lead<224)
+                {
+                    if (lead<194 || data.Length-offset<2) break;
+                    var sequence=data.Slice(offset,2);
+                    if ((sequence[1]&192)!=128) break;
+                    offset+=2;
+                }
+                else if (lead<240)
+                {
+                    if (data.Length-offset<3) break;
+                    var sequence=data.Slice(offset,3);
+                    int second=sequence[1];
+                    if ((second&192)!=128 || (sequence[2]&192)!=128 ||
+                        lead==224 && second<160 || lead==237 && second>=160) break;
+                    offset+=3;
+                }
                 else
                 {
-                    int scalar;
-                    if (!TryDecodeNext(data,ref offset,out scalar))
-                    {
-                        errorOffset=offset;
-                        return false;
-                    }
+                    if (lead>244 || data.Length-offset<4) break;
+                    var sequence=data.Slice(offset,4);
+                    int second=sequence[1];
+                    if ((second&192)!=128 || (sequence[2]&192)!=128 || (sequence[3]&192)!=128 ||
+                        lead==240 && second<144 || lead==244 && second>=144) break;
+                    offset+=4;
                 }
                 count++;
+            }
+            if (offset<data.Length)
+            {
+                errorOffset=offset;
+                return false;
             }
             runeCount=count;
             return true;

@@ -27,7 +27,20 @@ public sealed class Utf8Tests(ITestOutputHelper output)
             ("F09080",0,0),("F09080C0",0,0),("41E4B8",0,1),("C3A980",0,2),
             ("41F09F9880E08080",0,5),("414200C2FF",0,3)
         }) yield return [hex,count,error];
+        foreach (var (hex,count,error) in SequenceCases) yield return [hex,count,error];
     }
+
+    private static readonly (string Hex,int Count,int Error)[] SequenceCases=
+    [
+        ("C280DFBF",2,-1),("E0A080ED9FBFEE8080EFBFBF",4,-1),
+        ("F0908080F48FBFBF",2,-1),("C2800041E4B8ADF09F9880",5,-1),
+        ("C28080",0,2),("E4B8ADC2",0,3),("F09F9880E0A0",0,4),
+        ("C280E4B8ADF09080",0,5),("E4B8ADC080",0,3),
+        ("F09F9880E09F80",0,4),("C280EDA080",0,2),
+        ("E4B8ADF08FBFBF",0,3),("F09F9880F4908080",0,4),
+        ("C280F5808080",0,2),("E4B8ADF0907F80",0,3),
+        ("F09F9880E0A0C0",0,4),("C280E4B8ADC241",0,5)
+    ];
 
     private static string Program(string hex, int expectedCount, int expectedError)
     {
@@ -115,6 +128,29 @@ public sealed class Utf8Tests(ITestOutputHelper output)
             [new("decode4","Sharpest.TextBench.Kernels.Decode4"),new("count4","Sharpest.TextBench.Kernels.Count4"),
              new("scan","Sharpest.TextBench.Kernels.Scan"),new("sum","Sharpest.TextBench.Kernels.Sum")],optimize);
         CheckReport(Utf8Probe.Run(build.LibraryPath,optimize ? "SharpestO2" : "SharpestO0"));
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Native_whole_buffer_validation_preserves_errors_after_valid_sequences(bool optimize)
+    {
+        var checks=SequenceCases.Select((c,i)=>
+            "if (Check(new byte[]{"+string.Join(",",Convert.FromHexString(c.Hex))+"},"+c.Count+","+c.Error+")!=0) return "+(i+1)+";");
+        var source="static class Program { static int Main() {"+string.Join("\n",checks)+"return 0; }"+"""
+            static int Check(byte[] bytes,int expectedCount,int expectedError)
+            {
+                int count,error;
+                bool valid=Sharpest.Text.Utf8.TryCountRunes(bytes,out count,out error);
+                return valid==(expectedError<0) && count==expectedCount && error==expectedError ? 0 : 1;
+            }
+            }
+            """;
+        var compilation=Compiler.Compilation.Create(new("utf8.sp",Library),new("sequences.sp",source));
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildAsync(compilation,Path.Combine(directory.Path,"sequences.exe"),optimize);
+        Assert.Equal(0,(await ProcessRunner.RunAsync(build.ExecutablePath,[])).ExitCode);
     }
 
     private void CheckReport(Utf8Probe.Report report)

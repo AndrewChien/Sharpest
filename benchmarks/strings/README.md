@@ -10,7 +10,7 @@ BlockKernels.sp 是比较逐字节差异的专项输入：长度覆盖短串和�
 
 运行下列命令前应先结束回归测试和其他编译，避免干扰正式时序。PreviousArchive 是上一轮已校验归档；工具复制其冻结编译器、CLI 和所有权程序集，并检查除运行库外的实现源码与当前相同。构建提交元数据可能让同一实现源码的程序集字节不同。两代 Sharpest 编译同一组任务源码，分别使用对应版本的内嵌运行库和外部 UTF-8 库。
 
-默认基线为 2026-12-24-memory-primitives-win-x64，已包含原生内存辅助函数链接修复。入口同时支持归档的 sources/ 目录和 verification/sources.zip，将压缩源码解到本轮临时目录，不修改旧归档。
+默认基线为 2026-12-24-string-packed-win-x64，已包含原生内存辅助函数链接修复和十六字节 ASCII/相等分块。入口同时支持归档的 sources/ 目录和 verification/sources.zip，将压缩源码解到本轮临时目录，不修改旧归档。
 
 ~~~powershell
 ./eng/verify.ps1
@@ -25,4 +25,4 @@ py -O -X utf8 eng/test-string-cost-evidence.py artifacts/new-string-costs
 
 RustExploratoryGatePassed 按根设计第 17.8 节检查整体几何均值的校正上界是否 ≤1.10；RustPerCaseExploratoryGatePassed 另存更严格的逐案例诊断。旧分析器曾把逐案例条件用于前一个字段，本轮对齐既定设计，未改阈值或旧归档。单项 >1.25 仍须解释；任何探索标记都不代表完整语言或内存已验收。
 
-本轮没有增加新的字符串表示或改变公共语义，块扫描仍使用普通安全 .sp。已知边界：ASCII 快径只处理前缀；首次非 ASCII 后继续既有逐标量验证；有效文本的 RuneCount 再次遍历字节。整个进程内存、分配器元数据、发布闭包体积和跨主机性能继续待验收。
+本轮没有增加新的字符串表示或改变公共语义，扫描仍使用普通安全 .sp。已知边界：ASCII 快径只处理前缀；首次非 ASCII 后按编码宽度直接验证，不构造标量；有效文本的 RuneCount 仍再次遍历字节。整个进程内存、分配器元数据、发布闭包体积和跨主机性能继续待验收。
