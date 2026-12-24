@@ -57,6 +57,16 @@ public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Loc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
 }
+public sealed record LirStringLiteral(Slot Target, byte[] Utf8, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirStringFromUtf8(Slot Target, Operand Bytes, FunctionSymbol Validator, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Bytes];
+}
 public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -570,6 +580,15 @@ internal sealed class Lowering
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
+            case HirStringLiteral literal:
+                var text = Temporary(TypeSymbol.String, literal.Location);
+                current.Instructions.Add(new LirStringLiteral(text, literal.Utf8, literal.Location));
+                return Operand.From(text);
+            case HirStringFromUtf8 fromUtf8:
+                var bytes = LowerExpression(fromUtf8.Bytes);
+                var textResult = Temporary(fromUtf8.Type, fromUtf8.Location);
+                current.Instructions.Add(new LirStringFromUtf8(textResult, bytes, fromUtf8.Validator, fromUtf8.Location));
+                return Operand.From(textResult);
             case HirVariable variable:
                 if (references.TryGetValue(variable.Variable.Id, out var reference)) return Load(reference, expression.Location);
                 return CopyToTemporary(Operand.From(variables[variable.Variable.Id]), expression.Location);

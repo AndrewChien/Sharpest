@@ -14,6 +14,10 @@ try {
         & (Join-Path (Get-Location) "artifacts/verify/$exampleName.exe")
         if ($LASTEXITCODE -ne 0) { throw "原生示例结果错误：$exampleName，退出码 $LASTEXITCODE" }
     }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/strings/Program.sp --profile release -o artifacts/verify/strings.exe
+    if ($LASTEXITCODE -ne 0) { throw 'string 示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/strings.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'string 示例结果错误。' }
     dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/utf8/Program.sp lib/Sharpest.Text/Utf8.sp --profile release -o artifacts/verify/utf8.exe
     if ($LASTEXITCODE -ne 0) { throw 'UTF-8 多文件示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/utf8.exe')

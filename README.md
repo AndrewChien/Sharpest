@@ -16,6 +16,8 @@ RFC 0028 实现轮新增 Option/Result 状态与 Value/Error 负载模式，支�
 
 RFC 0030 新增可复用的 `.sp` UTF-8 文本库，提供严格验证、标量计数和逐个解码。完整 5,192 项测试和 25 个原生示例通过，含 76 项新增专项；实际 C#、原生 O0/O2 各核验全部合法标量及短字节串等 3,108,854 次结果，Rust 标准库主对照与独立 Python 复核通过，保存 60 份实际堆观察。包含 ASCII、中文和混合 Unicode 的编码 payload 对比；没有计时或完整内存验收结论，拥有型 string 与 E06 迁移仍待完成。见 `lib/README.md`、`docs/rfcs/0030-utf8-validation.md` 和 `benchmarks/codegen/2026-12-24-utf8.md`。
 
+RFC 0031 已接通不可变 UTF-8 string：静态字面量、移动语义、ByteLength/RuneCount、只读 AsBytes、内容比较与消费 byte[] 的 FromUtf8。动态构造验证后接管缓冲区，失败返回字节错误位置并释放输入；Length、整数索引和隐式文本遍历给出迁移诊断。完整 5,323 项测试和 26 个原生示例通过，Rust 主对照每侧复核 1,554,522 项输出，保存 70 份真实堆观察；插值、拼接、Utf16String 与完整 E06 继续建设。契约见 `docs/rfcs/0031-utf8-strings.md`，证据见 `benchmarks/codegen/2026-12-24-strings.md`。
+
 ## 构建与验证
 
 当前固定 .NET SDK **10.0.302**、Roslyn **4.14.0** 和 LLVM **20.1.2**。目标程序不需要 .NET；编译器宿主目前需要 .NET。原生链接需要 MSVC x64 构建工具与 Windows 10/11 SDK。
@@ -157,7 +159,7 @@ List<T> 已支持可选 int 容量构造、Add、Count/Capacity、索引、整�
 
 数组、List 和视图的普通 foreach 已支持借用遍历：Copy 元素按值复制，拥有元素隐式只读借用，不消费原集合。List 通过 CollectionsMarshal.AsSpan 取得 Count 有效前缀的可写视图；Span/ReadOnlySpan 支持 ref/ref readonly foreach，可写 ref 可修改/替换元素。临时拥有来源延长到循环退出，活跃遍历借用阻止扩容等失效操作。普通 class 迭代变量的负载在这里也只读，这是明确的 C# 语义兼容差异；修改请使用显式 ref 视图遍历。await/解构 foreach 和用户枚举器模式继续建设，见 `docs/rfcs/0021-borrowed-iteration.md`。
 
-尚未实现多维/嵌套数组、用户构造析构及失败构造安全、scoped、内联 out 声明、多来源/动态路径借用返回及 ref 重新绑定、字符串、泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
+尚未实现多维/嵌套数组、用户构造析构及失败构造安全、scoped、内联 out 声明、多来源/动态路径借用返回及 ref 重新绑定、字符串插值/拼接及 UTF-16、用户泛型、接口、跨包构建、标准库、完整访问控制、异常、异步或 Linux 目标。不支持的语法给出错误，不静默改变内存语义。当前原生产物没有 GC/CLR；后续策略及运行依赖按设计第 13.7 节透明报告。
 
 所有权检查位于 `src/Sharpest.Ownership`，覆盖根/字段移动状态、借用活跃性、分支与循环不动点和确定存在的借用；编译器通过 SourceOwnership 接入当前 class/struct/数组/集合子集。HIR 参考执行器另提供 InterpretWithResources，独立核对正常路径的对象图与资源事件。
 

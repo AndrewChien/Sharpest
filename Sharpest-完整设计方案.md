@@ -63,6 +63,8 @@
 
 实现进展（2026-12-24，RFC 0030）：严格 UTF-8 验证、标量计数与逐个解码已作为 lib/Sharpest.Text/Utf8.sp 接通，不增加编译器内建。完整 5,192 项测试和 25 个原生示例通过，含 76 项新增专项；实际 C# 与原生 O0/O2 各核验 3,108,854 次结果，Rust 标准库 O2 与 Python 独立 codec 重放通过。60 份实际堆观察验证完整缓冲区任务无额外分配；ASCII/中文/混合样本分别记录编码 payload，中文 UTF-8 较 UTF-16 更大。无新增计时或进程内存验收结论，拥有型 string、静态字面量、UTF-16 和迁移诊断尚未完成，E06 保持进行中；见 docs/rfcs/0030-utf8-validation.md 和 benchmarks/codegen/2026-12-24-utf8.md。
 
+实现进展（2026-12-24，RFC 0031）：已接通有效、不可变、move-only UTF-8 string。16 B 句柄支持零分配静态字面量、默认空值、字节长度、标量计数、内容比较、只读字节借用和消费 byte[] 的验证构造，所有权与递归清理覆盖字段/集合/失败值。Length、索引与隐式 foreach 提供迁移诊断。Rust String 标准库主对照与独立 BCL/Python oracle 已建立，保留实际 DLL 和反汇编；没有计时或完整内存达标结论。Utf16String、插值、拼接及 E06 迁移仍未完成，详见 docs/rfcs/0031-utf8-strings.md 和 benchmarks/codegen/2026-12-24-strings.md。
+
 ### 1.1 项目必须接受的事实
 
 1. 选择 LLVM 只获得成熟优化基础设施，不会自动获得 Rust 的布局、分配策略或别名信息。

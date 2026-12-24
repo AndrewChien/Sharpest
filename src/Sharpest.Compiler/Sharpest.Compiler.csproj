@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <EmbeddedResource Include="../../lib/Sharpest.Text/Utf8.sp" LogicalName="Sharpest.Compiler.Utf8.sp" />
+    <EmbeddedResource Include="Runtime/Text.sp" LogicalName="Sharpest.Compiler.Text.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageReference Include="libLLVM.runtime.win-x64" Version="20.1.2" />

@@ -5,6 +5,7 @@ public class TypeSymbol
     public static readonly TypeSymbol Int = new("int");
     public static readonly TypeSymbol Byte = new("byte");
     public static readonly TypeSymbol Bool = new("bool");
+    public static readonly StringTypeSymbol String = new();
     public static readonly TypeSymbol Void = new("void");
     public string Name { get; }
     public virtual bool IsCopy => this != Void;
@@ -30,6 +31,11 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
 
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
     bool IsAccessibleOutsideType, SourceLocation Location);
+
+public sealed class StringTypeSymbol() : TypeSymbol("string")
+{
+    public override bool IsCopy => false;
+}
 
 public abstract class SequenceTypeSymbol(string name, TypeSymbol elementType) : TypeSymbol(name)
 {
@@ -124,7 +130,7 @@ public static class TargetLayout
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Byte) return new(1, 1, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
-        if (type is SequenceTypeSymbol or IteratorTypeSymbol) return new(16, 8, []);
+        if (type is SequenceTypeSymbol or IteratorTypeSymbol or StringTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, [], new(0, 8, 0, 1));
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, active);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));

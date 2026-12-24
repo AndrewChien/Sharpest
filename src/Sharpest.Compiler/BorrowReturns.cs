@@ -138,6 +138,7 @@ internal static class BorrowReturns
                 case HirIntoIterator iteration: Expression(iteration.Receiver); break;
                 case HirIntoArray conversion: Expression(conversion.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
+                case HirStringFromUtf8 text: Expression(text.Bytes); break;
                 case HirAssign assign: Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;

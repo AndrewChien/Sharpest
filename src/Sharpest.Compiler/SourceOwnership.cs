@@ -90,6 +90,9 @@ internal static class SourceOwnership
                         case LirIntoArray conversion:
                             operations.Add(new ConsumeOwner(Name(conversion.Source.Slot!), site));
                             break;
+                        case LirStringFromUtf8 text:
+                            operations.Add(new ConsumeOwner(Name(text.Bytes.Slot!), site));
+                            break;
                         case LirMove move:
                             if (move.Value.Slot!.Mode == ParameterMode.In)
                                 diagnostics.Report("OWN2006", "不能从 in 参数移动拥有值；请使用借用参数或显式构造独立对象。", move.Location);
@@ -197,7 +200,7 @@ internal static class SourceOwnership
 
         void Add(TypeSymbol type, string path, bool expandClass)
         {
-            if (type is ArrayTypeSymbol or ListTypeSymbol or IteratorTypeSymbol or VariantTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
+            if (type is ArrayTypeSymbol or ListTypeSymbol or IteratorTypeSymbol or VariantTypeSymbol or StringTypeSymbol) { paths[path] = new(path, IsHandle: true); return; }
             if (type is not NamedTypeSymbol named) { paths[path] = new(path); return; }
             if (!named.IsStruct)
             {

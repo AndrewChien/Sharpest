@@ -371,6 +371,23 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, constant.Value);
+            case HirStringLiteral literal:
+                return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
+            case HirStringFromUtf8 text:
+                var utf8Buffer = Evaluate(text.Bytes, frame);
+                Adopt(utf8Buffer);
+                var utf8 = (utf8Buffer.Object?.Fields ?? utf8Buffer.Fields!).Select(b => (byte)b.Scalar).ToArray();
+                var utf8Offset = 0;
+                while (utf8Offset < utf8.Length)
+                {
+                    if (System.Text.Rune.DecodeFromUtf8(utf8.AsSpan(utf8Offset), out _, out var used) != System.Buffers.OperationStatus.Done)
+                    {
+                        DropValue(utf8Buffer);
+                        return new(text.Type, Variant: new(2, new(TypeSymbol.Int, utf8Offset)));
+                    }
+                    utf8Offset += used;
+                }
+                return new(text.Type, Variant: new(1, new(TypeSymbol.String, Fields: utf8Buffer.Fields, Object: utf8Buffer.Object)));
             case HirVariable variable:
                 var variableValue = frame[variable.Variable.Id].RequireInitialized();
                 if (consume && !variable.Type.IsCopy && variable.Type is not SpanTypeSymbol) frame[variable.Variable.Id] = RuntimeValue.Uninitialized(variable.Type);
@@ -751,6 +768,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {
+            if (type == TypeSymbol.String) return new(type, Fields: []);
             if (type is VariantTypeSymbol variant) return new(type, Initialized: variant.IsOption, Variant: new(0, null));
             if (type is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStruct: false }) return new(type, Initialized: false);
             var fields = type is NamedTypeSymbol named ? named.Fields.Select(f => Default(f.Type)).ToArray() : null;

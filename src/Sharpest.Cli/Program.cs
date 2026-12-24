@@ -80,6 +80,8 @@ static async Task<int> MainAsync(string[] args)
                 Console.Write(compilation.EmitLlvm());
                 return 0;
             case "layout":
+                if (compilation.Lir!.LayoutTypes.Contains(TypeSymbol.String))
+                    Console.WriteLine("string: size=16, align=8, data=0, byteLength=8 (i32), capacity=12 (i32), Copy=False, default=empty");
                 foreach (var variant in compilation.Lir!.LayoutTypes.OfType<VariantTypeSymbol>())
                 {
                     var layout = TargetLayout.Get(variant);

@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using System.Text;
 
 namespace Sharpest.Compiler;
 
@@ -40,6 +41,12 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         }
 
         if (diagnostics.HasErrors) return null;
+        var usesStrings = roots.Any(r => r.DescendantNodes().Any(n =>
+            n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression)));
+        var constructsUtf8 = roots.Any(r => r.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(m =>
+            m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
+        if (usesStrings) AddRuntime("Text");
+        if (constructsUtf8) AddRuntime("Utf8");
         foreach (var root in roots) CollectTypes(root.Members, "");
         foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
         if (diagnostics.HasErrors) return null;
@@ -90,6 +97,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
         }
         return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
+
+        void AddRuntime(string name)
+        {
+            using var stream = typeof(Frontend).Assembly.GetManifestResourceStream($"Sharpest.Compiler.{name}.sp")!;
+            using var reader = new StreamReader(stream);
+            var source = reader.ReadToEnd().Replace("namespace Sharpest.Text", "namespace Sharpest.CompilerRuntime.Text");
+            roots.Add(CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
+                $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot());
+        }
     }
 
     private void CollectTypes(SyntaxList<MemberDeclarationSyntax> members, string prefix)
@@ -223,6 +239,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
             if (predefined.Keyword.IsKind(SyntaxKind.ByteKeyword)) return TypeSymbol.Byte;
             if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
+            if (predefined.Keyword.IsKind(SyntaxKind.StringKeyword)) return TypeSymbol.String;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
         }
         if (ResolveType(syntax.ToString(), container, syntax) is { } named)
@@ -256,6 +273,11 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         var error = args.Count == 2 ? BindType(args[1], false, container) : null;
         if (value is SpanTypeSymbol || error is SpanTypeSymbol)
             diagnostics.Report("SHP3019", "失败值不能拥有借用视图负载。", syntax);
+        return VariantOf(value, error);
+    }
+
+    private VariantTypeSymbol VariantOf(TypeSymbol value, TypeSymbol? error)
+    {
         if (!variants.TryGetValue((value, error), out var type))
             variants.Add((value, error), type = new(variants.Count, value, error));
         return type;
@@ -535,6 +557,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if (reference is null && !element.IsCopy) mode = ParameterMode.In;
                 source = MakeView(frontend.SpanOf(element, mode != ParameterMode.Ref), source, null, null, loop.Expression);
             }
+            else if (source.Type == TypeSymbol.String)
+                diagnostics.Report("SHP3024", "string 不隐式按 char/字节遍历；请选择 AsBytes 或显式 Unicode 标量解码。", loop.Expression);
             else diagnostics.Report("SHP3017", "foreach 需要数组、List、视图或拥有迭代器。", loop.Expression);
             var typeSyntax = reference?.Type ?? loop.Type;
             var type = typeSyntax.IsVar ? element : frontend.BindType(typeSyntax, false, function.Container);
@@ -603,6 +627,13 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return new HirConstant(number, TypeSymbol.Int, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
                     return new HirConstant(boolean ? 1 : 0, TypeSymbol.Bool, location);
+                case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
+                    try { return new HirStringLiteral(new UTF8Encoding(false, true).GetBytes(literal.Token.ValueText), location); }
+                    catch (EncoderFallbackException)
+                    {
+                        diagnostics.Report("SHP3024", "string 字面量包含不成对 UTF-16 代理项；有效 UTF-8 文本不能表示该值。", literal);
+                        return new HirStringLiteral([], location);
+                    }
                 case IdentifierNameSyntax identifier:
                     return new HirVariable(Lookup(identifier), location);
                 case ParenthesizedExpressionSyntax parentheses:
@@ -640,6 +671,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindArray(array, null, initializer, initializer);
                 case ElementAccessExpressionSyntax element:
                     var receiver = BindExpression(element.Expression);
+                    if (receiver.Type == TypeSymbol.String)
+                        diagnostics.Report("SHP3024", "string 整数索引的 UTF-16 语义需要迁移；请选择 AsBytes 或 Unicode 标量解码。", element);
                     var indices = element.ArgumentList.Arguments;
                     if (receiver.Type is not SequenceTypeSymbol || indices.Count != 1)
                     {
@@ -1090,6 +1123,13 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             var receiver = BindExpression(syntax.Expression, null);
+            if (receiver.Type == TypeSymbol.String)
+            {
+                if (syntax.Name.Identifier.ValueText == "ByteLength") return new HirArrayLength(receiver, SourceLocation.At(syntax));
+                if (syntax.Name.Identifier.ValueText == "RuneCount") return TextCall("CountRunes", [receiver], SourceLocation.At(syntax));
+                if (syntax.Name.Identifier.ValueText == "Length")
+                    diagnostics.Report("SHP3024", "string.Length 的 UTF-16 码元语义需要迁移；请选择 ByteLength、RuneCount 或显式 UTF-16 类型。", syntax);
+            }
             if (receiver.Type is VariantTypeSymbol variant && syntax.Name is IdentifierNameSyntax query &&
                 (variant.IsOption ? query.Identifier.ValueText is "IsSome" or "IsNone" : query.Identifier.ValueText is "IsOk" or "IsErr"))
                 return new HirVariantTest(receiver, query.Identifier.ValueText is "IsSome" or "IsOk" ? 1 : variant.IsOption ? 0 : 2, SourceLocation.At(syntax));
@@ -1222,6 +1262,11 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 return left;
             }
             var equality = op is BinaryOperator.Equal or BinaryOperator.NotEqual;
+            if (equality && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
+            {
+                var equal = TextCall("Equal", [left, right], location ?? SourceLocation.At(node));
+                return op == BinaryOperator.Equal ? equal : new HirUnary(UnaryOperator.Not, equal, TypeSymbol.Bool, equal.Location);
+            }
             var comparison = op is BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual;
             var logical = op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr;
             var bitwise = op is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor;
@@ -1235,8 +1280,36 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node));
         }
 
+        private HirExpression? BindTextCall(InvocationExpressionSyntax invocation)
+        {
+            if (invocation.Expression is MemberAccessExpressionSyntax textFactory &&
+                textFactory.Expression is PredefinedTypeSyntax keyword && keyword.Keyword.IsKind(SyntaxKind.StringKeyword))
+            {
+                var args = invocation.ArgumentList.Arguments;
+                if (textFactory.Name is not IdentifierNameSyntax || textFactory.Name.Identifier.ValueText != "FromUtf8" || args.Count != 1 ||
+                    args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                {
+                    diagnostics.Report("SHP3024", "string.FromUtf8 需要一个按值消费的 byte[] 参数。", invocation);
+                    return new HirStringLiteral([], SourceLocation.At(invocation));
+                }
+                var bytes = BindExpression(args[0].Expression);
+                RequireType(bytes, frontend.ArrayOf(TypeSymbol.Byte), args[0]);
+                return new HirStringFromUtf8(frontend.VariantOf(TypeSymbol.String, TypeSymbol.Int), bytes,
+                    frontend.functions["Sharpest.CompilerRuntime.Text.Utf8.TryCountRunes"], SourceLocation.At(invocation));
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsBytes" } bytesMember && IsValueReceiver(bytesMember.Expression))
+            {
+                var text = BindExpression(bytesMember.Expression);
+                if (text.Type != TypeSymbol.String || bytesMember.Name is not IdentifierNameSyntax || invocation.ArgumentList.Arguments.Count != 0)
+                    diagnostics.Report("SHP3024", "AsBytes 需要 string 接收者且没有实参，返回只读字节视图。", invocation);
+                return MakeView(frontend.SpanOf(TypeSymbol.Byte, true), text, null, null, invocation);
+            }
+            return null;
+        }
+
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (BindTextCall(invocation) is { } textCall) return textCall;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
             {
                 var bound = frontend.BindVariant(generic, function.Container);
@@ -1381,6 +1454,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 RequireType(arguments[i], target.Parameters[i].Type, invocation.ArgumentList.Arguments[i]);
             return new HirCall(target, arguments, SourceLocation.At(invocation));
         }
+
+        private HirExpression TextCall(string method, HirExpression[] values, SourceLocation location) =>
+            new HirCall(frontend.functions[$"Sharpest.CompilerRuntime.Text.Operations.{method}"],
+                values.Select(v => (HirExpression)new HirBorrowArgument(v, ParameterMode.In, v.Location)).ToArray(), location);
 
         private bool IsValueReceiver(ExpressionSyntax expression) => expression switch
         {

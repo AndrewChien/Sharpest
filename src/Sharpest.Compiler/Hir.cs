@@ -34,6 +34,9 @@ public abstract record HirNode(SourceLocation Location);
 public abstract record HirExpression(TypeSymbol Type, SourceLocation Location) : HirNode(Location);
 public sealed record HirConstant(int Value, TypeSymbol ConstantType, SourceLocation Location)
     : HirExpression(ConstantType, Location);
+public sealed record HirStringLiteral(byte[] Utf8, SourceLocation Location) : HirExpression(TypeSymbol.String, Location);
+public sealed record HirStringFromUtf8(VariantTypeSymbol ResultType, HirExpression Bytes, FunctionSymbol Validator, SourceLocation Location)
+    : HirExpression(ResultType, Location);
 public sealed record HirVariable(VariableSymbol Variable, SourceLocation Location)
     : HirExpression(Variable.Type, Location);
 public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)

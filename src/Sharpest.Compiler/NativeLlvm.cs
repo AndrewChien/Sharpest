@@ -77,6 +77,11 @@ public static class NativeLlvm
             LLVMCountStructElementTypes(array) != 2 || LLVMOffsetOfElement(layout, array, 0) != 0 || LLVMOffsetOfElement(layout, array, 1) != 8))
             throw new InvalidOperationException("LLVM 与 Sharpest 的数组句柄布局不一致。");
         var list = LLVMGetTypeByName2(context, "sharpest.list");
+        var text = LLVMGetTypeByName2(context, "sharpest.string");
+        if (types.Contains(TypeSymbol.String) && text == 0 || text != 0 && (LLVMABISizeOfType(layout, text) != 16 || LLVMABIAlignmentOfType(layout, text) != 8 ||
+            LLVMCountStructElementTypes(text) != 3 || LLVMOffsetOfElement(layout, text, 0) != 0 ||
+            LLVMOffsetOfElement(layout, text, 1) != 8 || LLVMOffsetOfElement(layout, text, 2) != 12))
+            throw new InvalidOperationException("LLVM 与 Sharpest 的 UTF-8 string 句柄布局不一致。");
         if (list != 0 && (LLVMABISizeOfType(layout, list) != 16 || LLVMABIAlignmentOfType(layout, list) != 8 ||
             LLVMCountStructElementTypes(list) != 3 || LLVMOffsetOfElement(layout, list, 0) != 0 ||
             LLVMOffsetOfElement(layout, list, 1) != 8 || LLVMOffsetOfElement(layout, list, 2) != 12))
