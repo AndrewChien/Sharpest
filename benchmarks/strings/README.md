@@ -1,0 +1,22 @@
+# UTF-8 字符串实验
+
+Sharpest 输入为 .sp；Probe、CostProbe、MeasureCosts 的 .cs 文件是验证和计时宿主。Rust 是运行性能、布局和原生代码的主对照，BCL 与 Python 仅提供独立正确性 oracle。
+
+Kernels.sp / main.rs 覆盖动态构造、完整扫描、末尾不等比较和静态字面量。eng/strings-codegen.ps1 冻结实际 DLL、优化后 IR、DLL 反汇编、布局以及真实堆调用。原始 RFC 0031 证据见 benchmarks/codegen/2026-12-24-strings.md。
+
+CostKernels.sp / costs.rs 增加相等和首部、中部、尾部不等的动态比较任务，Boundary.sp 提供带非零偏移的切片验证。CostProbe 对齐独立 BCL Rune oracle；Python 分析器另外以 strict UTF-8 codec 重算所有结果。切片外填充非法 continuation 字节，覆盖 ASCII 块前后、合法多字节编码、截断、过长编码、surrogate、超范围码点与错误位置。
+
+运行下列命令前应先结束回归测试和其他编译，避免干扰正式时序。PreviousArchive 是上一轮已校验归档；工具复制其冻结编译器、CLI 和所有权程序集，并检查除运行库外的实现源码与当前相同。构建提交元数据可能让同一实现源码的程序集字节不同。两代 Sharpest 编译同一组任务源码，分别使用对应版本的内嵌运行库和外部 UTF-8 库。
+
+~~~powershell
+./eng/verify.ps1
+./eng/measure-string-costs.ps1 -OutputDirectory artifacts/new-string-costs
+py -X utf8 eng/analyze-string-costs.py artifacts/new-string-costs
+py -O -X utf8 eng/test-string-cost-evidence.py artifacts/new-string-costs
+~~~
+
+正式时序覆盖 252 / 65,532 字节和十八个任务。两个长度都能完整容纳中文和混合 Unicode 模式。每个实现运行七个独立进程，按 Previous/Sharpest/Rust 轮换先后顺序；每进程先预热，再随机任务顺序收集十五个固定调用数批次。小输入每批 4,096 次，大输入 32 次。循环在预编译 C# 宿主内运行，记录每次原生输出、批次时钟、宿主托管分配和 GC 次数。计时包含原生分配、填充、验证、计数/比较、释放、FFI 与输出写入；排除进程启动、加载、预热、oracle、编码和文件 IO。它不测纯比较吞吐，也不代表所有字符串 API。
+
+统计先取每个进程每项任务的十五批中位数，再用七组配对进程比值做精确 bootstrap。全部 823,543 个有序重采样以 1,716 组多项式权重表示；十八个任务及总几何均值、两个比较方向共三十八项应用 Bonferroni 单侧 95% 上下界。完整计算同时由直接枚举有序重采样检查。旧版比较用于识别变化，Rust 主比较决定距离目标还有多远；不以筛选后的成功案例代替完整报告。
+
+本轮没有增加新的字符串表示或改变公共语义，块扫描仍使用普通安全 .sp。已知边界：ASCII 快径只处理前缀；首次非 ASCII 后继续既有逐标量验证；有效文本的 RuneCount 再次遍历字节。整个进程内存、分配器元数据、发布闭包体积和跨主机性能继续待验收。

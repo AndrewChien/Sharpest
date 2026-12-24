@@ -50,6 +50,16 @@ namespace Sharpest.Text
             errorOffset=-1;
             int offset=0;
             int count=0;
+            // Skip an ASCII prefix in blocks; the scalar decoder below retains
+            // the exact first-error position for every non-ASCII sequence.
+            while (data.Length-offset>=8)
+            {
+                var block=data.Slice(offset,8);
+                int bits=block[0]|block[1]|block[2]|block[3]|block[4]|block[5]|block[6]|block[7];
+                if (bits>=128) break;
+                offset+=8;
+                count+=8;
+            }
             while (offset<data.Length)
             {
                 if (data[offset]<128) offset++;

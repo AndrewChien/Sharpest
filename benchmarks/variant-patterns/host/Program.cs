@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-if (args.Length != 5) throw new ArgumentException("costs|heap|memory binary|- implementation index output");
+if (args.Length != 5) throw new ArgumentException("costs|heap|memory|string-costs|string-boundaries binary|- implementation index output");
 var (mode, binary, implementation, index, output) = (args[0], args[1], args[2], int.Parse(args[3]), args[4]);
 if (File.Exists(output)) throw new IOException("Evidence already exists.");
 if (RuntimeInformation.ProcessArchitecture != Architecture.X64 || !OperatingSystem.IsWindows())
@@ -23,6 +23,15 @@ var metadata = new Dictionary<string, object?>
 };
 switch (mode)
 {
+    case "string-boundaries":
+        metadata["Observations"] = StringCostProbe.Run(binary);
+        break;
+    case "string-costs":
+        metadata["StopwatchFrequency"] = Stopwatch.Frequency;
+        metadata["Warmups"] = 10;
+        metadata["SamplesPerCase"] = 15;
+        metadata["Samples"] = StringCostMeasure.Run(binary, index);
+        break;
     case "costs":
         metadata["StopwatchFrequency"] = Stopwatch.Frequency;
         metadata["Warmups"] = 10;

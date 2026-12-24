@@ -29,6 +29,15 @@ public static class StringCases
         yield return Case("content_equal", "string s=Dynamic(); return s==\"A中😀\" && s==s && !(s!=s) ? Read(s) : 0;", 11);
         yield return Case("not_normalized", "string a=\"é\",b=\"e\\u0301\"; return a!=b && a.RuneCount==1 && b.RuneCount==2 ? 7 : 0;", 7);
         yield return Case("unequal", "return \"AB\"!=\"AC\" && \"AB\"!=\"ABC\" && \"\"!=\"A\" ? 7 : 0;", 7);
+        string blockText=string.Concat(Enumerable.Repeat("A\0中😀",5));
+        string blockLiteral=Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(blockText,true);
+        string blockBytes=string.Join(",",System.Text.Encoding.UTF8.GetBytes(blockText));
+        string blockConstruct="string a=string.FromUtf8(new byte[] {"+blockBytes+"}).Unwrap(); ";
+        yield return Case("block_unicode_equal",blockConstruct+"return a=="+blockLiteral+" ? 7 : 0;",7);
+        yield return Case("block_unicode_different",blockConstruct+"return a!="+
+            Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(blockText.Replace("中","文"),true)+" ? 7 : 0;",7);
+        yield return Case("block_unicode_length",blockConstruct+"return a!="+
+            Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(blockText+"A",true)+" ? 7 : 0;",7);
         yield return Case("dynamic", "byte[] b={65,228,184,173,240,159,152,128}; var r=string.FromUtf8(b); string s=r.Unwrap(); return Read(s);", 11);
         yield return Case("dynamic_empty", "string s=string.FromUtf8(new byte[0]).Unwrap(); return s==default(string) ? 7 : 0;", 7);
         yield return Case("error", "byte[] b={65,255}; var r=string.FromUtf8(b); return r.IsErr ? r.UnwrapErr() : 99;", 1);

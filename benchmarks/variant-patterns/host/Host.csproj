@@ -4,5 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../MeasureCosts.cs" Link="MeasureCosts.cs" />
+    <Compile Include="../../strings/MeasureCosts.cs" Link="StringCosts.cs" />
+    <Compile Include="../../strings/CostProbe.cs" Link="StringCostProbe.cs" />
+    <Compile Include="../../utf8/Probe.cs" Link="Utf8Probe.cs" />
   </ItemGroup>
 </Project>
