@@ -478,7 +478,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
-                var next = new RuntimeValue(TypeSymbol.Int, unchecked(old.Scalar + increment.Delta));
+                var nextScalar = unchecked(old.Scalar + increment.Delta);
+                var next = new RuntimeValue(increment.Type, increment.Type == TypeSymbol.Byte ? nextScalar & 255 : nextScalar);
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
             case HirCall call:
@@ -500,6 +501,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 {
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => unchecked(-operand),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
+                    UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => operand & 255,
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
@@ -678,7 +680,10 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         var previous = assignment.CompoundOperator is null ? null : place.Read().RequireInitialized();
         var value = Evaluate(assignment.Value, frame);
         if (assignment.CompoundOperator is { } op)
-            value = new RuntimeValue(assignment.Type, EvaluateBinary(previous!.Scalar, op, value.Scalar));
+        {
+            var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);
+            value = new RuntimeValue(assignment.Type, assignment.Type == TypeSymbol.Byte ? scalar & 255 : scalar);
+        }
         Assign(place, value);
         return place;
     }

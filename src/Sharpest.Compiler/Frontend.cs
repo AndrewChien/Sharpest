@@ -221,6 +221,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         if (syntax is PredefinedTypeSyntax predefined)
         {
             if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
+            if (predefined.Keyword.IsKind(SyntaxKind.ByteKeyword)) return TypeSymbol.Byte;
             if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
         }
@@ -421,7 +422,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     diagnostics.Report("SHP3009", "借用返回必须使用 return ref 位置或 => ref 位置。", context);
                     return new(null, location, function.ReturnMode);
                 }
-                var place = BindExpression(reference.Expression, function.ReturnType);
+                var place = BindExpression(reference.Expression);
                 RequireType(place, function.ReturnType, context);
                 if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
                 if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place)))
@@ -477,7 +478,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 if (inferred && declaration.Variables.Count != 1)
                     diagnostics.Report("SHP1004", "ref var 需要单个带初始值的变量。", declaration);
                 var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
-                var source = BindExpression(initializer.Expression, type);
+                var source = BindExpression(initializer.Expression);
                 if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数、字段或合法借用调用位置。", initializer);
                 if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source)))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
@@ -571,12 +572,27 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
             var value = BindExpressionCore(expression, expectedType);
+            if (expectedType == TypeSymbol.Int) value = PromoteByte(value);
+            if (expectedType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
+                ScalarPatterns.Constant(expression, !IsUnchecked(expression)) is { Value: >= 0 and <= 255 })
+                value = new HirUnary(UnaryOperator.NarrowByte, value, TypeSymbol.Byte, value.Location);
             if (expectedType is SpanTypeSymbol span && value.Type != span &&
                 value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
                 (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
                 return MakeView(span, value, null, null, expression);
             return value;
         }
+
+        private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte;
+        private static HirExpression PromoteByte(HirExpression value) => value.Type == TypeSymbol.Byte
+            ? new HirUnary(UnaryOperator.WidenByte, value, TypeSymbol.Int, value.Location) : value;
+        private static bool IsUnchecked(SyntaxNode node) => node.Ancestors().Any(a =>
+            a.IsKind(SyntaxKind.UncheckedExpression) || a.IsKind(SyntaxKind.UncheckedStatement));
+        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type == TypeSymbol.Bool ? new(0, 1)
+            : type == TypeSymbol.Byte ? new(0, 255) : new(int.MinValue, int.MaxValue);
+        private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
+            constant.Type == type || IsInteger(type) && IsInteger(constant.Type) &&
+            (type == TypeSymbol.Int || constant.Value is >= 0 and <= 255);
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
@@ -590,7 +606,21 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 case IdentifierNameSyntax identifier:
                     return new HirVariable(Lookup(identifier), location);
                 case ParenthesizedExpressionSyntax parentheses:
-                    return BindExpression(parentheses.Expression, expectedType);
+                    return BindExpressionCore(parentheses.Expression, expectedType);
+                case CastExpressionSyntax cast:
+                    var castType = frontend.BindType(cast.Type, false, function.Container);
+                    var castValue = BindExpression(cast.Expression, castType);
+                    if (IsInteger(castType) && IsInteger(castValue.Type))
+                    {
+                        if (castType == TypeSymbol.Byte && !IsUnchecked(cast) &&
+                            ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 255 })
+                            diagnostics.Report("SHP1004", "常量转换到 byte 超出 0..255；需要显式 unchecked。", cast);
+                        return new HirUnary(castType == castValue.Type ? UnaryOperator.Identity
+                            : castType == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.WidenByte,
+                            castValue, castType, location);
+                    }
+                    diagnostics.Report("SHP1004", $"不支持从 {castValue.Type} 转换为 {castType}。", cast);
+                    return castValue;
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
                 case ArrayCreationExpressionSyntax array:
@@ -600,7 +630,10 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 case ImplicitArrayCreationExpressionSyntax array:
                     var elements = array.Initializer.Expressions.Select(BindExpression).ToArray();
                     if (elements.Length == 0) diagnostics.Report("SHP1004", "隐式数组需要至少一个元素。", array);
-                    var inferredArray = frontend.ArrayOf(elements.FirstOrDefault()?.Type ?? TypeSymbol.Int);
+                    var elementType = elements.Any(e => e.Type == TypeSymbol.Int) && elements.All(e => IsInteger(e.Type))
+                        ? TypeSymbol.Int : elements.FirstOrDefault()?.Type ?? TypeSymbol.Int;
+                    if (elementType == TypeSymbol.Int) elements = elements.Select(PromoteByte).ToArray();
+                    var inferredArray = frontend.ArrayOf(elementType);
                     foreach (var element in elements) RequireType(element, inferredArray.ElementType, array);
                     return new HirNewArray(inferredArray, new HirConstant(elements.Length, TypeSymbol.Int, location), elements, location);
                 case InitializerExpressionSyntax initializer when expectedType is ArrayTypeSymbol array:
@@ -613,7 +646,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
                         return new HirConstant(0, TypeSymbol.Int, location);
                     }
-                    var index = BindExpression(indices[0].Expression);
+                    var index = BindExpression(indices[0].Expression, TypeSymbol.Int);
                     if (indices[0].NameColon is not null || !indices[0].RefKindKeyword.IsKind(SyntaxKind.None))
                         frontend.Unsupported(indices[0], "带名称或修饰符的数组下标");
                     RequireType(index, TypeSymbol.Int, indices[0]);
@@ -648,6 +681,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     };
                     if (unary is null) break;
                     var required = unary == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
+                    if (required == TypeSymbol.Int) operand = PromoteByte(operand);
                     RequireType(operand, required, prefix);
                     return new HirUnary(unary.Value, operand, required, location);
                 case BinaryExpressionSyntax binary:
@@ -660,14 +694,23 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindSwitch(selection, expectedType);
                 case ConditionalExpressionSyntax conditional:
                     var condition = BindCondition(conditional.Condition);
-                    var whenTrue = BindExpression(conditional.WhenTrue, expectedType);
-                    var whenFalse = BindExpression(conditional.WhenFalse, expectedType ?? whenTrue.Type);
+                    var numericContext = expectedType is not null && IsInteger(expectedType);
+                    var whenTrue = numericContext ? BindExpressionCore(conditional.WhenTrue, expectedType)
+                        : BindExpression(conditional.WhenTrue, expectedType);
+                    var whenFalse = numericContext ? BindExpressionCore(conditional.WhenFalse, expectedType)
+                        : BindExpression(conditional.WhenFalse, expectedType ??
+                        (IsInteger(whenTrue.Type) ? null : whenTrue.Type));
+                    if (whenTrue.Type != whenFalse.Type && IsInteger(whenTrue.Type) && IsInteger(whenFalse.Type))
+                    {
+                        whenTrue = PromoteByte(whenTrue);
+                        whenFalse = PromoteByte(whenFalse);
+                    }
                     RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
                     if (whenTrue.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "条件视图的动态来源合并尚未开放。", conditional);
                     if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
                     return new HirConditional(condition, whenTrue, whenFalse, location);
                 case CheckedExpressionSyntax check when check.IsKind(SyntaxKind.UncheckedExpression):
-                    return BindExpression(check.Expression, expectedType);
+                    return BindExpressionCore(check.Expression, expectedType);
             }
             frontend.Unsupported(expression, expression.Kind().ToString());
             return new HirConstant(0, TypeSymbol.Int, location);
@@ -677,9 +720,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             var input = BindExpression(syntax.GoverningExpression);
             if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
-            if (input.Type != TypeSymbol.Int && input.Type != TypeSymbol.Bool)
-                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、bool 或 Option/Result。", syntax.GoverningExpression);
-            ScalarPatternRange[] domain = [input.Type == TypeSymbol.Bool ? new(0, 1) : new(int.MinValue, int.MaxValue)];
+            if (!IsInteger(input.Type) && input.Type != TypeSymbol.Bool)
+                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、bool 或 Option/Result。", syntax.GoverningExpression);
+            ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
             IReadOnlyList<ScalarPatternRange> covered = [];
@@ -751,7 +794,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
             TypeSymbol PayloadType(int tag) => tag == 1 ? type.ValueType : tag == 2 ? type.ErrorType! : TypeSymbol.Int;
             IReadOnlyList<ScalarPatternRange> Domain(int tag) => tag == 0 ? [new(0, 0)]
-                : PayloadType(tag) == TypeSymbol.Bool ? [new(0, 1)] : [new(int.MinValue, int.MaxValue)];
+                : [ScalarDomain(PayloadType(tag))];
             IReadOnlyList<VariantPatternCase> All() => tags.Select(tag => new VariantPatternCase(tag, Domain(tag))).ToArray();
             IReadOnlyList<VariantPatternCase> Combine(IReadOnlyList<VariantPatternCase> left, IReadOnlyList<VariantPatternCase> right, bool intersect) =>
                 tags.Select(tag => new VariantPatternCase(tag, intersect
@@ -820,7 +863,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                             }
                             var payloadType = PayloadType(tag);
                             IReadOnlyList<ScalarPatternRange> matches;
-                            if (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Bool)
+                            if (IsInteger(payloadType) || payloadType == TypeSymbol.Bool)
                             {
                                 var scalarBindings = new List<VariableSymbol>();
                                 matches = BindScalarPattern(property.Pattern, payloadType, scalarBindings, allowBinding);
@@ -875,7 +918,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private IReadOnlyList<ScalarPatternRange> BindScalarPattern(PatternSyntax pattern, TypeSymbol inputType, List<VariableSymbol> bindings, bool allowBinding)
         {
-            ScalarPatternRange[] domain = [inputType == TypeSymbol.Bool ? new(0, 1) : new(int.MinValue, int.MaxValue)];
+            ScalarPatternRange[] domain = [ScalarDomain(inputType)];
             switch (pattern)
             {
                 case DiscardPatternSyntax: return domain;
@@ -900,14 +943,14 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", typed.Type);
                     return domain;
                 case ConstantPatternSyntax constant:
-                    if (ScalarPatterns.Constant(constant.Expression) is { } value && value.Type == inputType)
+                    if (ScalarPatterns.Constant(constant.Expression) is { } value && PatternConstantFits(value, inputType))
                         return [new(value.Value, value.Value)];
                     diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
                     return [];
                 case RelationalPatternSyntax relation:
-                    if (inputType == TypeSymbol.Int && ScalarPatterns.Constant(relation.Expression) is { Type: var type } bound && type == TypeSymbol.Int)
+                    if (IsInteger(inputType) && ScalarPatterns.Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
                     {
-                        long low = int.MinValue, high = int.MaxValue;
+                        long low = domain[0].Min, high = domain[0].Max;
                         switch (relation.OperatorToken.Kind())
                         {
                             case SyntaxKind.LessThanToken: high = (long)bound.Value - 1; break;
@@ -917,7 +960,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         }
                         return low <= high ? [new((int)low, (int)high)] : [];
                     }
-                    diagnostics.Report("SHP3020", "关系模式需要 int 选择值与有效的 int 编译期常量。", relation);
+                    diagnostics.Report("SHP3020", "关系模式需要 int/byte 选择值与可转换的有效整数编译期常量。", relation);
                     return [];
                 default:
                     frontend.Unsupported(pattern, "尚未支持的 switch 模式");
@@ -953,7 +996,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
         {
             var target = BindPlace(expression);
-            if (target.Type != TypeSymbol.Int) diagnostics.Report("SHP1004", "递增/递减需要 int。", expression);
+            if (!IsInteger(target.Type)) diagnostics.Report("SHP1004", "递增/递减需要 int 或 byte。", expression);
             return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
         }
 
@@ -980,10 +1023,14 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
                     _ => SyntaxKind.None
                 };
-                value = BindBinary(target, op,
-                    BindExpression(assignment.Right), assignment);
+                var byteAssignment = target.Type == TypeSymbol.Byte &&
+                    op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
+                var right = BindExpression(assignment.Right, byteAssignment ? TypeSymbol.Byte : null);
+                if (byteAssignment) RequireType(right, TypeSymbol.Byte, assignment.Right);
+                value = BindBinary(target, op, right, assignment);
             }
-            RequireType(value, target.Type, assignment);
+            if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || target.Type != TypeSymbol.Byte || value.Type != TypeSymbol.Int)
+                RequireType(value, target.Type, assignment);
             return !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && value is HirBinary binary
                 ? new HirAssign(target, binary.Right, location, binary.Operator) : new HirAssign(target, value, location);
         }
@@ -1033,6 +1080,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
+            if (syntax.Expression is PredefinedTypeSyntax && ScalarPatterns.Constant(syntax) is { } constant) return constant;
             if (VariantName(syntax.Expression) is { } generic)
             {
                 var type = frontend.BindVariant(generic, function.Container);
@@ -1066,7 +1114,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             var location = SourceLocation.At(context);
             var values = initializer?.Expressions.Select(value => BindExpression(value, type.ElementType)).ToArray() ?? [];
             foreach (var value in values) RequireType(value, type.ElementType, context);
-            var length = size is null ? new HirConstant(values.Length, TypeSymbol.Int, location) : BindExpression(size);
+            var length = size is null ? new HirConstant(values.Length, TypeSymbol.Int, location) : BindExpression(size, TypeSymbol.Int);
             RequireType(length, TypeSymbol.Int, context);
             if (size is null && initializer is null)
                 diagnostics.Report("SHP3012", "数组构造必须给出长度或初始化列表。", context);
@@ -1097,7 +1145,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var args = arguments?.Arguments ?? default;
                 if (initializer is not null || args.Count > 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     diagnostics.Report("SHP3015", "List 构造当前只接受可选的 int 容量；集合初始化器尚未开放。", syntax);
-                var capacity = args.Count == 0 ? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax)) : BindExpression(args[0].Expression);
+                var capacity = args.Count == 0 ? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax)) : BindExpression(args[0].Expression, TypeSymbol.Int);
                 RequireType(capacity, TypeSymbol.Int, syntax);
                 return new HirNewList(list, capacity, SourceLocation.At(syntax));
             }
@@ -1177,6 +1225,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             var comparison = op is BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual;
             var logical = op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr;
             var bitwise = op is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor;
+            left = PromoteByte(left);
+            right = PromoteByte(right);
             if (left.Type != right.Type || (left.Type != TypeSymbol.Int && left.Type != TypeSymbol.Bool) ||
                 (logical && left.Type != TypeSymbol.Bool) ||
                 (!equality && !logical && !bitwise && left.Type != TypeSymbol.Int))
@@ -1310,7 +1360,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     _ => modifier == SyntaxKind.None
                 };
                 if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
-                var value = BindExpression(argument.Expression, parameter?.Type);
+                var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
+                var value = BindExpression(argument.Expression, explicitReference ? null : parameter?.Type);
                 if ((mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
                     diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
                 if (mode is ParameterMode.Ref or ParameterMode.Out && (IsReadOnlyPlace(value) || IsIterationStorage(value)))
@@ -1340,6 +1391,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
         {
+            if (start is not null) start = PromoteByte(start);
+            if (length is not null) length = PromoteByte(length);
             if (!type.ReadOnly && (receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(receiver)))
                 diagnostics.Report("SHP3006", "不能从只读来源创建可写视图。", context);
             if (start is not null) RequireType(start, TypeSymbol.Int, context);

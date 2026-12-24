@@ -4,6 +4,10 @@
 
 现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
 
+## 字节缓冲区基础：2026-12-24
+
+`eng/byte-codegen.ps1` 构建 byte/u8 校验和与十进制 ASCII 扫描两项 Rust 主对照。独立验证 200 个边界输出、72 份指纹、六组布局和 12 份原产物堆观察；byte 步长 1 B，Option<byte> 占 2 B，两侧相同。六套旧基准的 4,100 输出与 Sharpest .text 回归通过。本轮没有计时或完整进程内存结论，不代表 string/Unicode/E06 已完成，见 `codegen/2026-12-24-bytes.md`。
+
 ## Option / Result 活动分支值：2026-12-24
 
 `pwsh -NoProfile -File eng/variant-codegen.ps1` 已扩展为 scalar、fields、niche、both、owned、boolean、embedded 七项，核对 490 个输出和十四组布局；RFC 0024 压缩后的 Option<bool> 为 1 B，Option<Owner>/Result<Owner,Node> 为 16 B，十四组大小/对齐与本批 Rust 相同，见 `codegen/2026-12-24-variant-niches.md`。以下保留最初批次：scalar、fields、niche、both、owned 五项覆盖标量、Copy struct、唯一对象、双拥有分支和失败前缀清理。`py -X utf8 eng/verify-variant-codegen.py <新结果目录> --save` 独立核对 350 个输出、56 项源码/产物指纹和布局探针。Option<Node> 两侧均 8 B；Option<bool> 为 2/1 B，Option<Owner> 和 Result<Owner,Node> 均为 24/16 B。fields 的 Sharpest 循环仍标量，Rust 已向量化；其余可消除分配的任务允许双方消除，不强制保留 new/Box。本轮没有计时或进程内存结论，详见 `codegen/2026-12-24-variants.md`。

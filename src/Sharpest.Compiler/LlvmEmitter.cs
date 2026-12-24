@@ -696,6 +696,8 @@ internal sealed class LlvmEmitter
                     UnaryOperator.Negate => Register($"sub i32 0, {operand}"),
                     UnaryOperator.Not => Register($"xor i1 {operand}, true"),
                     UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
+                    UnaryOperator.WidenByte => Register($"zext i8 {operand} to i32"),
+                    UnaryOperator.NarrowByte => Register($"trunc i32 {operand} to i8"),
                     _ => throw new InvalidOperationException()
                 };
                 Store(unary.Target, value);
@@ -945,6 +947,7 @@ internal sealed class LlvmEmitter
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";
+        if (type == TypeSymbol.Byte) return "i8";
         if (type == TypeSymbol.Bool) return "i1";
         if (type == TypeSymbol.Void) return "void";
         if (type is NamedTypeSymbol named) return named.IsStruct ? $"%t{named.Id}" : "ptr";

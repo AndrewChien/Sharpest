@@ -6,11 +6,13 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移已有 C# 代码时，先将源文件改名为 `.sp`，再处理 Sharpest 语义差异。编译器实现、测试宿主及 .NET 对照仍使用 `.cs`。
 
-**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/bool 与 Option/Result 的穷尽 switch 表达式、负载模式、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/byte/bool 与 Option/Result 的穷尽 switch 表达式、负载模式、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 RFC 0028 实现轮新增 Option/Result 状态与 Value/Error 负载模式，支持拥有捕获在 guard 中只读观察、成功后转移和失败后重试。完整 4,894 项测试和 23 个原生示例通过；51 个共用程序覆盖 C#/HIR/native O0/O2，另有 42 项负例和四项 panic 检查。十六条新增手写资源轨迹在四种组合验证；四个 Rust 主对照内核的 1,560 个边界输出正确，既有 switch 的 1,560 输出和全部 987 B .text 不变。该实现轮没有新增计时或进程内存结论，语义见 `docs/rfcs/0028-variant-payload-patterns.md`，证据见 `benchmarks/codegen/2026-12-24-variant-patterns.md`。
 
 随后对上述同一对冻结 DLL 完成独立成本补证：14 个计时进程逐项核验 5,255,460 个输出，八案例 Sharpest/Rust 几何耗时比 0.751076，校正单侧上界 0.757069。guarded 短/长循环比值为 0.331246/0.321561；真实分配 retained 为 1.008504/1.005211，两侧尚无明确速度差。728 次原产物堆观察中，长 retained 每次双方均分配并释放 491,520 块、累计请求 5,111,808 B、峰值活跃请求 120 B；21 个独立进程的 84 个内存工作输出正确。编译器未修改，沿用 4,894 项完整回归；没有完整内存优越性或语言验收结论。报告及复核入口见 `benchmarks/codegen/2026-12-24-variant-pattern-costs.md`。
+
+新增 byte 标量和紧凑字节缓冲区基础，支持整数提升/转换、byte 数组/视图/List、精确引用及 byte 负载模式。完整 5,116 项测试和 24 个原生示例通过；Rust 字节校验、ASCII 十进制扫描的 200 个输出与 12 份真实堆观察通过独立复核。双方 byte/u8 步长均为 1 B，Option<byte>/Option<u8> 均为 2 B；本轮没有计时或完整内存达标结论，E06 文本迁移仍未完成。见 `docs/rfcs/0029-byte-values.md` 和 `benchmarks/codegen/2026-12-24-bytes.md`。
 
 ## 构建与验证
 

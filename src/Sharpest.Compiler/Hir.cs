@@ -1,6 +1,6 @@
 namespace Sharpest.Compiler;
 
-public enum UnaryOperator { Identity, Negate, Not, Complement }
+public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte }
 public enum BinaryOperator
 {
     Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,
@@ -74,7 +74,7 @@ public sealed record HirAssign(HirExpression Target, HirExpression Value, Source
     BinaryOperator? CompoundOperator = null)
     : HirExpression(Target.Type, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
-    : HirExpression(TypeSymbol.Int, Location);
+    : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)
     : HirExpression(Function.ReturnType, Location);
 public sealed record HirBorrowArgument(HirExpression Value, ParameterMode Mode, SourceLocation Location)

@@ -41,6 +41,9 @@ internal readonly record struct IntRange(long Min, long Max)
         UnaryOperator.Negate => Checked(-value.Max, -value.Min),
         UnaryOperator.Complement => new(-value.Max - 1, -value.Min - 1),
         UnaryOperator.Not => new(0, 1),
+        UnaryOperator.WidenByte => value.Intersect(new(0, 255)),
+        UnaryOperator.NarrowByte => value.Min == value.Max ? Constant(value.Min & 255)
+            : value.Min >= 0 && value.Max <= 255 ? value : new(0, 255),
         _ => Full
     };
 
@@ -173,7 +176,7 @@ internal static class RangeAnalysis
                 case LirDrop drop: Write(drop.Slot, IntRange.Full); break;
                 case LirCopy copy: Copy(copy.Target, copy.Value); break;
                 case LirDefault value:
-                    Write(value.Target, value.Target.Type == TypeSymbol.Int || value.Target.Type == TypeSymbol.Bool
+                    Write(value.Target, value.Target.Type == TypeSymbol.Int || value.Target.Type == TypeSymbol.Byte || value.Target.Type == TypeSymbol.Bool
                         ? IntRange.Constant(0) : IntRange.Full);
                     break;
                 case LirLoad load when load.Source.Fields.Count == 0 && load.Source.ElementDepth is null:

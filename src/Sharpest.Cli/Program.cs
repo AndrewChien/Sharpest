@@ -17,7 +17,7 @@ static async Task<int> MainAsync(string[] args)
               sharpest build-library <file.sp> [more.sp ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
               sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
 
-            目前支持 int/bool、Copy struct、仅含 Copy 字段的唯一 class、静态函数和基本控制流。
+            目前支持 int/byte/bool、Copy struct、唯一 class、数组/视图/集合、静态函数和基本控制流。
             原生目标：Windows x64。LLVM 20.1.2 随 NuGet 依赖还原；链接需要 MSVC 和 Windows SDK。
             """);
         return args.Length == 0 ? 64 : 0;

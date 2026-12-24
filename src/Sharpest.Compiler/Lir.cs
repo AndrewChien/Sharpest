@@ -667,9 +667,11 @@ internal sealed class Lowering
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);
                 var next = Temporary(TypeSymbol.Int, expression.Location);
-                current.Instructions.Add(new LirBinary(next, old, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location));
-                current.Instructions.Add(new LirStore(incrementedPlace, Operand.From(next), expression.Location));
-                return increment.IsPostfix ? old : Operand.From(next);
+                var promoted = ConvertInteger(old, TypeSymbol.Int, expression.Location);
+                current.Instructions.Add(new LirBinary(next, promoted, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location));
+                var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location);
+                current.Instructions.Add(new LirStore(incrementedPlace, incrementValue, expression.Location));
+                return increment.IsPostfix ? old : incrementValue;
             case HirUnary unary:
                 var operand = LowerExpression(unary.Operand);
                 var unaryResult = Temporary(unary.Type, expression.Location);
@@ -740,9 +742,10 @@ internal sealed class Lowering
                     var active = Temporary(TypeSymbol.Bool, location);
                     current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
                     var payloadType = item.Tag == 1 ? ((VariantTypeSymbol)snapshot.Type).ValueType : ((VariantTypeSymbol)snapshot.Type).ErrorType;
-                    if (item.Tag != 0 && (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Bool) &&
+                    if (item.Tag != 0 && (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Byte || payloadType == TypeSymbol.Bool) &&
                         !(item.Matches.Count == 1 && (payloadType == TypeSymbol.Bool
                             ? item.Matches[0] == new ScalarPatternRange(0, 1)
+                            : payloadType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
                             : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
                     {
                         var inspect = NewBlock();
@@ -847,6 +850,7 @@ internal sealed class Lowering
 
     private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
     {
+        if (input.Type == TypeSymbol.Byte) input = ConvertInteger(input, TypeSymbol.Int, location);
         Operand? union = null;
         foreach (var range in ranges)
         {
@@ -983,9 +987,11 @@ internal sealed class Lowering
         var value = LowerExpression(assignment.Value);
         if (assignment.CompoundOperator is { } op)
         {
-            var combined = Temporary(target.Type, assignment.Location);
-            current.Instructions.Add(new LirBinary(combined, previous!.Value, op, value, assignment.Location));
-            value = Operand.From(combined);
+            var arithmeticType = target.Type == TypeSymbol.Byte ? TypeSymbol.Int : target.Type;
+            var combined = Temporary(arithmeticType, assignment.Location);
+            var promoted = ConvertInteger(previous!.Value, arithmeticType, assignment.Location);
+            current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location));
+            value = ConvertInteger(Operand.From(combined), target.Type, assignment.Location);
         }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
         if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
@@ -1036,6 +1042,15 @@ internal sealed class Lowering
         var target = Temporary(value.Type, location);
         Transfer(target, value, location);
         return Operand.From(target);
+    }
+
+    private Operand ConvertInteger(Operand value, TypeSymbol type, SourceLocation location)
+    {
+        if (value.Type == type) return value;
+        var result = Temporary(type, location);
+        current.Instructions.Add(new LirUnary(result, type == TypeSymbol.Byte
+            ? UnaryOperator.NarrowByte : UnaryOperator.WidenByte, value, location));
+        return Operand.From(result);
     }
 
     private Operand LowerShortCircuit(HirBinary binary)

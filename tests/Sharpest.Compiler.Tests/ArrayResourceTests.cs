@@ -226,7 +226,8 @@ public sealed class ArrayResourceTests
             .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
             .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events)))
             .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events)))
-            .Concat(patternCases.Select(c => (Source: VariantPatternCases.Source(c.Body),c.Events))))
+            .Concat(patternCases.Select(c => (Source: VariantPatternCases.Source(c.Body),c.Events)))
+            .Concat(ByteCases.ResourceTraces.Select(c => (Source: ByteCases.Source(c.Body),c.Events))))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
