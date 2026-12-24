@@ -4,7 +4,7 @@ Rust 始终是运行性能、内存和机器码的主对照。这次同时实现
 
 ## 等价负载和证据
 
-benchmarks/owned-objects/Kernels.cs 的 borrowed 导出每轮构造 Node，经 ref 修改字段，再以深度 5 的二叉递归 in 借用读取同一对象，更新 checksum，轮末释放。Rust main.rs 使用相同字段布局、算术回绕、递归和输入。in class 在 Sharpest 冻结句柄及负载；Rust 的 &Node 直接只读借用负载，二者无需相同的源码级指针表示。没有单边 black_box、强制分配、强制内联或 LTO/PGO。
+benchmarks/owned-objects/Kernels.sp 的 borrowed 导出每轮构造 Node，经 ref 修改字段，再以深度 5 的二叉递归 in 借用读取同一对象，更新 checksum，轮末释放。Rust main.rs 使用相同字段布局、算术回绕、递归和输入。in class 在 Sharpest 冻结句柄及负载；Rust 的 &Node 直接只读借用负载，二者无需相同的源码级指针表示。没有单边 black_box、强制分配、强制内联或 LTO/PGO。
 
 独立 oracle 把递归展开成模 65536 的线性递推系数，不复制被测递归实现。每项校验 70 个边界输出和 30 个计时输出；保留原先 owned 负载及其独立 oracle。每个批次保存源码快照、SHA-256、实际 DLL、同次 Rust 构建的 IR/汇编、Sharpest 优化后 IR、实际 DLL 反汇编与布局。
 

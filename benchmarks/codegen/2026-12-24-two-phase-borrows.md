@@ -4,13 +4,13 @@
 
 ## 等价任务与产物
 
-`benchmarks/two-phase-borrows/Kernels.cs` 包含 scalar、copy、owned 三个循环。前者在保留 ref int 后读取旧值并更新；后两者先通过 in 读取两个字段，再分别通过 ref Copy struct/ref 唯一 Node 更新。Rust 对应 &i32/&Point/&Node、&mut i32/&mut Point/&mut Box<Node>。Rust 显式先计算快照再建立 &mut，保持读取发生在独占调用之前。
+`benchmarks/two-phase-borrows/Kernels.sp` 包含 scalar、copy、owned 三个循环。前者在保留 ref int 后读取旧值并更新；后两者先通过 in 读取两个字段，再分别通过 ref Copy struct/ref 唯一 Node 更新。Rust 对应 &i32/&Point/&Node、&mut i32/&mut Point/&mut Box<Node>。Rust 显式先计算快照再建立 &mut，保持读取发生在独占调用之前。
 
 双方 Windows x64、x86-64、O2、不额外启用 LTO/PGO，均允许普通内联、标量替换和分配消除，没有单边 black_box 或强制分配。Sharpest 使用 LLVM 20.1.2，Rust 1.98.1 使用 LLVM 22.1.8；版本、优化管线、目标特性、成本模型及运行库差异仍存在。owned 在逻辑上各构造一个 8 B Node，但正常优化可以完全消除实际分配。
 
 主要证据保存在 `benchmarks/results/2026-12-24-two-phase-borrows-win-x64-verified`，实际 DLL、优化前后 IR、反汇编和 PE 元数据在同名 `artifacts/two-phase-borrows` 目录。最初的 `2026-12-24-two-phase-borrows-win-x64` 试跑也保留；后续批次增加 CLI 驱动源码快照与优化 IR 的自动统计，没有覆盖试跑数据。
 
-辅助版 explicit.cs 由脚本把每个 staged 调用展开为显式局部快照，用来检查新语法是否增加代码。它属于 Sharpest 内部比较，Rust 始终是外部主对照。
+辅助版 explicit.sp 由脚本把每个 staged 调用展开为显式局部快照，用来检查新语法是否增加代码。它属于 Sharpest 内部比较，Rust 始终是外部主对照。
 
 ```powershell
 pwsh -NoProfile -File eng/two-phase-codegen.ps1

@@ -12,7 +12,7 @@ RFC 0011 把根变量赋值结果规则扩展到字段：`Leaf r=box.Child=MakeL
 
 ## 直接对齐 Rust 后发现并修复的分配差距
 
-新建 `benchmarks/assignment-expressions/Heap.cs` 与等价 Rust `Box` 程序。Holder 拥有内嵌 Bundle，Bundle 拥有内嵌 Owner 和独立 Leaf；构造后替换 Owner，再把赋值结果移出，返回两个叶值之和。独立 oracle 为按 int32 回绕的 `2*seed+8`。
+新建 `benchmarks/assignment-expressions/Heap.sp` 与等价 Rust `Box` 程序。Holder 拥有内嵌 Bundle，Bundle 拥有内嵌 Owner 和独立 Leaf；构造后替换 Owner，再把赋值结果移出，返回两个叶值之和。独立 oracle 为按 int32 回绕的 `2*seed+8`。
 
 ```powershell
 pwsh -NoProfile -File eng/assignment-expression-codegen.ps1

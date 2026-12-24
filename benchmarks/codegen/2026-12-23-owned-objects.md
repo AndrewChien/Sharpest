@@ -4,7 +4,7 @@
 
 ## 受测负载与配置
 
-- Sharpest 源码：benchmarks/owned-objects/Kernels.cs；Rust：benchmarks/owned-objects/main.rs。
+- Sharpest 源码：benchmarks/owned-objects/Kernels.sp；Rust：benchmarks/owned-objects/main.rs。
 - 每轮构造含 int、bool、Copy Point 的对象，按值交给 Advance，修改字段并返回拥有权，消费字段后在该轮结束释放；返回 checksum。Rust 使用 Box<Node>，加法/乘法在需要时明确 wrapping，与 Sharpest 的 unchecked 结果一致。
 - DLL 导出均为 owned(int rounds, int seed) -> int。不同源码的独立较宽算术 oracle 逐次校验输出。负 rounds 不执行循环。
 - Windows x64 / x86-64 / 名义 O2。Sharpest LLVM 20.1.2、default<O2>、目标代码生成 Default（2）；Rust 1.98.1、LLVM 22.1.8、opt-level=2、panic=abort。没有给任一方加 LTO/PGO。Rust IR 自报的额外目标特性与管线成本模型仍可能不同，原始属性完整保留。

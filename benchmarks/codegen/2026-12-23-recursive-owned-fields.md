@@ -4,7 +4,7 @@
 
 ## 工作负载与证据
 
-`benchmarks/owned-objects/Kernels.cs` 的 `nested` 导出在每轮构造一个 Pair 和两个 Leaf，替换左侧 Leaf，再对 Pair 做深度 5 的只读二叉递归。Rust 对应 `Box<Pair>`、两个 `Box<Leaf>` 和 `&Pair`，同算法、整数回绕语义、C 布局、输入/输出及 Windows x64/x86-64/O2。双方均允许消除不必要分配，没有为任一侧单独强制分配或内联。
+`benchmarks/owned-objects/Kernels.sp` 的 `nested` 导出在每轮构造一个 Pair 和两个 Leaf，替换左侧 Leaf，再对 Pair 做深度 5 的只读二叉递归。Rust 对应 `Box<Pair>`、两个 `Box<Leaf>` 和 `&Pair`，同算法、整数回绕语义、C 布局、输入/输出及 Windows x64/x86-64/O2。双方均允许消除不必要分配，没有为任一侧单独强制分配或内联。
 
 Sharpest 使用 LLVM 20.1.2，Rust 1.98.1 使用 LLVM 22.1.8；相同名义 O2 不代表相同优化管线、目标特性或成本模型。正式产物通过 `eng/inspect-codegen.ps1` 直接反汇编，并保存同次编译的 IR、PE 元数据与布局探针。主要比较对象始终是 Rust，本实验没有使用 .NET 机器码作为达标依据。
 
