@@ -8,6 +8,8 @@ Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移�
 
 **当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/byte/bool 与 Option/Result 的穷尽 switch 表达式、负载模式、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
+新增逐次变化 UTF-8 片段拼装与 LLVM 后端成本证据：四方 O0/O2 的 1,344 个边界输出、128 份堆观察和 228,480 个计时输出通过，八项 Current/Rust 总体耗时比 0.991242、校正上界 1.028563，尚未证明总体更快；Current/NoLate DLL 相同。带一个共享追加热点的 1/8/32 包装器模块，其默认晚期处理后端总体增加约 2.24%（下界 1.007742）；无标记标量模块未检出明确变化，不外推完整构建或 Rust 编译速度。最终/首批普通及 -O 各 45/44 类破坏检查通过，所有失败准备、范围误判和原始批次分开保留。编译器源码未改，复用上一轮 5,619 项/26 示例回归；无新进程内存结论，既有 3/9 B Rust 差距继续保留。见 benchmarks/codegen/2026-12-25-varying-append.md。
+
 按函数限定的动态追加修正已接纳为局部改进：固定 32 项套件整个 DLL 与 Current 逐字节相同；动态 40 项相对 Current 总体耗时比 0.814936，26 项确认改善、14 项未判定，未检出明确回退。两套相对 Rust 总体为 0.883804/0.839244，但后者主要受零长度收益影响，38 项非空的描述性比值为 0.997591；4,096 次/3 B 与 9 B 后缀仍分别慢于 Rust 约 4.79%/2.54%，相对短复制前版仍有五项差距，全部保留。完整 5,619 项测试、26 示例、127 专项、14,958,720 个计时输出及普通/-O 各 43 类破坏检查通过。动态 DLL 减少 512 B；本轮没有新的进程内存或编译速度结论，完整语言目标未完成。见 benchmarks/codegen/2026-12-25-scoped-append.md。
 
 RFC 0028 实现轮新增 Option/Result 状态与 Value/Error 负载模式，支持拥有捕获在 guard 中只读观察、成功后转移和失败后重试。完整 4,894 项测试和 23 个原生示例通过；51 个共用程序覆盖 C#/HIR/native O0/O2，另有 42 项负例和四项 panic 检查。十六条新增手写资源轨迹在四种组合验证；四个 Rust 主对照内核的 1,560 个边界输出正确，既有 switch 的 1,560 输出和全部 987 B .text 不变。该实现轮没有新增计时或进程内存结论，语义见 `docs/rfcs/0028-variant-payload-patterns.md`，证据见 `benchmarks/codegen/2026-12-24-variant-patterns.md`。
