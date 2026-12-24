@@ -10,7 +10,16 @@ if (args.Length == 5 && args[0] == "heap")
     return;
 }
 
-if (args.Length != 5) throw new ArgumentException("<library|empty> <dll-dir> <depth> <rounds> <seed> or heap <dll-path> <depth> <rounds> <seed>");
+if (args.Length == 5 && args[0] == "heapbuffer")
+{
+    string path = Path.GetFullPath(args[1]);
+    string export = args[2];
+    int count = int.Parse(args[3]), seed = int.Parse(args[4]);
+    Console.WriteLine(JsonSerializer.Serialize(HeapObservation.RunBuffer(path, export, count, seed)));
+    return;
+}
+
+if (args.Length != 5) throw new ArgumentException("<library|empty> <dll-dir> <depth> <rounds> <seed>, heap <dll-path> <depth> <rounds> <seed>, or heapbuffer <dll-path> <export> <count> <seed>");
 int runDepth = int.Parse(args[2]), runRounds = int.Parse(args[3]), runSeed = int.Parse(args[4]);
 long baseline = Process.GetCurrentProcess().WorkingSet64;
 int output = runSeed & 65535;
