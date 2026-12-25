@@ -238,6 +238,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
             if (predefined.Keyword.IsKind(SyntaxKind.ByteKeyword)) return TypeSymbol.Byte;
+            if (predefined.Keyword.IsKind(SyntaxKind.CharKeyword)) return TypeSymbol.Char;
             if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
             if (predefined.Keyword.IsKind(SyntaxKind.StringKeyword)) return TypeSymbol.String;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
@@ -603,16 +604,17 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             return ConvertView(value, expectedType, expression);
         }
 
-        private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte;
-        private static HirExpression PromoteByte(HirExpression value) => value.Type == TypeSymbol.Byte
-            ? new HirUnary(UnaryOperator.WidenByte, value, TypeSymbol.Int, value.Location) : value;
+        private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char;
+        private static HirExpression PromoteByte(HirExpression value) => value.Type == TypeSymbol.Byte || value.Type == TypeSymbol.Char
+            ? new HirUnary(value.Type == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar,
+                value, TypeSymbol.Int, value.Location) : value;
         private static bool IsUnchecked(SyntaxNode node) => node.Ancestors().Any(a =>
             a.IsKind(SyntaxKind.UncheckedExpression) || a.IsKind(SyntaxKind.UncheckedStatement));
         private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type == TypeSymbol.Bool ? new(0, 1)
-            : type == TypeSymbol.Byte ? new(0, 255) : new(int.MinValue, int.MaxValue);
+            : type == TypeSymbol.Byte ? new(0, 255) : type == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
         private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
-            constant.Type == type || IsInteger(type) && IsInteger(constant.Type) &&
-            (type == TypeSymbol.Int || constant.Value is >= 0 and <= 255);
+            constant.Type == type || type == TypeSymbol.Int && IsInteger(constant.Type) ||
+            type == TypeSymbol.Byte && constant.Type == TypeSymbol.Int && constant.Value is >= 0 and <= 255;
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
@@ -623,6 +625,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return new HirConstant(number, TypeSymbol.Int, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
                     return new HirConstant(boolean ? 1 : 0, TypeSymbol.Bool, location);
+                case LiteralExpressionSyntax literal when literal.Token.Value is char character:
+                    return new HirConstant(character, TypeSymbol.Char, location);
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
                     try { return new HirStringLiteral(new UTF8Encoding(false, true).GetBytes(literal.Token.ValueText), location); }
                     catch (EncoderFallbackException)
@@ -635,19 +639,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 case ParenthesizedExpressionSyntax parentheses:
                     return BindExpressionCore(parentheses.Expression, expectedType);
                 case CastExpressionSyntax cast:
-                    var castType = frontend.BindType(cast.Type, false, function.Container);
-                    var castValue = BindExpression(cast.Expression, castType);
-                    if (IsInteger(castType) && IsInteger(castValue.Type))
-                    {
-                        if (castType == TypeSymbol.Byte && !IsUnchecked(cast) &&
-                            ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 255 })
-                            diagnostics.Report("SHP1004", "常量转换到 byte 超出 0..255；需要显式 unchecked。", cast);
-                        return new HirUnary(castType == castValue.Type ? UnaryOperator.Identity
-                            : castType == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.WidenByte,
-                            castValue, castType, location);
-                    }
-                    diagnostics.Report("SHP1004", $"不支持从 {castValue.Type} 转换为 {castType}。", cast);
-                    return castValue;
+                    return BindCast(cast);
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
                 case ArrayCreationExpressionSyntax array:
@@ -744,7 +736,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     var whenFalse = numericContext ? BindExpressionCore(conditional.WhenFalse, expectedType)
                         : BindExpression(conditional.WhenFalse, expectedType ??
                         (IsInteger(whenTrue.Type) ? null : whenTrue.Type));
-                    if (whenTrue.Type != whenFalse.Type && IsInteger(whenTrue.Type) && IsInteger(whenFalse.Type))
+                    if (whenTrue.Type != whenFalse.Type && IsInteger(whenTrue.Type) && IsInteger(whenFalse.Type) &&
+                        (whenTrue.Type == TypeSymbol.Int || whenFalse.Type == TypeSymbol.Int))
                     {
                         whenTrue = PromoteByte(whenTrue);
                         whenFalse = PromoteByte(whenFalse);
@@ -768,12 +761,34 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             return new HirConstant(0, TypeSymbol.Int, location);
         }
 
+        private HirExpression BindCast(CastExpressionSyntax cast)
+        {
+            var location = SourceLocation.At(cast);
+            var castType = frontend.BindType(cast.Type, false, function.Container);
+            var castValue = BindExpression(cast.Expression, castType);
+            if (IsInteger(castType) && IsInteger(castValue.Type))
+            {
+                if (castType == TypeSymbol.Byte && !IsUnchecked(cast) &&
+                    ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 255 })
+                    diagnostics.Report("SHP1004", "常量转换到 byte 超出 0..255；需要显式 unchecked。", cast);
+                if (castType == TypeSymbol.Char && !IsUnchecked(cast) &&
+                    ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 65535 })
+                    diagnostics.Report("SHP1004", "常量转换到 char 超出 0..65535；需要显式 unchecked。", cast);
+                if (castType == castValue.Type) return new HirUnary(UnaryOperator.Identity, castValue, castType, location);
+                castValue = PromoteByte(castValue);
+                return castType == TypeSymbol.Int ? castValue : new HirUnary(
+                    castType == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, castValue, castType, location);
+            }
+            diagnostics.Report("SHP1004", $"不支持从 {castValue.Type} 转换为 {castType}。", cast);
+            return castValue;
+        }
+
         private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType)
         {
             var input = BindExpression(syntax.GoverningExpression);
             if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
             if (!IsInteger(input.Type) && input.Type != TypeSymbol.Bool)
-                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、bool 或 Option/Result。", syntax.GoverningExpression);
+                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、char、bool 或 Option/Result。", syntax.GoverningExpression);
             ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
@@ -1012,7 +1027,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         }
                         return low <= high ? [new((int)low, (int)high)] : [];
                     }
-                    diagnostics.Report("SHP3020", "关系模式需要 int/byte 选择值与可转换的有效整数编译期常量。", relation);
+                    diagnostics.Report("SHP3020", "关系模式需要 int/byte/char 选择值与可转换的有效整数编译期常量。", relation);
                     return [];
                 default:
                     frontend.Unsupported(pattern, "尚未支持的 switch 模式");
@@ -1048,7 +1063,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
         {
             var target = BindPlace(expression);
-            if (!IsInteger(target.Type)) diagnostics.Report("SHP1004", "递增/递减需要 int 或 byte。", expression);
+            if (!IsInteger(target.Type)) diagnostics.Report("SHP1004", "递增/递减需要 int、byte 或 char。", expression);
             return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
         }
 
@@ -1075,13 +1090,14 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
                     _ => SyntaxKind.None
                 };
-                var byteAssignment = target.Type == TypeSymbol.Byte &&
+                var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
-                var right = BindExpression(assignment.Right, byteAssignment ? TypeSymbol.Byte : null);
-                if (byteAssignment) RequireType(right, TypeSymbol.Byte, assignment.Right);
+                var right = BindExpression(assignment.Right, byteAssignment ? target.Type : null);
+                if (byteAssignment) RequireType(right, target.Type, assignment.Right);
                 value = BindBinary(target, op, right, assignment);
             }
-            if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || target.Type != TypeSymbol.Byte || value.Type != TypeSymbol.Int)
+            if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
+                target.Type != TypeSymbol.Byte && target.Type != TypeSymbol.Char || value.Type != TypeSymbol.Int)
                 RequireType(value, target.Type, assignment);
             return !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && value is HirBinary binary
                 ? new HirAssign(target, binary.Right, location, binary.Operator) : new HirAssign(target, value, location);

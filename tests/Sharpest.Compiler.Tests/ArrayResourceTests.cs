@@ -228,6 +228,7 @@ public sealed class ArrayResourceTests
             .Concat(switchCases.Select(c => (Source: SwitchExpressionCases.Source(c.Body),c.Events)))
             .Concat(patternCases.Select(c => (Source: VariantPatternCases.Source(c.Body),c.Events)))
             .Concat(ByteCases.ResourceTraces.Select(c => (Source: ByteCases.Source(c.Body),c.Events)))
+            .Concat(CharCases.ResourceTraces.Select(c => (Source: CharCases.Source(c.Body),c.Events)))
             .Concat(StringCases.ResourceTraces.Select(c => (Source: StringCases.Source(c.Body),c.Events)))
             .Concat(StringConcatCases.ResourceTraces.Select(c => (Source: StringConcatCases.Source(c.Body),c.Events)))
             .Concat(StringAppendCases.ResourceTraces.Select(c => (Source: StringAppendCases.Source(c.Body),c.Events)))

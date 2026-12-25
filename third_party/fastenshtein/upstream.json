@@ -1,0 +1,12 @@
+{
+  "Repository": "https://github.com/DanHarltey/Fastenshtein",
+  "Commit": "4083e7423c058e28ab1a517729524761807e1e44",
+  "License": "MIT",
+  "Files": {
+    "LICENSE": "9407E1BCBA59DBBFAA9466F68ABDED00AC0EF18AA1327442BD933B690CEDDA1B",
+    "upstream-README.md": "A3E17D5FA907684464C3F509E876C06126DA27AAEC32A3EFFD9B4FDE23BB695F",
+    "StaticLevenshtein.cs": "5A5D32BF4819BDA71D2320918704907F1F2B85A75967CA806F4170110EB90C4D",
+    "Levenshtein.cs": "38CFC2E4F706DD0E803C1DA5A39D51111E44FAF893702BAD216500499232E4FA"
+  },
+  "Scope": "Original upstream static Distance module; instance/reusable API source retained to document unported surface."
+}

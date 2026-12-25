@@ -56,7 +56,7 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}, null");
                     emitter.Line($"  %a{index}_invalid = or i1 %a{index}_unaligned, %a{index}_null");
                 }
-                else if (parameter.Type is SpanTypeSymbol)
+                else if (parameter.Type is SpanTypeSymbol span)
                 {
                     // Shape checks do not prove that a foreign region is accessible.
                     emitter.Line($"  %a{index}_negative = icmp slt i32 %a{index}_length, 0");
@@ -64,11 +64,20 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_nonempty = icmp ne i32 %a{index}_length, 0");
                     emitter.Line($"  %a{index}_badnull = and i1 %a{index}_null, %a{index}_nonempty");
                     emitter.Line($"  %a{index}_invalid = or i1 %a{index}_negative, %a{index}_badnull");
+                    if (span.ElementType == TypeSymbol.Char)
+                    {
+                        emitter.Line($"  %a{index}_address = ptrtoint ptr %a{index}_data to i64");
+                        emitter.Line($"  %a{index}_lowbit = and i64 %a{index}_address, 1");
+                        emitter.Line($"  %a{index}_unaligned = icmp ne i64 %a{index}_lowbit, 0");
+                        emitter.Line($"  %a{index}_shapeinvalid = or i1 %a{index}_invalid, %a{index}_unaligned");
+                    }
                 }
                 else continue;
+                var shape = parameter.Type is SpanTypeSymbol { ElementType: var element } && element == TypeSymbol.Char
+                    ? $"%a{index}_shapeinvalid" : $"%a{index}_invalid";
                 if (invalid is not null)
-                    emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, %a{index}_invalid");
-                invalid = invalid is null ? $"%a{index}_invalid" : $"%a{index}_anyinvalid";
+                    emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, {shape}");
+                invalid = invalid is null ? shape : $"%a{index}_anyinvalid";
             }
             if (invalid is not null)
             {
@@ -789,6 +798,8 @@ internal sealed partial class LlvmEmitter
                     UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
                     UnaryOperator.WidenByte => Register($"zext i8 {operand} to i32"),
                     UnaryOperator.NarrowByte => Register($"trunc i32 {operand} to i8"),
+                    UnaryOperator.WidenChar => Register($"zext i16 {operand} to i32"),
+                    UnaryOperator.NarrowChar => Register($"trunc i32 {operand} to i16"),
                     _ => throw new InvalidOperationException()
                 };
                 Store(unary.Target, value);
@@ -1040,6 +1051,7 @@ internal sealed partial class LlvmEmitter
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type == TypeSymbol.Int) return "i32";
         if (type == TypeSymbol.Byte) return "i8";
+        if (type == TypeSymbol.Char) return "i16";
         if (type == TypeSymbol.String) return "%sharpest.string";
         if (type == TypeSymbol.Bool) return "i1";
         if (type == TypeSymbol.Void) return "void";

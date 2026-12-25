@@ -4,6 +4,7 @@ public class TypeSymbol
 {
     public static readonly TypeSymbol Int = new("int");
     public static readonly TypeSymbol Byte = new("byte");
+    public static readonly TypeSymbol Char = new("char");
     public static readonly TypeSymbol Bool = new("bool");
     public static readonly StringTypeSymbol String = new();
     public static readonly TypeSymbol Void = new("void");
@@ -129,6 +130,7 @@ public static class TargetLayout
         }
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Byte) return new(1, 1, []);
+        if (type == TypeSymbol.Char) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
         if (type is SequenceTypeSymbol or IteratorTypeSymbol or StringTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, [], new(0, 8, 0, 1));

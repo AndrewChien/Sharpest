@@ -14,7 +14,7 @@ C# 是一门优雅的、符合人类逻辑的、通俗易懂的 **人用语言**
 
 Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现有编译链为 `.sp → Roslyn 解析 → 自有语义分析 / HIR → CFG / LIR → LLVM → 原生 EXE / DLL`。编译器宿主使用 .NET，生成的原生程序不依赖 CLR。
 
-当前已支持静态函数与控制流、Copy / 拥有型 struct、唯一 class、一维数组、借用视图、内建集合、Option / Result、模式匹配和 UTF-8 字符串等受限子集。完整 C# / BCL 兼容、通用泛型、异常、异步、多平台和完整安全评审仍待完成；详见[当前语言范围与迁移差异](docs/使用指南.md#当前语言范围与迁移差异)。
+当前已支持静态函数与控制流、Copy / 拥有型 struct、唯一 class、一维数组、借用视图、内建集合、Option / Result、模式匹配、UTF-16 char 码元/只读输入和 UTF-8 字符串等受限子集。完整 C# / BCL 兼容、通用泛型、异常、异步、多平台和完整安全评审仍待完成；详见[当前语言范围与迁移差异](docs/使用指南.md#当前语言范围与迁移差异)。
 
 **完整性能、内存和编译速度目标尚未验收。** Rust 始终是运行性能、内存占用和生成代码质量的主对照，.NET JIT / NativeAOT 仅作补充比较。当前主线使用所有权与确定性释放，GC 或混合策略可经设计评审和实测后引入。
 
@@ -115,6 +115,8 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/cont
 ```text
 src/          编译器、CLI、所有权分析与资源轨迹
 lib/          Sharpest .sp 源码库
+modules/      已迁移的第三方 .sp 模块
+third_party/  固定提交的上游源码、许可证与指纹
 examples/     可编译运行的语言示例
 tests/        语义、诊断、差分、资源与原生测试
 benchmarks/   对照工程、分析报告与原始证据

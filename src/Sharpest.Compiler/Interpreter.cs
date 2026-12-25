@@ -496,7 +496,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
                 var nextScalar = unchecked(old.Scalar + increment.Delta);
-                var next = new RuntimeValue(increment.Type, increment.Type == TypeSymbol.Byte ? nextScalar & 255 : nextScalar);
+                var next = new RuntimeValue(increment.Type, increment.Type == TypeSymbol.Byte ? nextScalar & 255
+                    : increment.Type == TypeSymbol.Char ? nextScalar & 65535 : nextScalar);
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
             case HirCall call:
@@ -524,6 +525,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => unchecked(-operand),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
                     UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => operand & 255,
+                    UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => operand & 65535,
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
@@ -739,7 +741,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         if (assignment.CompoundOperator is { } op)
         {
             var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);
-            value = new RuntimeValue(assignment.Type, assignment.Type == TypeSymbol.Byte ? scalar & 255 : scalar);
+            value = new RuntimeValue(assignment.Type, assignment.Type == TypeSymbol.Byte ? scalar & 255
+                : assignment.Type == TypeSymbol.Char ? scalar & 65535 : scalar);
         }
         Assign(place, value);
         return place;

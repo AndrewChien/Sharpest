@@ -1,6 +1,6 @@
 namespace Sharpest.Compiler;
 
-public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte }
+public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte, WidenChar, NarrowChar }
 public enum BinaryOperator
 {
     Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,

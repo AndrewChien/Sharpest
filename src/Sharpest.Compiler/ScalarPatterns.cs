@@ -51,6 +51,7 @@ internal static class ScalarPatterns
         {
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);
             if (literal.Token.Value is bool flag) return new(flag ? 1 : 0, TypeSymbol.Bool, location);
+            if (literal.Token.Value is char character) return new(character, TypeSymbol.Char, location);
         }
         if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax intType } member && intType.Keyword.IsKind(SyntaxKind.IntKeyword))
         {
@@ -63,6 +64,11 @@ internal static class ScalarPatterns
             if (byteMember.Name.Identifier.ValueText == "MaxValue") return new(255, TypeSymbol.Byte, location);
         }
         if (syntax is ParenthesizedExpressionSyntax parentheses) return Constant(parentheses.Expression, checkOverflow);
+        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax charType } charMember && charType.Keyword.IsKind(SyntaxKind.CharKeyword))
+        {
+            if (charMember.Name.Identifier.ValueText == "MinValue") return new(0, TypeSymbol.Char, location);
+            if (charMember.Name.Identifier.ValueText == "MaxValue") return new(65535, TypeSymbol.Char, location);
+        }
         if (syntax is CheckedExpressionSyntax context)
             return Constant(context.Expression, context.IsKind(SyntaxKind.CheckedExpression));
         try
@@ -73,6 +79,8 @@ internal static class ScalarPatterns
                 if (target.Keyword.IsKind(SyntaxKind.IntKeyword)) return new(source.Value, TypeSymbol.Int, location);
                 if (target.Keyword.IsKind(SyntaxKind.ByteKeyword))
                     return new(checkOverflow ? checked((byte)source.Value) : unchecked((byte)source.Value), TypeSymbol.Byte, location);
+                if (target.Keyword.IsKind(SyntaxKind.CharKeyword))
+                    return new(checkOverflow ? checked((char)source.Value) : unchecked((char)source.Value), TypeSymbol.Char, location);
             }
             if (syntax is ConditionalExpressionSyntax conditional &&
                 Constant(conditional.Condition, checkOverflow) is { Type: var conditionType } condition && conditionType == TypeSymbol.Bool &&
@@ -81,7 +89,8 @@ internal static class ScalarPatterns
                 var conditionalType = whenTrue.Type;
                 if (whenTrue.Type != whenFalse.Type)
                 {
-                    if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type)) return null;
+                    if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type) ||
+                        whenTrue.Type != TypeSymbol.Int && whenFalse.Type != TypeSymbol.Int) return null;
                     conditionalType = TypeSymbol.Int;
                 }
                 return new(condition.Value != 0 ? whenTrue.Value : whenFalse.Value, conditionalType, location);
@@ -101,7 +110,7 @@ internal static class ScalarPatterns
                     SyntaxKind.LogicalNotExpression when operand.Type == TypeSymbol.Bool => operand.Value == 0 ? 1 : 0,
                     _ => (int?)null
                 };
-                return result is { } value ? new(value, operand.Type == TypeSymbol.Byte ? TypeSymbol.Int : operand.Type, location) : null;
+                return result is { } value ? new(value, IsInteger(operand.Type) ? TypeSymbol.Int : operand.Type, location) : null;
             }
             if (syntax is not BinaryExpressionSyntax binary || Constant(binary.Left, checkOverflow) is not { } left ||
                 Constant(binary.Right, checkOverflow) is not { } right ||
@@ -146,5 +155,5 @@ internal static class ScalarPatterns
         catch (DivideByZeroException) { return null; }
     }
 
-    private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte;
+    private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char;
 }

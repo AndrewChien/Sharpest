@@ -10,7 +10,7 @@
 
 为 .NET 或其他原生宿主调用解析、扫描和批处理函数提供实际缓冲区入口，消除将输入打包为多个整数的限制。现有 `--export name=Full.Type.Method` 继续显式选择导出函数，不自动导出其他函数。
 
-本 RFC 的基础接口允许导出函数的参数逐项为按值 `int` 或按值 `ReadOnlySpan<byte>`，返回值限按值 `int` 或 `void`。后续 [RFC 0042](0042-copyout-int-exports.md) 扩展复制输出的 `out int`；其他元素类型的视图、可写 Span、拥有数组/集合、ref/in 和其他 out 类型、借用返回和聚合返回均未开放。原有 public/internal、合法导出名与唯一导出名要求不变。
+本 RFC 的基础接口允许导出函数的参数逐项为按值 `int` 或按值 `ReadOnlySpan<byte>`，返回值限按值 `int` 或 `void`。后续 [RFC 0042](0042-copyout-int-exports.md) 扩展复制输出的 `out int`，[RFC 0043](0043-char-utf16-exports.md) 扩展只读 char 码元输入；其他元素类型的视图、可写 Span、拥有数组/集合、ref/in 和其他 out 类型、借用返回和聚合返回均未开放。原有 public/internal、合法导出名与唯一导出名要求不变。
 
 ## 参数展开与描述符
 

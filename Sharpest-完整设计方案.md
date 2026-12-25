@@ -210,7 +210,7 @@ Sharpest 源文件统一使用 **`.sp`** 后缀，由 Sharpest 项目显式纳�
 
 ### 4.4 数值与基本表达式
 
-优先保持 C# 已有的可观察数值行为：`char` 为 UTF-16 码元类型；整数位宽固定；`nint/nuint` 随目标位宽；普通整数运算遵守 Sharpest 明确固定的 `checked/unchecked` 上下文；浮点默认使用严格语义，不默认开启会改变结果的 fast-math。
+优先保持 C# 已有的可观察数值行为：`char` 为 2 B 的 UTF-16 码元类型，包含全部代理项位模式；对照 Rust 时使用 `u16`；整数位宽固定；`nint/nuint` 随目标位宽；普通整数运算遵守 Sharpest 明确固定的 `checked/unchecked` 上下文；浮点默认使用严格语义，不默认开启会改变结果的 fast-math。
 
 默认 `unchecked` 的整数加减乘使用规定的截断/回绕行为，不能直接附加 LLVM 的“不会有符号溢出”假设。整数除零、有符号最小值除以 `-1`、位移计数、数值转换和浮点到整数转换分别建立语义测试。与 C# 中需要异常的失败条件，在原生核心中进入显式文档化的 panic/checked API，不能偷偷变成未定义行为。[R07][R08]
 
@@ -581,6 +581,8 @@ C# 的 `string` API 以 UTF-16 码元模型为基础；Rust 的标准 `String` �
 | 内容相等 | 有效 UTF-8 内容相等，不隐式做 Unicode 规范化 | 特殊规范化由显式库操作完成 |
 | 排序、忽略大小写、文化比较 | 显式选择比较器 | 不隐式假装与所有 .NET 文化规则一致 |
 
+当前 char[]、List<char> 和 ReadOnlySpan<char> 可显式保留 UTF-16 码元语义，并支持同步只读 C 导出；原生 UTF-8 string 的整数索引仍给出迁移诊断。拥有型 Utf16String 与通用转码 API 尚待实现，见 [RFC 0043](docs/rfcs/0043-char-utf16-exports.md)。
+
 UTF-8 并非对所有文本更省空间：很多中日韩字符每个标量需要 3 字节，而 UTF-16 常需 2 字节。报告文本内存时必须注明字符集与编码；不能选择英语样本后宣称普遍节省。
 
 如果迁移实验表明这项决策造成不可接受的改动，应在 1.0 前正式评审“`string` 保留 UTF-16、另设 UTF-8 类型”的替代方案。禁止实现一半后静默改变默认编码。
@@ -945,7 +947,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 适合迁移计算内核、解析器和批量处理模块。边界以批量缓冲区而非逐元素调用设计，并实测 marshaling、pinning、转码和所有权交接成本。零拷贝必须证明两侧寿命和移动约束，不能只因有指针就宣称成立。
 
-当前窄导出契约接受按值 int、ReadOnlySpan<byte> 及复制输出的 out int，返回 int/void。只读视图展开为指针/有符号 32 位字节长度；out int 指针必须非空且 4 B 对齐，函数使用独立输出槽，正常返回后按参数顺序复制到外部地址。允许外部输出同址或覆盖输入，但源码函数内仍遵守独占 out 规则，外部参数不获得 noalias 假设。调用者负责区域有效性、写权限与固定；形状错误在函数体前以 panic 70 终止。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md) 与 [RFC 0042](docs/rfcs/0042-copyout-int-exports.md)，不代表完整 FFI 已完成。
+当前窄导出契约接受按值 int、ReadOnlySpan<byte/char> 及复制输出的 out int，返回 int/void。只读视图展开为指针/有符号 32 位长度，byte 按字节、char 按 UTF-16 码元计量；char 非空指针即使零长度也要求 2 B 对齐，全部输入/输出形状先于任何外部输入读取统一检查；out int 指针必须非空且 4 B 对齐，函数使用独立输出槽，正常返回后按参数顺序复制到外部地址。允许外部输出同址或覆盖输入，但源码函数内仍遵守独占 out 规则，外部参数不获得 noalias 假设。调用者负责区域有效性、写权限与固定；形状错误在函数体前以 panic 70 终止。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md) 、[RFC 0042](docs/rfcs/0042-copyout-int-exports.md) 与 [RFC 0043](docs/rfcs/0043-char-utf16-exports.md)，不代表完整 FFI 已完成。
 
 ### 14.4 Sharpest 调用 .NET
 

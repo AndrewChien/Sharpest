@@ -30,6 +30,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Int32 记录多文件示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/int32-records.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Int32 记录多文件示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/fastenshtein/Program.sp modules/Fastenshtein/StaticLevenshtein.sp --profile release -o artifacts/verify/fastenshtein.exe
+    if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 迁移示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/fastenshtein.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 迁移示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }
