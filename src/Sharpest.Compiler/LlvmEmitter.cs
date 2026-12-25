@@ -559,7 +559,8 @@ internal sealed partial class LlvmEmitter
         })} %a{i}" });
         if (UsesIndirectVariantReturn(symbol)) args = args.Prepend($"ptr noalias sret({Type(symbol.ReturnType)}) %return");
         Line($"; {symbol.FullName}");
-        Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}) {{");
+        var inlineAttribute = symbol.NoInlining ? " noinline" : "";
+        Line($"define internal {ReturnType(symbol)} @s{symbol.Id}({string.Join(", ", args)}){inlineAttribute} {{");
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
         payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i) || symbol.PassesListParts(i))).Select(s => s.Id).ToHashSet();

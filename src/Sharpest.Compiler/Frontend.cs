@@ -199,7 +199,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     {
         var container = declaringType.FullName;
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
-        var readOnly = BindReceiverAttribute(method, isStatic) || declaringType.IsReadOnlyRecord && !isStatic;
+        var (receiverReadOnly, noInlining) = BindMethodAttributes(method, isStatic);
+        var readOnly = receiverReadOnly || declaringType.IsReadOnlyRecord && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
         CheckModifiers(method.Modifiers, method, IsRecordToString(method) && declaringType.IsReadOnlyRecord
             ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
@@ -238,7 +239,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
-            { Receiver = receiver };
+            { Receiver = receiver, NoInlining = noInlining };
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else declarations.Add((symbol, method));

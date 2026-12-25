@@ -6,14 +6,25 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private bool BindReceiverAttribute(MethodDeclarationSyntax method, bool isStatic)
+    private (bool ReadOnly, bool NoInlining) BindMethodAttributes(MethodDeclarationSyntax method, bool isStatic)
     {
         var readOnly = false;
+        var noInlining = false;
         foreach (var list in method.AttributeLists)
         foreach (var attribute in list.Attributes)
         {
             var name = attribute.Name.ToString();
             if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
+            if (IsMethodImplAttribute(method, name))
+            {
+                if (list.Target is not null || noInlining ||
+                    attribute.ArgumentList is not { Arguments.Count: 1 } arguments ||
+                    arguments.Arguments[0] is not { NameColon: null, NameEquals: null } argument ||
+                    !IsNoInliningOption(method, argument.Expression))
+                    Unsupported(attribute, "MethodImpl 仅支持一次无目标的 MethodImplOptions.NoInlining 参数");
+                else noInlining = true;
+                continue;
+            }
             var shortName = name is "ReadOnlyReceiver" or "ReadOnlyReceiverAttribute";
             var imported = method.Ancestors().Any(node => node switch
             {
@@ -28,7 +39,7 @@ internal sealed partial class Frontend
                 Unsupported(attribute, "仅实例方法可声明一次无参数的 Sharpest.CompilerServices.ReadOnlyReceiver 属性");
             else readOnly = true;
         }
-        return readOnly;
+        return (readOnly, noInlining);
     }
 
     private sealed partial class BodyBinder

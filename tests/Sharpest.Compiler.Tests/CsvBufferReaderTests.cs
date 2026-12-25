@@ -113,6 +113,38 @@ public sealed class CsvBufferReaderTests
         Assert.Equal(70,(await ProcessRunner.RunAsync(build.ExecutablePath,[])).ExitCode);
     }
 
+    [WindowsTheory]
+    [InlineData(false)] [InlineData(true)]
+    public async Task Eof_clears_the_previous_owned_error_and_reset_restores_header_state(bool optimize)
+    {
+        var compilation=Compile(Preamble+"""
+            static class Program{static int Main(){
+                var reader=CsvBufferReader.Create(new char[]{'h','\n','"','a','"','x'},new(';','"','"',SkipHeader:true),0);
+                CsvMappingError? error;
+                if(!reader.MoveNext(out error)||error is null||reader.CurrentKind()!=CsvRecordKind.Error)return 1;
+                for(int i=0;i<3;i++){
+                    if(reader.MoveNext(out error)||error is not null||reader.HasCurrent())return 2;
+                    if(reader.CurrentKind()!=CsvRecordKind.Data||reader.CurrentRecordIndex()!=-1||
+                        reader.CurrentLineNumber()!=0||reader.CurrentLinesConsumed()!=0||
+                        reader.CurrentText().Length!=0||reader.CurrentRanges().Length!=0)return 3;
+                }
+                int capacity=reader.RangeCapacity();
+                reader.Reset(new char[]{'h'});
+                if(reader.MoveNext(out error)||error is not null||reader.HasCurrent()||reader.RangeCapacity()!=capacity)return 4;
+                reader.Reset(new char[]{'h','\r','\n','z'});
+                if(!reader.MoveNext(out error)||error is not null||reader.CurrentRecordIndex()!=0||
+                    reader.CurrentLineNumber()!=2||reader.CurrentText()[0]!='z')return 5;
+                if(reader.MoveNext(out error)||error is not null)return 6;
+                return 0;
+            }}
+            """);
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        var result=compilation.InterpretWithResources();Assert.Equal(0,result.ExitCode);Assert.Equal(result.AllocationCount,result.DropCount);
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildAsync(compilation,Path.Combine(directory.Path,"csv-eof.exe"),optimize);
+        Assert.Equal(0,(await ProcessRunner.RunAsync(build.ExecutablePath,[])).ExitCode);
+    }
+
     internal static IEnumerable<(string Source,string[] Events)> ResourceTraces()
     {
         string Shared(string body)=>"using System;using Sharpest.CompilerServices;using TinyCsvParser.Models;using TinyCsvParser.Native;"+
@@ -122,6 +154,7 @@ public sealed class CsvBufferReaderTests
                 return source[start..end]+"{"+source[(end+1)..]+"}";
             }))+"static class Program{public static int Main(){"+body+"return 0;}}";
         yield return (Shared("var reader=CsvBufferReader.Create(new char[0],CsvOptions.Rfc4180,0);CsvMappingError? error;reader.MoveNext(out error);"),[]);
+        yield return (Shared("var reader=CsvBufferReader.Create(new char[]{(char)34,'a',(char)34,'x'},CsvOptions.Rfc4180,1);CsvMappingError? error;reader.MoveNext(out error);if(error is null)return 1;if(reader.MoveNext(out error)||error is not null)return 2;if(reader.MoveNext(out error)||error is not null)return 3;"),["a1:8","a2:12","a3:59","d3","d1","d2"]);
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a',';','b','\\n','c',';','d','\\n'},CsvOptions.Rfc4180,1);CsvMappingError? error;while(reader.MoveNext(out error)){}"),["a1:16","a2:12","a3:24","d2","d1","d3"]);
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a',';','b',';','c'},CsvOptions.Rfc4180,0);CsvMappingError? error;reader.MoveNext(out error);"),["a1:10","a2:12","a3:24","d2","a4:48","d3","d1","d4"]);
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a','b'},CsvOptions.Rfc4180,2);reader.Reset(new char[]{'c','d'});"),["a1:4","a2:24","a3:4","d1","d3","d2"]);

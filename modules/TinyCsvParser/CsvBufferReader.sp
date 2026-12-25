@@ -138,6 +138,18 @@ public struct CsvBufferReader
     public bool MoveNext(out CsvMappingError? error)
     {
         error=null;
+        if (_position>=_input.Length)
+        {
+            ClearCurrent();
+            return false;
+        }
+        return ReadNext(out error);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool ReadNext(out CsvMappingError? error)
+    {
+        error=null;
         ClearCurrent();
         while (_position<_input.Length)
         {

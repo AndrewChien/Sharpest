@@ -19,7 +19,7 @@ py -X utf8 eng/analyze-csv-scan.py artifacts/my-csv-scan-run --worktree --output
 
 堆观察使用带正向控制的 HeapAlloc/HeapReAlloc/HeapFree IAT 钩子，两档优化均保存请求量、峰值存活、分配大小和清零标志。另一批 21 个独立原生进程使用 65,536 条转义记录的拥有模式，保留七阶段工作集、私有提交和系统高水位；空宿主保持同一输入。输出字段在一次调用内部存活，进程快照发生在调用边界，调用内部峰值用系统高水位及独立堆观察补充，不能把工作后当前工作集当作纯存活堆。
 
-本批结果、失败与适用范围见[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。正式封存的档案可只读重放：
+原始完整调用批次的结果、失败与适用范围见[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。后续 EOF/NoInlining 候选单独测量并保留非空小幅回退，见[内联边界记录](../../docs/2026-12-26-CSV空路径与内联边界.md)；两批原始样本不合并。正式封存的档案可只读重放：
 
 ```powershell
 py -X utf8 eng/check-csv-scan.py benchmarks/results/2026-12-26-csv-scan-costs-measured-win-x64 --rerun-native --damage-checks
