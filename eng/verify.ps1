@@ -54,6 +54,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 字段取值示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-fields.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 字段取值示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/utf16-string/Program.sp lib/Sharpest.Text/Utf16String.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvOptions.sp modules/TinyCsvParser/CsvTokenizer.sp modules/TinyCsvParser/CsvBufferReader.sp modules/TinyCsvParser/CsvFieldValues.sp --profile release -o artifacts/verify/utf16-string.exe
+    if ($LASTEXITCODE -ne 0) { throw 'UTF-16 拥有文本与 CSV 示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/utf16-string.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'UTF-16 拥有文本与 CSV 示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

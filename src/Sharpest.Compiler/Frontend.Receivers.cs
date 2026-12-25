@@ -42,6 +42,13 @@ internal sealed partial class Frontend
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
                 return ReadField(new HirVariable(function.Receiver!, location), field, location);
+            if (frontend.instanceProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var instanceGetter))
+            {
+                if (function.Receiver is { } receiver)
+                    return ReadInstanceProperty(instanceGetter, new HirVariable(receiver, location), [], identifier);
+                diagnostics.Report("SHP1004", "实例属性需要对象接收者。", identifier);
+                return new HirConstant(0, TypeSymbol.Int, location);
+            }
             if (frontend.staticProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var getter))
                 return ReadStaticProperty(getter, identifier);
             return new HirVariable(Lookup(identifier), location);

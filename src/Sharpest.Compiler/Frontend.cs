@@ -66,7 +66,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         foreach (var (symbol, syntax) in typeDeclarations)
-            foreach (var property in syntax.Members.OfType<PropertyDeclarationSyntax>()) CollectStaticProperty(property, symbol);
+            foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
         BindRecordDefaults();
         if (diagnostics.HasErrors) return null;
         DeclareRecordMembers();
@@ -92,7 +92,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             var binder = new BodyBinder(this, diagnostics, symbol);
             var getter = syntax.AccessorList?.Accessors.Single();
             var body = getter?.Body is { } block ? binder.BindBlock(block, newScope: false)
-                : binder.BindExpressionBody((syntax.ExpressionBody ?? getter!.ExpressionBody)!.Expression);
+                : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
             bodies.Add(new(symbol, body));
         }
         bodies.AddRange(recordFunctions);
@@ -173,7 +173,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
-            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or EnumDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -711,6 +711,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     return BindArray(array, null, initializer, initializer);
                 case ElementAccessExpressionSyntax element:
                     var receiver = BindExpression(element.Expression);
+                    if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
+                        return ReadIndexer(indexer, receiver, element);
                     if (receiver.Type == TypeSymbol.String)
                         diagnostics.Report("SHP3024", "string 整数索引的 UTF-16 语义需要迁移；请选择 AsBytes 或 Unicode 标量解码。", element);
                     var indices = element.ArgumentList.Arguments;
@@ -1299,6 +1301,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 CheckFieldAccessibility(field, syntax);
                 return ReadField(receiver, field, SourceLocation.At(syntax));
             }
+            if (receiver.Type is NamedTypeSymbol propertyOwner && syntax.Name is IdentifierNameSyntax propertyName &&
+                frontend.instanceProperties.TryGetValue(Join(propertyOwner.FullName, propertyName.Identifier.ValueText), out var instanceGetter))
+                return ReadInstanceProperty(instanceGetter, receiver, [], syntax);
             diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
         }
@@ -1615,6 +1620,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         {
             IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null ||
                 ImplicitField(identifier.Identifier.ValueText) is not null ||
+                frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
             AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||

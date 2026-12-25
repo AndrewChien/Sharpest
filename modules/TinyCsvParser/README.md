@@ -27,3 +27,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 `CurrentFieldCount()`、`CurrentFieldLength(index)`、`CurrentField(index,scratch)` 提供实际字段内容。普通字段直接借用输入并移除外层引号；需要反转义时按固定原始 CsvRow.GetSpan 的标志和规则写入调用者的 UTF-16 scratch，保留 NUL、孤立代理项及原始换行。可以复用 scratch，尾部不变，容量不足在写入前 panic 70。结果只读，保守保护读取器和 scratch 至最后使用。
 
 [字段示例](../../examples/csv-fields/README.md)与 [RFC 0053](../../docs/rfcs/0053-csv-field-values.md)说明长度、索引、寿命及原始反斜线标志行为。上游原始 CsvRow 已固定用于 GetSpan/GetString 正确性对照；当前没有直接恢复其 ref struct、视图字段和 UTF-16 GetString 接口，不能据此宣称完整源码兼容或完整包已迁移。
+
+## 独立拥有字段
+
+[CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明接口及原始 GetString/ref struct 仍未恢复的边界。

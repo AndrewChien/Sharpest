@@ -7,36 +7,67 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     private readonly Dictionary<string, FunctionSymbol> staticProperties = new(StringComparer.Ordinal);
-    private readonly List<(FunctionSymbol Symbol, PropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
+    private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
+    private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> indexers = [];
+    private readonly List<(FunctionSymbol Symbol, BasePropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
 
-    private void CollectStaticProperty(PropertyDeclarationSyntax syntax, NamedTypeSymbol owner)
+    private static ArrowExpressionClauseSyntax? GetterExpression(BasePropertyDeclarationSyntax syntax) => syntax switch
+    {
+        PropertyDeclarationSyntax property => property.ExpressionBody,
+        IndexerDeclarationSyntax indexer => indexer.ExpressionBody,
+        _ => null
+    };
+
+    private void CollectGetter(BasePropertyDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
-            SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword);
+            SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword);
         var accessor = syntax.AccessorList?.Accessors;
-        bool expression = syntax.ExpressionBody is not null && accessor is null;
-        bool getter = syntax.ExpressionBody is null && accessor is { Count: 1 } &&
+        bool expression = GetterExpression(syntax) is not null && accessor is null;
+        bool getter = GetterExpression(syntax) is null && accessor is { Count: 1 } &&
             accessor.Value[0].IsKind(SyntaxKind.GetAccessorDeclaration) &&
             accessor.Value[0].AttributeLists.Count == 0 && accessor.Value[0].Modifiers.Count == 0 &&
             (accessor.Value[0].Body is not null ^ accessor.Value[0].ExpressionBody is not null);
-        if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword) || syntax.Type is RefTypeSyntax ||
-            syntax.AttributeLists.Count != 0 || syntax.ExplicitInterfaceSpecifier is not null || syntax.Initializer is not null ||
-            !expression && !getter)
+        bool isStatic = syntax.Modifiers.Any(SyntaxKind.StaticKeyword);
+        bool readOnly = syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
+        var indexer = syntax as IndexerDeclarationSyntax;
+        if (syntax.Type is RefTypeSyntax || syntax.AttributeLists.Count != 0 || syntax.ExplicitInterfaceSpecifier is not null ||
+            syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !getter ||
+            readOnly && (isStatic || !owner.IsStruct) || !isStatic && owner.IsStatic || indexer is not null && isStatic)
         {
-            Unsupported(syntax, "当前用户属性支持 static 按值只读 getter；实例、自动、set/init、ref 与属性初始化尚未开放");
+            Unsupported(syntax, "用户属性/索引器需要按值只读 getter；readonly 仅用于 struct 实例，自动、set/init、ref、属性初始化和静态索引器尚未开放");
             return;
         }
-        string name = syntax.Identifier.ValueText;
+        if (indexer is not null && (indexer.ParameterList.Parameters.Count != 1 ||
+            indexer.ParameterList.Parameters[0] is not { Type: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.IntKeyword },
+                Modifiers.Count: 0, AttributeLists.Count: 0, Default: null }))
+        {
+            Unsupported(indexer.ParameterList, "索引器当前需要单个按值 int 参数");
+            return;
+        }
+        string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
+        var key = Join(owner.FullName, name);
         var result = BindType(syntax.Type, false, owner.FullName);
-        if (name == owner.Name || functions.ContainsKey(Join(owner.FullName, name)) ||
-            !staticProperties.TryAdd(Join(owner.FullName, name), new(functions.Count, "<get_"+name+">", owner.FullName,
-                result, [], SourceLocation.At(syntax), syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword))))
+        if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
+            name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
-            diagnostics.Report("SHP1003", "属性与类型或已有成员同名。", syntax);
+            diagnostics.Report("SHP1003", "属性/索引器与类型或已有成员同名；索引器当前不能重载。", syntax);
             return;
         }
-        var symbol = staticProperties[Join(owner.FullName, name)];
+        var parameters = new List<VariableSymbol>();
+        var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", owner, SourceLocation.At(syntax),
+            readOnly || owner.IsReadOnlyRecord ? ParameterMode.In : ParameterMode.Ref);
+        if (receiver is not null) parameters.Add(receiver);
+        if (indexer is not null)
+        {
+            var parameter = indexer.ParameterList.Parameters[0];
+            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
+        }
+        var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
+            syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
         functions.Add(symbol.FullName, symbol);
+        if (indexer is not null) indexers.Add(owner, symbol);
+        else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
         propertyDeclarations.Add((symbol, syntax));
     }
 
@@ -60,6 +91,31 @@ internal sealed partial class Frontend
             if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有属性 {getter.FullName}。", syntax);
             return new HirCall(getter, [], SourceLocation.At(syntax));
+        }
+
+        private HirExpression ReadInstanceProperty(FunctionSymbol getter, HirExpression receiver, IReadOnlyList<HirExpression> arguments, SyntaxNode syntax)
+        {
+            if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)
+                diagnostics.Report("SHP1006", $"无法访问私有 getter {getter.FullName}。", syntax);
+            var mode = getter.Receiver!.Mode;
+            if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))
+                diagnostics.Report("SHP3004", "可写 getter 接收者需要稳定位置；请先保存临时值。", syntax);
+            if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver)))
+                diagnostics.Report("SHP3006", "不能通过只读接收者调用可写 getter。", syntax);
+            return new HirCall(getter, [new HirBorrowArgument(receiver, mode, receiver.Location), .. arguments], SourceLocation.At(syntax));
+        }
+
+        private HirExpression ReadIndexer(FunctionSymbol getter, HirExpression receiver, ElementAccessExpressionSyntax syntax)
+        {
+            var supplied = syntax.ArgumentList.Arguments;
+            if (supplied.Count != 1 || supplied.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+            {
+                frontend.Unsupported(syntax, "索引器需要单个无名称/修饰符的 int 下标");
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
+            var index = BindExpression(supplied[0].Expression, TypeSymbol.Int);
+            RequireType(index, TypeSymbol.Int, supplied[0]);
+            return ReadInstanceProperty(getter, receiver, [index], syntax);
         }
 
         public HirExpression BindRecordDefault(TypeSymbol type, ExpressionSyntax syntax)

@@ -417,7 +417,7 @@ static void InvalidExample()
 
 ### 6.4 接收者、属性和索引器
 
-静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例 getter、set/init 与 ref 属性仍须独立定义。
+静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例按值 getter、单个 int 索引器和 struct readonly 接收者的契约见 [RFC 0054](docs/rfcs/0054-instance-getters-indexers.md)，set/init、自动和 ref 属性继续独立定义。
 
 普通实例方法默认需要可写接收者；`[ReadOnlyReceiver]` 明确声明只读接收者，由编译器验证其传递效果。该属性来自 `Sharpest.CompilerServices`，不是给现有 C# 属性任意赋予新含义。
 
@@ -583,7 +583,7 @@ C# 的 `string` API 以 UTF-16 码元模型为基础；Rust 的标准 `String` �
 | 内容相等 | 有效 UTF-8 内容相等，不隐式做 Unicode 规范化 | 特殊规范化由显式库操作完成 |
 | 排序、忽略大小写、文化比较 | 显式选择比较器 | 不隐式假装与所有 .NET 文化规则一致 |
 
-当前 char[]、List<char> 和 ReadOnlySpan<char> 可显式保留 UTF-16 码元语义，并支持同步只读 C 导出；原生 UTF-8 string 的整数索引仍给出迁移诊断。拥有型 Utf16String 与通用转码 API 尚待实现，见 [RFC 0043](docs/rfcs/0043-char-utf16-exports.md)。
+当前 char[]、List<char> 和 ReadOnlySpan<char> 可显式保留 UTF-16 码元语义，并支持同步只读 C 导出；原生 UTF-8 string 的整数索引仍给出迁移诊断。[Utf16String 源码库](lib/Sharpest.Text/Utf16String.sp) 提供显式唯一拥有文本、Length/整数索引、只读视图、Clone 和数组所有权转交，契约见 [RFC 0055](docs/rfcs/0055-utf16-owned-text.md)；通用转码与完整字符串 API 仍待实现。
 
 UTF-8 并非对所有文本更省空间：很多中日韩字符每个标量需要 3 字节，而 UTF-16 常需 2 字节。报告文本内存时必须注明字符集与编码；不能选择英语样本后宣称普遍节省。
 
