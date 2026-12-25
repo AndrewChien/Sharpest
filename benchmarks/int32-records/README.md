@@ -34,3 +34,7 @@ py -X utf8 -O eng/check-int32-record-costs.py artifacts/record-costs --worktree
 ## 同进程调用路径诊断
 
 新增 [paired-host](paired-host/README.md)，让每个进程同时加载两方冻结 DLL，按固定种子交错调用。Rust 原生宿主直接调用为本批核心成本主报告，.NET delegate/calli 用于采用边界诊断。十四个进程的全部逐次输出、CPU 时间、实际模块与循环入口均保存；原生非空总体上界 0.820750，但空输入仍明确慢于 Rust。新旧协议及测量单位不同，不能用两批比值之差宣称编译器提速；完整结果与复核见[记录调用路径专题](../../docs/2026-12-25-记录调用路径.md)。
+
+## 单次结果接口
+
+RFC 0042 新增 `SummarizeOnce` / `summarize_once`，通过三个 out int 在一次扫描后复制完整结果。`single-pass.rs` 提供等价 Rust raw-pointer 接口；`single-pass-host` 核对单次与旧四次接口的全部输入、独立输入/输出保护页、同址输出、输出覆盖输入及非法输出终止。入口为 `eng/copyout-records.py` 与 `eng/verify-copyout-records.py --damage-checks`，运行方法、证据和边界见[单次结果专题](../../docs/2026-12-25-单次记录结果.md)。该批只验证接口与结果，旧接口时序不能直接转用于新接口。

@@ -27,7 +27,7 @@ static bool TryBuild(int count, int failAt, out List<Item> values)
 }
 ```
 
-本阶段参数类型包括 int/bool、Copy struct、唯一 class、拥有型 struct、数组、List 和拥有迭代器。视图句柄的 in/ref/out 参数仍单独拒绝；输出参数不能成为 ref/ref readonly/视图返回的来源，原有单一 in/ref/视图输入可以与其他 out 参数并存。原生外部导出继续限定现有 int/void 按值 ABI。
+本阶段参数类型包括 int/bool、Copy struct、唯一 class、拥有型 struct、数组、List 和拥有迭代器。视图句柄的 in/ref/out 参数仍单独拒绝；输出参数不能成为 ref/ref readonly/视图返回的来源，原有单一 in/ref/视图输入可以与其他 out 参数并存。原生外部导出的复制输出 out int 子集见 [RFC 0042](0042-copyout-int-exports.md)；内部独占输出与外部顺序复制的别名契约分别定义，其他 out 类型尚未开放外部 ABI。
 
 调用处目前需要事先声明位置。`out var`、`out T name` 和丢弃位置尚未开放，不能把本 RFC 描述为完整 C# out 语言已经完成；这几种声明形式还需要明确作用域、循环重入及拥有值释放时机。
 

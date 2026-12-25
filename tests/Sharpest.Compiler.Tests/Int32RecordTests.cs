@@ -74,4 +74,36 @@ public sealed class Int32RecordTests
         var report=Int32RecordsProbe.Run(build.LibraryPath,optimize?"SharpestO2":"SharpestO0");
         Assert.True(report.Inputs>5000);
     }
+
+    [Fact]
+    public void Single_pass_adapter_preserves_Hir_values_and_allocation_events()
+    {
+        foreach(object[] item in Cases())
+        {
+            string source=Program((string)item[0]).Replace(
+                "bool ok=Sharpest.Text.Int32Records.TrySum(data,out sum,out count,out error);",
+                "bool ok=Sharpest.Records.Api.SummarizeOnce(data,out sum,out count,out error)==1;");
+            var compilation=Compilation.Create([..Library,
+                new("api.sp",File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","RecordsApi.sp"))),new("program.sp",source)]);
+            Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+            var result=compilation.InterpretWithResources();
+            Assert.Equal(0,result.ExitCode);
+            Assert.Equal(((string)item[0]).Length==0?0:1,result.AllocationCount);
+            Assert.Equal(result.AllocationCount,result.DropCount);
+        }
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Single_pass_export_preserves_every_whole_buffer_result(bool optimize)
+    {
+        var compilation=Compilation.CreateLibrary([..Library,new("api.sp",File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","RecordsApi.sp")))]);
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        using var directory=new TestDirectory();
+        var built=await NativeBuild.BuildLibraryAsync(compilation,Path.Combine(directory.Path,"records.dll"),
+            [new("summarize_once","Sharpest.Records.Api.SummarizeOnce")],optimize);
+        var report=SinglePassRecordsProbe.Run(built.LibraryPath,optimize?"SharpestOnceO2":"SharpestOnceO0");
+        Assert.True(report.Inputs>5000);
+    }
 }

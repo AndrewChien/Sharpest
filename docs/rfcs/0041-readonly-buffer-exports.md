@@ -10,7 +10,7 @@
 
 为 .NET 或其他原生宿主调用解析、扫描和批处理函数提供实际缓冲区入口，消除将输入打包为多个整数的限制。现有 `--export name=Full.Type.Method` 继续显式选择导出函数，不自动导出其他函数。
 
-允许导出函数的参数逐项为按值 `int` 或按值 `ReadOnlySpan<byte>`，返回值仍限按值 `int` 或 `void`。其他元素类型的视图、可写 Span、拥有数组/集合、ref/in/out 参数、借用返回和聚合返回均不在此 ABI 内；原有 public/internal、合法导出名与唯一导出名要求不变。
+本 RFC 的基础接口允许导出函数的参数逐项为按值 `int` 或按值 `ReadOnlySpan<byte>`，返回值限按值 `int` 或 `void`。后续 [RFC 0042](0042-copyout-int-exports.md) 扩展复制输出的 `out int`；其他元素类型的视图、可写 Span、拥有数组/集合、ref/in 和其他 out 类型、借用返回和聚合返回均未开放。原有 public/internal、合法导出名与唯一导出名要求不变。
 
 ## 参数展开与描述符
 
@@ -47,7 +47,7 @@ int32_t summarize(const uint8_t *data, int32_t byte_length, int32_t part);
 
 空文件成功得到零条/零和。空行、额外 TAB、空标签、非法 UTF-8、数字语法/范围错误及累计和溢出均失败；失败时 sum/count 为零，errorOffset 为第一条失败记录的起始字节偏移，不返回部分结果。成功 errorOffset 为 -1。计算采用逐条有符号 Int32 范围检查；某个前缀和溢出后即使后续可抵消也仍失败。
 
-库以 O(n) 时间和 O(1) 额外空间工作，不建立标签集合或拥有型字符串。`examples/int32-records/Api.sp` 提供 int 返回适配器：part 0/1/2 分别返回成功标志、和、数量，其他 part 返回错误偏移；每次调用重新扫描输入。该多次调用接口是当前标量返回约束下的可用示例，不能当作单次遍历聚合返回 ABI。
+库以 O(n) 时间和 O(1) 额外空间工作，不建立标签集合或拥有型字符串。`examples/int32-records/Api.sp` 提供 int 返回适配器：part 0/1/2 分别返回成功标志、和、数量，其他 part 返回错误偏移；每次调用重新扫描输入。该多次调用接口保留用于原兼容路径，不能当作单次遍历聚合返回 ABI。RFC 0042 的 SummarizeOnce 通过三个 out int 在一次调用中取得完整结果，复制输出的别名和有效期遵守该扩展契约。
 
 ## 验证要求与后续边界
 

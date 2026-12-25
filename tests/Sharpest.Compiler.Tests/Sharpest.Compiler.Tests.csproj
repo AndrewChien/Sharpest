@@ -17,6 +17,7 @@
     <Compile Include="../../lib/Sharpest.Text/Utf8Parser.sp" Link="Reference/Utf8Parser.sp" />
     <Compile Include="../../examples/int32-records/Api.sp" Link="Reference/RecordsApi.sp" />
     <Compile Include="../../benchmarks/int32-records/Probe.cs" Link="Int32RecordsProbe.cs" />
+    <Compile Include="../../benchmarks/int32-records/SinglePassProbe.cs" Link="SinglePassRecordsProbe.cs" />
     <None Include="../../benchmarks/utf8-int32/Kernels.sp" Link="TestInputs/Utf8Int32Kernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/utf8-int32/Probe.cs" Link="Utf8Int32Probe.cs" />
     <Compile Include="../../benchmarks/utf8/Probe.cs" Link="Utf8Probe.cs" />

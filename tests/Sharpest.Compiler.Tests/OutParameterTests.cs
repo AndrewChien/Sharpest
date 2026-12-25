@@ -81,11 +81,13 @@ public sealed class OutParameterTests
     }
 
     [Fact]
-    public void Output_parameters_do_not_expand_the_public_native_abi()
+    public void Output_parameters_use_the_explicit_copyout_native_abi()
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("exports.sp",
             "public static class Api { public static void Fill(out int value) { value=7; } }"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
-        Assert.Throws<ArgumentException>(() => compilation.EmitLibraryLlvm([new("fill", "Api.Fill")]));
+        string ir = compilation.EmitLibraryLlvm([new("fill", "Api.Fill")]);
+        Assert.Contains("define void @sharpest_export_fill(ptr %a0)", ir);
+        Assert.Contains("store i32 %a0_value, ptr %a0, align 4", ir);
     }
 }

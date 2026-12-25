@@ -33,22 +33,39 @@ internal sealed partial class LlvmEmitter
             var type = Type(function.ReturnType);
             var parameters = function.Parameters.SelectMany((p, index) => p.Type is SpanTypeSymbol
                 ? new[] { $"ptr %a{index}_data", $"i32 %a{index}_length" }
-                : new[] { $"i32 %a{index}" }).ToArray();
+                : new[] { $"{(p.Mode == ParameterMode.Out ? "ptr" : "i32")} %a{index}" }).ToArray();
             var args = string.Join(", ", parameters);
             var calls = string.Join(", ", function.Parameters.Select((p, index) => p.Type is SpanTypeSymbol
-                ? $"%sharpest.array %a{index}_view" : $"i32 %a{index}"));
+                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : $"i32 %a{index}"));
             emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
+            for (var index = 0; index < function.Parameters.Count; index++)
+            {
+                // Entry-block allocas are fixed stack slots, including in unoptimized builds.
+                if (function.Parameters[index].Mode == ParameterMode.Out)
+                    emitter.Line($"  %a{index}_output = alloca i32, align 4");
+            }
             string? invalid = null;
             for (var index = 0; index < function.Parameters.Count; index++)
             {
-                if (function.Parameters[index].Type is not SpanTypeSymbol) continue;
-                // Validate descriptor shape before constructing any view. Pointer validity
-                // and the shared read borrow during the call remain the foreign caller's contract.
-                emitter.Line($"  %a{index}_negative = icmp slt i32 %a{index}_length, 0");
-                emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}_data, null");
-                emitter.Line($"  %a{index}_nonempty = icmp ne i32 %a{index}_length, 0");
-                emitter.Line($"  %a{index}_badnull = and i1 %a{index}_null, %a{index}_nonempty");
-                emitter.Line($"  %a{index}_invalid = or i1 %a{index}_negative, %a{index}_badnull");
+                var parameter = function.Parameters[index];
+                if (parameter.Mode == ParameterMode.Out)
+                {
+                    emitter.Line($"  %a{index}_address = ptrtoint ptr %a{index} to i64");
+                    emitter.Line($"  %a{index}_lowbits = and i64 %a{index}_address, 3");
+                    emitter.Line($"  %a{index}_unaligned = icmp ne i64 %a{index}_lowbits, 0");
+                    emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}, null");
+                    emitter.Line($"  %a{index}_invalid = or i1 %a{index}_unaligned, %a{index}_null");
+                }
+                else if (parameter.Type is SpanTypeSymbol)
+                {
+                    // Shape checks do not prove that a foreign region is accessible.
+                    emitter.Line($"  %a{index}_negative = icmp slt i32 %a{index}_length, 0");
+                    emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}_data, null");
+                    emitter.Line($"  %a{index}_nonempty = icmp ne i32 %a{index}_length, 0");
+                    emitter.Line($"  %a{index}_badnull = and i1 %a{index}_null, %a{index}_nonempty");
+                    emitter.Line($"  %a{index}_invalid = or i1 %a{index}_negative, %a{index}_badnull");
+                }
+                else continue;
                 if (invalid is not null)
                     emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, %a{index}_invalid");
                 invalid = invalid is null ? $"%a{index}_invalid" : $"%a{index}_anyinvalid";
@@ -68,6 +85,12 @@ internal sealed partial class LlvmEmitter
                 }
             }
             emitter.Line($"  {(function.ReturnType == TypeSymbol.Void ? "" : "%result = ")}call {type} @s{function.Id}({calls})");
+            for (var index = 0; index < function.Parameters.Count; index++)
+            {
+                if (function.Parameters[index].Mode != ParameterMode.Out) continue;
+                emitter.Line($"  %a{index}_value = load i32, ptr %a{index}_output, align 4");
+                emitter.Line($"  store i32 %a{index}_value, ptr %a{index}, align 4");
+            }
             emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : "  ret i32 %result");
             emitter.Line("}");
         }
