@@ -38,7 +38,27 @@
     "CsvRow.cs": {
       "Path": "TinyCsvParser/TinyCsvParser/Models/CsvRow.cs",
       "SHA256": "E7F28B4D206547CD367C1E842740ECB2909C8E8FC1D25E31416A0B26D63C7892"
+    },
+    "Int32Converter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/Int32Converter.cs",
+      "SHA256": "A7F0A05A6EF81275C1A2D6130C0D450789DFF04906C3AFFE5B3D261DB98A1EBC"
+    },
+    "NonNullableConverter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/NonNullableConverter.cs",
+      "SHA256": "A33F515870E7E4049ACAF5F9281D3F3CAA35FCF1D4342F40EDA5A96DCBEDA0D4"
+    },
+    "ITypeConverter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/ITypeConverter.cs",
+      "SHA256": "786096AF3725D5780B2FDF849D9899ED714791B9B6CAE9DF8D452CEF6AC5838E"
+    },
+    "SpanExtensions.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Internals/SpanExtensions.cs",
+      "SHA256": "BE8838D97E754839B60294C5B78F43D5587789C77A88FA7F70E234F1622F6EAC"
+    },
+    "Int32ConverterTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/TypeConverter/Int32ConverterTest.cs",
+      "SHA256": "AF9A0374C2B24C69C81F3ABD09B2DEFAD10D37875A0A6EA9EFDF599396370EF5"
     }
   },
-  "Scope": "Pinned original source and tests, including synchronous LineReader and CsvRow field-value oracles. Native UTF-16 buffer, tokenization and caller-buffer field access are adapted; original ref-struct/string API, generic mapping, I/O, encoding, async and the complete package are not ported."
+  "Scope": "Pinned original source and tests, including synchronous LineReader and CsvRow field-value oracles. Native UTF-16 buffer, tokenization and caller-buffer field access are adapted; original ref-struct/string API, generic mapping, I/O, encoding, async and the complete package are not ported. Original default Int32 converter and its dependencies are retained for UTF-16 invariant Integer conversion oracles; custom formats/cultures and generic mapping remain incomplete."
 }

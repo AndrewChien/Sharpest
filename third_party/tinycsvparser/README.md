@@ -8,4 +8,6 @@
 
 新增 LineReader.cs 同样来自固定提交，检出字节与 git show 仅有 LF→CRLF 差异；用于同步读取器的原始逻辑 oracle，指纹已加入 upstream.json。
 
+新增 Int32Converter.cs、NonNullableConverter.cs、ITypeConverter.cs、SpanExtensions.cs 与原始 Int32ConverterTest.cs 均来自同一固定提交，检出字节和 git show 仅有 LF→CRLF 差异，指纹已加入 upstream.json。原始默认转换器直接作为 UTF-16 默认整数行为 oracle；自定义格式/区域和泛型继承尚未迁移。
+
 新增 CsvRow.cs 来自同一固定提交，检出字节与 git show 仅有 LF→CRLF 差异；完整原始 GetSpan/GetString/UnescapeAndCreateString 用于字段 oracle，指纹已加入 upstream.json。原始 ref struct 和字符串公开 API 仍待迁移，当前显式 scratch API 见[字段示例](../../examples/csv-fields/README.md)。

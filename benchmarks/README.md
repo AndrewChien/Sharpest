@@ -203,6 +203,8 @@ JIT/NativeAOT 另作补充家族：两案例乘两个对照共四项，单侧 98
 
 早期 smoke、skylake/O3 探索也不作为当前通过证据。后续固定这些输入/算法继续扩展实际分配与共享图、文本、真实模块，遇到回归时保留原始结果。
 
+UTF-16 默认 Int32 转换的原始转换器、同源码 C#、Sharpest/Rust O0/O2 全输入与实际堆验证见 [UTF-16 Int32](utf16-int32/README.md)；该验证不提供新计时或进程总内存结论。
+
 ## 含启动的早期基线复现
 
 在 Windows x64、已安装 MSVC 与 Windows SDK 的环境执行：

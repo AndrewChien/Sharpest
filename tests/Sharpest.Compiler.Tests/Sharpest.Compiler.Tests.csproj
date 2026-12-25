@@ -21,6 +21,15 @@
     <None Include="../../benchmarks/memory-primitives/intrinsics.ll" Link="TestInputs/MemoryIntrinsics.ll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf16String.sp" Link="TestInputs/Utf16String.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/csv-int32/Program.sp" Link="TestInputs/CsvInt32Program.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../lib/Sharpest.Text/Utf16Parser.sp" Link="TestInputs/Utf16Parser.sp" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../lib/Sharpest.Text/Utf16Parser.sp" Link="Reference/Utf16Parser.sp" />
+    <Compile Include="../../benchmarks/utf16-int32/Probe.cs" Link="Utf16Int32Probe.cs" />
+    <None Include="../../benchmarks/utf16-int32/Kernels.sp" Link="TestInputs/Utf16Int32Kernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../third_party/tinycsvparser/Int32Converter.cs" Link="Reference/Int32Converter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/NonNullableConverter.cs" Link="Reference/NonNullableConverter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/ITypeConverter.cs" Link="Reference/ITypeConverter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/SpanExtensions.cs" Link="Reference/SpanExtensions.cs" />
     <None Include="../../lib/Sharpest.Text/Utf8Parser.sp" Link="TestInputs/Utf8Parser.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Int32Records.sp" Link="TestInputs/Int32Records.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/int32-records/Api.sp" Link="TestInputs/RecordsApi.sp" CopyToOutputDirectory="PreserveNewest" />

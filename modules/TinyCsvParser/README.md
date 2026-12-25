@@ -32,4 +32,6 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 [CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明接口及原始 GetString/ref struct 仍未恢复的边界。
 
+默认 Int32 字段可直接交给 `Sharpest.Text.Utf16Parser.TryParseInt32(reader.CurrentField(index,scratch),out value)`，不经 UTF-8 转码或临时拥有文本。它对齐固定原始默认转换器的 InvariantCulture/NumberStyles.Integer，包括空白和尾部 NUL，见 [RFC 0057](../../docs/rfcs/0057-utf16-int32-parsing.md)和 [CSV 整数示例](../../examples/csv-int32/README.md)。可配置区域/格式、转换器类和泛型映射仍未恢复。
+
 完整同步调用的 Rust 成本、跨 Reset 字段保存、实际堆请求及独立进程内存见[基准入口](../../benchmarks/csv-scan/README.md)与[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。非空任务与空调用分别报告，完整包验收仍未完成。

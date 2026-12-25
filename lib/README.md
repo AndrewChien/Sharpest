@@ -22,4 +22,6 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/ut
 
 `Sharpest.Text/Int32Records.sp` 组合上述两个库，提供 `Int32Records.TrySum(ReadOnlySpan<byte>, out int sum, out int count, out int errorOffset)`：逐行解析非空 UTF-8 标签、TAB 和 Int32，接受 LF/CRLF；验证各条及累计和范围，失败不返回部分汇总。显式编译时同时传入 Utf8.sp、Utf8Parser.sp 和本文件。库不复制、不接管输入，也不增加解析分配；语义及实际 .NET 文件宿主见 [RFC 0041](../docs/rfcs/0041-readonly-buffer-exports.md)和[记录模块示例](../examples/int32-records/README.md)。
 
+`Sharpest.Text/Utf16Parser.sp` 提供 `Utf16Parser.TryParseInt32(ReadOnlySpan<char>, out int)`，直接解析完整 UTF-16 字段，对齐固定 TinyCsvParser 默认转换器的 InvariantCulture/NumberStyles.Integer 行为，包含前后 ASCII 整数空白和尾部 NUL。失败输出为零，无转码或解析分配；区别于 Utf8Parser 的严格文法。契约见 [RFC 0057](../docs/rfcs/0057-utf16-int32-parsing.md)，用法见 [CSV 整数字段示例](../examples/csv-int32/README.md)。
+
 `Sharpest.Text/Utf16String.sp` 提供唯一拥有、不可变的完整 UTF-16 码元文本：Length、整数索引、只读 AsSpan、显式 Clone，以及 FromArray/IntoArray 的数组所有权转交。FromChars 显式复制，空值使用 Empty；未配对代理项保持原值。显式多文件用法见 [UTF-16 示例](../examples/utf16-string/README.md)，所有权、默认值和迁移边界见 [RFC 0055](../docs/rfcs/0055-utf16-owned-text.md)。
