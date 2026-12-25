@@ -8,6 +8,8 @@
 
 现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
 
+当前 .NET 宿主与 NativeAOT 运行时要求统一为本机安装的 **10.0.10**，SDK 继续由根 `global.json` 固定为 10.0.302。两个 NativeAOT 基准保留该版本 ILCompiler 的 NU1903 安全审计警告；详见[版本调整记录](../docs/2026-12-25-dotnet-runtime.md)。下文旧批次的运行库版本是测量环境记录，不是当前构建要求。
+
 ## 严格 UTF-8 与标量解码：2026-12-24
 
 `eng/utf8-codegen.ps1` 构建 Sharpest 源码库与 Rust 标准库主对照；双方各完成 3,108,854 次结果核验，Python 严格 codec 独立重放通过。完整缓冲区共 360 个输出，另有 60 份原产物堆观察；ASCII、中文、混合 Unicode 分别记录 UTF-16 码元数，没有用英语推导普遍节省。实际 DLL、IR、反汇编和测试归档见 `codegen/2026-12-24-utf8.md`。未计时，不代表 string/E06 或整体 Rust 性能/内存验收完成。

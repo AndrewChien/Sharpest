@@ -3,7 +3,9 @@
     <OutputType>Exe</OutputType>
     <PublishAot>true</PublishAot>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <RuntimeFrameworkVersion>10.0.14</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <!-- Keep the pinned local toolchain's NU1903 audit visible as a warning. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1903</WarningsNotAsErrors>
     <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
     <IlcInstructionSet>x86-64</IlcInstructionSet>
   </PropertyGroup>
