@@ -49,6 +49,7 @@
 | [实例 getter 与索引器](rfcs/0054-instance-getters-indexers.md) | 默认独占效果、struct readonly、求值与借用契约 |
 | [UTF-16 拥有文本](rfcs/0055-utf16-owned-text.md) | Utf16String 源码库、完整码元与独立 CSV 字段 |
 | [getter 与 UTF-16 验证](2026-12-26-实例getter与UTF16拥有文本.md) | C#、原始 CSV、实际资源及 Rust 产物对照 |
+| [同步 CSV 完整调用成本](2026-12-26-同步CSV完整调用成本.md) | Rust 完整调用、字段保存、空路径退步、实际堆与独立进程内存 |
 | [历史成果归档](历史成果归档.md) | 从根 README 和设计方案迁出的阶段记录，保留原结论与限制 |
 | [RFC](rfcs/) | 各语言特性的语义、支持范围与设计决策 |
 | [源码库](../lib/README.md) | `.sp` 库与 UTF-8 验证、解码、Int32 及记录解析入口 |

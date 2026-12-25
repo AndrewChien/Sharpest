@@ -31,3 +31,5 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 ## 独立拥有字段
 
 [CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明接口及原始 GetString/ref struct 仍未恢复的边界。
+
+完整同步调用的 Rust 成本、跨 Reset 字段保存、实际堆请求及独立进程内存见[基准入口](../../benchmarks/csv-scan/README.md)与[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。非空任务与空调用分别报告，完整包验收仍未完成。
