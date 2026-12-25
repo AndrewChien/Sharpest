@@ -21,15 +21,16 @@ public sealed record FunctionSymbol(
 {
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
-    // Lowering currently supports only the single-candidate contract.
+    // Call lowering currently supports only the single-candidate contract.
     public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
+    public bool MayReturnFrom(int index) => BorrowReturnSources.Any(source => source.ParameterIndex == index);
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;
     public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
-        BorrowReturn?.ParameterIndex != index;
+        !MayReturnFrom(index);
     public bool PassesListParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ListTypeSymbol } &&
-        BorrowReturn?.ParameterIndex != index;
+        !MayReturnFrom(index);
     public bool PassesObjectPayload(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
-        !(BorrowReturn is { Fields.Count: 0 } source && source.ParameterIndex == index);
+        !BorrowReturnSources.Any(source => source.ParameterIndex == index && source.Fields.Count == 0);
 }
 
 public abstract record HirNode(SourceLocation Location);

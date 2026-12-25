@@ -17,4 +17,4 @@ python eng/verify-borrow-return-codegen.py benchmarks/results/<new-directory> --
 
 这个结果只覆盖上述内核的输出和代码生成。未测新增能力的运行时间、真实存活堆、进程内存或完整构建成本，历史 Rust 性能差距仍保留。源码语义另外由实际 C# 输出、独立 HIR 资源及 native O0/O2 验证；C# 在这里是兼容行为检查，不替代 Rust 主对照。
 
-最终 Release 门禁于 2026-12-25 重跑通过：锁定依赖还原、solution build（0 警告/错误）、5,732 项测试以及 27 个原生示例均成功。测试 TRX 与完整日志保存在本批 `verification/final-full.trx` 和 `verification/final-full-verify.log`。另行运行代码生成归档验证器，210 个输出、55 项指纹及无残余 storage/allocation 检查通过。此前因页面文件不足而失败的尝试及并发构建锁日志仍保留，最终串行门禁通过。
+最终 Release 门禁于 2026-12-25 重跑通过：锁定依赖还原、solution build（0 警告/错误）、5,732 项测试以及 26 个原生示例均成功。测试 TRX 与完整日志保存在本批 `verification/final-full.trx` 和 `verification/final-full-verify.log`。另行运行代码生成归档验证器，210 个输出、55 项指纹及无残余 storage/allocation 检查通过。此前因页面文件不足而失败的尝试及并发构建锁日志仍保留，最终串行门禁通过。

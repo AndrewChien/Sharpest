@@ -1,6 +1,6 @@
 namespace Sharpest.Compiler;
 
-// Anchored, whole-source candidate inference. Multi-candidate lowering is not yet enabled.
+// Anchored, whole-source candidate inference. Calls with multiple candidates are not yet lowered.
 internal static class BorrowReturns
 {
     private const int MaximumSources = 64;
@@ -43,8 +43,6 @@ internal static class BorrowReturns
         {
             if (function.Symbol.BorrowReturnSources.Count == 0)
                 diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
-            else if (function.Symbol.BorrowReturnSources.Count != 1)
-                diagnostics.Report("SHP3011", "已推断多个返回来源；候选 loan 与动态位置降低尚未开放。", function.Symbol.Location);
             foreach (var ret in returns[function.Symbol.Id])
                 if (ret.Value is not null)
                 {
@@ -55,6 +53,8 @@ internal static class BorrowReturns
         }
         foreach (var call in calls.Where(c => c.Function.HasBorrowedResult))
         {
+            if (call.Function.BorrowReturnSources.Count > 1)
+                diagnostics.Report("SHP3011", "调用的返回来源包含多个候选；候选 loan 与动态位置降低尚未开放。", call.Location);
             foreach (var index in call.Function.BorrowReturnSources.Select(s => s.ParameterIndex).Distinct())
             {
                 var input = Input(call, index);

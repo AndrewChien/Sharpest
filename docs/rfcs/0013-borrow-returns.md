@@ -6,7 +6,7 @@
 
 ## 语法与契约
 
-沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。最初要求方法有且只有一个 `in` / `ref` 输入；RFC 0037 第一阶段现已允许额外借用输入，但所有返回仍须来自同一输入的根位置或同一固定具名字段链。
+沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。本 RFC 规定最初的单一输入、固定来源子集；RFC 0037 已允许额外借用输入及直接分支的多候选函数定义，但成功调用仍须有唯一的输入与固定字段路径。多候选调用的动态 loan 尚未开放，当前边界以 RFC 0037 为准。
 
 ```csharp
 static ref Node Child(ref Owner owner) => ref owner.Child;

@@ -53,7 +53,7 @@ public sealed class MultiInputBorrowTests
     }
 
     [Fact]
-    public void Multi_candidate_inference_never_exposes_a_single_source_to_lowering()
+    public void Multi_candidate_forwarding_keeps_the_full_contract_but_rejects_the_call()
     {
         const string source = """
             struct Pair { public int X; public int Y; }
@@ -66,6 +66,8 @@ public sealed class MultiInputBorrowTests
             """;
         var compilation = Reject(source, "SHP3011");
         Assert.Null(compilation.Lir);
+        var diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal(5, diagnostic.Location.Line);
         foreach (var name in new[] { "Select", "Forward" })
         {
             var function = compilation.Hir!.Functions.Single(f => f.Symbol.Name == name).Symbol;
@@ -74,6 +76,100 @@ public sealed class MultiInputBorrowTests
             Assert.Equal(name == "Select" ? ["X", "Y"] : new[] { "Y", "X" },
                 function.BorrowReturnSources.Select(s => Assert.Single(s.Fields).Name));
         }
+    }
+
+    private const string CandidateDefinitions = """
+        using System;
+        using System.Collections.Generic;
+        struct Pair { public int X; public int Y; }
+        class Node { public int Value; }
+        class Holder { public Node Child; }
+        static class Program
+        {
+            static ref int Scalar(ref int a,ref int b,in int auxiliary,bool choose) { if(choose) return ref a; return ref b; }
+            static ref readonly int Frozen(in int a,in int b,in int auxiliary,bool choose) { if(choose) return ref a; return ref b; }
+            static ref int Fields(ref Pair p,bool choose) { if(choose) return ref p.X; return ref p.Y; }
+            static ref int Aliases(ref Pair p,bool choose) { ref int x=ref p.X; ref int y=ref p.Y; if(choose) return ref x; return ref y; }
+            static ref readonly Node Handles(in Node a,in Node b,in Node auxiliary,bool choose) { if(choose) return ref a; return ref b; }
+            static ref readonly int Payloads(in Node a,in Node b,in Node auxiliary,bool choose) { if(choose) return ref a.Value; return ref b.Value; }
+            static ref readonly Node Mixed(in Node a,in Holder b,in Node auxiliary,bool choose) { if(choose) return ref a; return ref b.Child; }
+            static ref readonly int[] Arrays(in int[] a,in int[] b,in int[] auxiliary,bool choose) { if(choose) return ref a; return ref b; }
+            static ref readonly List<int> Lists(in List<int> a,in List<int> b,in List<int> auxiliary,bool choose) { if(choose) return ref a; return ref b; }
+            static Span<int> Views(Span<int> a,Span<int> b,bool choose) { if(choose) return a; return b.Slice(1); }
+            static ReadOnlySpan<int> ReadViews(ReadOnlySpan<int> a,ReadOnlySpan<int> b,bool choose) { if(choose) return a; return b.Slice(1); }
+            static ReadOnlySpan<int> ArrayViews(in int[] a,in int[] b,in int[] auxiliary,bool choose) { if(choose) return a; return b; }
+            static int Main() => 0;
+        }
+        """;
+
+    [Fact]
+    public void Multi_candidate_definitions_lower_all_paths_and_preserve_every_candidate_in_the_abi()
+    {
+        var compilation = FrontendTests.Compile(CandidateDefinitions);
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        var ir = compilation.EmitLlvm();
+        const string shared = "(ptr readonly %a0, ptr readonly %a1, ptr nocapture readonly %a2, i1 %a3)";
+        const string fields = "(ptr noalias %a0, i1 %a1)";
+        const string arrays = "(ptr readonly %a0, ptr readonly %a1, ptr nocapture readonly %a2_data, i32 %a2_length, i1 %a3)";
+        foreach (var (name, paths, parameters) in new[] {
+            ("Scalar", new[] { "0", "1" }, "(ptr noalias %a0, ptr noalias %a1, ptr nocapture readonly %a2, i1 %a3)"),
+            ("Frozen", ["0", "1"], shared), ("Fields", ["0.X", "0.Y"], fields), ("Aliases", ["0.X", "0.Y"], fields),
+            ("Handles", ["0", "1"], shared), ("Payloads", ["0.Value", "1.Value"], shared), ("Mixed", ["0", "1.Child"], shared),
+            ("Arrays", ["0", "1"], arrays),
+            ("Lists", ["0", "1"], "(ptr readonly %a0, ptr readonly %a1, ptr nocapture readonly %a2_data, i32 %a2_length, i32 %a2_capacity, i1 %a3)"),
+            ("Views", ["0", "1"], "(%sharpest.array %a0, %sharpest.array %a1, i1 %a2)"),
+            ("ReadViews", ["0", "1"], "(%sharpest.array %a0, %sharpest.array %a1, i1 %a2)"), ("ArrayViews", ["0", "1"], arrays) })
+        {
+            var function = compilation.Lir!.Functions.Single(f => f.Symbol.Name == name).Symbol;
+            Assert.Null(function.BorrowReturn);
+            Assert.Equal(paths, function.BorrowReturnSources.Select(s =>
+                string.Join(".", new[] { s.ParameterIndex.ToString() }.Concat(s.Fields.Select(f => f.Name)))));
+            Assert.Contains($" @s{function.Id}{parameters} {{", ir);
+        }
+        foreach (var (name, payloads) in new[] {
+            ("Handles", new[] { false, false, true }), ("Payloads", [true, true, true]), ("Mixed", [false, true, true]) })
+        {
+            var function = compilation.Hir!.Functions.Single(f => f.Symbol.Name == name).Symbol;
+            Assert.Equal(payloads, Enumerable.Range(0, 3).Select(function.PassesObjectPayload));
+        }
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Multi_candidate_definitions_produce_valid_native_objects(bool optimize)
+    {
+        var compilation = FrontendTests.Compile(CandidateDefinitions);
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        using var directory = new TestDirectory();
+        var path = Path.Combine(directory.Path, "definitions.obj");
+        // Keep the definitions visible so O2 also generates their bodies instead of deleting unused internals.
+        var ir = compilation.EmitLlvm().Replace("define internal ", "define ");
+        NativeLlvm.EmitObject(ir, path, optimize, compilation.Lir!.Types);
+        Assert.True(new FileInfo(path).Length > 0);
+    }
+
+    [Theory]
+    [InlineData("static ref Node Select(ref Node a,ref Node b,bool choose) { Node old=a; if(choose) return ref a; return ref b; }", "OWN2001")]
+    [InlineData("static ref Node Select(ref Node a,ref Node b,bool choose) { Node old=b; if(choose) return ref a; return ref b; }", "OWN2001")]
+    [InlineData("static ref int Select(ref int a,ref int b,bool choose) { int local=7; if(choose) return ref a; if(choose) return ref b; return ref local; }", "SHP3010")]
+    [InlineData("static ref int Select(ref int a,in int b,bool choose) { if(choose) return ref a; return ref b; }", "SHP3006")]
+    public void Multi_candidate_definitions_still_check_every_return_and_restore_each_input(string declaration, string code) =>
+        Reject("class Node { public int Value; } static class Program { " + declaration + " static int Main()=>0; }", code);
+
+    [Theory]
+    [InlineData("ref int r=ref Select(ref a,ref b,true); return r;")]
+    [InlineData("return Select(ref a,ref b,false);")]
+    public void Multi_candidate_calls_are_rejected_at_the_call_even_when_the_choice_is_constant(string body)
+    {
+        var compilation = Reject("""
+            static class Program
+            {
+                static ref int Select(ref int a,ref int b,bool choose) { if(choose) return ref a; return ref b; }
+                static int Main() { int a=1; int b=2;
+            """ + body + " } }", "SHP3011");
+        Assert.Null(compilation.Lir);
+        Assert.Equal(4, Assert.Single(compilation.Diagnostics).Location.Line);
     }
 
     [Fact]

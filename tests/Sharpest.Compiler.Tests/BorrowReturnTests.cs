@@ -40,8 +40,6 @@ public sealed class BorrowReturnTests
     [InlineData("static ref int Bad(in int input) => ref input;", "SHP3006")]
     [InlineData("static ref int Bad(in Node input) => ref input.Value;", "SHP3006")]
     [InlineData("static ref int Bad(ref int input) => ref GetFrozenInt(in input);", "SHP3006")]
-    [InlineData("static ref int Bad(ref Coord p,bool choose) { if(choose) return ref p.X; return ref p.Y; }", "SHP3011")]
-    [InlineData("static ref int Bad(ref Coord p,bool choose) { ref int x=ref p.X; ref int y=ref p.Y; if(choose) return ref x; return ref y; }", "SHP3011")]
     [InlineData("static ref int Bad(ref int input) => ref Bad(ref input);", "SHP3010")]
     [InlineData("static ref int Bad(ref Coord p,bool choose) { if(choose) return ref p.X; }", "SHP2002")]
     [InlineData("static ref Node Bad(ref Owner o) { Node n=o.Child; return ref o.Child; }", "OWN2001")]

@@ -478,14 +478,14 @@ internal sealed partial class LlvmEmitter
         guard = 0;
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
         var symbol = function.Symbol;
-        // Only the checked return source can escape through the result. Writable inputs remain disjoint.
+        // Every candidate return source can escape through the result. Writable inputs remain disjoint.
         var args = symbol.Parameters.SelectMany((p, i) => symbol.PassesListParts(i)
             ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length", $"i32 %a{i}_capacity" }
             : symbol.PassesArrayParts(i) ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length" }
             : new[] { $"{(p.Mode switch
         {
-            ParameterMode.In => symbol.BorrowReturn?.ParameterIndex == i ? "ptr readonly" : "ptr nocapture readonly",
-            ParameterMode.Ref or ParameterMode.Out => symbol.BorrowReturn?.ParameterIndex == i ? "ptr noalias" : "ptr noalias nocapture",
+            ParameterMode.In => symbol.MayReturnFrom(i) ? "ptr readonly" : "ptr nocapture readonly",
+            ParameterMode.Ref or ParameterMode.Out => symbol.MayReturnFrom(i) ? "ptr noalias" : "ptr noalias nocapture",
             _ => Type(p.Type)
         })} %a{i}" });
         if (UsesIndirectVariantReturn(symbol)) args = args.Prepend($"ptr noalias sret({Type(symbol.ReturnType)}) %return");
