@@ -89,3 +89,19 @@ py -X utf8 -O benchmarks/results/2026-12-25-nullable-drops-validated-win-x64/sou
 重新采集入口为 `eng/measure-nullable-drops.py <全新输出目录>`，随后用 `eng/verify-nullable-drops.py <输出目录> --worktree --save` 写入唯一一次统计结果，再执行普通与 `-O` 损坏检查。工具固定本轮编译器及父对照，重新运行完整门禁、O0/O2 全语料和实际堆观察；采样前后列举的工具快照均须为空。要求相同构建环境及 `artifacts/reusable-null-cleanup-preparation` 中的冻结预试；清理后可从最终档案 `preparation` 恢复到尚不存在的该目录，不覆盖已有文件，也不将恢复写成重新预试。
 
 补充内核的 `eng/branch-layout-regression.py --prepare --prior <父档案目录>` 可显式指定旧编译器来源，旧默认值保持不变；正式收集器固定使用上一轮分支对齐档案。历史结果始终使用各自冻结脚本，后续编译器修改应建立新批次。主统计上下界分别为单侧家族校正界；补充计时包含解释器/调用/输出存储，不并入主总体。此批没有 .NET JIT/AOT、GC 竞争、进程总内存和构建成本的新增结论。
+
+## 独立原生进程内存与未采用候选
+
+同一 Rust 原生宿主分别加载冻结的 Sharpest/Rust DLL，与空宿主各七进程对照；每进程保持相同的全部 40 案例输入，保存七阶段系统内存计数、完整 checker 状态、实际加载路径和导出地址。内存阶段不用于运行速度验收，不将目标堆请求或小额进程差额外推为完整内存达标。三个整体回退的后端候选均未采用；详细取舍见[进程内存与优化报告](../../../docs/2026-12-25-可复用模块进程内存与优化取舍.md)。
+
+冻结最终批为 `benchmarks/results/2026-12-25-reusable-memory-validated-win-x64/`。首次 `2026-12-25-reusable-memory-win-x64` 在首次内存调用前因错误结构体长度断言失败；第二次 `2026-12-25-reusable-memory-verified-win-x64` 完成 21 个进程但被过严的末尾 QPC 规则拒绝。两批原始记录和失败重放均保留，最终批使用修正验证规则重新采集，不筛除相等时钟记录。
+
+从仓库根执行只读重放，需保留三个内存档案及原有父档案链，不依赖 artifacts：
+
+```powershell
+py -X utf8 benchmarks/results/2026-12-25-reusable-memory-validated-win-x64/sources/eng/verify-reusable-memory.py benchmarks/results/2026-12-25-reusable-memory-validated-win-x64 --damage-checks
+py -X utf8 -O benchmarks/results/2026-12-25-reusable-memory-validated-win-x64/sources/eng/verify-reusable-memory.py benchmarks/results/2026-12-25-reusable-memory-validated-win-x64 --damage-checks
+py -X utf8 benchmarks/results/2026-12-25-reusable-memory-validated-win-x64/verification/independent-summary.py benchmarks/results/2026-12-25-reusable-memory-validated-win-x64
+```
+
+重新观察使用 `py -X utf8 eng/measure-reusable-memory.py <全新输出目录>`，随后 `py -X utf8 eng/verify-reusable-memory.py <输出目录> --worktree --save`、普通与 `-O` 损坏检查。入口会重建观察宿主，从固定父档案复制 DLL/输入并重做 21 个进程；编译器回归明确继承父档案，未重新执行。附带的拒绝候选来自 `artifacts/reusable-post-cleanup-preparation`，清理后可从最终档案 `rejected-probes` 恢复到尚不存在的该目录；恢复不表示重新执行探索，后续编译器或模块变更必须创建新批次。当前工具与证据不包含构建耗时、GC 比较或完整部署闭包验收。
