@@ -417,6 +417,8 @@ static void InvalidExample()
 
 ### 6.4 接收者、属性和索引器
 
+静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例 getter、set/init 与 ref 属性仍须独立定义。
+
 普通实例方法默认需要可写接收者；`[ReadOnlyReceiver]` 明确声明只读接收者，由编译器验证其传递效果。该属性来自 `Sharpest.CompilerServices`，不是给现有 C# 属性任意赋予新含义。
 
 ```csharp

@@ -5,12 +5,6 @@ using System;
 using TinyCsvParser.Models;
 namespace TinyCsvParser.Native;
 
-public struct CsvOptions
-{
-    public char Delimiter;
-    public char QuoteChar;
-    public char EscapeChar;
-}
 public static class CsvTokenizer
 {
     private enum ParseState { Normal, InQuotedField, AfterQuote }

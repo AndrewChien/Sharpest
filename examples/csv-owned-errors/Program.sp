@@ -7,7 +7,7 @@ static class Program
     {
         char[] line={'"','a','"','x'};
         CsvFieldRange[] ranges=new CsvFieldRange[2];
-        CsvOptions options=new(){Delimiter=';',QuoteChar='"',EscapeChar='"'};
+        CsvOptions options=CsvOptions.Rfc4180;
         bool overflow;
         CsvMappingError? error;
         int count=CsvTokenizer.SplitLine(line,ranges,in options,7,9,out overflow,out error);

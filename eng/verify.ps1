@@ -8,7 +8,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '构建失败。' }
     dotnet test Sharpest.sln -c $Configuration --no-build --no-restore --logger 'trx;LogFileName=sharpest.trx'
     if ($LASTEXITCODE -ne 0) { throw '测试失败。' }
-    foreach ($exampleName in @('control-flow', 'structs', 'owned-objects', 'borrowed-objects', 'owned-fields', 'owned-structs', 'partial-owned-fields', 'two-phase-borrows', 'field-assignments', 'assignment-expressions', 'ref-locals', 'borrow-returns', 'arrays', 'spans', 'owned-arrays', 'lists', 'into-array', 'iteration', 'borrowed-iteration', 'out-parameters', 'variants', 'switch-expressions', 'variant-patterns', 'bytes', 'records', 'nullable', 'interpolation')) {
+    foreach ($exampleName in @('control-flow', 'structs', 'owned-objects', 'borrowed-objects', 'owned-fields', 'owned-structs', 'partial-owned-fields', 'two-phase-borrows', 'field-assignments', 'assignment-expressions', 'ref-locals', 'borrow-returns', 'arrays', 'spans', 'owned-arrays', 'lists', 'into-array', 'iteration', 'borrowed-iteration', 'out-parameters', 'variants', 'switch-expressions', 'variant-patterns', 'bytes', 'records', 'nullable', 'interpolation', 'properties-options')) {
         dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build "examples/$exampleName/Program.sp" --profile release -o "artifacts/verify/$exampleName.exe"
         if ($LASTEXITCODE -ne 0) { throw "原生示例编译失败：$exampleName" }
         & (Join-Path (Get-Location) "artifacts/verify/$exampleName.exe")
@@ -42,7 +42,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-state-machine.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针结果错误。' }
-    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-owned-errors/Program.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvTokenizer.sp --profile release -o artifacts/verify/csv-owned-errors.exe
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-owned-errors/Program.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvOptions.sp modules/TinyCsvParser/CsvTokenizer.sp --profile release -o artifacts/verify/csv-owned-errors.exe
     if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-owned-errors.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例结果错误。' }

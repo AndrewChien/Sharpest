@@ -42,6 +42,8 @@ internal sealed partial class Frontend
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
                 return ReadField(new HirVariable(function.Receiver!, location), field, location);
+            if (frontend.staticProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var getter))
+                return ReadStaticProperty(getter, identifier);
             return new HirVariable(Lookup(identifier), location);
         }
 

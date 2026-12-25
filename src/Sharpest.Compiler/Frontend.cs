@@ -65,6 +65,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         if (diagnostics.HasErrors) return null;
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
+        foreach (var (symbol, syntax) in typeDeclarations)
+            foreach (var property in syntax.Members.OfType<PropertyDeclarationSyntax>()) CollectStaticProperty(property, symbol);
+        BindRecordDefaults();
         if (diagnostics.HasErrors) return null;
         DeclareRecordMembers();
         var entries = functions.Values.Where(f => f.Name == "Main" && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
@@ -82,6 +85,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             var binder = new BodyBinder(this, diagnostics, symbol);
             var body = syntax.Body is not null ? binder.BindBlock(syntax.Body, newScope: false)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
+            bodies.Add(new(symbol, body));
+        }
+        foreach (var (symbol, syntax) in propertyDeclarations)
+        {
+            var binder = new BodyBinder(this, diagnostics, symbol);
+            var getter = syntax.AccessorList?.Accessors.Single();
+            var body = getter?.Body is { } block ? binder.BindBlock(block, newScope: false)
+                : binder.BindExpressionBody((syntax.ExpressionBody ?? getter!.ExpressionBody)!.Expression);
             bodies.Add(new(symbol, body));
         }
         bodies.AddRange(recordFunctions);
@@ -156,12 +167,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             return;
         }
         var fields = new List<FieldSymbol>();
-        var names = syntax.Members.OfType<MethodDeclarationSyntax>().Select(m => m.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        var names = syntax.Members.Select(m => m switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
+            PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null }).Where(n => n is not null).ToHashSet(StringComparer.Ordinal);
         foreach (var enumeration in syntax.Members.OfType<EnumDeclarationSyntax>())
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
-            if (member is MethodDeclarationSyntax or EnumDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or EnumDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -1249,6 +1261,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
             if (syntax.Expression is PredefinedTypeSyntax && Constant(syntax) is { } constant) return constant;
+            if (!IsValueReceiver(syntax.Expression) && syntax.Name is IdentifierNameSyntax &&
+                frontend.ResolveType(syntax.Expression.ToString(), function.Container, syntax.Expression) is NamedTypeSymbol owner &&
+                frontend.staticProperties.TryGetValue(Join(owner.FullName, syntax.Name.Identifier.ValueText), out var getter))
+                return ReadStaticProperty(getter, syntax);
             if ((!IsValueReceiver(syntax.Expression) || syntax.Expression.ToString().StartsWith("global::", StringComparison.Ordinal)) &&
                 frontend.ResolveEnumConstant(syntax, function.Container, null) is { } enumConstant) return enumConstant;
             if (VariantName(syntax.Expression) is { } generic)
@@ -1598,9 +1614,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private bool IsValueReceiver(ExpressionSyntax expression) => expression switch
         {
             IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null ||
-                ImplicitField(identifier.Identifier.ValueText) is not null,
+                ImplicitField(identifier.Identifier.ValueText) is not null ||
+                frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
             AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
-            MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression),
+            MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||
+                frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner &&
+                frontend.staticProperties.ContainsKey(Join(owner.FullName, member.Name.Identifier.ValueText)),
             _ => true
         };
 

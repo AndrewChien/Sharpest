@@ -58,7 +58,6 @@ public sealed class RecordStructTests
     [InlineData("record struct R(int X);","SHP3028")]
     [InlineData("record R(int X);","SHP3028")]
     [InlineData("readonly record struct R(Span<int> View);","SHP3013")]
-    [InlineData("readonly record struct R(int X=7);","SHP0002")]
     [InlineData("readonly record struct R<T>(T Value);","SHP0002")]
     [InlineData("readonly record struct R { public int X; }","SHP0002")]
     [InlineData("readonly record struct R(int X) { public bool Equals(R other)=>true; }","SHP1003")]

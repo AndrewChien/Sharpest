@@ -8,6 +8,7 @@ internal sealed partial class Frontend
 {
     private readonly List<HirFunction> recordFunctions = [];
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> recordEquality = [];
+    private readonly Dictionary<FieldSymbol, HirExpression> recordDefaults = [];
     private static readonly HashSet<string> RecordReservedNames = ["Equals", "GetHashCode", "Deconstruct", "ToString", "PrintMembers"];
 
     private void CollectRecord(RecordDeclarationSyntax syntax, string prefix)
@@ -40,10 +41,14 @@ internal sealed partial class Frontend
         var fields = new List<FieldSymbol>();
         var names = new HashSet<string>(RecordReservedNames, StringComparer.Ordinal);
         if (syntax.Members.OfType<MethodDeclarationSyntax>().Any(IsRecordToString)) names.Remove("ToString");
+        bool optional = false;
         foreach (var parameter in syntax.ParameterList?.Parameters ?? default)
         {
-            if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count != 0 || parameter.Default is not null)
-                Unsupported(parameter, "位置记录参数的属性、修饰符或默认实参");
+            if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count != 0)
+                Unsupported(parameter, "位置记录参数的属性或修饰符");
+            if (optional && parameter.Default is null)
+                diagnostics.Report("SHP3032", "必需位置参数不能跟在可选参数之后。", parameter);
+            optional |= parameter.Default is not null;
             var name = parameter.Identifier.ValueText;
             if (name == type.Name || !names.Add(name)) diagnostics.Report("SHP1003", "记录属性与类型或已有成员同名。", parameter);
             var fieldType = BindType(parameter.Type!, false, type.FullName);
@@ -53,7 +58,8 @@ internal sealed partial class Frontend
         foreach (var member in syntax.Members)
         {
             var name = member switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
-                EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText, _ => null };
+                EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText,
+                PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null };
             if (name is null) Unsupported(member, "位置记录中的显式字段、属性、构造函数或运算符");
             else if (!names.Add(name)) diagnostics.Report("SHP1003", "记录成员重复或覆盖当前合成成员。", member);
         }
@@ -189,8 +195,10 @@ internal sealed partial class Frontend
                 RequireType(value, field.Type, argument);
                 fields.Add(new(field, value));
             }
-            if (supplied.Count != 0 && assigned.Count != type.Fields.Count)
-                diagnostics.Report("SHP3028", "位置记录构造需要全部参数；无参数构造则产生合法默认值。", context);
+            if (supplied.Count != 0)
+                foreach (var field in type.Fields.Where(f => !assigned.Contains(f.Index)))
+                    if (frontend.recordDefaults.TryGetValue(field, out var fallback)) fields.Add(new(field, fallback));
+                    else diagnostics.Report("SHP3028", $"位置记录构造缺少必需参数 {field.Name}。", context);
             fields.AddRange(BindRecordInitializers(type, initializer));
             if (supplied.Count == 0 && type.Fields.Any(f => !f.Type.HasDefaultValue && fields.All(v => v.Field != f)))
                 diagnostics.Report("SHP3005", "该记录必须初始化没有默认值的属性，请提供位置参数或初始化器。", context);

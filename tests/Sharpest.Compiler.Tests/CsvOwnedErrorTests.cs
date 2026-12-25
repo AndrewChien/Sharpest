@@ -6,7 +6,7 @@ namespace Sharpest.Compiler.Tests;
 
 public sealed class CsvOwnedErrorTests
 {
-    private static readonly string[] ModuleFiles=["CsvMappingError","CsvFieldRange","CsvTokenizer"];
+    private static readonly string[] ModuleFiles=["CsvMappingError","CsvFieldRange","CsvOptions","CsvTokenizer"];
 
     internal static Compilation Compile(string harness) => Compilation.Create(
         ModuleFiles.Select(name=>new SourceFile(name+".sp",File.ReadAllText(Path.Combine(
