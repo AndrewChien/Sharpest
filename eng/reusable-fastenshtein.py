@@ -4,6 +4,7 @@ import ctypes
 import gzip
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import shutil
 import struct
@@ -35,18 +36,12 @@ def collect(output):
         save('commands.json',commands)
         print(f'{name}: exit {code}',flush=True)
         if code: raise RuntimeError(f'{name}: exit {code}; failed batch preserved')
-    unavailable=[]
-    for source,name in [('artifacts/receiver-focused.log','first.log'),('artifacts/receiver-second.log','second.log'),
-        ('artifacts/receiver-final.log','final.log'),('artifacts/receiver-third.log','third.log'),
-        ('artifacts/receiver-resources.trx','resources.trx'),
-        ('tests/Sharpest.Compiler.Tests/TestResults/receivers-prep.trx','first.trx'),
-        ('tests/Sharpest.Compiler.Tests/TestResults/receivers-second.trx','second.trx'),
-        ('tests/Sharpest.Compiler.Tests/TestResults/receivers-final.trx','final.trx')]:
+    for source,name in [('artifacts/owned-reusable-focused.log','focused.log'),
+        ('artifacts/owned-reusable-resources.log','resources.log'),
+        ('tests/Sharpest.Compiler.Tests/TestResults/owned-reusable-resources.trx','resources.trx')]:
         target=output/'preparation'/name
         target.parent.mkdir(exist_ok=True)
-        if (repo/source).is_file(): shutil.copyfile(repo/source,target)
-        else: unavailable.append(source)
-    save('preparation/unavailable.json',unavailable)
+        shutil.copyfile(repo/source,target)
     run(['dotnet','--info'],'tools/dotnet.txt')
     run(['rustc','-vV'],'tools/rust.txt')
     host='benchmarks/fastenshtein/reusable/host'
@@ -105,6 +100,7 @@ def collect(output):
     save('calibration.json',dict(WrongExpected=calibration,Inputs=count,Configurations=['sharpest-dev','rust-dev','sharpest-release','rust-release'],Rounds=3))
     (output/'records/csharp.bin.gz').write_bytes(gzip.compress(data,mtime=0))
     (output/'records/csharp.bin').unlink()
+    runpy.run_path(str(repo/'eng/reusable-fastenshtein-heap.py'))['collect'](repo,output,run)
     before={name:value for name,value in sources.items() if not name.endswith('.md')}
     for folder in ('src/Sharpest.Cli/bin/Release/net10.0','tests/Sharpest.Compiler.Tests/bin/Release/net10.0'):
         for name in ('Sharpest.Compiler.dll','Sharpest.Ownership.dll','sharpest.dll','Sharpest.Compiler.Tests.dll'):
@@ -115,17 +111,17 @@ def collect(output):
     after={name:sha(repo/name) for name in before}
     save('verification/inputs.json',dict(Before=before,After=after))
     if before!=after: raise ValueError('gate inputs or binaries changed')
-    for name in ('sharpest.trx','receivers-final.trx'):
+    for name in ('sharpest.trx','owned-reusable-final.trx'):
         shutil.copyfile(repo/'tests/Sharpest.Compiler.Tests/TestResults'/name,output/'verification'/name)
     shutil.copyfile(repo/'tests/Sharpest.Compiler.Tests/bin/Release/net10.0/Sharpest.Compiler.Tests.dll',output/'verification/Sharpest.Compiler.Tests.dll')
     shutil.copytree(repo/'artifacts/verify',output/'verification/examples')
-    prior=repo/'benchmarks/results/2026-12-25-char-utf16-fastenshtein-win-x64/verification/sharpest.trx'
+    prior=repo/'benchmarks/results/2026-12-25-instance-reusable-fastenshtein-win-x64-verified/verification/sharpest.trx'
     shutil.copyfile(prior,output/'verification/prior.trx')
     save('provenance.json',dict(PrimaryBaseline='Rust',FullAcceptance=False,TimingMeasured=False,ProcessMemoryMeasured=False,
         FreshFullCompilerRegression=True,SourceSHA256=sources,PriorTrxSHA256=sha(prior),
-        Images={p.relative_to(output).as_posix():sha(p) for folder in ('compiler','native','host') for p in (output/folder).rglob('*') if p.is_file()}))
+        Images={p.relative_to(output).as_posix():sha(p) for folder in ('compiler','native','host','heap-host') for p in (output/folder).rglob('*') if p.is_file()}))
     run([sys.executable,'-X','utf8',output/'sources/eng/verify-reusable-fastenshtein.py',output,'--worktree'],'verification/replay.json')
-    print('Correctness and fresh gate collected; no timing or memory-parity claim.',flush=True)
+    print('Correctness, actual heap calls and fresh gate collected; no timing or process-memory claim.',flush=True)
 
 
 if __name__=='__main__':

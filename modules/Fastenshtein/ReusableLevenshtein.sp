@@ -7,7 +7,7 @@ namespace Fastenshtein
     /// Measures the difference between two strings.
     /// Uses the Levenshtein string difference algorithm.
     /// </summary>
-    public class ReusableLevenshtein
+    public struct ReusableLevenshtein
     {
         /*
          * WARNING this class is performance critical (Speed).

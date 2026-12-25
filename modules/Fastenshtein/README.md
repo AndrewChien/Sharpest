@@ -22,9 +22,9 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build-library mod
 
 C ABI 与 .NET 文件宿主见 [示例](../../examples/fastenshtein/README.md)，码元/借用/对齐规则见 [RFC 0043](../../docs/rfcs/0043-char-utf16-exports.md)。
 
-实例式的可复用算法另提供 [ReusableLevenshtein.sp](ReusableLevenshtein.sp)，来源为同一提交的 [Levenshtein.cs](../../third_party/fastenshtein/Levenshtein.cs)。创建时拥有一份 char[] 输入副本和一个等长 int[] 工作行，连续调用 `DistanceFrom(ReadOnlySpan<char>)` 不重新分配工作行；对象唯一拥有两份缓冲区，在作用域结束时确定性释放。算法按 UTF-16 码元计算，实例不可并发使用。
+实例式的可复用算法另提供 [ReusableLevenshtein.sp](ReusableLevenshtein.sp)，来源为同一提交的 [Levenshtein.cs](../../third_party/fastenshtein/Levenshtein.cs)。创建时拥有一份 char[] 输入副本和一个等长 int[] 工作行，连续调用 `DistanceFrom(ReadOnlySpan<char>)` 不重新分配工作行；状态以拥有型 struct 内联存放，唯一拥有两份缓冲区，在作用域结束时确定性释放；没有额外的 class 外壳堆分配。算法按 UTF-16 码元计算，实例不可并发使用。
 
-迁移差异：类型改名为 ReusableLevenshtein，避免依赖未开放的 partial 合并；string 字段改为拥有型 char[]，构造函数改为显式 `Create(ReadOnlySpan<char>)` 工厂并复制输入，StoredLength 属性改为带 `[ReadOnlyReceiver]` 的 `StoredLength()` 方法；readonly 字段修饰符暂未开放，因此私有字段暂不写 readonly。DistanceFrom 使用普通可写实例接收者，其两个原始 var 局部改为 Span<int> / ReadOnlySpan<char> 借用，保留其余算法体。接收者规则见 [RFC 0044](../../docs/rfcs/0044-instance-receivers.md)。
+迁移差异：类型改名为 ReusableLevenshtein，避免依赖未开放的 partial 合并，并由 class 改为拥有型 struct；string 字段改为拥有型 char[]，构造函数改为显式 `Create(ReadOnlySpan<char>)` 工厂并复制输入，StoredLength 属性改为带 `[ReadOnlyReceiver]` 的 `StoredLength()` 方法；readonly 字段修饰符暂未开放，因此私有字段暂不写 readonly。DistanceFrom 使用普通可写实例接收者，其两个原始 var 局部改为 Span<int> / ReadOnlySpan<char> 借用，保留其余算法体。拥有数组字段使该 struct 不可隐式复制；赋值和值传参转移所有权，移动后的来源不能继续使用。不能用 default 或未初始化拥有字段的 new() 构造它；使用 Create 工厂。接收者规则见 [RFC 0044](../../docs/rfcs/0044-instance-receivers.md)。
 
 ```csharp
 var distance = Fastenshtein.ReusableLevenshtein.Create(stored);

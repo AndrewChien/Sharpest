@@ -62,23 +62,20 @@ def verify(root,worktree=False,overlay=None):
         return Counter(e.attrib['testName'] for e in elements)
     full=results('verification/sharpest.trx')
     prior=results('verification/prior.trx')
-    old='Sharpest.Compiler.Tests.FrontendTests.Unsupported_features_do_not_silently_disappear(source: "class Program { int Main() => 0; }")'
-    new=old.replace('Unsupported_features_do_not_silently_disappear','Entry_point_is_unambiguous')
-    require(prior[old]==1 and full[new]==1,'static Main rejection was not preserved')
-    prior[new]=prior.pop(old)
     require(not prior-full,'prior tests missing')
-    focused=results('verification/receivers-final.trx')
+    focused=results('verification/owned-reusable-final.trx')
     require(not focused-full,'focused tests differ from fresh full gate')
     log=raw('verification/verify.log').decode('utf-8-sig')
     require(log.count('已生成 ')==30 and '验证通过：构建、回归套件与原生示例。' in log,'native example gate incomplete')
     require('fastenshtein-reusable.exe' in log,'reusable example missing')
+    heap=runpy.run_path(str(Path(__file__).with_name('reusable-fastenshtein-heap.py')))['verify'](root,raw,require)
     if (root/'archive.json').exists() and not overlay:
         manifest=load('archive.json')
         actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and p.name!='archive.json'}
         require(set(manifest['Files'])==actual,'archive file set differs')
         for name,value in manifest['Files'].items(): require(sha(raw(name))==value,'archive differs: '+name)
     return dict(PrimaryBaseline='Rust',FullAcceptance=False,TimingMeasured=False,ProcessMemoryMeasured=False,
-        FreshFullCompilerRegression=True,Inputs=count,CSharpScalarOutputs=10*count,
+        FreshFullCompilerRegression=True,HeapObservation=heap,Inputs=count,CSharpScalarOutputs=10*count,
         NativeCheckerOutcomes=4*count,NativeDistanceChecksInsideWrapper=4*count*9,
         FullTests=full.total(),PriorTests=prior.total(),NewTests=(full-prior).total(),FocusedTests=focused.total(),
         NativeExamples=30,GateInputs=len(gate['Before']),SourceFingerprints=len(origin['SourceSHA256']),ImageFingerprints=len(origin['Images']))
@@ -102,6 +99,11 @@ def damage_checks(root):
     cases.append(('source','sources/modules/Fastenshtein/ReusableLevenshtein.sp',b'wrong source'))
     cases.append(('binary','native/release/sharpest.dll',b'wrong binary'))
     cases.append(('scope','provenance.json',changed('provenance.json',lambda d:d.__setitem__('FullAcceptance',True))))
+    for label,field in [('allocation count','Allocations'),('payload','TotalRequestedBytes'),('leak','RemainingBlocks')]:
+        cases.append(('heap '+label,'heap/sharpest.json',changed('heap/sharpest.json',lambda d,key=field:d['Rows'][0]['Heap'].__setitem__(key,1))))
+    cases.append(('heap calibration','heap/sharpest.json',changed('heap/sharpest.json',lambda d:d['Rows'][0]['Calibration'].__setitem__('AllocationHistogram',{}))))
+    cases.append(('heap wrong expected','heap/sharpest.json',changed('heap/sharpest.json',lambda d:d['Rows'][0].__setitem__('WrongExpected',0))))
+    cases.append(('heap input','heap/inputs.bin',b'wrong input'))
     rejected=[]
     for label,name,value in cases:
         try: verify(root,overlay={name:value})
