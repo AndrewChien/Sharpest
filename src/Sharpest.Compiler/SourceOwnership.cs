@@ -96,6 +96,10 @@ internal static class SourceOwnership
                         case LirStringAppend text:
                             operations.AddRange(Access(text.Target, new WriteOwner(Name(text.Target.Canonical.Root), site, Path(text.Target)), site));
                             break;
+                        case LirStringInterpolation text:
+                            foreach (var part in text.TextInputs)
+                                operations.AddRange(Access(part, new ReadOwner(Name(part.Canonical.Root), site, Path(part)), site));
+                            break;
                         case LirStringConcat text:
                             operations.AddRange(Access(text.Left, new ReadOwner(Name(text.Left.Canonical.Root), site, Path(text.Left)), site));
                             operations.AddRange(Access(text.Right, new ReadOwner(Name(text.Right.Canonical.Root), site, Path(text.Right)), site));

@@ -11,7 +11,7 @@ public sealed class CsvStateMachineTests
 {
     private static readonly string Probe = File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","CsvSplitLine.sp"));
     private static readonly string OriginalDirectory = Path.Combine(AppContext.BaseDirectory,"TinyCsvParserOriginal");
-    private static readonly Func<char[],int,char,int[]> Original = CreateOriginal();
+    private static readonly (Func<char[],int,char,int[]> Values,Func<char[],int,char,string> Message) Original = CreateOriginal();
     private static readonly Lazy<string> NativeSource = new(CreateNativeSource);
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class CsvStateMachineTests
         var result = compilation.InterpretWithResources();
         Assert.Equal(0,result.ExitCode);
         Assert.Equal(result.AllocationCount,result.DropCount);
-        Assert.Equal(line.Length==0?2:3,result.AllocationCount);
+        Assert.Equal((line.Length==0?2:3)+(Message(line,capacity,escape) is {Length:>0}?2:0),result.AllocationCount);
     }
 
     [WindowsTheory]
@@ -68,8 +68,16 @@ public sealed class CsvStateMachineTests
 
     private static string Call(string line,int capacity,char escape)
     {
-        var expected=Original(line.ToCharArray(),capacity,escape);
-        return "Run("+Input(line)+","+capacity+",(char)"+(int)escape+",new int[]{"+string.Join(",",expected)+"})";
+        var expected=Original.Values(line.ToCharArray(),capacity,escape);
+        var message=Message(line,capacity,escape);
+        return "Run("+Input(line)+","+capacity+",(char)"+(int)escape+",new int[]{"+string.Join(",",expected)+"},new byte[]{"+
+            string.Join(",",message??[])+"},"+(message is not null?"true":"false")+")";
+    }
+    private static byte[]? Message(string line,int capacity,char escape)
+    {
+        var value=Original.Message(line.ToCharArray(),capacity,escape);
+        try { return new System.Text.UTF8Encoding(false,true).GetBytes(value); }
+        catch(System.Text.EncoderFallbackException) { return null; }
     }
     private static string Input(string line) => "new char[]{"+string.Join(",",line.Select(c => "(char)"+(int)c))+"}";
 
@@ -90,7 +98,7 @@ public sealed class CsvStateMachineTests
     private const string Harness = """
         static class Program
         {
-            static int Run(char[] line,int capacity,char escape,int[] expected)
+            static int Run(char[] line,int capacity,char escape,int[] expected,byte[] message,bool canFormat)
             {
                 CsvOptions options=new() { Delimiter=';', QuoteChar='"', EscapeChar=escape };
                 CsvFieldRange[] fields=new CsvFieldRange[capacity+2];
@@ -105,6 +113,13 @@ public sealed class CsvStateMachineTests
                     CsvParseError detail=error.Value;
                     if(detail.RecordIndex!=7 || detail.LineNumber!=9 || detail.ColumnIndex!=count) return 97;
                     errorCode=detail.Code; errorPosition=detail.Position;
+                    if(canFormat)
+                    {
+                        string text=CsvTokenizer.FormatError(line,in detail);
+                        var actual=text.AsBytes();
+                        if(actual.Length!=message.Length) return 98;
+                        for(int i=0;i<actual.Length;i++) if(actual[i]!=message[i]) return 99;
+                    }
                 }
                 if(count!=expected[0] || (overflow?1:0)!=expected[1] || errorCode!=expected[2] || errorPosition!=expected[3]) return 1;
                 for(int i=0;i<fields.Length;i++)
@@ -114,11 +129,17 @@ public sealed class CsvStateMachineTests
             }
         """;
 
-    private static Func<char[],int,char,int[]> CreateOriginal()
+    private static (Func<char[],int,char,int[]> Values,Func<char[],int,char,string> Message) CreateOriginal()
     {
         var tree=CSharpSyntaxTree.ParseText(CreateReference()+"""
             public static class OriginalProbe
             {
+                public static string Message(char[] line,int capacity,char escape)
+                {
+                    var original=new OriginalLeaf(new CsvOptions(';','"',escape));
+                    original.Run(line,new CsvFieldRange[capacity],out _,out var error);
+                    return error?.Value??"";
+                }
                 public static int[] Evaluate(char[] line,int capacity,char escape)
                 {
                     var options=new CsvOptions(';','"',escape);
@@ -145,7 +166,9 @@ public sealed class CsvStateMachineTests
         buffer.Position=0;
         var context=new AssemblyLoadContext("OriginalCsv",isCollectible:true);
         var assembly=context.LoadFromStream(buffer);
-        return assembly.GetType("OriginalProbe")!.GetMethod("Evaluate")!.CreateDelegate<Func<char[],int,char,int[]>>();
+        var probe=assembly.GetType("OriginalProbe")!;
+        return (probe.GetMethod("Evaluate")!.CreateDelegate<Func<char[],int,char,int[]>>(),
+            probe.GetMethod("Message")!.CreateDelegate<Func<char[],int,char,string>>());
     }
 
     private static string CreateReference()

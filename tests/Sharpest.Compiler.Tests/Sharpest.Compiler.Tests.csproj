@@ -4,6 +4,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../benchmarks/interpolation/Kernels.sp" Link="TestInputs/InterpolationKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/csv-state-machine/SplitLine.sp" Link="TestInputs/CsvSplitLine.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../third_party/tinycsvparser/*.cs" Link="TinyCsvParserOriginal/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../third_party/tinycsvparser/upstream.json" Link="TinyCsvParserOriginal/upstream.json" CopyToOutputDirectory="PreserveNewest" />

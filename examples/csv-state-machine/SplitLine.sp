@@ -86,6 +86,15 @@ static class CsvTokenizer
         return rangeCount;
     }
 
+    // Format only when requested; retain the original input for the offending UTF-16 code unit.
+    public static string FormatError(ReadOnlySpan<char> line, in CsvParseError error)
+    {
+        if (error.Code == 1)
+            return $"Unexpected quote character at position {error.Position}. Quotes must enclose the whole field.";
+        char c = line[error.Position - 1];
+        return $"Unexpected character '{c}' after closing quote at position {error.Position}.";
+    }
+
     private static bool IsEscapeSequence(ReadOnlySpan<char> line, int i, in CsvOptions options)
     {
         return line[i] == options.EscapeChar && i + 1 < line.Length && (line[i + 1] == options.QuoteChar || line[i + 1] == options.EscapeChar);

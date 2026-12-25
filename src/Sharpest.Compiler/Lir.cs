@@ -93,6 +93,13 @@ public sealed record LirStringConcat(Slot Target, Place Left, Place Right, Sourc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
+public sealed record StringInterpolationPart(Place? Text, Operand? Value);
+public sealed record LirStringInterpolation(Slot Target, IReadOnlyList<StringInterpolationPart> Parts, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public IEnumerable<Place> TextInputs => Parts.Select(p => p.Text).OfType<Place>();
+    public override IEnumerable<Operand> Inputs => Parts.Where(p => p.Value.HasValue).Select(p => p.Value!.Value);
+}
 public sealed record LirStringSnapshot(StringSnapshot Snapshot, Place Source, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -665,6 +672,26 @@ internal sealed class Lowering
                 var text = Temporary(TypeSymbol.String, literal.Location);
                 current.Instructions.Add(new LirStringLiteral(text, literal.Utf8, literal.Location));
                 return Operand.From(text);
+            case HirStringInterpolation interpolation:
+                var parts = new List<StringInterpolationPart>();
+                var textLoans = new List<string>();
+                foreach (var part in interpolation.Parts)
+                {
+                    if (part.Type == TypeSymbol.String)
+                    {
+                        var place = LowerBorrowPlace(part);
+                        var partLoan = $"format{loan++}";
+                        current.Instructions.Add(new LirBorrowStart(partLoan, place, part.Location));
+                        parts.Add(new(place with { ThroughLoan = partLoan }, null));
+                        textLoans.Add(partLoan);
+                    }
+                    else parts.Add(new(null, LowerExpression(part)));
+                }
+                var formatted = Temporary(TypeSymbol.String, interpolation.Location);
+                current.Instructions.Add(new LirStringInterpolation(formatted, parts, interpolation.Location));
+                foreach (var partLoan in textLoans.AsEnumerable().Reverse())
+                    current.Instructions.Add(new LirBorrowEnd(partLoan, interpolation.Location));
+                return Operand.From(formatted);
             case HirStringFromUtf8 fromUtf8:
                 var bytes = LowerExpression(fromUtf8.Bytes);
                 var textResult = Temporary(fromUtf8.Type, fromUtf8.Location);

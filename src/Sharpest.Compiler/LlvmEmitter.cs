@@ -150,7 +150,7 @@ internal sealed partial class LlvmEmitter
         {
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
-            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat), appendsStrings);
+            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings);
             if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
@@ -158,6 +158,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitVariantDropHelpers(valueTypes.OfType<VariantTypeSymbol>().Where(v => !v.IsCopy));
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
+        emitter.EmitInterpolationRuntime(program);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
         return emitter;
     }
@@ -652,6 +653,7 @@ internal sealed partial class LlvmEmitter
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
             case LirStringConcat text: EmitStringConcat(text); break;
+            case LirStringInterpolation text: EmitStringInterpolation(text); break;
             case LirStringSnapshot text:
                 Line($"  %text_snapshot{text.Snapshot.Id} = load %sharpest.string, ptr {Address(text.Source)}");
                 break;

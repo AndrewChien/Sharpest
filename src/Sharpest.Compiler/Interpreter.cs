@@ -369,6 +369,38 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         }
     }
 
+    private RuntimeValue Interpolate(HirStringInterpolation expression, Frame frame)
+    {
+        var bytes = new List<byte>();
+        var values = expression.Parts.Select(part => part.Type == TypeSymbol.String
+            ? BorrowPlace(part, frame).Read().RequireInitialized() : Evaluate(part, frame)).ToArray();
+        for (int i = 0; i < expression.Parts.Count; i++)
+        {
+            var part = expression.Parts[i];
+            byte[] added;
+            if (part.Type == TypeSymbol.String)
+            {
+                var text = values[i];
+                added = (text.Object?.Fields ?? text.Fields!).Take(SequenceLength(text)).Select(b => (byte)b.Scalar).ToArray();
+            }
+            else
+            {
+                var value = values[i].Scalar;
+                if (part.Type == TypeSymbol.Char && value is >= 0xD800 and <= 0xDFFF)
+                    throw new SharpestPanicException("字符插值不能将 UTF-16 代理码元编码为有效 UTF-8。");
+                var formatted = part.Type == TypeSymbol.Bool ? (value != 0 ? "True" : "False")
+                    : part.Type == TypeSymbol.Char ? ((char)value).ToString()
+                    : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                added = new System.Text.UTF8Encoding(false, true).GetBytes(formatted);
+            }
+            if ((long)bytes.Count + added.Length > int.MaxValue)
+                throw new SharpestPanicException("字符串插值长度溢出。");
+            bytes.AddRange(added);
+        }
+        var fields = bytes.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray();
+        return fields.Length == 0 ? new(TypeSymbol.String, Fields: []) : Allocate(TypeSymbol.String, fields, fields.Length);
+    }
+
     private RuntimeValue Evaluate(HirExpression expression, Frame frame, bool consume = true)
     {
         var value = EvaluateCore(expression, frame, consume);
@@ -385,6 +417,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirConstant constant: return new(constant.Type, constant.Value);
             case HirStringLiteral literal:
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
+            case HirStringInterpolation text: return Interpolate(text, frame);
             case HirStringFromUtf8 text:
                 var utf8Buffer = Evaluate(text.Bytes, frame);
                 Adopt(utf8Buffer);

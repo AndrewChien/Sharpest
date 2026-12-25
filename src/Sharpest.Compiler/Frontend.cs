@@ -42,7 +42,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 
         if (diagnostics.HasErrors) return null;
         var usesStrings = roots.Any(r => r.DescendantNodes().Any(n =>
-            n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression)));
+            n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax));
         var constructsUtf8 = roots.Any(r => r.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(m =>
             m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
         if (usesStrings) AddRuntime("Text");
@@ -672,6 +672,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP3024", "string 字面量包含不成对 UTF-16 代理项；有效 UTF-8 文本不能表示该值。", literal);
                         return new HirStringLiteral([], location);
                     }
+                case InterpolatedStringExpressionSyntax interpolation:
+                    return BindStringInterpolation(interpolation);
                 case IdentifierNameSyntax identifier:
                     return BindIdentifier(identifier);
                 case ThisExpressionSyntax self:
