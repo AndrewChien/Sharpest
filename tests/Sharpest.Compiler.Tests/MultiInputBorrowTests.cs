@@ -53,7 +53,7 @@ public sealed class MultiInputBorrowTests
     }
 
     [Fact]
-    public void Multi_candidate_forwarding_keeps_the_full_contract_but_rejects_the_call()
+    public void Multi_candidate_forwarding_keeps_the_full_contract()
     {
         const string source = """
             struct Pair { public int X; public int Y; }
@@ -64,10 +64,10 @@ public sealed class MultiInputBorrowTests
                 static int Main() => 0;
             }
             """;
-        var compilation = Reject(source, "SHP3011");
-        Assert.Null(compilation.Lir);
-        var diagnostic = Assert.Single(compilation.Diagnostics);
-        Assert.Equal(5, diagnostic.Location.Line);
+        var compilation = FrontendTests.Compile(source);
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        Assert.NotNull(compilation.Lir);
+        Assert.Contains("ret ptr", compilation.EmitLlvm());
         foreach (var name in new[] { "Select", "Forward" })
         {
             var function = compilation.Hir!.Functions.Single(f => f.Symbol.Name == name).Symbol;
@@ -158,18 +158,18 @@ public sealed class MultiInputBorrowTests
         Reject("class Node { public int Value; } static class Program { " + declaration + " static int Main()=>0; }", code);
 
     [Theory]
-    [InlineData("ref int r=ref Select(ref a,ref b,true); return r;")]
-    [InlineData("return Select(ref a,ref b,false);")]
-    public void Multi_candidate_calls_are_rejected_at_the_call_even_when_the_choice_is_constant(string body)
+    [InlineData("ref int r=ref Select(ref a,ref b,true); return r;", 1)]
+    [InlineData("return Select(ref a,ref b,false);", 2)]
+    public void Multi_candidate_calls_return_the_selected_value(string body, int expected)
     {
-        var compilation = Reject("""
+        var compilation = FrontendTests.Compile("""
             static class Program
             {
                 static ref int Select(ref int a,ref int b,bool choose) { if(choose) return ref a; return ref b; }
                 static int Main() { int a=1; int b=2;
-            """ + body + " } }", "SHP3011");
-        Assert.Null(compilation.Lir);
-        Assert.Equal(4, Assert.Single(compilation.Diagnostics).Location.Line);
+            """ + body + " } }");
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        Assert.Equal(expected, compilation.Interpret());
     }
 
     [Fact]
@@ -183,14 +183,13 @@ public sealed class MultiInputBorrowTests
     }
 
     [Fact]
-    public void Every_candidate_is_checked_for_temporary_escape_even_before_dynamic_lowering_is_available()
+    public void Every_candidate_is_checked_for_temporary_escape()
     {
         const string declaration = """
             static ref readonly int Select(in Node a,in Node b,bool choose) { if(choose) return ref a.Value; return ref b.Value; }
             """;
         var compilation = Reject(BorrowReturnCases.Source("Node n=MakeNode(1); return Select(in n,MakeNode(7),true);")
             .Replace("public static int Main()", declaration + "\npublic static int Main()"), "SHP3010");
-        Assert.Contains(compilation.Diagnostics, d => d.Code == "SHP3011");
         Assert.Null(compilation.Lir);
     }
 

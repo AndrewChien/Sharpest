@@ -7,8 +7,8 @@ public sealed record OwnerLocal(string Name, IReadOnlyList<OwnerPath>? Paths = n
 public abstract record OwnershipOperation(string Site);
 public sealed record Allocate(string Owner, string Resource, string Site = "allocate") : OwnershipOperation(Site);
 public sealed record Move(string Source, string Target, string Site = "move") : OwnershipOperation(Site);
-public sealed record TakeField(string Source, string Path, string Target, string Site = "take-field") : OwnershipOperation(Site);
-public sealed record InitializeField(string Owner, string Path, string Site = "initialize-field") : OwnershipOperation(Site);
+public sealed record TakeField(string Source, string Path, string Target, string Site = "take-field", bool Conditional = false) : OwnershipOperation(Site);
+public sealed record InitializeField(string Owner, string Path, string Site = "initialize-field", bool Conditional = false) : OwnershipOperation(Site);
 public sealed record ReadOwner(string Owner, string Site = "read", string Path = "") : OwnershipOperation(Site);
 public sealed record CheckInitialized(string Owner, string Site = "check-initialized") : OwnershipOperation(Site);
 public sealed record WriteOwner(string Owner, string Site = "write", string Path = "") : OwnershipOperation(Site);
@@ -16,7 +16,13 @@ public sealed record DisposeOwner(string Owner, string Site = "dispose") : Owner
 public sealed record DropOwner(string Owner, string Site = "drop-if-present") : OwnershipOperation(Site);
 public sealed record ResetOwner(string Owner, string Site = "storage-live") : OwnershipOperation(Site);
 public sealed record ConsumeOwner(string Owner, string Site = "consume") : OwnershipOperation(Site);
-public sealed record Borrow(string Loan, string Owner, BorrowKind Kind, string Site = "borrow", string Path = "", bool AddressOnly = false, bool TwoPhase = false, string? ParentLoan = null, bool Output = false) : OwnershipOperation(Site);
+public sealed record BorrowSource(string Owner, string Path = "", string? ParentLoan = null);
+// One runtime borrow, with permissions and liveness reserved for every possible source.
+public sealed record Borrow(string Loan, string Owner, BorrowKind Kind, string Site = "borrow", string Path = "", bool AddressOnly = false, bool TwoPhase = false, string? ParentLoan = null, bool Output = false,
+    IReadOnlyList<BorrowSource>? Alternatives = null) : OwnershipOperation(Site)
+{
+    public IReadOnlyList<BorrowSource> Sources => Alternatives ?? [new(Owner, Path, ParentLoan)];
+}
 public sealed record AccessThroughLoan(string Loan, OwnershipOperation Access, string Site = "access-through-loan") : OwnershipOperation(Site);
 public sealed record ActivateLoan(string Loan, string Site = "activate-loan") : OwnershipOperation(Site);
 public sealed record ReadLoan(string Loan, string Site = "read-loan") : OwnershipOperation(Site);

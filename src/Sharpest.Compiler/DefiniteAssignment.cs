@@ -97,16 +97,30 @@ internal static class DefiniteAssignment
     {
         if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
         else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
-        else if (instruction is LirStore { Target.ElementDepth: null } store) initialized.UnionWith(Leaves(store.Target));
+        else if (instruction is LirStore { Target.ElementDepth: null } store) initialized.UnionWith(DefiniteWrites(store.Target));
         else if (instruction.Destination is { } destination) initialized.UnionWith(Leaves(new Place(destination, [])));
         if (instruction is LirCall call)
             for (var i = 0; i < call.Arguments.Count; i++)
                 if (call.Function.Parameters[i].Mode == ParameterMode.Out && call.Arguments[i].Reference is { ElementDepth: null } output)
-                    initialized.UnionWith(Leaves(output));
+                    initialized.UnionWith(DefiniteWrites(output));
+    }
+
+    private static IEnumerable<string> DefiniteWrites(Place place)
+    {
+        var sources = place.Sources;
+        var result = Leaves(sources[0]).ToHashSet();
+        foreach (var source in sources.Skip(1)) result.IntersectWith(Leaves(source));
+        return result;
     }
 
     private static IEnumerable<string> Leaves(Place place)
     {
+        if (place.Alternatives is { } alternatives)
+        {
+            foreach (var source in alternatives)
+                foreach (var leaf in Leaves(source)) yield return leaf;
+            yield break;
+        }
         if (place.ElementDepth is not null)
         {
             foreach (var leaf in Leaves(place.Canonical)) yield return leaf;
@@ -135,6 +149,11 @@ internal static class DefiniteAssignment
     private static void CheckAddress(Place place, HashSet<string> initialized, SourceLocation location,
         DiagnosticBag diagnostics)
     {
+        if (place.Alternatives is { } alternatives)
+        {
+            foreach (var source in alternatives) CheckAddress(source, initialized, location, diagnostics);
+            return;
+        }
         if (place.ElementDepth is not null) { CheckPlace(place.Canonical, initialized, location, diagnostics); return; }
         var prefix = new Place(place.Root, []);
         foreach (var field in place.Fields)

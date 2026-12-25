@@ -21,7 +21,7 @@ public sealed record FunctionSymbol(
 {
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
-    // Call lowering currently supports only the single-candidate contract.
+    // Convenience projection; call lowering uses the complete candidate set.
     public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
     public bool MayReturnFrom(int index) => BorrowReturnSources.Any(source => source.ParameterIndex == index);
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;

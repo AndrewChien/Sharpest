@@ -46,22 +46,22 @@ internal static class SourceOwnership
                             operations.Add(new DropOwner(Name(drop.Slot), site));
                             break;
                         case LirNewView view:
-                            operations.Add(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
+                            operations.AddRange(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
                             break;
                         case LirViewUse view:
-                            operations.Add(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
+                            operations.AddRange(Access(view.Source, new ReadOwner(Name(view.Source.Canonical.Root), site, Path(view.Source)), site));
                             break;
                         case LirElementAddress element:
-                            operations.Add(Access(element.Array, new ReadOwner(Name(element.Array.Canonical.Root), site, Path(element.Array)), site));
+                            operations.AddRange(Access(element.Array, new ReadOwner(Name(element.Array.Canonical.Root), site, Path(element.Array)), site));
                             break;
                         case LirArrayLength length:
-                            operations.Add(Access(length.Array, new ReadOwner(Name(length.Array.Canonical.Root), site, Path(length.Array)), site));
+                            operations.AddRange(Access(length.Array, new ReadOwner(Name(length.Array.Canonical.Root), site, Path(length.Array)), site));
                             break;
                         case LirListCapacity capacity:
-                            operations.Add(Access(capacity.List, new ReadOwner(Name(capacity.List.Canonical.Root), site, Path(capacity.List)), site));
+                            operations.AddRange(Access(capacity.List, new ReadOwner(Name(capacity.List.Canonical.Root), site, Path(capacity.List)), site));
                             break;
                         case LirListAdd add:
-                            operations.Add(Access(add.List, new WriteOwner(Name(add.List.Canonical.Root), site, Path(add.List)), site));
+                            operations.AddRange(Access(add.List, new WriteOwner(Name(add.List.Canonical.Root), site, Path(add.List)), site));
                             if (!add.Value.Type.IsCopy && add.Value.Slot is { } added)
                                 operations.Add(new ConsumeOwner(Name(added), site));
                             break;
@@ -73,32 +73,32 @@ internal static class SourceOwnership
                             if (!unwrap.Source.Type.IsCopy) operations.Add(new ConsumeOwner(Name(unwrap.Source.Slot!), site));
                             break;
                         case LirVariantPeek peek:
-                            operations.Add(Access(peek.Source, new ReadOwner(Name(peek.Source.Canonical.Root), site, Path(peek.Source)), site));
+                            operations.AddRange(Access(peek.Source, new ReadOwner(Name(peek.Source.Canonical.Root), site, Path(peek.Source)), site));
                             break;
                         case LirVariantTest test:
-                            operations.Add(Access(test.Source, new ReadOwner(Name(test.Source.Canonical.Root), site, Path(test.Source)), site));
+                            operations.AddRange(Access(test.Source, new ReadOwner(Name(test.Source.Canonical.Root), site, Path(test.Source)), site));
                             break;
                         case LirIntoIterator iteration:
                             operations.Add(new ConsumeOwner(Name(iteration.Source.Slot!), site));
                             break;
                         case LirIteratorHasNext next:
-                            operations.Add(Access(next.Iterator, new ReadOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
+                            operations.AddRange(Access(next.Iterator, new ReadOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
                             break;
                         case LirIteratorNext next:
-                            operations.Add(Access(next.Iterator, new WriteOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
+                            operations.AddRange(Access(next.Iterator, new WriteOwner(Name(next.Iterator.Canonical.Root), site, Path(next.Iterator)), site));
                             break;
                         case LirIntoArray conversion:
                             operations.Add(new ConsumeOwner(Name(conversion.Source.Slot!), site));
                             break;
                         case LirStringSnapshot text:
-                            operations.Add(Access(text.Source, new ReadOwner(Name(text.Source.Canonical.Root), site, Path(text.Source)), site));
+                            operations.AddRange(Access(text.Source, new ReadOwner(Name(text.Source.Canonical.Root), site, Path(text.Source)), site));
                             break;
                         case LirStringAppend text:
-                            operations.Add(Access(text.Target, new WriteOwner(Name(text.Target.Canonical.Root), site, Path(text.Target)), site));
+                            operations.AddRange(Access(text.Target, new WriteOwner(Name(text.Target.Canonical.Root), site, Path(text.Target)), site));
                             break;
                         case LirStringConcat text:
-                            operations.Add(Access(text.Left, new ReadOwner(Name(text.Left.Canonical.Root), site, Path(text.Left)), site));
-                            operations.Add(Access(text.Right, new ReadOwner(Name(text.Right.Canonical.Root), site, Path(text.Right)), site));
+                            operations.AddRange(Access(text.Left, new ReadOwner(Name(text.Left.Canonical.Root), site, Path(text.Left)), site));
+                            operations.AddRange(Access(text.Right, new ReadOwner(Name(text.Right.Canonical.Root), site, Path(text.Right)), site));
                             break;
                         case LirStringFromUtf8 text:
                             operations.Add(new ConsumeOwner(Name(text.Bytes.Slot!), site));
@@ -112,26 +112,28 @@ internal static class SourceOwnership
                             throw new InvalidOperationException("拥有值不能用 LirCopy 复制。");
                         case LirLoad load:
                             if (load.Source.Type.IsCopy)
-                                operations.Add(Access(load.Source, new ReadOwner(Name(load.Source.Canonical.Root), site, Path(load.Source)), site));
+                                operations.AddRange(Access(load.Source, new ReadOwner(Name(load.Source.Canonical.Root), site, Path(load.Source)), site));
                             else
                             {
-                                if (load.Source.ElementDepth is not null)
+                                if (load.Source.HasElementSource)
                                     diagnostics.Report("SHP3014", "不能按值移出数组或视图的拥有元素及其拥有字段；请通过正常返回前恢复有效值的 ref 函数替换。", load.Location);
                                 if (load.Source.Root.Mode == ParameterMode.In)
                                     diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
-                                operations.Add(Access(load.Source, new TakeField(Name(load.Source.Canonical.Root), Path(load.Source), Name(load.Target), site), site));
+                                operations.AddRange(Access(load.Source, new TakeField(Name(load.Source.Canonical.Root), Path(load.Source), Name(load.Target), site), site));
                             }
                             break;
                         case LirStore store:
-                            operations.Add(Access(store.Target, store.Target.ElementDepth is not null
+                            operations.AddRange(Access(store.Target, store.Target.ElementDepth is not null
                                 ? new WriteOwner(Name(store.Target.Canonical.Root), site, Path(store.Target))
                                 : new InitializeField(Name(store.Target.Canonical.Root), Path(store.Target), site), site));
                             if (!store.Value.Type.IsCopy && store.Value.Slot is { } moved)
                                 operations.Add(new ConsumeOwner(Name(moved), site));
                             break;
                         case LirBorrowStart borrow:
+                            var sources = borrow.Source.Sources.Select(p => new BorrowSource(Name(p.Canonical.Root), Path(p), p.ThroughLoan)).ToArray();
                             operations.Add(new Borrow(borrow.Loan, Name(borrow.Source.Canonical.Root),
-                                borrow.Mode is ParameterMode.Ref or ParameterMode.Out ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, borrow.Source.ThroughLoan, Output: borrow.Mode == ParameterMode.Out));
+                                borrow.Mode is ParameterMode.Ref or ParameterMode.Out ? BorrowKind.Exclusive : BorrowKind.Shared, site, Path(borrow.Source), borrow.AddressOnly, borrow.TwoPhase, sources[0].ParentLoan, Output: borrow.Mode == ParameterMode.Out,
+                                Alternatives: sources.Length == 1 ? null : sources));
                             break;
                         case LirBorrowActivate activate:
                             operations.Add(new ActivateLoan(activate.Loan, site));
@@ -146,7 +148,8 @@ internal static class SourceOwnership
                                 if (argument.Loan is { } loan)
                                 {
                                     if (call.Function.Parameters[argumentIndex].Mode == ParameterMode.Out)
-                                        operations.Add(new AccessThroughLoan(loan, new InitializeField(Name(argument.Reference!.Canonical.Root), Path(argument.Reference), site), site));
+                                        operations.AddRange(Access(argument.Reference! with { ThroughLoan = loan },
+                                            new InitializeField(Name(argument.Reference!.Canonical.Root), Path(argument.Reference), site), site));
                                     else operations.Add((call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
                                         ? new WriteLoan(loan, site) : new ReadLoan(loan, site));
                                 }
@@ -161,11 +164,11 @@ internal static class SourceOwnership
                 var endSite = $"{block.Id}:return";
                 locations.Add(endSite, block.Terminator.Location);
                 if (block.Terminator is LirReturn { ViewSource: { } viewSource })
-                    operations.Add(Access(viewSource, function.Symbol.ReturnType is SpanTypeSymbol { ReadOnly: false }
+                    operations.AddRange(Access(viewSource, function.Symbol.ReturnType is SpanTypeSymbol { ReadOnly: false }
                         ? new WriteOwner(Name(viewSource.Canonical.Root), endSite, Path(viewSource))
                         : new ReadOwner(Name(viewSource.Canonical.Root), endSite, Path(viewSource)), endSite));
                 if (block.Terminator is LirReturn { Reference: { } reference })
-                    operations.Add(Access(reference, function.Symbol.ReturnMode == ParameterMode.Ref
+                    operations.AddRange(Access(reference, function.Symbol.ReturnMode == ParameterMode.Ref
                         ? new WriteOwner(Name(reference.Canonical.Root), endSite, Path(reference))
                         : new ReadOwner(Name(reference.Canonical.Root), endSite, Path(reference)), endSite));
                 foreach (var value in block.Terminator.Inputs)
@@ -186,7 +189,8 @@ internal static class SourceOwnership
                     LirStringSnapshot t => t.Source, LirStringAppend t => t.Target,
                     LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
-                    .Select(r => r.Reference).OfType<Place>()).ToLookup(p => p.Canonical.Root);
+                    .SelectMany(r => new[] { r.Reference, r.ViewSource }).OfType<Place>())
+                .SelectMany(p => p.Sources).ToLookup(p => p.Canonical.Root);
             var result = OwnershipChecker.Check(new(function.Slots.Select(s => Local(s, places[s])).ToArray(), blocks));
             foreach (var diagnostic in result.Diagnostics)
                 diagnostics.Report(diagnostic.Code, diagnostic.Message, locations[diagnostic.Site]);
@@ -224,7 +228,24 @@ internal static class SourceOwnership
     }
 
     private static string Path(Place place) => string.Join('.', place.Canonical.Fields.Select(f => f.Index));
-    private static OwnershipOperation Access(Place place, OwnershipOperation operation, string site) =>
-        place.ThroughLoan is { } loan ? new AccessThroughLoan(loan, operation, site) : operation;
+    private static IEnumerable<OwnershipOperation> Access(Place place, OwnershipOperation operation, string site)
+    {
+        var sources = place.Sources;
+        var conditional = sources.Select(p => (p.Canonical.Root.Id, Path(p))).Distinct().Skip(1).Any();
+        foreach (var source in sources)
+        {
+            var owner = Name(source.Canonical.Root);
+            var path = Path(source);
+            OwnershipOperation access = operation switch
+            {
+                ReadOwner read => read with { Owner = owner, Path = path },
+                WriteOwner write => write with { Owner = owner, Path = path },
+                TakeField take => take with { Source = owner, Path = path, Conditional = conditional },
+                InitializeField initialize => initialize with { Owner = owner, Path = path, Conditional = conditional },
+                _ => throw new InvalidOperationException("没有对应的来源位置访问。")
+            };
+            yield return source.ThroughLoan is { } loan ? new AccessThroughLoan(loan, access, site) : access;
+        }
+    }
     private static string Name(Slot slot) => $"{slot.Name}#{slot.Id}";
 }

@@ -179,10 +179,13 @@ internal static class RangeAnalysis
                     Write(value.Target, value.Target.Type == TypeSymbol.Int || value.Target.Type == TypeSymbol.Byte || value.Target.Type == TypeSymbol.Bool
                         ? IntRange.Constant(0) : IntRange.Full);
                     break;
-                case LirLoad load when load.Source.Fields.Count == 0 && load.Source.ElementDepth is null:
+                case LirLoad load when load.Source.Fields.Count == 0 && load.Source.ElementDepth is null && load.Source.Alternatives is null:
                     Copy(load.Target, Operand.From(load.Source.Root));
                     break;
                 case LirLoad load: Write(load.Target, IntRange.Full); break;
+                case LirStore store when store.Target.Alternatives is not null:
+                    foreach (var candidate in store.Target.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirStore store when store.Target.Fields.Count == 0 && store.Target.ElementDepth is null:
                     Copy(store.Target.Root, store.Value);
                     break;
@@ -191,7 +194,7 @@ internal static class RangeAnalysis
                 case LirNewList list: Write(list.Target, IntRange.Full); break;
                 case LirListCapacity capacity: Write(capacity.Target, new(0, int.MaxValue)); break;
                 case LirListAdd add:
-                    Write(add.List.Root, IntRange.Full);
+                    foreach (var candidate in add.List.Sources) Write(candidate.Root, IntRange.Full);
                     if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Write(added, IntRange.Full);
                     break;
                 case LirVariant variant:
@@ -210,7 +213,7 @@ internal static class RangeAnalysis
                     break;
                 case LirIteratorHasNext next: Write(next.Target, new(0, 1)); break;
                 case LirIteratorNext next:
-                    Write(next.Iterator.Root, IntRange.Full);
+                    foreach (var candidate in next.Iterator.Sources) Write(candidate.Root, IntRange.Full);
                     Write(next.Target, IntRange.Full);
                     break;
                 case LirIntoArray conversion:
@@ -220,7 +223,9 @@ internal static class RangeAnalysis
                 case LirNewArray array: Write(array.Target, IntRange.Full); break;
                 case LirStringLiteral text: Write(text.Target, IntRange.Full); break;
                 case LirStringConcat text: Write(text.Target, IntRange.Full); break;
-                case LirStringAppend text: Write(text.Target.Root, IntRange.Full); break;
+                case LirStringAppend text:
+                    foreach (var candidate in text.Target.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirStringFromUtf8 text:
                     Write(text.Bytes.Slot!, IntRange.Full);
                     Write(text.Target, IntRange.Full);
@@ -231,7 +236,7 @@ internal static class RangeAnalysis
                 case LirCall call:
                     for (var i = 0; i < call.Arguments.Count; i++)
                         if (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out && call.Arguments[i].Reference is { } reference)
-                            Write(reference.Root, IntRange.Full);
+                            foreach (var candidate in reference.Sources) Write(candidate.Root, IntRange.Full);
                     if (call.Target is { } target) Write(target, IntRange.Full);
                     break;
                 case LirUnary unary:

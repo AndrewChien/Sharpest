@@ -9,12 +9,20 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
 // A non-owning header used only by the immediately following append lowering.
 public sealed record StringSnapshot(int Id);
+// AddressReference and its path describe the actual pointer; Sources describes every possible owner.
 public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
-    ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null, Place? Provenance = null)
+    ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null, Place? Provenance = null,
+    IReadOnlyList<Place>? Alternatives = null, bool ElementSource = false)
 {
     public TypeSymbol Type => ElementDepth == Fields.Count ? AddressReference!.Type : Fields.Count == 0 ? Root.Type : Fields[^1].Type;
-    public Place Canonical => Provenance?.Canonical ?? (ElementDepth is { } depth ? new(Root, Fields.Take(depth).ToArray(), ThroughLoan) : this);
-    public Place Field(FieldSymbol field) => new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth, ElementDepth, Provenance);
+    public Place Canonical => Provenance?.Canonical ?? (ElementDepth is { } depth
+        ? new(Root, Fields.Take(depth).ToArray(), ThroughLoan, Alternatives: Alternatives, ElementSource: true) : this);
+    public bool HasElementSource => ElementSource || ElementDepth is not null ||
+        (Alternatives?.Any(p => p.HasElementSource) ?? false) || Provenance is { HasElementSource: true };
+    public IReadOnlyList<Place> Sources => (Alternatives ?? Provenance?.Sources ?? [Canonical])
+        .Select(p => ThroughLoan is null ? p : p with { ThroughLoan = ThroughLoan }).ToArray();
+    public Place Field(FieldSymbol field) => ElementSource ? this : new(Root, [.. Fields, field], ThroughLoan, AddressReference, ReferenceDepth, ElementDepth, Provenance,
+        ElementDepth is not null ? Alternatives : Alternatives?.Select(p => p.Field(field)).ToArray());
     public override string ToString() => Root.Name + string.Concat(Fields.Select(f => "." + f.Name));
 }
 public readonly record struct Operand(TypeSymbol Type, Slot? Slot, int Constant)
@@ -997,9 +1005,7 @@ internal sealed class Lowering
                 var result = Temporary(call.Type, call.Location);
                 current.Instructions.Add(new LirCall(result, call.Function, arguments, call.Location));
                 EndArguments(arguments, call.Location);
-                var contract = call.Function.BorrowReturn!;
-                var origin = arguments[contract.ParameterIndex].ViewSource ?? arguments[contract.ParameterIndex].Reference!;
-                foreach (var field in contract.Fields) origin = origin.Field(field);
+                var origin = ReturnedSources(call, arguments);
                 return BorrowView(result, origin, (SpanTypeSymbol)call.Type, call.Location);
             default: throw new InvalidOperationException("没有已验证来源的视图表达式。");
         }
@@ -1011,14 +1017,26 @@ internal sealed class Lowering
         var result = new ReferenceValue(reference++, call.Type);
         current.Instructions.Add(new LirCall(null, call.Function, arguments, call.Location, result));
         EndArguments(arguments, call.Location);
-        var contract = call.Function.BorrowReturn!;
-        var source = arguments[contract.ParameterIndex].Reference!;
-        foreach (var field in contract.Fields) source = source.Field(field);
+        var source = ReturnedSources(call, arguments);
         // The pointer comes from the actual call; the canonical path is only its checked provenance.
         source = source with { AddressReference = result, ReferenceDepth = source.Fields.Count };
         var resultLoan = $"return{loan++}";
         current.Instructions.Add(new LirBorrowStart(resultLoan, source, call.Location, call.Function.ReturnMode));
         return source with { ThroughLoan = resultLoan };
+    }
+
+    private static Place ReturnedSources(HirCall call, IReadOnlyList<LirArgument> arguments)
+    {
+        var origins = call.Function.BorrowReturnSources.Select(contract =>
+        {
+            var origin = arguments[contract.ParameterIndex].ViewSource ?? arguments[contract.ParameterIndex].Reference!;
+            foreach (var field in contract.Fields) origin = origin.Field(field);
+            return origin;
+        }).ToArray();
+        var sources = origins.SelectMany(p => p.Sources)
+            .DistinctBy(p => (p.Root.Id, string.Join('.', p.Fields.Select(f => f.Index)), p.ThroughLoan, p.HasElementSource)).ToArray();
+        // Keep element/address metadata from the actual input. Only provenance is joined.
+        return sources.Length == 1 ? origins[0] : origins[0] with { ThroughLoan = null, Alternatives = sources };
     }
 
     private Place LowerAssignment(HirAssign assignment)

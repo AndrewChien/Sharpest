@@ -9,7 +9,7 @@ public static class ResourceTrace
         int stepLimit = 10_000)
     {
         if (program.Locals.Any(l => l.Paths is not null) || program.Blocks.SelectMany(b => b.Operations)
-            .Any(o => o is TakeField or InitializeField or AccessThroughLoan or Borrow { AddressOnly: true } or Borrow { Output: true }))
+            .Any(o => o is TakeField or InitializeField or AccessThroughLoan or Borrow { AddressOnly: true } or Borrow { Output: true } or Borrow { Alternatives: not null }))
             throw new InvalidOperationException("此单资源 IR 轨迹不解释字段图；源码字段资源轨迹由独立 HIR 执行器核对。");
         var check = OwnershipChecker.Check(program);
         if (!check.Success) throw new InvalidOperationException(string.Join("\n", check.Diagnostics));
