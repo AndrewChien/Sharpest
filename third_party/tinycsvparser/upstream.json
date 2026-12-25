@@ -30,7 +30,11 @@
     "CsvParserLargeColumnCountTest.cs": {
       "Path": "TinyCsvParser/TinyCsvParser.Test/Parsing/CsvParserLargeColumnCountTest.cs",
       "SHA256": "4FF64C2F9E7F89EFEC4F69150C64BA85888F64A1F0FF7E264CA17423C7AC99BE"
+    },
+    "LineReader.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Internals/LineReader.cs",
+      "SHA256": "386C3E098CC814D29CA0C7B8CD5B41A91F5C3AB0ADC81F889F5F39481E47155D"
     }
   },
-  "Scope": "Pinned original source and tests; only a SplitLine migration probe is adapted. The generic parser, mapping, I/O, async and package are not ported."
+  "Scope": "Pinned original source and tests, including the synchronous LineReader oracle. Native leaf and owned UTF-16 buffer reader are adapted; generic mapping, I/O, encoding, async and the complete package are not ported."
 }

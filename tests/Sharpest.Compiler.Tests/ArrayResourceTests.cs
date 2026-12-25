@@ -240,7 +240,7 @@ public sealed class ArrayResourceTests
             .Concat(SwitchStatementCases.ResourceTraces())
             .Concat(NullableCases.ResourceTraces())
             .Concat(StringInterpolationCases.ResourceTraces()).Concat(OwnedRecordCases.ResourceTraces()).Concat(PropertyDefaultCases.ResourceTraces())
-            .Concat(ReusableFastenshteinTests.ResourceTraces()))
+            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

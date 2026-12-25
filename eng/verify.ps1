@@ -46,6 +46,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-owned-errors.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-reader/Program.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvOptions.sp modules/TinyCsvParser/CsvTokenizer.sp modules/TinyCsvParser/CsvBufferReader.sp --profile release -o artifacts/verify/csv-reader.exe
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 缓冲区读取器示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/csv-reader.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 缓冲区读取器示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }
