@@ -9,6 +9,9 @@
     <None Include="../../benchmarks/memory-primitives/Kernels.sp" Link="TestInputs/MemoryKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/memory-primitives/intrinsics.ll" Link="TestInputs/MemoryIntrinsics.ll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../lib/Sharpest.Text/Utf8Parser.sp" Link="TestInputs/Utf8Parser.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../benchmarks/utf8-int32/Kernels.sp" Link="TestInputs/Utf8Int32Kernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="../../benchmarks/utf8-int32/Probe.cs" Link="Utf8Int32Probe.cs" />
     <Compile Include="../../benchmarks/utf8/Probe.cs" Link="Utf8Probe.cs" />
     <Compile Include="../../benchmarks/strings/Probe.cs" Link="StringProbe.cs" />
     <Compile Include="../../benchmarks/strings/ConcatProbe.cs" Link="StringConcatProbe.cs" />
