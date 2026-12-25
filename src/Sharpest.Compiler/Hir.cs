@@ -19,6 +19,7 @@ public sealed record FunctionSymbol(
     IReadOnlyList<VariableSymbol> Parameters, SourceLocation Location, bool IsAccessibleOutsideContainer = false,
     ParameterMode ReturnMode = ParameterMode.Value)
 {
+    public VariableSymbol? Receiver { get; init; }
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
     // Convenience projection; call lowering uses the complete candidate set.

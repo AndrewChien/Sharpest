@@ -93,13 +93,13 @@ public sealed class FrontendTests
 
     [Theory]
     [InlineData("")]
+    [InlineData("class Program { int Main() => 0; }")]
     [InlineData("static class Program { static int Main(int x) => x; }")]
     [InlineData("static class A { static int Main() => 1; } static class B { static int Main() => 2; }")]
     public void Entry_point_is_unambiguous(string source) =>
         Assert.Contains(Compile(source).Diagnostics, d => d.Code == "SHP1001");
 
     [Theory]
-    [InlineData("class Program { int Main() => 0; }")]
     [InlineData("static class Program { static int X; static int Main() => 0; }")]
     [InlineData("using static System.Math; static class Program { static int Main() => 0; }")]
     [InlineData("#define X\nstatic class Program { static int Main() => 0; }")]

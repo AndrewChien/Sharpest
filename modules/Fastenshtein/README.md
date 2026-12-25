@@ -1,4 +1,4 @@
-# Fastenshtein 静态模块迁移
+# Fastenshtein 模块迁移
 
 此目录提供 `Fastenshtein.Levenshtein.Distance` 的 Sharpest 源码迁移，按 UTF-16 **码元**计算编辑距离。
 
@@ -22,4 +22,15 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build-library mod
 
 C ABI 与 .NET 文件宿主见 [示例](../../examples/fastenshtein/README.md)，码元/借用/对齐规则见 [RFC 0043](../../docs/rfcs/0043-char-utf16-exports.md)。
 
-当前只迁移上游的静态 Distance 方法。原始实例式 `Levenshtein`、复用工作缓冲区 API、整个 NuGet 包及其完整测试工程尚未迁移。原始 string 的 null 输入行为也不在视图接口中保留；外部 `(null,0)` 描述符按显式 ABI 规则代表空视图。
+实例式的可复用算法另提供 [ReusableLevenshtein.sp](ReusableLevenshtein.sp)，来源为同一提交的 [Levenshtein.cs](../../third_party/fastenshtein/Levenshtein.cs)。创建时拥有一份 char[] 输入副本和一个等长 int[] 工作行，连续调用 `DistanceFrom(ReadOnlySpan<char>)` 不重新分配工作行；对象唯一拥有两份缓冲区，在作用域结束时确定性释放。算法按 UTF-16 码元计算，实例不可并发使用。
+
+迁移差异：类型改名为 ReusableLevenshtein，避免依赖未开放的 partial 合并；string 字段改为拥有型 char[]，构造函数改为显式 `Create(ReadOnlySpan<char>)` 工厂并复制输入，StoredLength 属性改为带 `[ReadOnlyReceiver]` 的 `StoredLength()` 方法；readonly 字段修饰符暂未开放，因此私有字段暂不写 readonly。DistanceFrom 使用普通可写实例接收者，其两个原始 var 局部改为 Span<int> / ReadOnlySpan<char> 借用，保留其余算法体。接收者规则见 [RFC 0044](../../docs/rfcs/0044-instance-receivers.md)。
+
+```csharp
+var distance = Fastenshtein.ReusableLevenshtein.Create(stored);
+int first = distance.DistanceFrom(query);
+int second = distance.DistanceFrom(nextQuery);
+int length = distance.StoredLength();
+```
+
+可运行示例与构建命令见 [fastenshtein-reusable](../../examples/fastenshtein-reusable/README.md)。Rust 主对照和重放入口见 [可复用模块验证说明](../../benchmarks/fastenshtein/reusable/README.md)。整个 NuGet 包、原始构造函数/属性 API 及其完整测试工程仍未迁移。原始 string 的 null 输入行为不在视图接口中保留；外部 `(null,0)` 描述符按显式 ABI 规则代表空视图。

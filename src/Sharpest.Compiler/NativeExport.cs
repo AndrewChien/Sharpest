@@ -17,6 +17,8 @@ public sealed record NativeExport(string Name, string Function)
                 ?? throw new ArgumentException($"找不到导出函数：{export.Function}", nameof(exports));
             if (!function.IsAccessibleOutsideContainer)
                 throw new ArgumentException($"导出函数必须是 public 或 internal：{export.Function}", nameof(exports));
+            if (function.Receiver is not null)
+                throw new ArgumentException($"实例方法不能直接导出；请提供 static C ABI 包装函数：{export.Function}", nameof(exports));
             if (function.ReturnMode != ParameterMode.Value || function.Parameters.Any(p =>
                     p.Mode == ParameterMode.Out ? p.Type != TypeSymbol.Int : p.Mode != ParameterMode.Value ||
                     p.Type != TypeSymbol.Int && (p.Type is not SpanTypeSymbol { ReadOnly: true } span ||

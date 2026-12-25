@@ -4,6 +4,9 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../third_party/fastenshtein/Levenshtein.cs" Link="Reference/Levenshtein.cs" />
+    <None Include="../../modules/Fastenshtein/ReusableLevenshtein.sp" Link="TestInputs/ReusableLevenshtein.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../benchmarks/fastenshtein/reusable/Api.sp" Link="TestInputs/ReusableApi.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../third_party/fastenshtein/StaticLevenshtein.cs" Link="Reference/StaticLevenshtein.cs" />
     <Compile Include="../../benchmarks/fastenshtein/Probe.cs" Link="FastenshteinProbe.cs" />
     <None Include="../../modules/Fastenshtein/StaticLevenshtein.sp" Link="TestInputs/StaticLevenshtein.sp" CopyToOutputDirectory="PreserveNewest" />

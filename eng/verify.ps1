@@ -34,6 +34,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 迁移示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/fastenshtein.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 迁移示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/fastenshtein-reusable/Program.sp modules/Fastenshtein/ReusableLevenshtein.sp --profile release -o artifacts/verify/fastenshtein-reusable.exe
+    if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 可复用示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/fastenshtein-reusable.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 可复用示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Sharpest.Compiler;
 
-internal sealed class Frontend(DiagnosticBag diagnostics)
+internal sealed partial class Frontend(DiagnosticBag diagnostics)
 {
     private readonly Dictionary<string, FunctionSymbol> functions = new(StringComparer.Ordinal);
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
@@ -63,9 +63,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         }
         if (diagnostics.HasErrors) return null;
         foreach (var (symbol, syntax) in typeDeclarations)
-            foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol.FullName);
+            foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         if (diagnostics.HasErrors) return null;
-        var entries = functions.Values.Where(f => f.Name == "Main" && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
+        var entries = functions.Values.Where(f => f.Name == "Main" && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
             (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
         if (requireEntryPoint && entries.Length != 1)
         {
@@ -147,7 +147,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (member is MethodDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
-                Unsupported(member, "实例方法、构造函数、属性或嵌套类型");
+                Unsupported(member, "构造函数、属性或嵌套类型");
                 continue;
             }
             if (symbol.IsStatic || field.AttributeLists.Count != 0)
@@ -166,12 +166,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         symbol.Fields = fields;
     }
 
-    private void CollectMethod(MethodDeclarationSyntax method, string container)
+    private void CollectMethod(MethodDeclarationSyntax method, NamedTypeSymbol declaringType)
     {
-        if (!method.Modifiers.Any(SyntaxKind.StaticKeyword)) Unsupported(method, "实例方法");
+        var container = declaringType.FullName;
+        var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
+        var readOnly = BindReceiverAttribute(method, isStatic);
+        if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
         CheckModifiers(method.Modifiers, method, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
             SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword);
-        if (method.TypeParameterList is not null || method.AttributeLists.Count != 0 ||
+        if (method.TypeParameterList is not null ||
             (method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
         {
             Unsupported(method, "泛型、属性、外部方法或显式接口实现");
@@ -184,6 +187,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         if (resultType is SpanTypeSymbol && returnMode != ParameterMode.Value)
             diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", method);
         var parameters = new List<VariableSymbol>();
+        var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", declaringType,
+            SourceLocation.At(method.Identifier.GetLocation()), readOnly ? ParameterMode.In : ParameterMode.Ref);
+        if (receiver is not null) parameters.Add(receiver);
         foreach (var parameter in method.ParameterList.Parameters)
         {
             var mode = parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.InKeyword)
@@ -201,7 +207,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
-            method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode);
+            method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
+            { Receiver = receiver };
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else declarations.Add((symbol, method));
@@ -349,7 +356,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         public VariableSymbol? Lookup(string name) => Locals.GetValueOrDefault(name) ?? Parent?.Lookup(name);
     }
 
-    private sealed class BodyBinder(Frontend frontend, DiagnosticBag diagnostics, FunctionSymbol function)
+    private sealed partial class BodyBinder(Frontend frontend, DiagnosticBag diagnostics, FunctionSymbol function)
     {
         private Scope scope = CreateRoot(function);
         private int loopDepth;
@@ -448,7 +455,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var place = BindExpression(reference.Expression);
                 RequireType(place, function.ReturnType, context);
                 if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
-                if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place)))
+                if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place) || IsClassReceiver(place)))
                     diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
                 return new(place, location, function.ReturnMode);
             }
@@ -503,7 +510,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
                 var source = BindExpression(initializer.Expression);
                 if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数、字段或合法借用调用位置。", initializer);
-                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source)))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source) || IsClassReceiver(source)))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
                 if (type is SpanTypeSymbol) diagnostics.Report("SHP3013", "ref 视图句柄局部尚未开放。", item);
@@ -635,7 +642,9 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         return new HirStringLiteral([], location);
                     }
                 case IdentifierNameSyntax identifier:
-                    return new HirVariable(Lookup(identifier), location);
+                    return BindIdentifier(identifier);
+                case ThisExpressionSyntax self:
+                    return BindThis(self);
                 case ParenthesizedExpressionSyntax parentheses:
                     return BindExpressionCore(parentheses.Expression, expectedType);
                 case CastExpressionSyntax cast:
@@ -1107,6 +1116,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
         {
             var expression = BindExpression(syntax, null);
             if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
+            if (IsClassReceiver(expression))
+                diagnostics.Report("SHP3004", "class 的 this 不能重新赋值。", syntax);
             if (IsReadOnlyPlace(expression) || IsIterationStorage(expression))
                 diagnostics.Report("SHP3006", "不能通过只读借用修改其位置或负载，也不能将其再借用为 ref。", syntax);
             return expression;
@@ -1321,7 +1332,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node));
         }
 
-        private HirExpression? BindTextCall(InvocationExpressionSyntax invocation)
+        private HirExpression? BindTextCall(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
             if (invocation.Expression is MemberAccessExpressionSyntax textFactory &&
                 textFactory.Expression is PredefinedTypeSyntax keyword && keyword.Keyword.IsKind(SyntaxKind.StringKeyword))
@@ -1340,7 +1351,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsBytes" } bytesMember && IsValueReceiver(bytesMember.Expression))
             {
-                var text = BindExpression(bytesMember.Expression);
+                var text = instanceReceiver ?? BindExpression(bytesMember.Expression);
                 if (text.Type != TypeSymbol.String || bytesMember.Name is not IdentifierNameSyntax || invocation.ArgumentList.Arguments.Count != 0)
                     diagnostics.Report("SHP3024", "AsBytes 需要 string 接收者且没有实参，返回只读字节视图。", invocation);
                 return MakeView(frontend.SpanOf(TypeSymbol.Byte, true), text, null, null, invocation);
@@ -1350,7 +1361,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
-            if (BindTextCall(invocation) is { } textCall) return textCall;
+            HirExpression? instanceReceiver = null;
+            if (invocation.Expression is MemberAccessExpressionSyntax instance &&
+                instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
+            {
+                instanceReceiver = BindExpression(instance.Expression);
+                if (instanceReceiver.Type is NamedTypeSymbol)
+                    return BindUserCall(invocation, instanceReceiver);
+            }
+            if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
             {
                 var bound = frontend.BindVariant(generic, function.Container);
@@ -1372,7 +1391,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax unwrap } extraction &&
                 unwrap.Identifier.ValueText is "Unwrap" or "UnwrapErr" && IsValueReceiver(extraction.Expression))
             {
-                var receiver = BindExpression(extraction.Expression);
+                var receiver = instanceReceiver ?? BindExpression(extraction.Expression);
                 if (receiver.Type is not VariantTypeSymbol type || type.IsOption && unwrap.Identifier.ValueText == "UnwrapErr" ||
                     invocation.ArgumentList.Arguments.Count != 0)
                 {
@@ -1396,7 +1415,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoIter" } } iteration && IsValueReceiver(iteration.Expression))
             {
-                var receiver = BindExpression(iteration.Expression);
+                var receiver = instanceReceiver ?? BindExpression(iteration.Expression);
                 if (receiver.Type is not (ArrayTypeSymbol or ListTypeSymbol) || invocation.ArgumentList.Arguments.Count != 0)
                 {
                     diagnostics.Report("SHP3017", "IntoIter 需要数组或 List 接收者且不接受实参。", invocation);
@@ -1407,7 +1426,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))
             {
-                var receiver = BindExpression(conversion.Expression);
+                var receiver = instanceReceiver ?? BindExpression(conversion.Expression);
                 if (receiver.Type is not ListTypeSymbol list || invocation.ArgumentList.Arguments.Count != 0)
                 {
                     diagnostics.Report("SHP3016", "IntoArray 需要 List 接收者且不接受实参。", invocation);
@@ -1418,7 +1437,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Add" } } add && IsValueReceiver(add.Expression))
             {
-                var receiver = BindExpression(add.Expression);
+                var receiver = instanceReceiver ?? BindExpression(add.Expression);
                 if (receiver.Type is ListTypeSymbol list)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -1438,7 +1457,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax method } member &&
                 method.Identifier.ValueText is "Slice" or "AsSpan" && IsValueReceiver(member.Expression))
             {
-                var receiver = BindExpression(member.Expression);
+                var receiver = instanceReceiver ?? BindExpression(member.Expression);
                 var values = invocation.ArgumentList.Arguments.Select(a => BindExpression(a.Expression)).ToArray();
                 var valid = method.Identifier.ValueText == "Slice" ? receiver.Type is SpanTypeSymbol && values.Length is 1 or 2
                     : receiver.Type is ArrayTypeSymbol && values.Length is 0 or 1 or 2;
@@ -1451,49 +1470,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                 return MakeView(frontend.SpanOf(sequence.ElementType, receiver.Type is SpanTypeSymbol { ReadOnly: true }), receiver,
                     values.Length > 0 ? values[0] : null, values.Length > 1 ? values[1] : null, invocation);
             }
-            var name = QualifiedName(invocation.Expression);
-            FunctionSymbol? target = null;
-            if (name is not null && !(invocation.Expression is IdentifierNameSyntax id && scope.Lookup(id.Identifier.ValueText) is not null))
-            {
-                var nsIndex = function.Container.LastIndexOf('.');
-                var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
-                target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
-                    frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
-            }
-            var arguments = invocation.ArgumentList.Arguments.Select((argument, index) =>
-            {
-                if (argument.NameColon is not null) frontend.Unsupported(argument, "命名参数");
-                var parameter = target is not null && index < target.Parameters.Count ? target.Parameters[index] : null;
-                var mode = parameter?.Mode ?? ParameterMode.Value;
-                var modifier = argument.RefKindKeyword.Kind();
-                var matches = mode switch
-                {
-                    ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
-                    ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
-                    ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
-                    _ => modifier == SyntaxKind.None
-                };
-                if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
-                var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
-                var value = BindExpression(argument.Expression, explicitReference ? null : parameter?.Type);
-                if ((mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword) && !IsBorrowPlace(value))
-                    diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
-                if (mode is ParameterMode.Ref or ParameterMode.Out && (IsReadOnlyPlace(value) || IsIterationStorage(value)))
-                    diagnostics.Report("SHP3006", "不能将只读借用或其负载再借用为 ref/out。", argument);
-                return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
-            }).ToArray();
-            if (target is null)
-            {
-                diagnostics.Report("SHP1002", $"找不到静态函数 {invocation.Expression}。", invocation);
-                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
-            }
-            if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
-                diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
-            if (arguments.Length != target.Parameters.Count)
-                diagnostics.Report("SHP1004", $"{target.FullName} 需要 {target.Parameters.Count} 个参数。", invocation);
-            for (var i = 0; i < Math.Min(arguments.Length, target.Parameters.Count); i++)
-                RequireType(arguments[i], target.Parameters[i].Type, invocation.ArgumentList.Arguments[i]);
-            return new HirCall(target, arguments, SourceLocation.At(invocation));
+            return BindUserCall(invocation);
         }
 
         private HirExpression TextCall(string method, HirExpression[] values, SourceLocation location) =>
@@ -1502,7 +1479,8 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
 
         private bool IsValueReceiver(ExpressionSyntax expression) => expression switch
         {
-            IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null,
+            IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null ||
+                ImplicitField(identifier.Identifier.ValueText) is not null,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression),
             _ => true
         };

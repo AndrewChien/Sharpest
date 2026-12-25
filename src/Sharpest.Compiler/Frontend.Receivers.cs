@@ -1,0 +1,135 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    private bool BindReceiverAttribute(MethodDeclarationSyntax method, bool isStatic)
+    {
+        var readOnly = false;
+        foreach (var list in method.AttributeLists)
+        foreach (var attribute in list.Attributes)
+        {
+            var name = attribute.Name.ToString();
+            if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
+            var shortName = name is "ReadOnlyReceiver" or "ReadOnlyReceiverAttribute";
+            var imported = method.Ancestors().Any(node => node switch
+            {
+                CompilationUnitSyntax root => root.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
+                BaseNamespaceDeclarationSyntax ns => ns.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
+                _ => false
+            });
+            var recognized = name is "Sharpest.CompilerServices.ReadOnlyReceiver" or "Sharpest.CompilerServices.ReadOnlyReceiverAttribute" ||
+                shortName && (imported || string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+                    .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices");
+            if (!recognized || list.Target is not null || attribute.ArgumentList is { Arguments.Count: > 0 } || readOnly || isStatic)
+                Unsupported(attribute, "仅实例方法可声明一次无参数的 Sharpest.CompilerServices.ReadOnlyReceiver 属性");
+            else readOnly = true;
+        }
+        return readOnly;
+    }
+
+    private sealed partial class BodyBinder
+    {
+        private FieldSymbol? ImplicitField(string name) => function.Receiver?.Type is NamedTypeSymbol type
+            ? type.Fields.FirstOrDefault(field => field.Name == name) : null;
+
+        private HirExpression BindIdentifier(IdentifierNameSyntax identifier)
+        {
+            var location = SourceLocation.At(identifier);
+            if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
+            if (ImplicitField(identifier.Identifier.ValueText) is { } field)
+                return new HirField(new HirVariable(function.Receiver!, location), field, location);
+            return new HirVariable(Lookup(identifier), location);
+        }
+
+        private HirExpression BindThis(ThisExpressionSyntax syntax)
+        {
+            if (function.Receiver is { } receiver) return new HirVariable(receiver, SourceLocation.At(syntax));
+            diagnostics.Report("SHP1002", "static 方法中没有 this 接收者。", syntax);
+            return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+        }
+
+        private bool IsClassReceiver(HirExpression expression) => expression switch
+        {
+            HirVariable variable => variable.Variable == function.Receiver && variable.Type is NamedTypeSymbol { IsStruct: false },
+            HirConditionalReference choice => IsClassReceiver(choice.WhenTrue) || IsClassReceiver(choice.WhenFalse),
+            _ => false
+        };
+
+        private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null)
+        {
+            FunctionSymbol? target = null;
+            if (receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
+            {
+                if (member.Name is not IdentifierNameSyntax) frontend.Unsupported(member.Name, "泛型实例调用");
+                target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
+            }
+            else if (QualifiedName(invocation.Expression) is { } name &&
+                !(invocation.Expression is IdentifierNameSyntax id &&
+                    (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)))
+            {
+                var nsIndex = function.Container.LastIndexOf('.');
+                var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
+                target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
+                    frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
+                if (target?.Receiver is not null && invocation.Expression is IdentifierNameSyntax && function.Receiver is not null)
+                    receiver = new HirVariable(function.Receiver, SourceLocation.At(invocation.Expression));
+            }
+            if (target?.Receiver is not null && receiver is null)
+                diagnostics.Report("SHP1004", "实例方法需要对象接收者。", invocation.Expression);
+            if (target is { Receiver: null } && receiver is not null)
+                diagnostics.Report("SHP1004", "static 方法必须通过类型或非限定名称调用。", invocation.Expression);
+
+            var offset = target?.Receiver is not null ? 1 : 0;
+            var arguments = new List<HirExpression>();
+            if (offset != 0 && receiver is not null)
+            {
+                var mode = target!.Receiver!.Mode;
+                if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))
+                    diagnostics.Report("SHP3004", "可写实例接收者需要变量、字段、数组元素或 ref 返回位置；请先保存临时值。", invocation.Expression);
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver)))
+                    diagnostics.Report("SHP3006", "不能通过只读接收者调用可写实例方法。", invocation.Expression);
+                arguments.Add(new HirBorrowArgument(receiver, mode, receiver.Location));
+            }
+            var supplied = invocation.ArgumentList.Arguments;
+            for (var index = 0; index < supplied.Count; index++)
+            {
+                var argument = supplied[index];
+                if (argument.NameColon is not null) frontend.Unsupported(argument, "命名参数");
+                var parameter = target is not null && index + offset < target.Parameters.Count ? target.Parameters[index + offset] : null;
+                var mode = parameter?.Mode ?? ParameterMode.Value;
+                var modifier = argument.RefKindKeyword.Kind();
+                var matches = mode switch
+                {
+                    ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
+                    ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
+                    ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
+                    _ => modifier == SyntaxKind.None
+                };
+                if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
+                var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
+                var value = BindExpression(argument.Expression, explicitReference ? null : parameter?.Type);
+                if (explicitReference && !IsBorrowPlace(value))
+                    diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
+                if (mode is ParameterMode.Ref or ParameterMode.Out &&
+                    (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value)))
+                    diagnostics.Report("SHP3006", "不能将只读借用或 class this 再借用为 ref/out。", argument);
+                if (parameter is not null) RequireType(value, parameter.Type, argument);
+                arguments.Add(mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument)));
+            }
+            if (target is null)
+            {
+                diagnostics.Report("SHP1002", $"找不到函数 {invocation.Expression}。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
+                diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
+            if (supplied.Count != target.Parameters.Count - offset)
+                diagnostics.Report("SHP1004", $"{target.FullName} 需要 {target.Parameters.Count - offset} 个参数。", invocation);
+            return new HirCall(target, arguments, SourceLocation.At(invocation));
+        }
+    }
+}

@@ -236,7 +236,8 @@ public sealed class ArrayResourceTests
             .Concat(ConditionalRefCases.ResourceTraces())
             .Concat(ConditionalViewCases.ResourceTraces())
             .Concat(BorrowRestorationCases.ResourceTraces())
-            .Concat(BorrowProjectionCases.ResourceTraces()))
+            .Concat(BorrowProjectionCases.ResourceTraces())
+            .Concat(ReusableFastenshteinTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../../third_party/fastenshtein/StaticLevenshtein.cs" Link="Reference/StaticLevenshtein.cs" />
+    <Compile Include="../../../../third_party/fastenshtein/Levenshtein.cs" Link="Reference/Levenshtein.cs" />
+    <Compile Include="../../Probe.cs" Link="Probe.cs" />
+  </ItemGroup>
+</Project>
