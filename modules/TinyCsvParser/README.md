@@ -18,6 +18,12 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 ## 可复用缓冲区读取器
 
-[CsvBufferReader.sp](CsvBufferReader.sp) 接管完整 char[] 输入和显式初始字段容量，支持 CR/LF/CRLF、引号内原始换行、注释、跳过表头、末条记录、错误记录、范围缓冲区扩容与 Reset。CurrentText/CurrentRanges 返回借用视图，最后使用结束后才能前进或重置；文本直接切片输入，无逐行复制。注释保留索引 -1，数据与错误分别按原始规则维护记录索引和物理行号。字段内容仍以范围/标志表示，尚未反转义或做实体映射。
+[CsvBufferReader.sp](CsvBufferReader.sp) 接管完整 char[] 输入和显式初始字段容量，支持 CR/LF/CRLF、引号内原始换行、注释、跳过表头、末条记录、错误记录、范围缓冲区扩容与 Reset。CurrentText/CurrentRanges 返回借用视图，最后使用结束后才能前进或重置；文本直接切片输入，无逐行复制。注释保留索引 -1，数据与错误分别按原始规则维护记录索引和物理行号。字段范围/标志仍可直接访问，字段值接口见下节；实体映射尚未实现。
 
 [完整运行示例](../../examples/csv-reader/README.md)与 [RFC 0052](../../docs/rfcs/0052-csv-buffer-reader.md)说明接口、寿命和 EOF 状态。该缓冲区 API 明确区别于上游完整 Stream/Encoding/泛型 API；完整包与 E08 继续进行。
+
+## 字段值与反转义
+
+`CurrentFieldCount()`、`CurrentFieldLength(index)`、`CurrentField(index,scratch)` 提供实际字段内容。普通字段直接借用输入并移除外层引号；需要反转义时按固定原始 CsvRow.GetSpan 的标志和规则写入调用者的 UTF-16 scratch，保留 NUL、孤立代理项及原始换行。可以复用 scratch，尾部不变，容量不足在写入前 panic 70。结果只读，保守保护读取器和 scratch 至最后使用。
+
+[字段示例](../../examples/csv-fields/README.md)与 [RFC 0053](../../docs/rfcs/0053-csv-field-values.md)说明长度、索引、寿命及原始反斜线标志行为。上游原始 CsvRow 已固定用于 GetSpan/GetString 正确性对照；当前没有直接恢复其 ref struct、视图字段和 UTF-16 GetString 接口，不能据此宣称完整源码兼容或完整包已迁移。

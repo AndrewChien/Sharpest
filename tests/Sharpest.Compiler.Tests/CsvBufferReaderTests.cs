@@ -125,6 +125,9 @@ public sealed class CsvBufferReaderTests
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a',';','b','\\n','c',';','d','\\n'},CsvOptions.Rfc4180,1);CsvMappingError? error;while(reader.MoveNext(out error)){}"),["a1:16","a2:12","a3:24","d2","d1","d3"]);
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a',';','b',';','c'},CsvOptions.Rfc4180,0);CsvMappingError? error;reader.MoveNext(out error);"),["a1:10","a2:12","a3:24","d2","a4:48","d3","d1","d4"]);
         yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a','b'},CsvOptions.Rfc4180,2);reader.Reset(new char[]{'c','d'});"),["a1:4","a2:24","a3:4","d1","d3","d2"]);
+        yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'a',';','b'},CsvOptions.Rfc4180,2);char[] scratch=new char[0];CsvMappingError? error;reader.MoveNext(out error);if(reader.CurrentField(0,scratch)[0]!='a'||reader.CurrentField(1,scratch)[0]!='b')return 1;"),["a1:6","a2:24","d1","d2"]);
+        yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'\\\"','a','\\\"','\\\"','b','\\\"',';','x','\\n','\\\"','c','\\\"','\\\"','d','\\\"',';','y'},CsvOptions.Rfc4180,2);char[] scratch=new char[3];CsvMappingError? error;int count=0;while(reader.MoveNext(out error)){var field=reader.CurrentField(0,scratch);if(field.Length!=3||field[1]!='\\\"')return 1;count++;}if(count!=2)return 2;"),["a1:34","a2:24","a3:6","d3","d1","d2"]);
+        yield return (Shared("var reader=CsvBufferReader.Create(new char[]{'\\\"',(char)0xd800,'\\\"','\\\"',(char)0xdc00,'\\\"'},CsvOptions.Rfc4180,1);char[] scratch=new char[3];CsvMappingError? error;reader.MoveNext(out error);var field=reader.CurrentField(0,scratch);if(field[0]!=(char)0xd800||field[1]!='\\\"'||field[2]!=(char)0xdc00)return 1;"),["a1:12","a2:12","a3:6","d3","d1","d2"]);
     }
 
     private const string Preamble="using System;using TinyCsvParser.Native;using TinyCsvParser.Models;";

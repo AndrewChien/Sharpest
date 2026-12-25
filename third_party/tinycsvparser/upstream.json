@@ -34,7 +34,11 @@
     "LineReader.cs": {
       "Path": "TinyCsvParser/TinyCsvParser/Internals/LineReader.cs",
       "SHA256": "386C3E098CC814D29CA0C7B8CD5B41A91F5C3AB0ADC81F889F5F39481E47155D"
+    },
+    "CsvRow.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Models/CsvRow.cs",
+      "SHA256": "E7F28B4D206547CD367C1E842740ECB2909C8E8FC1D25E31416A0B26D63C7892"
     }
   },
-  "Scope": "Pinned original source and tests, including the synchronous LineReader oracle. Native leaf and owned UTF-16 buffer reader are adapted; generic mapping, I/O, encoding, async and the complete package are not ported."
+  "Scope": "Pinned original source and tests, including synchronous LineReader and CsvRow field-value oracles. Native UTF-16 buffer, tokenization and caller-buffer field access are adapted; original ref-struct/string API, generic mapping, I/O, encoding, async and the complete package are not ported."
 }

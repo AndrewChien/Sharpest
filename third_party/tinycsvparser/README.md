@@ -7,3 +7,5 @@
 `CsvParserTest.cs` 和 `CsvParserLargeColumnCountTest.cs` 用于保留上游需求，未作为完整包测试运行。[SplitLine 适配探针](../../examples/csv-state-machine/README.md)、原始拥有错误入口及[同步缓冲区读取器](../../examples/csv-reader/README.md)已实际执行；完整泛型解析器和公开 Stream/Encoding API 尚未迁移。
 
 新增 LineReader.cs 同样来自固定提交，检出字节与 git show 仅有 LF→CRLF 差异；用于同步读取器的原始逻辑 oracle，指纹已加入 upstream.json。
+
+新增 CsvRow.cs 来自同一固定提交，检出字节与 git show 仅有 LF→CRLF 差异；完整原始 GetSpan/GetString/UnescapeAndCreateString 用于字段 oracle，指纹已加入 upstream.json。原始 ref struct 和字符串公开 API 仍待迁移，当前显式 scratch API 见[字段示例](../../examples/csv-fields/README.md)。

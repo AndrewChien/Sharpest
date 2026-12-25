@@ -80,6 +80,61 @@ public struct CsvBufferReader
         return ranges.Slice(0,_count);
     }
 
+    [ReadOnlyReceiver] public int CurrentFieldCount()=>_count;
+
+    // Length in UTF-16 code units, following the original CsvRow.GetSpan flags.
+    [ReadOnlyReceiver]
+    public int CurrentFieldLength(int index)
+    {
+        if (index>=_count) return 0;
+        var range=_ranges[index];
+        var raw=CurrentText().Slice(range.Start,range.Length);
+        if (!range.NeedsUnescape)
+            return range.IsQuoted&&raw.Length>=2?raw.Length-2:raw.Length;
+        var content=raw.Slice(1,raw.Length-2);
+        int length=0;
+        for (int i=0;i<content.Length;i++)
+        {
+            if (content[i]==_options.EscapeChar&&i+1<content.Length&&
+                (content[i+1]==_options.QuoteChar||content[i+1]==_options.EscapeChar)) i++;
+            length++;
+        }
+        return length;
+    }
+
+    // Ordinary fields borrow the input. Escaped fields borrow caller storage.
+    // Insufficient scratch capacity panics before any scratch write.
+    [ReadOnlyReceiver]
+    public ReadOnlySpan<char> CurrentField(int index,Span<char> scratch)
+    {
+        ReadOnlySpan<char> input=_input;
+        if (index>=_count) return input.Slice(0,0);
+        var range=_ranges[index];
+        var raw=input.Slice(_start+range.Start,range.Length);
+        if (!range.NeedsUnescape)
+        {
+            if (range.IsQuoted&&raw.Length>=2) return raw.Slice(1,raw.Length-2);
+            return raw;
+        }
+        var content=raw.Slice(1,raw.Length-2);
+        var destination=scratch.Slice(0,CurrentFieldLength(index));
+        int destIdx=0,srcIdx=0;
+        while (srcIdx<content.Length)
+        {
+            char c=content[srcIdx];
+            if (c==_options.EscapeChar&&srcIdx+1<content.Length&&
+                (content[srcIdx+1]==_options.QuoteChar||content[srcIdx+1]==_options.EscapeChar))
+            {
+                destination[destIdx++]=content[srcIdx+1];
+                srcIdx+=2;
+                continue;
+            }
+            destination[destIdx++]=c;
+            srcIdx++;
+        }
+        return destination;
+    }
+
     public bool MoveNext(out CsvMappingError? error)
     {
         error=null;
