@@ -875,11 +875,12 @@ internal sealed class Lowering
                     var active = Temporary(TypeSymbol.Bool, location);
                     current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
                     var payloadType = item.Tag == 1 ? ((VariantTypeSymbol)snapshot.Type).ValueType : ((VariantTypeSymbol)snapshot.Type).ErrorType;
-                    if (item.Tag != 0 && (payloadType == TypeSymbol.Int || payloadType == TypeSymbol.Byte || payloadType == TypeSymbol.Char || payloadType == TypeSymbol.Bool) &&
-                        !(item.Matches.Count == 1 && (payloadType == TypeSymbol.Bool
+                    var scalarType = payloadType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : payloadType;
+                    if (item.Tag != 0 && (scalarType == TypeSymbol.Int || scalarType == TypeSymbol.Byte || scalarType == TypeSymbol.Char || scalarType == TypeSymbol.Bool) &&
+                        !(item.Matches.Count == 1 && (scalarType == TypeSymbol.Bool
                             ? item.Matches[0] == new ScalarPatternRange(0, 1)
-                            : payloadType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
-                            : payloadType == TypeSymbol.Char ? item.Matches[0] == new ScalarPatternRange(0, 65535)
+                            : scalarType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
+                            : scalarType == TypeSymbol.Char ? item.Matches[0] == new ScalarPatternRange(0, 65535)
                             : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
                     {
                         var inspect = NewBlock();
@@ -984,7 +985,7 @@ internal sealed class Lowering
 
     private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
     {
-        if (input.Type == TypeSymbol.Byte || input.Type == TypeSymbol.Char) input = ConvertInteger(input, TypeSymbol.Int, location);
+        if (input.Type == TypeSymbol.Byte || input.Type == TypeSymbol.Char || input.Type is EnumTypeSymbol) input = ConvertInteger(input, TypeSymbol.Int, location);
         Operand? union = null;
         foreach (var range in ranges)
         {
@@ -1236,7 +1237,7 @@ internal sealed class Lowering
         var value = LowerExpression(assignment.Value);
         if (assignment.CompoundOperator is { } op)
         {
-            var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char ? TypeSymbol.Int : target.Type;
+            var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
             var combined = Temporary(arithmeticType, assignment.Location);
             var promoted = ConvertInteger(previous!.Value, arithmeticType, assignment.Location);
             current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location));
@@ -1296,6 +1297,20 @@ internal sealed class Lowering
 
     private Operand ConvertInteger(Operand value, TypeSymbol type, SourceLocation location)
     {
+        if (value.Type == type) return value;
+        if (value.Type is EnumTypeSymbol source)
+        {
+            var scalar = Temporary(source.UnderlyingType, location);
+            current.Instructions.Add(new LirUnary(scalar, UnaryOperator.Identity, value, location));
+            value = Operand.From(scalar);
+        }
+        if (type is EnumTypeSymbol target)
+        {
+            value = ConvertInteger(value, target.UnderlyingType, location);
+            var nominal = Temporary(target, location);
+            current.Instructions.Add(new LirUnary(nominal, UnaryOperator.Identity, value, location));
+            return Operand.From(nominal);
+        }
         if (value.Type == type) return value;
         if (value.Type != TypeSymbol.Int)
         {

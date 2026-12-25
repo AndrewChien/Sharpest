@@ -9,8 +9,8 @@ internal sealed partial class Frontend
         private HirStatement BindSwitchStatement(SwitchStatementSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
-            if (!IsInteger(input.Type) && input.Type != TypeSymbol.Bool)
-                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为 int、byte、char 或 bool。", syntax.Expression);
+            if (!IsScalar(input.Type))
+                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为 int、byte、char、bool 或枚举。", syntax.Expression);
             var sections = new List<HirSwitchSection>();
             var constants = new HashSet<int>();
             var hasDefault = false;
@@ -29,7 +29,7 @@ internal sealed partial class Frontend
                     }
                     else if (label is CaseSwitchLabelSyntax constant)
                     {
-                        if (ScalarPatterns.Constant(constant.Value) is not { } value || !PatternConstantFits(value, input.Type))
+                        if (Constant(constant.Value) is not { } value || !PatternConstantFits(value, input.Type))
                             diagnostics.Report("SHP3020", "case 需要可转换到选择值类型的有效编译期常量；常量运算默认检查溢出。", constant);
                         else
                         {

@@ -30,6 +30,26 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public override string ToString() => FullName;
 }
 
+public sealed class EnumTypeSymbol(string name, string fullName, TypeSymbol underlyingType,
+    string? owner, bool isAccessibleOutsideType, SourceLocation location) : TypeSymbol(name)
+{
+    public string FullName { get; } = fullName;
+    public TypeSymbol UnderlyingType { get; } = underlyingType;
+    public string? Owner { get; } = owner;
+    public bool IsAccessibleOutsideType { get; } = isAccessibleOutsideType;
+    public SourceLocation Location { get; } = location;
+    public IReadOnlyList<EnumMemberSymbol> Members { get; internal set; } = [];
+    public override string ToString() => FullName;
+}
+
+public sealed class EnumMemberSymbol(string name, EnumTypeSymbol declaringType, SourceLocation location)
+{
+    public string Name { get; } = name;
+    public EnumTypeSymbol DeclaringType { get; } = declaringType;
+    public SourceLocation Location { get; } = location;
+    public int Value { get; internal set; }
+}
+
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
     bool IsAccessibleOutsideType, SourceLocation Location);
 
@@ -128,6 +148,8 @@ public static class TargetLayout
             return new(checked(payload.PayloadOffset + payload.PayloadSize), payload.Alignment, [],
                 payload.Niche is null ? new(0, 1, variant.IsOption ? 2 : 3, variant.IsOption ? 254 : 253) : remaining);
         }
+        // C# enums permit every underlying bit pattern, including unnamed values.
+        if (type is EnumTypeSymbol enumeration) return Get(enumeration.UnderlyingType, active);
         if (type == TypeSymbol.Int) return new(4, 4, []);
         if (type == TypeSymbol.Byte) return new(1, 1, []);
         if (type == TypeSymbol.Char) return new(2, 2, []);

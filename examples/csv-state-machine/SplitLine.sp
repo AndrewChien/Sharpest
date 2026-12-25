@@ -18,10 +18,11 @@ struct CsvOptions
 }
 static class CsvTokenizer
 {
+    private enum ParseState { Normal, InQuotedField, AfterQuote }
     public static int SplitLine(ReadOnlySpan<char> line, Span<CsvFieldRange> ranges, in CsvOptions options, out bool overflow, out int errorCode, out int errorPosition)
     {
         int rangeCount = 0, fieldStart = 0;
-        int state = 0; // 0=Normal, 1=InQuotedField, 2=AfterQuote
+        ParseState state = ParseState.Normal;
         bool needsUnescape = false;
         overflow = false;
         errorCode = 0;
@@ -34,7 +35,7 @@ static class CsvTokenizer
 
             switch (state)
             {
-                case 0:
+                case ParseState.Normal:
                     if (c == options.QuoteChar)
                     {
                         if (i != fieldStart)
@@ -44,7 +45,7 @@ static class CsvTokenizer
                             return rangeCount;
                         }
 
-                        state = 1;
+                        state = ParseState.InQuotedField;
                     }
                     else if (c == options.Delimiter)
                     {
@@ -52,7 +53,7 @@ static class CsvTokenizer
                         fieldStart = i + 1;
                     }
                     break;
-                case 1:
+                case ParseState.InQuotedField:
                     if (IsEscapeSequence(line, i, in options))
                     {
                         i++;
@@ -60,16 +61,16 @@ static class CsvTokenizer
                     }
                     else if (c == options.QuoteChar)
                     {
-                        state = 2;
+                        state = ParseState.AfterQuote;
                     }
 
                     break;
-                case 2:
+                case ParseState.AfterQuote:
                     if (c == options.Delimiter)
                     {
                         ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=i-fieldStart, IsQuoted=true, NeedsUnescape=needsUnescape };
                         fieldStart = i + 1;
-                        state = 0;
+                        state = ParseState.Normal;
                         needsUnescape = false;
                     }
                     else
@@ -83,7 +84,7 @@ static class CsvTokenizer
         }
         if (rangeCount < ranges.Length)
         {
-            ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=line.Length-fieldStart, IsQuoted=state!=0, NeedsUnescape=needsUnescape };
+            ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=line.Length-fieldStart, IsQuoted=state!=ParseState.Normal, NeedsUnescape=needsUnescape };
         }
         else
         {

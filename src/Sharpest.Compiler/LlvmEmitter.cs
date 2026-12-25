@@ -1053,6 +1053,7 @@ internal sealed partial class LlvmEmitter
         if (type is IteratorTypeSymbol) return "%sharpest.iterator";
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
+        if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
         if (type == TypeSymbol.Int) return "i32";
         if (type == TypeSymbol.Byte) return "i8";
         if (type == TypeSymbol.Char) return "i16";

@@ -9,7 +9,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 {
     private readonly Dictionary<string, FunctionSymbol> functions = new(StringComparer.Ordinal);
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
-    private readonly Dictionary<string, NamedTypeSymbol> types = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
     private readonly Dictionary<(TypeSymbol Value, TypeSymbol? Error), VariantTypeSymbol> variants = [];
     private readonly Dictionary<TypeSymbol, ListTypeSymbol> lists = [];
@@ -48,6 +48,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         if (usesStrings) AddRuntime("Text");
         if (constructsUtf8) AddRuntime("Utf8");
         foreach (var root in roots) CollectTypes(root.Members, "");
+        BindEnumMembers();
         foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
         if (diagnostics.HasErrors) return null;
         foreach (var (symbol, _) in typeDeclarations)
@@ -96,7 +97,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
             }
         }
-        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.ToArray());
+        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.OfType<NamedTypeSymbol>().ToArray());
 
         void AddRuntime(string name)
         {
@@ -130,6 +131,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type));
                     if (!types.TryAdd(fullName, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
                     else typeDeclarations.Add((symbol, type));
+                    foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
+                    break;
+                case EnumDeclarationSyntax enumeration:
+                    CollectEnum(enumeration, prefix, nested: false);
                     break;
                 default:
                     Unsupported(member, member.Kind().ToString());
@@ -142,9 +147,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     {
         var fields = new List<FieldSymbol>();
         var names = syntax.Members.OfType<MethodDeclarationSyntax>().Select(m => m.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
+        foreach (var enumeration in syntax.Members.OfType<EnumDeclarationSyntax>())
+            if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
-            if (member is MethodDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or EnumDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -252,7 +259,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         }
         if (ResolveType(syntax.ToString(), container, syntax) is { } named)
         {
-            if (named.IsStatic) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
+            if (named is NamedTypeSymbol { IsStatic: true }) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
+            if (named is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
             return named;
         }
         Unsupported(syntax, $"类型 {syntax}");
@@ -315,8 +323,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         return span;
     }
 
-    private NamedTypeSymbol? ResolveType(string name, string container, SyntaxNode context)
+    private TypeSymbol? ResolveType(string name, string container, SyntaxNode context)
     {
+        if (name.StartsWith("global::", StringComparison.Ordinal)) return types.GetValueOrDefault(name[8..]);
         var prefix = container;
         while (true)
         {
@@ -326,7 +335,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             prefix = prefix[..index];
         }
         if (types.TryGetValue(name, out var direct)) return direct;
-        var imported = new HashSet<NamedTypeSymbol>();
+        var imported = new HashSet<TypeSymbol>();
         foreach (var ancestor in context.AncestorsAndSelf())
         {
             var directives = ancestor switch
@@ -606,9 +615,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
             var value = BindExpressionCore(expression, expectedType);
+            if (expectedType is EnumTypeSymbol && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte) && EnumOperations.IsZero(Constant(expression)))
+                value = ConvertScalar(value, expectedType, value.Location);
             if (expectedType == TypeSymbol.Int) value = PromoteByte(value);
             if (expectedType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
-                ScalarPatterns.Constant(expression, !IsUnchecked(expression)) is { Value: >= 0 and <= 255 })
+                Constant(expression, !IsUnchecked(expression)) is { Value: >= 0 and <= 255 })
                 value = new HirUnary(UnaryOperator.NarrowByte, value, TypeSymbol.Byte, value.Location);
             return ConvertView(value, expectedType, expression);
         }
@@ -619,10 +630,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 value, TypeSymbol.Int, value.Location) : value;
         private static bool IsUnchecked(SyntaxNode node) => node.Ancestors().Any(a =>
             a.IsKind(SyntaxKind.UncheckedExpression) || a.IsKind(SyntaxKind.UncheckedStatement));
-        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type == TypeSymbol.Bool ? new(0, 1)
+        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType) : type == TypeSymbol.Bool ? new(0, 1)
             : type == TypeSymbol.Byte ? new(0, 255) : type == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
         private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
-            constant.Type == type || type == TypeSymbol.Int && IsInteger(constant.Type) ||
+            constant.Type == type || type is EnumTypeSymbol && EnumOperations.IsZero(constant) || type == TypeSymbol.Int && IsInteger(constant.Type) ||
             type == TypeSymbol.Byte && constant.Type == TypeSymbol.Int && constant.Value is >= 0 and <= 255;
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
@@ -712,6 +723,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         _ => (UnaryOperator?)null
                     };
                     if (unary is null) break;
+                    if (operand.Type is EnumTypeSymbol && unary == UnaryOperator.Complement)
+                        return ConvertScalar(new HirUnary(UnaryOperator.Complement, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
                     var required = unary == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
                     if (required == TypeSymbol.Int) operand = PromoteByte(operand);
                     RequireType(operand, required, prefix);
@@ -747,6 +760,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     var whenFalse = numericContext ? BindExpressionCore(conditional.WhenFalse, expectedType)
                         : BindExpression(conditional.WhenFalse, expectedType ??
                         (IsInteger(whenTrue.Type) ? null : whenTrue.Type));
+                    if (whenTrue.Type is EnumTypeSymbol && EnumOperations.IsZero(Constant(conditional.WhenFalse)))
+                        whenFalse = ConvertScalar(whenFalse, whenTrue.Type, whenFalse.Location);
+                    if (whenFalse.Type is EnumTypeSymbol && EnumOperations.IsZero(Constant(conditional.WhenTrue)))
+                        whenTrue = ConvertScalar(whenTrue, whenFalse.Type, whenTrue.Location);
                     if (whenTrue.Type != whenFalse.Type && IsInteger(whenTrue.Type) && IsInteger(whenFalse.Type) &&
                         (whenTrue.Type == TypeSymbol.Int || whenFalse.Type == TypeSymbol.Int))
                     {
@@ -777,13 +794,22 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             var location = SourceLocation.At(cast);
             var castType = frontend.BindType(cast.Type, false, function.Container);
             var castValue = BindExpression(cast.Expression, castType);
+            if ((castType is EnumTypeSymbol || castValue.Type is EnumTypeSymbol) &&
+                (IsInteger(castType) || castType is EnumTypeSymbol) && (IsInteger(castValue.Type) || castValue.Type is EnumTypeSymbol))
+            {
+                var storage = ScalarStorage(castType);
+                if (!IsUnchecked(cast) && Constant(cast.Expression) is { } source &&
+                    (storage == TypeSymbol.Byte && source.Value is < 0 or > 255 || storage == TypeSymbol.Char && source.Value is < 0 or > 65535))
+                    diagnostics.Report("SHP1004", "枚举数值常量转换超出目标底层范围；需要显式 unchecked。", cast);
+                return ConvertScalar(castValue, castType, location);
+            }
             if (IsInteger(castType) && IsInteger(castValue.Type))
             {
                 if (castType == TypeSymbol.Byte && !IsUnchecked(cast) &&
-                    ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 255 })
+                    Constant(cast.Expression) is { Value: < 0 or > 255 })
                     diagnostics.Report("SHP1004", "常量转换到 byte 超出 0..255；需要显式 unchecked。", cast);
                 if (castType == TypeSymbol.Char && !IsUnchecked(cast) &&
-                    ScalarPatterns.Constant(cast.Expression) is { Value: < 0 or > 65535 })
+                    Constant(cast.Expression) is { Value: < 0 or > 65535 })
                     diagnostics.Report("SHP1004", "常量转换到 char 超出 0..65535；需要显式 unchecked。", cast);
                 if (castType == castValue.Type) return new HirUnary(UnaryOperator.Identity, castValue, castType, location);
                 castValue = PromoteByte(castValue);
@@ -798,8 +824,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         {
             var input = BindExpression(syntax.GoverningExpression);
             if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
-            if (!IsInteger(input.Type) && input.Type != TypeSymbol.Bool)
-                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、char、bool 或 Option/Result。", syntax.GoverningExpression);
+            if (!IsScalar(input.Type))
+                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、char、bool、枚举或 Option/Result。", syntax.GoverningExpression);
             ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
@@ -813,7 +839,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 if (ScalarPatterns.Except(matches, covered).Count == 0)
                     diagnostics.Report("SHP3022", "switch 分支不可达，模式没有剩余可匹配的选择值。", arm.Pattern);
                 var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
-                if (arm.WhenClause is { } when && ScalarPatterns.Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
+                if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
                 if (guard is null or HirConstant { Value: not 0 }) covered = ScalarPatterns.Union(covered.Concat(matches));
                 var value = BindExpression(arm.Expression, resultType);
@@ -853,7 +879,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 foreach (var binding in bindings.Where(b => b.GuardVariable is not null))
                     scope.Locals[binding.Variable.Name] = binding.GuardVariable!;
                 var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
-                if (arm.WhenClause is { } when && ScalarPatterns.Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
+                if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
                 foreach (var binding in bindings) scope.Locals[binding.Variable.Name] = binding.Variable;
                 if (guard is null or HirConstant { Value: not 0 })
@@ -920,7 +946,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                                 diagnostics.Report("SHP3023", "状态属性与 Option/Result 类型不匹配。", property);
                                 continue;
                             }
-                            if (property.Pattern is not ConstantPatternSyntax status || ScalarPatterns.Constant(status.Expression) is not { Type: var statusType } flag || statusType != TypeSymbol.Bool)
+                            if (property.Pattern is not ConstantPatternSyntax status || Constant(status.Expression) is not { Type: var statusType } flag || statusType != TypeSymbol.Bool)
                             {
                                 diagnostics.Report("SHP3023", "活动状态属性模式需要 bool 常量。", property);
                                 continue;
@@ -941,7 +967,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                             }
                             var payloadType = PayloadType(tag);
                             IReadOnlyList<ScalarPatternRange> matches;
-                            if (IsInteger(payloadType) || payloadType == TypeSymbol.Bool)
+                            if (IsScalar(payloadType))
                             {
                                 var scalarBindings = new List<VariableSymbol>();
                                 matches = BindScalarPattern(property.Pattern, payloadType, scalarBindings, allowBinding);
@@ -1021,12 +1047,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP3020", "标量类型模式必须与选择值类型相同。", typed.Type);
                     return domain;
                 case ConstantPatternSyntax constant:
-                    if (ScalarPatterns.Constant(constant.Expression) is { } value && PatternConstantFits(value, inputType))
+                    if (Constant(constant.Expression) is { } value && PatternConstantFits(value, inputType))
                         return [new(value.Value, value.Value)];
                     diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
                     return [];
                 case RelationalPatternSyntax relation:
-                    if (IsInteger(inputType) && ScalarPatterns.Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
+                    if (IsInteger(inputType) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
                     {
                         long low = domain[0].Min, high = domain[0].Max;
                         switch (relation.OperatorToken.Kind())
@@ -1074,7 +1100,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
         {
             var target = BindPlace(expression);
-            if (!IsInteger(target.Type)) diagnostics.Report("SHP1004", "递增/递减需要 int、byte 或 char。", expression);
+            if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", expression);
             return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
         }
 
@@ -1101,6 +1127,28 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
                     _ => SyntaxKind.None
                 };
+                if (target.Type is EnumTypeSymbol enumeration)
+                {
+                    var rhs = BindExpression(assignment.Right);
+                    if (Constant(assignment.Right) is { } constant) rhs = constant;
+                    if (enumeration.UnderlyingType == TypeSymbol.Int) rhs = PromoteByte(rhs);
+                    var enumOp = op switch { SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
+                        SyntaxKind.AmpersandToken => BinaryOperator.BitAnd, SyntaxKind.BarToken => BinaryOperator.BitOr,
+                        SyntaxKind.CaretToken => BinaryOperator.BitXor, _ => (BinaryOperator?)null };
+                    if (enumOp is null)
+                    {
+                        diagnostics.Report("SHP1004", "该复合赋值运算不适用于枚举。", assignment);
+                        return new HirAssign(target, rhs, location);
+                    }
+                    if (enumOp is BinaryOperator.Add or BinaryOperator.Subtract && rhs.Type == TypeSymbol.Int &&
+                        enumeration.UnderlyingType == TypeSymbol.Byte && rhs is HirConstant { Value: >= 0 and <= 255 })
+                        rhs = ConvertScalar(rhs, TypeSymbol.Byte, rhs.Location);
+                    if (enumOp is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor && EnumOperations.IsZero(Constant(assignment.Right)))
+                        rhs = ConvertScalar(rhs, enumeration, rhs.Location);
+                    if (EnumOperations.Result(target.Type, enumOp.Value, rhs.Type) is null)
+                        diagnostics.Report("SHP1004", "枚举复合赋值的右侧类型不匹配。", assignment);
+                    return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp);
+                }
                 var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
                 var right = BindExpression(assignment.Right, byteAssignment ? target.Type : null);
@@ -1165,7 +1213,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
-            if (syntax.Expression is PredefinedTypeSyntax && ScalarPatterns.Constant(syntax) is { } constant) return constant;
+            if (syntax.Expression is PredefinedTypeSyntax && Constant(syntax) is { } constant) return constant;
+            if ((!IsValueReceiver(syntax.Expression) || syntax.Expression.ToString().StartsWith("global::", StringComparison.Ordinal)) &&
+                frontend.ResolveEnumConstant(syntax, function.Container, null) is { } enumConstant) return enumConstant;
             if (VariantName(syntax.Expression) is { } generic)
             {
                 var type = frontend.BindVariant(generic, function.Container);
@@ -1252,6 +1302,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 }
                 return MakeView(span, values[0], values.Length == 3 ? values[1] : null, values.Length == 3 ? values[2] : null, syntax);
             }
+            if (type is EnumTypeSymbol && arguments is not { Arguments.Count: > 0 } && initializer is null)
+                return new HirConstant(0, type, SourceLocation.At(syntax));
             if (type is not NamedTypeSymbol named || named.IsStatic)
             {
                 frontend.Unsupported(syntax, "需要可构造的具名类型");
@@ -1290,7 +1342,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         }
 
         private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location) =>
-            BindBinary(BindExpression(left), token, BindExpression(right), left, location);
+            BindBinary(BindExpression(left), token, BindExpression(right), left.Parent!, location);
 
         private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
             SyntaxNode node, SourceLocation? location = null)
@@ -1312,6 +1364,16 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             {
                 frontend.Unsupported(node, $"运算符 {token}");
                 return left;
+            }
+            if (left.Type is EnumTypeSymbol || right.Type is EnumTypeSymbol)
+            {
+                // Fold only operands proved constant; no side effects are removed.
+                if (node is BinaryExpressionSyntax syntax)
+                {
+                    if (Constant(syntax.Left) is { } lc) left = lc;
+                    if (Constant(syntax.Right) is { } rc) right = rc;
+                }
+                return BindEnumBinary(left, op.Value, right, node, location ?? SourceLocation.At(node));
             }
             if (op == BinaryOperator.Add && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
                 return new HirBinary(left, op.Value, right, TypeSymbol.String, location ?? SourceLocation.At(node));

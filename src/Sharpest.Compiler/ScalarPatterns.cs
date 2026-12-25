@@ -44,9 +44,14 @@ internal static class ScalarPatterns
     // Constant patterns have no runtime evaluation. Preserve C#'s checked constant
     // arithmetic, including explicit unchecked subexpressions, independently of
     // the language's unchecked runtime integer operators.
-    public static HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true)
+    public static HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true,
+        Func<ExpressionSyntax, HirConstant?>? resolve = null, Func<TypeSyntax, EnumTypeSymbol?>? resolveType = null)
     {
+        HirConstant? Evaluate(ExpressionSyntax child, bool overflow) => Constant(child, overflow, resolve, resolveType);
         var location = SourceLocation.At(syntax);
+        if (resolve?.Invoke(syntax) is { } resolved) return resolved;
+        if (syntax is DefaultExpressionSyntax fallback && resolveType?.Invoke(fallback.Type) is { } defaultEnum)
+            return new(0, defaultEnum, location);
         if (syntax is LiteralExpressionSyntax literal)
         {
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);
@@ -63,35 +68,48 @@ internal static class ScalarPatterns
             if (byteMember.Name.Identifier.ValueText == "MinValue") return new(0, TypeSymbol.Byte, location);
             if (byteMember.Name.Identifier.ValueText == "MaxValue") return new(255, TypeSymbol.Byte, location);
         }
-        if (syntax is ParenthesizedExpressionSyntax parentheses) return Constant(parentheses.Expression, checkOverflow);
+        if (syntax is ParenthesizedExpressionSyntax parentheses) return Evaluate(parentheses.Expression, checkOverflow);
         if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax charType } charMember && charType.Keyword.IsKind(SyntaxKind.CharKeyword))
         {
             if (charMember.Name.Identifier.ValueText == "MinValue") return new(0, TypeSymbol.Char, location);
             if (charMember.Name.Identifier.ValueText == "MaxValue") return new(65535, TypeSymbol.Char, location);
         }
         if (syntax is CheckedExpressionSyntax context)
-            return Constant(context.Expression, context.IsKind(SyntaxKind.CheckedExpression));
+            return Evaluate(context.Expression, context.IsKind(SyntaxKind.CheckedExpression));
         try
         {
-            if (syntax is CastExpressionSyntax { Type: PredefinedTypeSyntax target } cast &&
-                Constant(cast.Expression, checkOverflow) is { } source && IsInteger(source.Type))
+            if (syntax is CastExpressionSyntax cast && Evaluate(cast.Expression, checkOverflow) is { } source &&
+                (IsInteger(source.Type) || source.Type is EnumTypeSymbol))
             {
-                if (target.Keyword.IsKind(SyntaxKind.IntKeyword)) return new(source.Value, TypeSymbol.Int, location);
-                if (target.Keyword.IsKind(SyntaxKind.ByteKeyword))
-                    return new(checkOverflow ? checked((byte)source.Value) : unchecked((byte)source.Value), TypeSymbol.Byte, location);
-                if (target.Keyword.IsKind(SyntaxKind.CharKeyword))
-                    return new(checkOverflow ? checked((char)source.Value) : unchecked((char)source.Value), TypeSymbol.Char, location);
+                TypeSymbol? target = cast.Type is PredefinedTypeSyntax primitive ? primitive.Keyword.Kind() switch
+                {
+                    SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
+                    SyntaxKind.CharKeyword => TypeSymbol.Char, _ => null
+                } : resolveType?.Invoke(cast.Type);
+                var storage = target is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : target;
+                if (storage == TypeSymbol.Int) return new(source.Value, target!, location);
+                if (storage == TypeSymbol.Byte)
+                    return new(checkOverflow ? checked((byte)source.Value) : unchecked((byte)source.Value), target!, location);
+                if (storage == TypeSymbol.Char)
+                    return new(checkOverflow ? checked((char)source.Value) : unchecked((char)source.Value), target!, location);
             }
             if (syntax is ConditionalExpressionSyntax conditional &&
-                Constant(conditional.Condition, checkOverflow) is { Type: var conditionType } condition && conditionType == TypeSymbol.Bool &&
-                Constant(conditional.WhenTrue, checkOverflow) is { } whenTrue && Constant(conditional.WhenFalse, checkOverflow) is { } whenFalse)
+                Evaluate(conditional.Condition, checkOverflow) is { Type: var conditionType } condition && conditionType == TypeSymbol.Bool &&
+                Evaluate(conditional.WhenTrue, checkOverflow) is { } whenTrue && Evaluate(conditional.WhenFalse, checkOverflow) is { } whenFalse)
             {
                 var conditionalType = whenTrue.Type;
                 if (whenTrue.Type != whenFalse.Type)
                 {
-                    if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type) ||
+                    if (whenTrue.Type is EnumTypeSymbol && EnumOperations.IsZero(whenFalse))
+                        conditionalType = whenTrue.Type;
+                    else if (whenFalse.Type is EnumTypeSymbol && EnumOperations.IsZero(whenTrue))
+                        conditionalType = whenFalse.Type;
+                    else
+                    {
+                        if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type) ||
                         whenTrue.Type != TypeSymbol.Int && whenFalse.Type != TypeSymbol.Int) return null;
-                    conditionalType = TypeSymbol.Int;
+                        conditionalType = TypeSymbol.Int;
+                    }
                 }
                 return new(condition.Value != 0 ? whenTrue.Value : whenFalse.Value, conditionalType, location);
             }
@@ -100,7 +118,10 @@ internal static class ScalarPatterns
                 if (unary.IsKind(SyntaxKind.UnaryMinusExpression) &&
                     unary.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } && magnitude == 2147483648)
                     return new(int.MinValue, TypeSymbol.Int, location);
-                if (Constant(unary.Operand, checkOverflow) is not { } operand) return null;
+                if (Evaluate(unary.Operand, checkOverflow) is not { } operand) return null;
+                if (operand.Type is EnumTypeSymbol enumOperand)
+                    return unary.IsKind(SyntaxKind.BitwiseNotExpression)
+                        ? new(enumOperand.UnderlyingType == TypeSymbol.Byte ? ~operand.Value & 255 : ~operand.Value, enumOperand, location) : null;
                 var result = unary.Kind() switch
                 {
                     SyntaxKind.UnaryPlusExpression when IsInteger(operand.Type) => operand.Value,
@@ -112,9 +133,11 @@ internal static class ScalarPatterns
                 };
                 return result is { } value ? new(value, IsInteger(operand.Type) ? TypeSymbol.Int : operand.Type, location) : null;
             }
-            if (syntax is not BinaryExpressionSyntax binary || Constant(binary.Left, checkOverflow) is not { } left ||
-                Constant(binary.Right, checkOverflow) is not { } right ||
-                left.Type != right.Type && !(IsInteger(left.Type) && IsInteger(right.Type))) return null;
+            if (syntax is not BinaryExpressionSyntax binary || Evaluate(binary.Left, checkOverflow) is not { } left ||
+                Evaluate(binary.Right, checkOverflow) is not { } right) return null;
+            if (left.Type is EnumTypeSymbol || right.Type is EnumTypeSymbol)
+                return EnumConstant(left, binary.Kind(), right, checkOverflow, location);
+            if (left.Type != right.Type && !(IsInteger(left.Type) && IsInteger(right.Type))) return null;
             int a = left.Value, b = right.Value;
             if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
                 return new((a == b) == binary.IsKind(SyntaxKind.EqualsExpression) ? 1 : 0, TypeSymbol.Bool, location);
@@ -153,6 +176,48 @@ internal static class ScalarPatterns
         }
         catch (OverflowException) { return null; }
         catch (DivideByZeroException) { return null; }
+    }
+
+    private static HirConstant? EnumConstant(HirConstant left, SyntaxKind syntax, HirConstant right, bool checkOverflow, SourceLocation location)
+    {
+        var op = syntax switch
+        {
+            SyntaxKind.AddExpression => BinaryOperator.Add, SyntaxKind.SubtractExpression => BinaryOperator.Subtract,
+            SyntaxKind.BitwiseAndExpression => BinaryOperator.BitAnd, SyntaxKind.BitwiseOrExpression => BinaryOperator.BitOr,
+            SyntaxKind.ExclusiveOrExpression => BinaryOperator.BitXor, SyntaxKind.EqualsExpression => BinaryOperator.Equal,
+            SyntaxKind.NotEqualsExpression => BinaryOperator.NotEqual, SyntaxKind.LessThanExpression => BinaryOperator.Less,
+            SyntaxKind.LessThanOrEqualExpression => BinaryOperator.LessOrEqual, SyntaxKind.GreaterThanExpression => BinaryOperator.Greater,
+            SyntaxKind.GreaterThanOrEqualExpression => BinaryOperator.GreaterOrEqual, _ => (BinaryOperator?)null
+        };
+        if (op is null) return null;
+        if (op is not (BinaryOperator.Add or BinaryOperator.Subtract))
+        {
+            if (left.Type is EnumTypeSymbol && EnumOperations.IsZero(right)) right = new(right.Value, left.Type, right.Location);
+            if (right.Type is EnumTypeSymbol && EnumOperations.IsZero(left)) left = new(left.Value, right.Type, left.Location);
+        }
+        if (left.Type is EnumTypeSymbol first && first.UnderlyingType == TypeSymbol.Int && (right.Type == TypeSymbol.Byte || right.Type == TypeSymbol.Char))
+            right = new(right.Value, TypeSymbol.Int, right.Location);
+        if (right.Type is EnumTypeSymbol second && second.UnderlyingType == TypeSymbol.Int && (left.Type == TypeSymbol.Byte || left.Type == TypeSymbol.Char))
+            left = new(left.Value, TypeSymbol.Int, left.Location);
+        var type = EnumOperations.Result(left.Type, op.Value, right.Type);
+        if (type is null && left.Type is EnumTypeSymbol a && a.UnderlyingType == TypeSymbol.Byte && right.Type == TypeSymbol.Int && right.Value is >= 0 and <= 255)
+            type = EnumOperations.Result(left.Type, op.Value, TypeSymbol.Byte);
+        if (type is null && right.Type is EnumTypeSymbol b && b.UnderlyingType == TypeSymbol.Byte && left.Type == TypeSymbol.Int && left.Value is >= 0 and <= 255)
+            type = EnumOperations.Result(TypeSymbol.Byte, op.Value, right.Type);
+        if (type is null) return null;
+        int x = left.Value, y = right.Value;
+        int value = op.Value switch
+        {
+            BinaryOperator.Add => checkOverflow ? checked(x + y) : unchecked(x + y),
+            BinaryOperator.Subtract => checkOverflow ? checked(x - y) : unchecked(x - y),
+            BinaryOperator.BitAnd => x & y, BinaryOperator.BitOr => x | y, BinaryOperator.BitXor => x ^ y,
+            BinaryOperator.Equal => x == y ? 1 : 0, BinaryOperator.NotEqual => x != y ? 1 : 0,
+            BinaryOperator.Less => x < y ? 1 : 0, BinaryOperator.LessOrEqual => x <= y ? 1 : 0,
+            BinaryOperator.Greater => x > y ? 1 : 0, BinaryOperator.GreaterOrEqual => x >= y ? 1 : 0, _ => throw new InvalidOperationException()
+        };
+        if (type == TypeSymbol.Byte || type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte)
+            value = checkOverflow ? checked((byte)value) : unchecked((byte)value);
+        return new(value, type, location);
     }
 
     private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char;

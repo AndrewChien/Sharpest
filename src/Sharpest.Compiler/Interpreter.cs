@@ -508,7 +508,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
                 var nextScalar = unchecked(old.Scalar + increment.Delta);
-                var next = new RuntimeValue(increment.Type, increment.Type == TypeSymbol.Byte ? nextScalar & 255
+                var next = new RuntimeValue(increment.Type, (increment.Type == TypeSymbol.Byte || increment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? nextScalar & 255
                     : increment.Type == TypeSymbol.Char ? nextScalar & 65535 : nextScalar);
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
@@ -753,7 +753,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         if (assignment.CompoundOperator is { } op)
         {
             var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);
-            value = new RuntimeValue(assignment.Type, assignment.Type == TypeSymbol.Byte ? scalar & 255
+            value = new RuntimeValue(assignment.Type, (assignment.Type == TypeSymbol.Byte || assignment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? scalar & 255
                 : assignment.Type == TypeSymbol.Char ? scalar & 65535 : scalar);
         }
         Assign(place, value);
