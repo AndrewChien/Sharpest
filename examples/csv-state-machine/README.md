@@ -16,7 +16,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-state-machi
 | --- | --- |
 | 私有实例函数及 `_options` | static 函数，显式传入 `in CsvOptions` |
 | `ParseState` 枚举 | 保留原始 private 枚举声明、状态名与标签 |
-| readonly record struct、位置构造 | 普通 Copy struct、字段初始化 |
+| readonly record struct、位置构造 | 保留原始只读记录声明与三处位置构造 |
 | `CsvMappingError?` 和插值消息 | `out int errorCode` 与 `errorPosition`；记录/行元数据由外层负责 |
 | 完整 `CsvOptions` | 仅分隔符、引号和转义字符三个字段 |
 
@@ -24,4 +24,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-state-machi
 
 原始叶函数并不自行拒绝行尾未闭合引号；完整上游读取器另有处理。探针保留这一行为，不能用作完整 RFC 4180 解析器。泛型实体映射、跨行记录、注释、编码、流、异步、完整错误消息和公开 API 尚未迁移；保留的上游测试尚未作为整个包的测试运行。
 
-回归测试直接提取固定原始函数，配合原始 C# 模型执行，并逐项对照所有字段、标志、错误、未写槽及前后哨兵；原生开发态和发布态执行相同语料。语言契约见 [RFC 0045](../../docs/rfcs/0045-scalar-switch-statements.md) 与 [RFC 0046](../../docs/rfcs/0046-open-domain-enums.md)。
+回归测试直接提取固定原始函数，配合原始 C# 模型执行，并逐项对照所有字段、标志、错误、未写槽及前后哨兵；原生开发态和发布态执行相同语料。语言契约见 [RFC 0045](../../docs/rfcs/0045-scalar-switch-statements.md)、[RFC 0046](../../docs/rfcs/0046-open-domain-enums.md) 与 [RFC 0047](../../docs/rfcs/0047-readonly-positional-records.md)。

@@ -41,7 +41,7 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(identifier);
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
-                return new HirField(new HirVariable(function.Receiver!, location), field, location);
+                return ReadField(new HirVariable(function.Receiver!, location), field, location);
             return new HirVariable(Lookup(identifier), location);
         }
 

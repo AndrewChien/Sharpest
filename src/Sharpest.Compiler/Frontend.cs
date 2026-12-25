@@ -63,6 +63,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
         }
         if (diagnostics.HasErrors) return null;
+        foreach (var (symbol, syntax) in typeDeclarations.Where(t => t.Symbol.IsReadOnlyRecord))
+            if (!symbol.IsCopy) diagnostics.Report("SHP3028", "当前只读位置记录的全部成员必须为 Copy；拥有型记录的复制与 with 契约尚未开放。", syntax);
+        if (diagnostics.HasErrors) return null;
+        DeclareRecordMembers();
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         if (diagnostics.HasErrors) return null;
@@ -83,6 +87,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression);
             bodies.Add(new(symbol, body));
         }
+        bodies.AddRange(recordFunctions);
         foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
             .Concat(iterators.Values.Select(i => i.ElementType)))
             if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true })
@@ -115,6 +120,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         {
             switch (member)
             {
+                case RecordDeclarationSyntax record:
+                    CollectRecord(record, prefix);
+                    break;
                 case BaseNamespaceDeclarationSyntax ns:
                     CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
                     break;
@@ -145,6 +153,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 
     private void CollectFields(NamedTypeSymbol symbol, TypeDeclarationSyntax syntax)
     {
+        if (symbol.IsReadOnlyRecord)
+        {
+            CollectRecordProperties(symbol, (RecordDeclarationSyntax)syntax);
+            return;
+        }
         var fields = new List<FieldSymbol>();
         var names = syntax.Members.OfType<MethodDeclarationSyntax>().Select(m => m.Identifier.ValueText).ToHashSet(StringComparer.Ordinal);
         foreach (var enumeration in syntax.Members.OfType<EnumDeclarationSyntax>())
@@ -177,7 +190,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     {
         var container = declaringType.FullName;
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
-        var readOnly = BindReceiverAttribute(method, isStatic);
+        var readOnly = BindReceiverAttribute(method, isStatic) || declaringType.IsReadOnlyRecord && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
         CheckModifiers(method.Modifiers, method, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
             SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword);
@@ -737,6 +750,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     return BindCall(invocation);
                 case SwitchExpressionSyntax selection:
                     return BindSwitch(selection, expectedType);
+                case WithExpressionSyntax copy:
+                    return BindRecordWith(copy);
                 case ConditionalExpressionSyntax conditional when conditional.WhenTrue is RefExpressionSyntax || conditional.WhenFalse is RefExpressionSyntax:
                     var referenceCondition = BindCondition(conditional.Condition);
                     if (conditional.WhenTrue is not RefExpressionSyntax trueReference || conditional.WhenFalse is not RefExpressionSyntax falseReference)
@@ -1244,7 +1259,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
             {
                 CheckFieldAccessibility(field, syntax);
-                return new HirField(receiver, field, SourceLocation.At(syntax));
+                return ReadField(receiver, field, SourceLocation.At(syntax));
             }
             diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
@@ -1304,6 +1319,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
             if (type is EnumTypeSymbol && arguments is not { Arguments.Count: > 0 } && initializer is null)
                 return new HirConstant(0, type, SourceLocation.At(syntax));
+            if (type is NamedTypeSymbol { IsReadOnlyRecord: true } record)
+                return BindRecordConstruction(record, arguments, initializer, syntax);
             if (type is not NamedTypeSymbol named || named.IsStatic)
             {
                 frontend.Unsupported(syntax, "需要可构造的具名类型");
@@ -1364,6 +1381,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             {
                 frontend.Unsupported(node, $"运算符 {token}");
                 return left;
+            }
+            if (left.Type is NamedTypeSymbol { IsReadOnlyRecord: true } record && left.Type == right.Type && op is BinaryOperator.Equal or BinaryOperator.NotEqual)
+            {
+                var equal = new HirCall(frontend.recordEquality[record], [left, right], location ?? SourceLocation.At(node));
+                return op == BinaryOperator.Equal ? equal : new HirUnary(UnaryOperator.Not, equal, TypeSymbol.Bool, equal.Location);
             }
             if (left.Type is EnumTypeSymbol || right.Type is EnumTypeSymbol)
             {

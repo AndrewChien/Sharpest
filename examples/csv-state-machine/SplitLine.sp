@@ -3,13 +3,7 @@
 // This is an adapted leaf probe, not the complete parser or package.
 using System;
 
-struct CsvFieldRange
-{
-    public int Start;
-    public int Length;
-    public bool IsQuoted;
-    public bool NeedsUnescape;
-}
+public readonly record struct CsvFieldRange(int Start, int Length, bool IsQuoted, bool NeedsUnescape);
 struct CsvOptions
 {
     public char Delimiter;
@@ -49,7 +43,7 @@ static class CsvTokenizer
                     }
                     else if (c == options.Delimiter)
                     {
-                        ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=i-fieldStart, IsQuoted=false, NeedsUnescape=false };
+                        ranges[rangeCount++] = new CsvFieldRange(fieldStart, i - fieldStart, false, false);
                         fieldStart = i + 1;
                     }
                     break;
@@ -68,7 +62,7 @@ static class CsvTokenizer
                 case ParseState.AfterQuote:
                     if (c == options.Delimiter)
                     {
-                        ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=i-fieldStart, IsQuoted=true, NeedsUnescape=needsUnescape };
+                        ranges[rangeCount++] = new CsvFieldRange(fieldStart, i - fieldStart, true, needsUnescape);
                         fieldStart = i + 1;
                         state = ParseState.Normal;
                         needsUnescape = false;
@@ -84,7 +78,7 @@ static class CsvTokenizer
         }
         if (rangeCount < ranges.Length)
         {
-            ranges[rangeCount++] = new CsvFieldRange { Start=fieldStart, Length=line.Length-fieldStart, IsQuoted=state!=ParseState.Normal, NeedsUnescape=needsUnescape };
+            ranges[rangeCount++] = new CsvFieldRange(fieldStart, line.Length - fieldStart, state != ParseState.Normal, needsUnescape);
         }
         else
         {

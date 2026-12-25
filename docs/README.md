@@ -31,6 +31,8 @@
 | [switch 语句与 CSV 迁移探针](2026-12-25-switch语句与CSV迁移探针.md) | 真实上游叶函数、完整语义门禁、来源与失败记录、后续模块缺口 |
 | [标量 switch 语句](rfcs/0045-scalar-switch-statements.md) | 常量标签、控制流与清理契约，以及 TinyCsvParser 叶函数迁移边界 |
 | [开放值域枚举](rfcs/0046-open-domain-enums.md) | int/byte 枚举、未命名值、运算与模式契约 |
+| [Copy 只读位置记录](rfcs/0047-readonly-positional-records.md) | 位置构造、属性快照、with、相等、哈希与显式解构 |
+| [只读记录与 CSV 原始模型](2026-12-25-只读记录与CSV原始模型.md) | 差分与完整回归、Rust 实际 DLL、迁移边界与保留失败 |
 | [枚举与 CSV 原始状态](2026-12-25-枚举与CSV原始状态.md) | 枚举差分、完整回归、Rust 实际机器码与保留失败 |
 | [历史成果归档](历史成果归档.md) | 从根 README 和设计方案迁出的阶段记录，保留原结论与限制 |
 | [RFC](rfcs/) | 各语言特性的语义、支持范围与设计决策 |

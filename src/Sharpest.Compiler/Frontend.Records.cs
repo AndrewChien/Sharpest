@@ -1,0 +1,232 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    private readonly List<HirFunction> recordFunctions = [];
+    private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> recordEquality = [];
+    private static readonly HashSet<string> RecordReservedNames = ["Equals", "GetHashCode", "Deconstruct", "ToString", "PrintMembers"];
+
+    private void CollectRecord(RecordDeclarationSyntax syntax, string prefix)
+    {
+        if (!syntax.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) || !syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
+        {
+            diagnostics.Report("SHP3028", "当前记录支持 readonly record struct；可写记录与 record class 尚未开放。", syntax);
+            return;
+        }
+        CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
+        if (syntax.TypeParameterList is not null || syntax.BaseList is not null || syntax.AttributeLists.Count != 0)
+            Unsupported(syntax, "记录泛型、基类/接口或类型属性");
+        var name = syntax.Identifier.ValueText;
+        var type = new NamedTypeSymbol(types.Count, name, Join(prefix, name), true, false, SourceLocation.At(syntax)) { IsReadOnlyRecord = true };
+        if (!types.TryAdd(type.FullName, type)) diagnostics.Report("SHP1003", $"重复的类型 {type.FullName}。", syntax);
+        else typeDeclarations.Add((type, syntax));
+        foreach (var nested in syntax.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, type.FullName, nested: true);
+    }
+
+    private void CollectRecordProperties(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
+    {
+        var fields = new List<FieldSymbol>();
+        var names = new HashSet<string>(RecordReservedNames, StringComparer.Ordinal);
+        foreach (var parameter in syntax.ParameterList?.Parameters ?? default)
+        {
+            if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count != 0 || parameter.Default is not null)
+                Unsupported(parameter, "位置记录参数的属性、修饰符或默认实参");
+            var name = parameter.Identifier.ValueText;
+            if (name == type.Name || !names.Add(name)) diagnostics.Report("SHP1003", "记录属性与类型或已有成员同名。", parameter);
+            var fieldType = BindType(parameter.Type!, false, type.FullName);
+            if (fieldType is SpanTypeSymbol) diagnostics.Report("SHP3013", "记录不能存储借用视图。", parameter);
+            fields.Add(new(fields.Count, name, fieldType, type, true, SourceLocation.At(parameter), IsInitOnlyProperty: true));
+        }
+        foreach (var member in syntax.Members)
+        {
+            var name = member switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
+                EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText, _ => null };
+            if (name is null) Unsupported(member, "位置记录中的显式字段、属性、构造函数或运算符");
+            else if (!names.Add(name)) diagnostics.Report("SHP1003", "记录成员重复或覆盖当前合成成员。", member);
+        }
+        type.Fields = fields;
+    }
+
+    private FunctionSymbol RecordFunction(NamedTypeSymbol type, string name, TypeSymbol result,
+        IReadOnlyList<VariableSymbol> parameters, VariableSymbol? receiver = null)
+    {
+        var function = new FunctionSymbol(functions.Count, name, type.FullName, result, parameters, type.Location,
+            IsAccessibleOutsideContainer: receiver is not null) { Receiver = receiver };
+        functions.Add(function.FullName, function);
+        return function;
+    }
+
+    private VariableSymbol RecordParameter(string name, TypeSymbol type, SourceLocation location, ParameterMode mode = ParameterMode.Value) =>
+        new(nextVariable++, name, type, location, mode);
+
+    private void DeclareRecordMembers()
+    {
+        foreach (var type in typeDeclarations.Select(t => t.Symbol).Where(t => t.IsReadOnlyRecord))
+        {
+            var location = type.Location;
+            var left = RecordParameter("left", type, location);
+            var right = RecordParameter("right", type, location);
+            var implementation = RecordFunction(type, "<Equals>", TypeSymbol.Bool, [left, right]);
+            recordEquality.Add(type, implementation);
+            recordFunctions.Add(new(implementation, new([new HirReturn(RecordEqual(Value(left), Value(right)), location)], location)));
+
+            var receiver = RecordParameter("this", type, location, ParameterMode.In);
+            var other = RecordParameter("other", type, location);
+            var equals = RecordFunction(type, "Equals", TypeSymbol.Bool, [receiver, other], receiver);
+            recordFunctions.Add(new(equals, new([new HirReturn(new HirCall(implementation, [Value(receiver), Value(other)], location), location)], location)));
+            var hash = RecordFunction(type, "GetHashCode", TypeSymbol.Int, [receiver], receiver);
+            recordFunctions.Add(new(hash, new([new HirReturn(RecordHash(Value(receiver)), location)], location)));
+            if (type.Fields.Count == 0) continue;
+            var outputs = type.Fields.Select(f => RecordParameter(f.Name, f.Type, f.Location, ParameterMode.Out)).ToArray();
+            var deconstruct = RecordFunction(type, "Deconstruct", TypeSymbol.Void, [receiver, .. outputs], receiver);
+            var statements = type.Fields.Select((field, index) => (HirStatement)new HirExpressionStatement(
+                new HirAssign(Value(outputs[index]), new HirField(Value(receiver), field, location), location), location)).ToArray();
+            recordFunctions.Add(new(deconstruct, new(statements, location)));
+        }
+        static HirVariable Value(VariableSymbol variable) => new(variable, variable.Location);
+    }
+
+    private static HirExpression RecordEqual(HirExpression left, HirExpression right)
+    {
+        var location = left.Location;
+        if (left.Type is NamedTypeSymbol named)
+            return named.Fields.Aggregate((HirExpression)new HirConstant(1, TypeSymbol.Bool, location), (result, field) =>
+                new HirBinary(result, BinaryOperator.LogicalAnd, RecordEqual(new HirField(left, field, location),
+                    new HirField(right, field, location)), TypeSymbol.Bool, location));
+        if (left.Type is VariantTypeSymbol variant)
+        {
+            var first = new HirVariantTest(left, 1, location);
+            var second = new HirVariantTest(right, 1, location);
+            var sameTag = new HirBinary(first, BinaryOperator.Equal, second, TypeSymbol.Bool, location);
+            var payload = RecordEqual(new HirVariantUnwrap(left, 1, location), new HirVariantUnwrap(right, 1, location));
+            var alternative = variant.IsOption ? (HirExpression)new HirConstant(1, TypeSymbol.Bool, location)
+                : RecordEqual(new HirVariantUnwrap(left, 2, location), new HirVariantUnwrap(right, 2, location));
+            return new HirBinary(sameTag, BinaryOperator.LogicalAnd, new HirConditional(first, payload, alternative, location), TypeSymbol.Bool, location);
+        }
+        return new HirBinary(left, BinaryOperator.Equal, right, TypeSymbol.Bool, location);
+    }
+
+    private static HirExpression RecordHash(HirExpression value)
+    {
+        var location = value.Location;
+        HirExpression Number(int n) => new HirConstant(n, TypeSymbol.Int, location);
+        HirExpression Combine(HirExpression first, HirExpression second) => new HirBinary(
+            new HirBinary(first, BinaryOperator.Multiply, Number(-1521134295), TypeSymbol.Int, location),
+            BinaryOperator.Add, second, TypeSymbol.Int, location);
+        if (value.Type is NamedTypeSymbol named)
+        {
+            var hashes = named.Fields.Select(f => RecordHash(new HirField(value, f, location))).ToArray();
+            return hashes.Length == 0 ? Number(0) : hashes.Skip(1).Aggregate(hashes[0], Combine);
+        }
+        if (value.Type is VariantTypeSymbol variant)
+            return new HirConditional(new HirVariantTest(value, 1, location), Combine(Number(1), RecordHash(new HirVariantUnwrap(value, 1, location))),
+                variant.IsOption ? Number(0) : Combine(Number(2), RecordHash(new HirVariantUnwrap(value, 2, location))), location);
+        if (value.Type is EnumTypeSymbol enumeration)
+            value = new HirUnary(UnaryOperator.Identity, value, enumeration.UnderlyingType, location);
+        if (value.Type == TypeSymbol.Bool) return new HirConditional(value, Number(1), Number(0), location);
+        if (value.Type == TypeSymbol.Byte) return new HirUnary(UnaryOperator.WidenByte, value, TypeSymbol.Int, location);
+        if (value.Type == TypeSymbol.Char)
+        {
+            var character = new HirUnary(UnaryOperator.WidenChar, value, TypeSymbol.Int, location);
+            return new HirBinary(character, BinaryOperator.BitOr, new HirBinary(character, BinaryOperator.ShiftLeft, Number(16), TypeSymbol.Int, location), TypeSymbol.Int, location);
+        }
+        return value;
+    }
+
+    private sealed partial class BodyBinder
+    {
+        // A synthesized property read is a value snapshot, never a field address.
+        private static HirExpression ReadField(HirExpression receiver, FieldSymbol field, SourceLocation location)
+        {
+            var value = new HirField(receiver, field, location);
+            return field.IsInitOnlyProperty ? new HirUnary(UnaryOperator.Identity, value, field.Type, location) : value;
+        }
+
+        private HirExpression BindRecordConstruction(NamedTypeSymbol type, ArgumentListSyntax? arguments,
+            InitializerExpressionSyntax? initializer, SyntaxNode context)
+        {
+            var fields = new List<HirFieldInitializer>();
+            var supplied = arguments?.Arguments ?? default;
+            var assigned = new HashSet<int>();
+            bool outOfOrder = false;
+            for (int i = 0; i < supplied.Count; i++)
+            {
+                var argument = supplied[i];
+                var field = argument.NameColon is { } name ? type.Fields.FirstOrDefault(f => f.Name == name.Name.Identifier.ValueText)
+                    : i < type.Fields.Count ? type.Fields[i] : null;
+                if (field is null)
+                {
+                    diagnostics.Report("SHP3028", "记录构造参数过多或名称不存在。", argument);
+                    continue;
+                }
+                if (!argument.RefKindKeyword.IsKind(SyntaxKind.None) || argument.NameColon is null && outOfOrder)
+                    diagnostics.Report("SHP3028", "记录构造需要按值参数；乱序命名之后不能跟位置参数。", argument);
+                if (argument.NameColon is not null && field.Index != i) outOfOrder = true;
+                if (!assigned.Add(field.Index)) diagnostics.Report("SHP1003", "记录构造参数重复。", argument);
+                var value = BindExpression(argument.Expression, field.Type);
+                RequireType(value, field.Type, argument);
+                fields.Add(new(field, value));
+            }
+            if (supplied.Count != 0 && assigned.Count != type.Fields.Count)
+                diagnostics.Report("SHP3028", "位置记录构造需要全部参数；无参数构造则产生合法默认值。", context);
+            fields.AddRange(BindRecordInitializers(type, initializer));
+            if (supplied.Count == 0 && type.Fields.Any(f => !f.Type.HasDefaultValue && fields.All(v => v.Field != f)))
+                diagnostics.Report("SHP3005", "该记录必须初始化没有默认值的属性，请提供位置参数或初始化器。", context);
+            return new HirNewStruct(type, fields, SourceLocation.At(context));
+        }
+
+        private IReadOnlyList<HirFieldInitializer> BindRecordInitializers(NamedTypeSymbol type, InitializerExpressionSyntax? initializer)
+        {
+            var fields = new List<HirFieldInitializer>();
+            var assigned = new HashSet<int>();
+            foreach (var item in initializer?.Expressions ?? default)
+            {
+                if (item is not AssignmentExpressionSyntax assignment || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
+                    assignment.Left is not IdentifierNameSyntax name)
+                {
+                    frontend.Unsupported(item, "记录初始化需要简单属性赋值");
+                    continue;
+                }
+                var field = type.Fields.FirstOrDefault(f => f.Name == name.Identifier.ValueText);
+                if (field is null)
+                {
+                    diagnostics.Report("SHP3003", $"记录 {type} 没有属性 {name}。", item);
+                    continue;
+                }
+                if (!assigned.Add(field.Index))
+                {
+                    diagnostics.Report("SHP1003", "记录初始化属性重复。", item);
+                    continue;
+                }
+                var value = BindExpression(assignment.Right, field.Type);
+                RequireType(value, field.Type, assignment.Right);
+                fields.Add(new(field, value));
+            }
+            return fields;
+        }
+
+        private HirExpression BindRecordWith(WithExpressionSyntax syntax)
+        {
+            var source = BindExpression(syntax.Expression);
+            if (source.Type is not NamedTypeSymbol { IsReadOnlyRecord: true } type)
+            {
+                diagnostics.Report("SHP3028", "当前 with 支持 Copy 的只读位置记录。", syntax);
+                return source;
+            }
+            var updates = BindRecordInitializers(type, syntax.Initializer);
+            var location = SourceLocation.At(syntax);
+            var snapshot = frontend.RecordParameter("source", type, location);
+            var parameters = updates.Select(f => frontend.RecordParameter(f.Field.Name, f.Field.Type, location)).ToArray();
+            var function = frontend.RecordFunction(type, "<with"+frontend.recordFunctions.Count+">", type, [snapshot, .. parameters]);
+            var replacement = updates.Select((f, i) => (f.Field, Value: (HirExpression)new HirVariable(parameters[i], location))).ToDictionary(f => f.Field, f => f.Value);
+            var result = new HirNewStruct(type, type.Fields.Select(f => new HirFieldInitializer(f, replacement.GetValueOrDefault(f) ??
+                new HirField(new HirVariable(snapshot, location), f, location))).ToArray(), location);
+            frontend.recordFunctions.Add(new(function, new([new HirReturn(result, location)], location)));
+            return new HirCall(function, [source, .. updates.Select(f => f.Value)], location);
+        }
+    }
+}

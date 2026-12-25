@@ -531,6 +531,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
             case HirUnary unary:
+                if (unary.Operator == UnaryOperator.Identity)
+                    return Evaluate(unary.Operand, frame) with { Type = unary.Type };
                 var operand = Evaluate(unary.Operand, frame).Scalar;
                 var unaryResult = unary.Operator switch
                 {
