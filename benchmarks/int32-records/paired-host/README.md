@@ -26,3 +26,18 @@ py -X utf8 -O eng/check-record-pairs.py artifacts/record-pairs --worktree
 - `SPEND001`、UInt32 行数、Int64 结束 QPC。原生路径的托管字段使用 -1 表示不适用。
 
 输入 bundle 是十九项原始数据，不将输入编译进内核：Int32 案例数，随后每项为 Int32 字节长度、Int32 完整结果调用数、四个 Int32 预期字段和原始字节。冻结 bundle 可由父轮压缩文件和描述符逐字节重建。
+
+## 单次结果接口与原生内存
+
+宿主追加 `--single-pass` 时加载 `summarize_once`，每次调用将成功标志和三个输出保存到同一四字段结果缓冲区。省略选项保留旧四次接口。头部新增 `Interface=once/legacy`，逐次结果的二进制格式不变；两种模式使用各自的测量循环入口。新版收集入口为：
+
+```powershell
+py -X utf8 eng/measure-single-pass-costs.py artifacts/single-pass-costs
+py -X utf8 eng/analyze-single-pass-costs.py artifacts/single-pass-costs --worktree --save
+py -X utf8 eng/check-single-pass-costs.py artifacts/single-pass-costs --worktree
+py -X utf8 -O eng/check-single-pass-costs.py artifacts/single-pass-costs --worktree
+```
+
+本入口引用 RFC 0042 的冻结正确性档案，直接复制其中同时包含两个导出的 DLL，不重建解析器。每个接口、每种宿主各七个独立进程；每进程仍同时加载双方实现，十九项输入、批次完整结果数、十次预热和十二对采样保持相同。四种接口/宿主进程组按索引旋转执行，加载顺序交替。两接口的 Sharpest/Rust 结果合计一百二十项校正；每种实现的单次/旧接口结果也按一百二十项单独校正。后者配对的是不同进程的相同索引，不能称为同进程协议比较或编译器优化。
+
+原生宿主另提供 `memory` 命令，入口以七轮轮换顺序各启动空宿主、Sharpest、Rust，仅读取并保持同一份约 15 MiB 输入；两方使用单次接口。五个阶段为 BeforeRead、AfterRead、AfterLoad、AfterWarmup、AfterWork，分别保存工作集、系统峰值工作集、私有提交、系统峰值私有提交。空宿主执行相同的读入和观察但不加载解析器。记录同时关联实际 PID、创建时间、模块与导出地址、预热和执行结果，结束后比对输入字节。计数包含 Rust 宿主、输入、映像和运行库，不能用加载前后的差额推断纯存活堆，也不构成新的 heap-hook 分配观察。

@@ -38,3 +38,5 @@ py -X utf8 -O eng/check-int32-record-costs.py artifacts/record-costs --worktree
 ## 单次结果接口
 
 RFC 0042 新增 `SummarizeOnce` / `summarize_once`，通过三个 out int 在一次扫描后复制完整结果。`single-pass.rs` 提供等价 Rust raw-pointer 接口；`single-pass-host` 核对单次与旧四次接口的全部输入、独立输入/输出保护页、同址输出、输出覆盖输入及非法输出终止。入口为 `eng/copyout-records.py` 与 `eng/verify-copyout-records.py --damage-checks`，运行方法、证据和边界见[单次结果专题](../../docs/2026-12-25-单次记录结果.md)。该批只验证接口与结果，旧接口时序不能直接转用于新接口。
+
+成本入口 `eng/measure-single-pass-costs.py` / `eng/analyze-single-pass-costs.py` / `eng/check-single-pass-costs.py` 复用该冻结 DLL，分别测量新旧接口的原生/委托/calli Rust 主对照，并补充 21 个独立原生进程内存记录。新单次接口非空原生总体 0.909566、上界 0.914553，空输入仍有差距；同一实现的扫描/调用协议收益单独报告，详见[单次记录成本](../../docs/2026-12-25-单次记录成本.md)和[宿主命令](paired-host/README.md)。

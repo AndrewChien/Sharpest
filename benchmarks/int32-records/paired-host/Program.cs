@@ -5,13 +5,16 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
-if(args.Length!=6) throw new ArgumentException("sharpest.dll rust.dll inputs.bin process-index load-order output.bin");
-PairHarness.Run(args[0],args[1],args[2],int.Parse(args[3]),int.Parse(args[4]),args[5]);
+if(args.Length!=6 && !(args.Length==7 && args[6]=="--single-pass"))
+    throw new ArgumentException("sharpest.dll rust.dll inputs.bin process-index load-order output.bin [--single-pass]");
+PairHarness.Run(args[0],args[1],args[2],int.Parse(args[3]),int.Parse(args[4]),args[5],args.Length==7);
 
 static unsafe class PairHarness
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Kernel(nint data,int length,int part);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int OnceKernel(nint data,int length,out int sum,out int count,out int error);
     private sealed record Input(byte[] Data,int Calls,int[] Expected);
     private sealed record Module(string Name,ulong Base,ulong Export,string Path);
     private sealed record Loop(string Mode,ulong Entry);
@@ -30,7 +33,7 @@ static unsafe class PairHarness
         if(reader.BaseStream.Position!=reader.BaseStream.Length) throw new InvalidDataException("Trailing input bytes.");
         return result;
     }
-    public static void Run(string sharpest,string rust,string inputFile,int index,int loadOrder,string output)
+    public static void Run(string sharpest,string rust,string inputFile,int index,int loadOrder,string output,bool once)
     {
         var inputs=ReadInputs(inputFile);var modules=new nint[2];
         var pins=inputs.Select(i=>GCHandle.Alloc(i.Data,GCHandleType.Pinned)).ToArray();
@@ -38,8 +41,8 @@ static unsafe class PairHarness
         {
             string[] names=["Sharpest","Rust"],paths=[Path.GetFullPath(sharpest),Path.GetFullPath(rust)];
             foreach(int i in loadOrder==0?new[]{0,1}:new[]{1,0}) modules[i]=NativeLibrary.Load(paths[i]);
-            nint[] exports=modules.Select(m=>NativeLibrary.GetExport(m,"summarize")).ToArray();
-            var kernels=exports.Select(Marshal.GetDelegateForFunctionPointer<Kernel>).ToArray();
+            nint[] exports=modules.Select(m=>NativeLibrary.GetExport(m,once?"summarize_once":"summarize")).ToArray();
+            Delegate[] kernels=exports.Select(p=>once?(Delegate)Marshal.GetDelegateForFunctionPointer<OnceKernel>(p):Marshal.GetDelegateForFunctionPointer<Kernel>(p)).ToArray();
             var pointers=pins.Select((p,i)=>inputs[i].Data.Length==0?0:p.AddrOfPinnedObject()).ToArray();
             var values=inputs.Select(i=>new int[i.Calls*4]).ToArray();
             var metadata=new List<Module>();
@@ -50,11 +53,12 @@ static unsafe class PairHarness
                 metadata.Add(new(names[i],(ulong)modules[i],(ulong)exports[i],buffer.ToString()));
             }
             var loops=new List<Loop>();
-            foreach(string name in new[]{nameof(BatchDelegate),nameof(BatchPointer)})
+            string[] loopNames=once?[nameof(BatchOnceDelegate),nameof(BatchOncePointer)]:[nameof(BatchDelegate),nameof(BatchPointer)];
+            foreach(string name in loopNames)
             {
                 var method=typeof(PairHarness).GetMethod(name,BindingFlags.Static|BindingFlags.NonPublic)!;
                 RuntimeHelpers.PrepareMethod(method.MethodHandle);
-                loops.Add(new(name==nameof(BatchDelegate)?"delegate":"calli",(ulong)method.MethodHandle.GetFunctionPointer()));
+                loops.Add(new(name==loopNames[0]?"delegate":"calli",(ulong)method.MethodHandle.GetFunctionPointer()));
             }
             for(int c=0;c<inputs.Length;c++)
             for(int mode=0;mode<2;mode++)
@@ -62,7 +66,7 @@ static unsafe class PairHarness
             for(int warmup=0;warmup<10;warmup++)
             {
                 int[] probe=new int[4];
-                Execute(mode,kernels[impl],exports[impl],pointers[c],inputs[c].Data.Length,probe);
+                Execute(mode,once,kernels[impl],exports[impl],pointers[c],inputs[c].Data.Length,probe);
                 Check(probe,inputs[c].Expected);
             }
             _=ThreadCpu();_=ProcessCpu(out _);_=GetCurrentProcessorNumber();_=GC.GetAllocatedBytesForCurrentThread();
@@ -72,7 +76,7 @@ static unsafe class PairHarness
                 Carrier="DotNet",ProcessIndex=index,LoadOrder=loadOrder,PID=Environment.ProcessId,TID=GetCurrentThreadId(),
                 ProcessCreationFileTime=Creation(),Frequency=Stopwatch.Frequency,StartQpc=Stopwatch.GetTimestamp(),
                 Host=typeof(PairHarness).Assembly.Location,Runtime=RuntimeInformation.FrameworkDescription,
-                ServerGC=System.Runtime.GCSettings.IsServerGC,Warmups=10,Samples=12,CallsScale=2,
+                ServerGC=System.Runtime.GCSettings.IsServerGC,Warmups=10,Samples=12,CallsScale=2,Interface=once?"once":"legacy",
                 Modules=metadata,Loops=loops,
                 RuntimeOverrides=Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                     .Where(e=>e.Key.ToString()!.StartsWith("DOTNET_",StringComparison.OrdinalIgnoreCase)||e.Key.ToString()!.StartsWith("COMPlus_",StringComparison.OrdinalIgnoreCase))
@@ -88,7 +92,7 @@ static unsafe class PairHarness
                 int g0=GC.CollectionCount(0),g1=GC.CollectionCount(1),g2=GC.CollectionCount(2);
                 long allocated=GC.GetAllocatedBytesForCurrentThread(),processStart=ProcessCpu(out _),threadStart=ThreadCpu();
                 uint cpuStart=GetCurrentProcessorNumber();long start=Stopwatch.GetTimestamp();
-                Execute(mode,kernels[impl],exports[impl],pointers[c],inputs[c].Data.Length,destination);
+                Execute(mode,once,kernels[impl],exports[impl],pointers[c],inputs[c].Data.Length,destination);
                 long elapsed=Stopwatch.GetTimestamp()-start;uint cpuEnd=GetCurrentProcessorNumber();
                 long threadCpu=ThreadCpu()-threadStart,processCpu=ProcessCpu(out _)-processStart;
                 allocated=GC.GetAllocatedBytesForCurrentThread()-allocated;
@@ -106,10 +110,28 @@ static unsafe class PairHarness
         }
         finally {foreach(var pin in pins) pin.Free();foreach(nint module in modules) if(module!=0) NativeLibrary.Free(module);}
     }
-    private static void Execute(int mode,Kernel kernel,nint address,nint data,int length,int[] values)
+    private static void Execute(int mode,bool once,Delegate kernel,nint address,nint data,int length,int[] values)
     {
-        if(mode==0) BatchDelegate(kernel,data,length,values);
+        if(once)
+        {
+            if(mode==0) BatchOnceDelegate((OnceKernel)kernel,data,length,values);
+            else BatchOncePointer((delegate* unmanaged[Cdecl]<nint,int,int*,int*,int*,int>)address,data,length,values);
+        }
+        else if(mode==0) BatchDelegate((Kernel)kernel,data,length,values);
         else BatchPointer((delegate* unmanaged[Cdecl]<nint,int,int,int>)address,data,length,values);
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void BatchOnceDelegate(OnceKernel kernel,nint data,int length,int[] values)
+    {
+        for(int i=0;i<values.Length;i+=4)
+            values[i]=kernel(data,length,out values[i+1],out values[i+2],out values[i+3]);
+    }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void BatchOncePointer(delegate* unmanaged[Cdecl]<nint,int,int*,int*,int*,int> kernel,nint data,int length,int[] values)
+    {
+        fixed(int* output=values)
+            for(int i=0;i<values.Length;i+=4)
+                output[i]=kernel(data,length,output+i+1,output+i+2,output+i+3);
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void BatchDelegate(Kernel kernel,nint data,int length,int[] values)
