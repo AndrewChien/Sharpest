@@ -67,6 +67,12 @@ internal sealed partial class Frontend
                 if (member.Name is not IdentifierNameSyntax) frontend.Unsupported(member.Name, "泛型实例调用");
                 target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
             }
+            else if (invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
+                frontend.ResolveType(staticMember.Expression.ToString(), function.Container, staticMember.Expression) is NamedTypeSymbol owner)
+            {
+                if (staticMember.Name is not IdentifierNameSyntax) frontend.Unsupported(staticMember.Name, "泛型 static 调用");
+                target = frontend.functions.GetValueOrDefault(Join(owner.FullName, staticMember.Name.Identifier.ValueText));
+            }
             else if (QualifiedName(invocation.Expression) is { } name &&
                 !(invocation.Expression is IdentifierNameSyntax id &&
                     (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)))

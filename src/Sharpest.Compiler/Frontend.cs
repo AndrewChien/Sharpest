@@ -63,13 +63,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
         }
         if (diagnostics.HasErrors) return null;
-        foreach (var (symbol, syntax) in typeDeclarations.Where(t => t.Symbol.IsReadOnlyRecord))
-            if (!symbol.IsCopy) diagnostics.Report("SHP3028", "当前只读位置记录的全部成员必须为 Copy；拥有型记录的复制与 with 契约尚未开放。", syntax);
-        if (diagnostics.HasErrors) return null;
-        DeclareRecordMembers();
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         if (diagnostics.HasErrors) return null;
+        DeclareRecordMembers();
         var entries = functions.Values.Where(f => f.Name == "Main" && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
             (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
         if (requireEntryPoint && entries.Length != 1)
@@ -192,8 +189,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
         var readOnly = BindReceiverAttribute(method, isStatic) || declaringType.IsReadOnlyRecord && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
-        CheckModifiers(method.Modifiers, method, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
-            SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword);
+        CheckModifiers(method.Modifiers, method, IsRecordToString(method) && declaringType.IsReadOnlyRecord
+            ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
+            : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword]);
         if (method.TypeParameterList is not null ||
             (method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
         {
@@ -1213,7 +1211,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private static bool IsReadOnlyPlace(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
-            HirField field => IsReadOnlyPlace(field.Receiver),
+            HirField field => field.Field.IsInitOnlyProperty || IsReadOnlyPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),
@@ -1231,7 +1229,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private static bool IsPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
-            HirField field => IsPlace(field.Receiver),
+            HirField field => !field.Field.IsInitOnlyProperty && IsPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
@@ -1241,7 +1239,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private static bool IsBorrowPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
-            HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
+            HirField field => !field.Field.IsInitOnlyProperty && (field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver)),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
@@ -1410,7 +1408,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
             if (left.Type is NamedTypeSymbol { IsReadOnlyRecord: true } record && left.Type == right.Type && op is BinaryOperator.Equal or BinaryOperator.NotEqual)
             {
-                var equal = new HirCall(frontend.recordEquality[record], [left, right], location ?? SourceLocation.At(node));
+                if (!frontend.recordEquality.TryGetValue(record, out var comparisonFunction))
+                {
+                    diagnostics.Report("SHP3031", "此记录含尚未定义结构相等的拥有成员；不隐式比较地址或消费资源。", node);
+                    return new HirConstant(0, TypeSymbol.Bool, location ?? SourceLocation.At(node));
+                }
+                var inputs = comparisonFunction.Parameters[0].Mode == ParameterMode.In
+                    ? new HirExpression[] { new HirBorrowArgument(left, ParameterMode.In, left.Location), new HirBorrowArgument(right, ParameterMode.In, right.Location) }
+                    : [left, right];
+                var equal = new HirCall(comparisonFunction, inputs, location ?? SourceLocation.At(node));
                 return op == BinaryOperator.Equal ? equal : new HirUnary(UnaryOperator.Not, equal, TypeSymbol.Bool, equal.Location);
             }
             if (left.Type is EnumTypeSymbol || right.Type is EnumTypeSymbol)
@@ -1593,6 +1599,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         {
             IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null ||
                 ImplicitField(identifier.Identifier.ValueText) is not null,
+            AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression),
             _ => true
         };
@@ -1620,6 +1627,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private static string? QualifiedName(ExpressionSyntax expression) => expression switch
         {
             IdentifierNameSyntax name => name.Identifier.ValueText,
+            AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } alias => "global::" + alias.Name.Identifier.ValueText,
             MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member when QualifiedName(member.Expression) is { } prefix =>
                 Join(prefix, name.Identifier.ValueText),
             _ => null

@@ -27,10 +27,19 @@ internal sealed partial class Frontend
         foreach (var nested in syntax.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, type.FullName, nested: true);
     }
 
+    private static bool IsRecordToString(MethodDeclarationSyntax method) =>
+        method.Identifier.ValueText == "ToString" && method.ReturnType is PredefinedTypeSyntax type && type.Keyword.IsKind(SyntaxKind.StringKeyword) &&
+        method.ParameterList.Parameters.Count == 0 && method.TypeParameterList is null && method.ExplicitInterfaceSpecifier is null &&
+        method.Modifiers.Count == 2 && method.Modifiers.Any(SyntaxKind.PublicKeyword) && method.Modifiers.Any(SyntaxKind.OverrideKeyword);
+
+    private static bool CanCompareRecord(TypeSymbol type) => type == TypeSymbol.String || type.IsCopy ||
+        type is NamedTypeSymbol { IsStruct: true } named && named.Fields.All(field => CanCompareRecord(field.Type));
+
     private void CollectRecordProperties(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
     {
         var fields = new List<FieldSymbol>();
         var names = new HashSet<string>(RecordReservedNames, StringComparer.Ordinal);
+        if (syntax.Members.OfType<MethodDeclarationSyntax>().Any(IsRecordToString)) names.Remove("ToString");
         foreach (var parameter in syntax.ParameterList?.Parameters ?? default)
         {
             if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count != 0 || parameter.Default is not null)
@@ -68,19 +77,23 @@ internal sealed partial class Frontend
         foreach (var type in typeDeclarations.Select(t => t.Symbol).Where(t => t.IsReadOnlyRecord))
         {
             var location = type.Location;
-            var left = RecordParameter("left", type, location);
-            var right = RecordParameter("right", type, location);
+            var receiver = RecordParameter("this", type, location, ParameterMode.In);
+            if (!CanCompareRecord(type)) continue;
+            var mode = type.IsCopy ? ParameterMode.Value : ParameterMode.In;
+            var left = RecordParameter("left", type, location, mode);
+            var right = RecordParameter("right", type, location, mode);
             var implementation = RecordFunction(type, "<Equals>", TypeSymbol.Bool, [left, right]);
             recordEquality.Add(type, implementation);
             recordFunctions.Add(new(implementation, new([new HirReturn(RecordEqual(Value(left), Value(right)), location)], location)));
 
-            var receiver = RecordParameter("this", type, location, ParameterMode.In);
-            var other = RecordParameter("other", type, location);
+            var other = RecordParameter("other", type, location, mode);
             var equals = RecordFunction(type, "Equals", TypeSymbol.Bool, [receiver, other], receiver);
-            recordFunctions.Add(new(equals, new([new HirReturn(new HirCall(implementation, [Value(receiver), Value(other)], location), location)], location)));
+            var inputs = type.IsCopy ? new HirExpression[] { Value(receiver), Value(other) }
+                : [new HirBorrowArgument(Value(receiver), ParameterMode.In, location), new HirBorrowArgument(Value(other), ParameterMode.In, location)];
+            recordFunctions.Add(new(equals, new([new HirReturn(new HirCall(implementation, inputs, location), location)], location)));
             var hash = RecordFunction(type, "GetHashCode", TypeSymbol.Int, [receiver], receiver);
             recordFunctions.Add(new(hash, new([new HirReturn(RecordHash(Value(receiver)), location)], location)));
-            if (type.Fields.Count == 0) continue;
+            if (!type.IsCopy || type.Fields.Count == 0) continue;
             var outputs = type.Fields.Select(f => RecordParameter(f.Name, f.Type, f.Location, ParameterMode.Out)).ToArray();
             var deconstruct = RecordFunction(type, "Deconstruct", TypeSymbol.Void, [receiver, .. outputs], receiver);
             var statements = type.Fields.Select((field, index) => (HirStatement)new HirExpressionStatement(
@@ -90,9 +103,12 @@ internal sealed partial class Frontend
         static HirVariable Value(VariableSymbol variable) => new(variable, variable.Location);
     }
 
-    private static HirExpression RecordEqual(HirExpression left, HirExpression right)
+    private HirExpression RecordEqual(HirExpression left, HirExpression right)
     {
         var location = left.Location;
+        if (left.Type == TypeSymbol.String)
+            return new HirCall(functions["Sharpest.CompilerRuntime.Text.Operations.Equal"],
+                [new HirBorrowArgument(left, ParameterMode.In, location), new HirBorrowArgument(right, ParameterMode.In, location)], location);
         if (left.Type is NamedTypeSymbol named)
             return named.Fields.Aggregate((HirExpression)new HirConstant(1, TypeSymbol.Bool, location), (result, field) =>
                 new HirBinary(result, BinaryOperator.LogicalAnd, RecordEqual(new HirField(left, field, location),
@@ -110,9 +126,11 @@ internal sealed partial class Frontend
         return new HirBinary(left, BinaryOperator.Equal, right, TypeSymbol.Bool, location);
     }
 
-    private static HirExpression RecordHash(HirExpression value)
+    private HirExpression RecordHash(HirExpression value)
     {
         var location = value.Location;
+        if (value.Type == TypeSymbol.String)
+            return new HirCall(functions["Sharpest.CompilerRuntime.Text.Operations.Hash"], [new HirBorrowArgument(value, ParameterMode.In, location)], location);
         HirExpression Number(int n) => new HirConstant(n, TypeSymbol.Int, location);
         HirExpression Combine(HirExpression first, HirExpression second) => new HirBinary(
             new HirBinary(first, BinaryOperator.Multiply, Number(-1521134295), TypeSymbol.Int, location),
@@ -139,11 +157,11 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        // A synthesized property read is a value snapshot, never a field address.
+        // Copy properties produce snapshots; owning properties expose only read access to their source.
         private static HirExpression ReadField(HirExpression receiver, FieldSymbol field, SourceLocation location)
         {
             var value = new HirField(receiver, field, location);
-            return field.IsInitOnlyProperty ? new HirUnary(UnaryOperator.Identity, value, field.Type, location) : value;
+            return field.IsInitOnlyProperty && field.Type.IsCopy ? new HirUnary(UnaryOperator.Identity, value, field.Type, location) : value;
         }
 
         private HirExpression BindRecordConstruction(NamedTypeSymbol type, ArgumentListSyntax? arguments,
@@ -212,7 +230,7 @@ internal sealed partial class Frontend
         private HirExpression BindRecordWith(WithExpressionSyntax syntax)
         {
             var source = BindExpression(syntax.Expression);
-            if (source.Type is not NamedTypeSymbol { IsReadOnlyRecord: true } type)
+            if (source.Type is not NamedTypeSymbol { IsReadOnlyRecord: true, IsCopy: true } type)
             {
                 diagnostics.Report("SHP3028", "当前 with 支持 Copy 的只读位置记录。", syntax);
                 return source;

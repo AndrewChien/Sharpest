@@ -13,6 +13,15 @@ namespace Sharpest.CompilerRuntime.Text
             return count;
         }
 
+        // Deterministic UTF-8 byte hash for structural record equality; not a keyed map hash.
+        public static int Hash(in string text)
+        {
+            var bytes = text.AsBytes();
+            int hash = -2128831035;
+            for (int i = 0; i < bytes.Length; i++) hash = unchecked((hash ^ bytes[i]) * 16777619);
+            return hash;
+        }
+
         public static bool Equal(in string left, in string right)
         {
             if (left.ByteLength!=right.ByteLength) return false;

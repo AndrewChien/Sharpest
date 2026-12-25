@@ -8,7 +8,7 @@
 public readonly record struct CsvFieldRange(int Start, int Length, bool IsQuoted, bool NeedsUnescape);
 ```
 
-仅接受只读值记录；每个位置参数生成同名 public init 属性，类型必须是 Copy。标量、枚举、嵌套 Copy struct/记录，以及 Copy Option/Result 可作为成员。含 string、唯一 class、数组、List 等拥有资源的记录拒绝，避免合成复制、相等与 `with` 隐式消费或克隆资源。Span/ReadOnlySpan 成员继续按现有借用存储规则拒绝。
+仅接受只读值记录；每个位置参数生成同名 public init 属性。本 RFC 定义 Copy 成员的规则。标量、枚举、嵌套 Copy struct/记录，以及 Copy Option/Result 可作为成员。拥有成员、只读属性借用及显式 ToString 的扩展见 [RFC 0050](0050-owning-records.md)；本 RFC 的复制、with 和解构规则仍仅适用于 Copy 记录。Span/ReadOnlySpan 成员继续按现有借用存储规则拒绝。
 
 实例以内联字段按声明顺序布局，不增加对象头、装箱、引用计数、堆分配或运行时记录元数据。`CsvFieldRange` 的大小/对齐为 12/4 B，字段偏移为 0/4/8/9。空记录沿用现有空 struct 的 1 B 表示；这不保证所有记录都与 Rust 默认布局相同。
 
@@ -49,7 +49,7 @@ CsvFieldRange next = original with { Start = 7, NeedsUnescape = true };
 
 ## 当前限制
 
-可写 record struct、record class、泛型记录、参数默认值/修饰符/属性、类型属性、继承/接口、显式字段/属性/构造/运算符、自定义相等/哈希/解构暂不支持。`Equals`、`GetHashCode`、`Deconstruct`、`ToString`、`PrintMembers` 保留为合成成员名；当前不生成 ToString/PrintMembers，不支持记录格式化、object 相等、装箱、反射或接口转换。通过属性返回的普通 struct 调用可写实例方法仍受现有可写接收者位置规则限制，不自动生成 C# 防御性副本。
+可写 record struct、record class、泛型记录、参数默认值/修饰符/属性、类型属性、继承/接口、显式字段/属性/构造/运算符、自定义相等/哈希/解构暂不支持；精确形式的 public override string ToString() 见 RFC 0050。`Equals`、`GetHashCode`、`Deconstruct`、`PrintMembers` 及不符合 RFC 0050 精确 override 形式的 `ToString` 保留；当前不自动生成 ToString/PrintMembers，不支持隐式记录格式化、object 相等、装箱、反射或接口转换。通过属性返回的普通 struct 调用可写实例方法仍受现有可写接收者位置规则限制，不自动生成 C# 防御性副本。
 
 实现复用现有 HIR/LIR：属性读取使用保持聚合值的 identity 快照；构造和 `with` 使用内联值构造与合成 helper；相等、哈希、解构展开为已有表达式与调用。没有新增 CLR 依赖。合成代码的构建成本尚未做大型项目验收，不能把语法接通或小函数优化结果作为编译速度结论。
 

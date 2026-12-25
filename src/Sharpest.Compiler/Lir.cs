@@ -767,10 +767,12 @@ internal sealed class Lowering
             case HirNewStruct creation:
                 var created = Temporary(creation.Type, expression.Location);
                 current.Instructions.Add(new LirDefault(created, expression.Location));
+                var initializedFields = new HashSet<FieldSymbol>();
                 foreach (var initializer in creation.Initializers)
                 {
                     var value = LowerExpression(initializer.Value);
-                    current.Instructions.Add(new LirStore(new Place(created, [initializer.Field]), value, initializer.Value.Location, IsInitialization: true));
+                    current.Instructions.Add(new LirStore(new Place(created, [initializer.Field]), value, initializer.Value.Location,
+                        IsInitialization: initializedFields.Add(initializer.Field)));
                 }
                 return Operand.From(created);
             case HirNewObject creation:
@@ -1292,13 +1294,22 @@ internal sealed class Lowering
     {
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),
-        HirField field => LowerPlace(field.Receiver).Field(field.Field),
+        HirField field => LowerFieldPlace(field),
         HirIndex index => LowerIndex(index),
         HirConditionalReference choice => LowerConditionalReference(choice),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
     };
+
+    private Place LowerFieldPlace(HirField field)
+    {
+        var place = LowerPlace(field.Receiver).Field(field.Field);
+        if (!field.Field.IsInitOnlyProperty || field.Type.IsCopy) return place;
+        var id = $"property{loan++}";
+        current.Instructions.Add(new LirBorrowStart(id, place, field.Location));
+        return place with { ThroughLoan = id };
+    }
 
     private Place LowerBorrowPlace(HirExpression expression)
     {

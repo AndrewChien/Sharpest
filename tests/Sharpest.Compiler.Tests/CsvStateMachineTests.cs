@@ -73,7 +73,9 @@ public sealed class CsvStateMachineTests
         return "Run("+Input(line)+","+capacity+",(char)"+(int)escape+",new int[]{"+string.Join(",",expected)+"},new byte[]{"+
             string.Join(",",message??[])+"},"+(message is not null?"true":"false")+")";
     }
-    private static byte[]? Message(string line,int capacity,char escape)
+    internal static int[] OriginalValues(string line,int capacity,char escape) => Original.Values(line.ToCharArray(),capacity,escape);
+    internal static string OriginalMessage(string line,int capacity,char escape) => Original.Message(line.ToCharArray(),capacity,escape);
+    internal static byte[]? Message(string line,int capacity,char escape)
     {
         var value=Original.Message(line.ToCharArray(),capacity,escape);
         try { return new System.Text.UTF8Encoding(false,true).GetBytes(value); }

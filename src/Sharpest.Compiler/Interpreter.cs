@@ -517,6 +517,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 {
                     var fieldValue = Evaluate(initializer.Value, frame);
                     Adopt(fieldValue);
+                    DropValue(created.ReadField(initializer.Field.Index));
                     created = created.WithField(initializer.Field.Index, fieldValue);
                 }
                 return created;

@@ -42,6 +42,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-state-machine.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-owned-errors/Program.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvTokenizer.sp --profile release -o artifacts/verify/csv-owned-errors.exe
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/csv-owned-errors.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 拥有错误示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }
