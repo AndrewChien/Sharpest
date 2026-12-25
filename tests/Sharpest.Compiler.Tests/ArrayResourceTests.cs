@@ -233,6 +233,7 @@ public sealed class ArrayResourceTests
             .Concat(StringAppendCases.ResourceTraces.Select(c => (Source: StringAppendCases.Source(c.Body),c.Events)))
             .Concat(MultiSourceBorrowCases.ResourceTraces())
             .Concat(ConditionalRefCases.ResourceTraces())
+            .Concat(ConditionalViewCases.ResourceTraces())
             .Concat(BorrowRestorationCases.ResourceTraces())
             .Concat(BorrowProjectionCases.ResourceTraces()))
         {

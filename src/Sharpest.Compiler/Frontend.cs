@@ -600,11 +600,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             if (expectedType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
                 ScalarPatterns.Constant(expression, !IsUnchecked(expression)) is { Value: >= 0 and <= 255 })
                 value = new HirUnary(UnaryOperator.NarrowByte, value, TypeSymbol.Byte, value.Location);
-            if (expectedType is SpanTypeSymbol span && value.Type != span &&
-                value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
-                (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
-                return MakeView(span, value, null, null, expression);
-            return value;
+            return ConvertView(value, expectedType, expression);
         }
 
         private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte;
@@ -753,8 +749,16 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                         whenTrue = PromoteByte(whenTrue);
                         whenFalse = PromoteByte(whenFalse);
                     }
+                    if (whenTrue.Type != whenFalse.Type &&
+                        (whenTrue.Type is SpanTypeSymbol || whenFalse.Type is SpanTypeSymbol))
+                    {
+                        var commonView = (whenTrue.Type as SpanTypeSymbol ?? (SpanTypeSymbol)whenFalse.Type);
+                        if (whenTrue.Type is SpanTypeSymbol { ReadOnly: true } || whenFalse.Type is SpanTypeSymbol { ReadOnly: true })
+                            commonView = frontend.SpanOf(commonView.ElementType, true);
+                        whenTrue = ConvertView(whenTrue, commonView, conditional.WhenTrue);
+                        whenFalse = ConvertView(whenFalse, commonView, conditional.WhenFalse);
+                    }
                     RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
-                    if (whenTrue.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "条件视图的动态来源合并尚未开放。", conditional);
                     if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
                     return new HirConditional(condition, whenTrue, whenFalse, location);
                 case CheckedExpressionSyntax check when check.IsKind(SyntaxKind.UncheckedExpression):
@@ -1486,6 +1490,15 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression),
             _ => true
         };
+
+        private HirExpression ConvertView(HirExpression value, TypeSymbol? expectedType, SyntaxNode context)
+        {
+            if (expectedType is SpanTypeSymbol span && value.Type != span &&
+                value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
+                (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
+                return MakeView(span, value, null, null, context);
+            return value;
+        }
 
         private HirExpression MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
         {

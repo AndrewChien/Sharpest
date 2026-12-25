@@ -18,6 +18,7 @@ public sealed class OwnerNativeTests
     [MemberData(nameof(BorrowReturnCases.Native), MemberType = typeof(BorrowReturnCases))]
     [MemberData(nameof(MultiSourceBorrowCases.Native), MemberType = typeof(MultiSourceBorrowCases))]
     [MemberData(nameof(ConditionalRefCases.Native), MemberType = typeof(ConditionalRefCases))]
+    [MemberData(nameof(ConditionalViewCases.Native), MemberType = typeof(ConditionalViewCases))]
     [MemberData(nameof(BorrowRestorationCases.Native), MemberType = typeof(BorrowRestorationCases))]
     [MemberData(nameof(BorrowProjectionCases.Native), MemberType = typeof(BorrowProjectionCases))]
     [MemberData(nameof(ArrayCases.Native), MemberType = typeof(ArrayCases))]

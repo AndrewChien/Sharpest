@@ -1043,6 +1043,28 @@ internal sealed class Lowering
                 EndArguments(arguments, call.Location);
                 var origin = ReturnedSources(call, arguments);
                 return BorrowView(result, origin, (SpanTypeSymbol)call.Type, call.Location);
+            case HirConditional choice:
+                var condition = LowerExpression(choice.Condition);
+                var whenTrue = NewBlock();
+                var whenFalse = NewBlock();
+                var join = NewBlock();
+                var selected = Temporary(choice.Type, choice.Location);
+                current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, choice.Location);
+                var first = Branch(whenTrue, choice.WhenTrue);
+                var second = Branch(whenFalse, choice.WhenFalse);
+                var sources = ConditionalSources(first.Source, second.Source, whenTrue.Id);
+                current = join;
+                return BorrowView(selected, first.Source with { ThroughLoan = null, Alternatives = sources },
+                    (SpanTypeSymbol)choice.Type, choice.Location);
+
+                ViewValue Branch(LirBlock block, HirExpression expression)
+                {
+                    current = block;
+                    var value = LowerView(expression);
+                    current.Instructions.Add(new LirViewCopy(selected, Operand.From(value.Value), expression.Location));
+                    Goto(join, choice.Location);
+                    return value;
+                }
             default: throw new InvalidOperationException("没有已验证来源的视图表达式。");
         }
     }
@@ -1084,10 +1106,7 @@ internal sealed class Lowering
         current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, choice.Location);
         var first = Branch(whenTrue, choice.WhenTrue);
         var second = Branch(whenFalse, choice.WhenFalse);
-        var branchLoans = blocks.Skip(whenTrue.Id).SelectMany(b => b.Instructions)
-            .OfType<LirBorrowStart>().ToDictionary(b => b.Loan);
-        var sources = first.Place.Sources.Concat(second.Place.Sources).SelectMany(ExternalSources)
-            .DistinctBy(p => (p.Root.Id, string.Join('.', p.Fields.Select(f => f.Index)), p.ThroughLoan, p.HasElementSource)).ToArray();
+        var sources = ConditionalSources(first.Place, second.Place, whenTrue.Id);
         current = join;
         var pointer = new ReferenceValue(reference++, choice.Type);
         current.Instructions.Add(new LirReferencePhi(pointer, first.Pointer, first.Block, second.Pointer, second.Block, choice.Location));
@@ -1118,6 +1137,15 @@ internal sealed class Lowering
             Goto(join, choice.Location);
             return (place, address, exit.Id);
         }
+
+    }
+
+    private Place[] ConditionalSources(Place first, Place second, int firstBlock)
+    {
+        var branchLoans = blocks.Skip(firstBlock).SelectMany(b => b.Instructions)
+            .OfType<LirBorrowStart>().ToDictionary(b => b.Loan);
+        return first.Sources.Concat(second.Sources).SelectMany(ExternalSources)
+            .DistinctBy(p => (p.Root.Id, string.Join('.', p.Fields.Select(f => f.Index)), p.ThroughLoan, p.HasElementSource)).ToArray();
 
         IEnumerable<Place> ExternalSources(Place source)
         {

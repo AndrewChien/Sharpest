@@ -89,7 +89,8 @@ public sealed class CSharpDifferentialTests
         Assert.Throws<SharpestPanicException>(() => FrontendTests.Compile(source).Interpret());
     }
 
-    internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12)
+    internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
@@ -97,7 +98,7 @@ public sealed class CSharpDifferentialTests
         var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), trees,
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,
-                optimizationLevel: OptimizationLevel.Release));
+                optimizationLevel: optimizationLevel));
         using var buffer = new MemoryStream();
         var emit = compiler.Emit(buffer);
         Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));

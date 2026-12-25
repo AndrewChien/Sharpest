@@ -22,7 +22,7 @@ public sealed class SpanTests
     [InlineData("int[] a=Make(1); Span<int> s=a; ref Span<int> t=ref s; return 0;", "SHP3013")]
     [InlineData("int[] a=Make(1); Span<int> s=a.AsSpan(true); return 0;", "SHP1004")]
     [InlineData("int[] a=Make(1); Span<int> s=new Span<int>(a,0); return 0;", "SHP3013")]
-    [InlineData("int[] a=Make(1); Span<int> s=a; var t=true ? s : s; return 0;", "SHP3013")]
+    [InlineData("int[] a=Make(1); Span<int> s=a; var t=1 switch { _ => s }; return 0;", "SHP3013")]
     [InlineData("int[] a=Make(1); ReadOnlySpan<int> s=a; var t=s.Slice(1); int x=s[0]; a=Make(7); return x+t[0];", "OWN2002")]
     [InlineData("int[] a=Make(1); Span<int> s=a; ref int r=ref s[0]; s[1]=7; return r;", "OWN2002")]
     [InlineData("int[] a=Make(1); Span<int> s=a; var t=Tail(s); Fill(s); return t[0];", "OWN2002")]

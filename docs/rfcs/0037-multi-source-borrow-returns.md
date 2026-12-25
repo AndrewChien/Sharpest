@@ -25,7 +25,7 @@ The dynamic-borrow cost stage leaves compiler/test sources unchanged and adds a 
 
 ## Conditional ref expressions
 
-`condition ? ref left : ref right` requires two existing places of exactly the same type. It can initialize a ref/ref readonly local, produce a value read, serve as an assignment/increment target or borrowed argument, and supply a ref return. Nested choices, fixed fields, supported array/Span elements, array/List handles, and anchored recursive forwarding use the same rules. Ref Span handle merges and ordinary conditional Span values remain unsupported.
+`condition ? ref left : ref right` requires two existing places of exactly the same type. It can initialize a ref/ref readonly local, produce a value read, serve as an assignment/increment target or borrowed argument, and supply a ref return. Nested choices, fixed fields, supported array/Span elements, array/List handles, and anchored recursive forwarding use the same rules. Ref Span handle merges remain unsupported; ordinary conditional Span values with stable sources are specified in [RFC 0039](0039-conditional-views.md).
 
 The condition executes once and only the selected arm evaluates its calls, indices and temporaries. Independent HIR evaluation selects the actual RuntimePlace. LIR materializes arm addresses and joins them with a pointer phi; explicit address-only exit blocks provide real LLVM predecessors even when bounds checks introduce internal blocks. There is no additional runtime alias slot. Branch-local result loans are replaced by their external parent paths at the join, preserving every candidate and element provenance. A shared join loan preserves readonly permissions whenever either arm is readonly, including direct owned-value reads.
 

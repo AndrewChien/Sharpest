@@ -13,6 +13,7 @@ internal static class BorrowReturns
         var calls = new List<HirCall>();
         var views = new List<HirDeclare>();
         var choices = new List<HirConditionalReference>();
+        var viewChoices = new List<HirConditional>();
         foreach (var function in program.Functions)
         {
             returns[function.Symbol.Id] = [];
@@ -70,6 +71,10 @@ internal static class BorrowReturns
             if (!Stable(choice))
                 diagnostics.Report("SHP3010", "条件 ref 的所有候选都必须来自稳定位置，不能依赖临时存储。", choice.Location);
 
+        foreach (var choice in viewChoices)
+            if (!Stable(choice))
+                diagnostics.Report("SHP3013", "条件视图的所有候选都必须有稳定的拥有者，不能依赖临时存储。", choice.Location);
+
         static HirExpression Input(HirCall call, int index) => call.Arguments[index] is HirBorrowArgument borrowed ? borrowed.Value : call.Arguments[index];
 
         IReadOnlyList<BorrowReturnSource> Origins(HirExpression expression, FunctionSymbol function, bool requireAll = false)
@@ -86,6 +91,10 @@ internal static class BorrowReturns
                     var first = Origins(choice.WhenTrue, function, requireAll);
                     var second = Origins(choice.WhenFalse, function, requireAll);
                     return requireAll && (first.Count == 0 || second.Count == 0) ? [] : Normalize(first.Concat(second));
+                case HirConditional choice when choice.Type is SpanTypeSymbol:
+                    var trueSources = Origins(choice.WhenTrue, function, requireAll);
+                    var falseSources = Origins(choice.WhenFalse, function, requireAll);
+                    return requireAll && (trueSources.Count == 0 || falseSources.Count == 0) ? [] : Normalize(trueSources.Concat(falseSources));
                 case HirView view: return Origins(view.Receiver, function, requireAll);
                 case HirField field:
                     return Normalize(Origins(field.Receiver, function, requireAll).Select(owner => owner with { Fields = [.. owner.Fields, field.Field] }));
@@ -107,6 +116,7 @@ internal static class BorrowReturns
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirView view => Stable(view.Receiver),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
+            HirConditional choice when choice.Type is SpanTypeSymbol => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirField field => Stable(field.Receiver),
             HirIndex index => Stable(index.Receiver),
             HirCall call when call.Function.HasBorrowedResult => call.Function.BorrowReturnSources.Count != 0 &&
@@ -168,7 +178,9 @@ internal static class BorrowReturns
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
                 case HirConditionalReference choice: choices.Add(choice); Expression(choice.Condition); Expression(choice.WhenTrue); Expression(choice.WhenFalse); break;
-                case HirConditional conditional: Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
+                case HirConditional conditional:
+                    if (conditional.Type is SpanTypeSymbol) viewChoices.Add(conditional);
+                    Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
                 case HirVariantSwitch variantSelection:
                     Expression(variantSelection.Input);
                     foreach (var arm in variantSelection.Arms)
