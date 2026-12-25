@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Sharpest.Compiler;
 
-public static class NativeLlvm
+public static partial class NativeLlvm
 {
     private const string Library = "libLLVM";
     private static readonly Lazy<bool> Initialized = new(Initialize);
@@ -53,6 +53,19 @@ public static class NativeLlvm
                         var message = LLVMGetErrorMessage(passError);
                         try { throw new InvalidOperationException($"LLVM 优化失败：{Marshal.PtrToStringUTF8(message)}"); }
                         finally { LLVMDisposeErrorMessage(message); }
+                    }
+                    if (requestedPasses is null && ReuseObjectStorage(context, module))
+                    {
+                        if (LLVMVerifyModule(module, 2, out error) != 0)
+                            throw new InvalidOperationException($"LLVM storage reuse verification failed: {TakeMessage(error)}");
+                        if (error != 0) LLVMDisposeMessage(error);
+                        passError = LLVMRunPasses(module, "default<O2>", machine, options);
+                        if (passError != 0)
+                        {
+                            var message = LLVMGetErrorMessage(passError);
+                            try { throw new InvalidOperationException($"LLVM storage reuse cleanup failed: {Marshal.PtrToStringUTF8(message)}"); }
+                            finally { LLVMDisposeErrorMessage(message); }
+                        }
                     }
                     if (requestedPasses is null && OptimizeDynamicAppendLoops(context, module, machine, options))
                     {
