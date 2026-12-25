@@ -17,6 +17,7 @@ public sealed class SourceOwnershipTests
     [MemberData(nameof(BorrowReturnCases.All), MemberType = typeof(BorrowReturnCases))]
     [MemberData(nameof(MultiSourceBorrowCases.All), MemberType = typeof(MultiSourceBorrowCases))]
     [MemberData(nameof(ConditionalRefCases.All), MemberType = typeof(ConditionalRefCases))]
+    [MemberData(nameof(BorrowRestorationCases.All), MemberType = typeof(BorrowRestorationCases))]
     [MemberData(nameof(ArrayCases.All), MemberType = typeof(ArrayCases))]
     [MemberData(nameof(OwnedArrayCases.All), MemberType = typeof(OwnedArrayCases))]
     [MemberData(nameof(SpanCases.All), MemberType = typeof(SpanCases))]

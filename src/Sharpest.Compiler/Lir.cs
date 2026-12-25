@@ -652,21 +652,15 @@ internal sealed class Lowering
                 var listCapacity = Temporary(TypeSymbol.Int, expression.Location);
                 current.Instructions.Add(new LirListCapacity(listCapacity, listPlace, expression.Location));
                 return Operand.From(listCapacity);
-            case HirVariant variant:
-                var payload = variant.Payload is null ? (Operand?)null : LowerExpression(variant.Payload);
-                var wrapped = Temporary(variant.Type, variant.Location);
-                current.Instructions.Add(new LirVariant(wrapped, variant.Tag, payload, variant.Location));
-                return Operand.From(wrapped);
+            case HirVariant:
+                return LowerVariantChain(expression);
             case HirVariantTest test:
                 var tested = LowerBorrowPlace(test.Receiver);
                 var testResult = Temporary(TypeSymbol.Bool, test.Location);
                 current.Instructions.Add(new LirVariantTest(testResult, tested, test.Tag, test.Location));
                 return Operand.From(testResult);
-            case HirVariantUnwrap unwrap:
-                var extracted = LowerExpression(unwrap.Receiver);
-                var unwrapped = Temporary(unwrap.Type, unwrap.Location);
-                current.Instructions.Add(new LirVariantUnwrap(unwrapped, extracted, unwrap.Tag, unwrap.Location));
-                return Operand.From(unwrapped);
+            case HirVariantUnwrap:
+                return LowerVariantChain(expression);
             case HirIntoIterator iteration:
                 var iteratedSource = LowerExpression(iteration.Receiver);
                 var newIterator = Temporary(iteration.Type, iteration.Location);
@@ -790,6 +784,30 @@ internal sealed class Lowering
                 return Operand.From(selected);
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
+    }
+
+    private Operand LowerVariantChain(HirExpression expression)
+    {
+        // Evaluate the innermost payload first without one large lowering frame per wrapper.
+        var chain = new List<HirExpression>();
+        HirExpression? input = expression;
+        while (input is HirVariant or HirVariantUnwrap)
+        {
+            chain.Add(input);
+            input = input is HirVariant variant ? variant.Payload : ((HirVariantUnwrap)input).Receiver;
+        }
+        Operand? value = input is null ? null : LowerExpression(input);
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            var item = chain[i];
+            var result = Temporary(item.Type, item.Location);
+            if (item is HirVariant variant)
+                current.Instructions.Add(new LirVariant(result, variant.Tag, value, item.Location));
+            else
+                current.Instructions.Add(new LirVariantUnwrap(result, value!.Value, ((HirVariantUnwrap)item).Tag, item.Location));
+            value = Operand.From(result);
+        }
+        return value!.Value;
     }
 
     private Operand LowerVariantSwitch(HirVariantSwitch selection)

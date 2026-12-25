@@ -11,18 +11,23 @@ public static class OwnershipChecker
     {
         public Dictionary<(string Owner, string Path), Validity> Owners { get; } = [];
         public Dictionary<string, LoanPhase> Loans { get; } = new(StringComparer.Ordinal);
+        // A conditional move may be repaired only through the same stable selection. Facts are
+        // available on every incoming path and invalidated by any intervening write to that leaf.
+        public HashSet<(string Loan, string Owner, string Path)> Repairs { get; } = [];
 
         public State Clone()
         {
             var result = new State();
             foreach (var (name, status) in Owners) result.Owners.Add(name, status);
             foreach (var (name, phase) in Loans) result.Loans.Add(name, phase);
+            result.Repairs.UnionWith(Repairs);
             return result;
         }
 
         public bool Merge(State other)
         {
             var changed = false;
+            changed |= Repairs.RemoveWhere(fact => !other.Repairs.Contains(fact)) != 0;
             foreach (var (name, status) in other.Owners)
             {
                 var merged = Owners.GetValueOrDefault(name) | status;
@@ -42,6 +47,7 @@ public static class OwnershipChecker
         public void RetainLoans(HashSet<string> live)
         {
             foreach (var name in Loans.Keys.Where(name => !live.Contains(name)).ToArray()) Loans.Remove(name);
+            Repairs.RemoveWhere(fact => !live.Contains(fact.Loan));
         }
     }
 
@@ -52,6 +58,10 @@ public static class OwnershipChecker
         var blocks = program.Blocks.ToDictionary(b => b.Id);
         var declarations = program.Blocks.SelectMany(b => b.Operations).OfType<Borrow>()
             .ToDictionary(b => b.Loan, StringComparer.Ordinal);
+        var repairable = declarations.Values.Where(b => b.Kind == BorrowKind.Exclusive && b.Sources.Count > 1 &&
+            !b.AddressOnly && b.Sources.SelectMany((a, i) => b.Sources.Skip(i + 1)
+                .Select(c => a.Owner == c.Owner && (Contains(a.Path, c.Path) || Contains(c.Path, a.Path)))).All(overlap => !overlap))
+            .Select(b => b.Loan).ToHashSet(StringComparer.Ordinal);
         var liveness = ComputeLiveness(program, blocks, declarations);
         var shapes = program.Locals.ToDictionary(l => l.Name, l => l.Paths ?? [new OwnerPath("", IsHandle: true)]);
         var incoming = new Dictionary<int, State>();
@@ -72,7 +82,7 @@ public static class OwnershipChecker
             {
                 var operation = block.Operations[i];
                 state.RetainLoans(liveness[(id, i)]);
-                Transfer(operation, state, declarations, shapes, Report);
+                Transfer(operation, state, declarations, shapes, repairable, Report);
             }
             state.RetainLoans(liveness[(id, block.Operations.Count)]);
             foreach (var target in block.Terminator.Successors)
@@ -93,14 +103,14 @@ public static class OwnershipChecker
     }
 
     private static void Transfer(OwnershipOperation operation, State state, Dictionary<string, Borrow> declarations,
-        Dictionary<string, IReadOnlyList<OwnerPath>> shapes,
+        Dictionary<string, IReadOnlyList<OwnerPath>> shapes, HashSet<string> repairable,
         Action<string, string, string> report, string? throughLoan = null)
     {
         switch (operation)
         {
             case AccessThroughLoan access:
                 RequireValueLoan(access.Loan, access.Access is not ReadOwner);
-                Transfer(access.Access, state, declarations, shapes,
+                Transfer(access.Access, state, declarations, shapes, repairable,
                     (code, message, _) => report(code, message, operation.Site), access.Loan);
                 break;
             case Allocate allocate:
@@ -121,13 +131,21 @@ public static class OwnershipChecker
                 RequireInitialized(take.Source, take.Path);
                 CheckConflict(take.Source, writing: true, take.Path);
                 CheckConflict(take.Target, writing: true);
+                var taken = take.Conditional && CanRepair(take.Source, take.Path)
+                    ? shapes[take.Source].Where(p => Contains(take.Path, p.Path) &&
+                        state.Owners[(take.Source, p.Path)] == Validity.Initialized).Select(p => p.Path).ToArray() : [];
                 Set(take.Source, take.Path, Validity.Moved, take.Conditional);
                 Set(take.Target, "", Validity.Initialized);
+                foreach (var path in taken) state.Repairs.Add((throughLoan!, take.Source, path));
                 break;
             case InitializeField initialize:
                 RequireInitialized(initialize.Owner, initialize.Path, addressOnly: true, includeHandle: false);
                 CheckConflict(initialize.Owner, writing: true, initialize.Path);
+                var repaired = initialize.Conditional && CanRepair(initialize.Owner, initialize.Path)
+                    ? state.Repairs.Where(fact => fact.Loan == throughLoan && fact.Owner == initialize.Owner &&
+                        Contains(initialize.Path, fact.Path)).Select(fact => fact.Path).ToArray() : [];
                 Set(initialize.Owner, initialize.Path, Validity.Initialized, initialize.Conditional);
+                foreach (var path in repaired) state.Owners[(initialize.Owner, path)] = Validity.Initialized;
                 break;
             case ReadOwner read:
                 RequireInitialized(read.Owner, read.Path);
@@ -162,6 +180,8 @@ public static class OwnershipChecker
                 Set(consume.Owner, "", Validity.Moved);
                 break;
             case Borrow borrow:
+                // The same declaration can execute again on a loop backedge with a new pointer.
+                state.Repairs.RemoveWhere(fact => fact.Loan == borrow.Loan);
                 foreach (var source in borrow.Sources)
                 {
                     if (source.ParentLoan is { } parent)
@@ -205,15 +225,20 @@ public static class OwnershipChecker
             case EndLoan end:
                 RequireLoan(end.Loan);
                 state.Loans.Remove(end.Loan);
+                state.Repairs.RemoveWhere(fact => fact.Loan == end.Loan);
                 break;
             default: throw new InvalidOperationException($"Unknown ownership operation {operation.GetType().Name}.");
         }
 
         void Set(string owner, string path, Validity validity, bool conditional = false)
         {
+            state.Repairs.RemoveWhere(fact => fact.Owner == owner && Contains(path, fact.Path));
             foreach (var field in shapes[owner].Where(p => Contains(path, p.Path)))
                 state.Owners[(owner, field.Path)] = conditional ? state.Owners[(owner, field.Path)] | validity : validity;
         }
+
+        bool CanRepair(string owner, string path) => throughLoan is { } name && repairable.Contains(name) &&
+            declarations[name].Sources.Any(source => source.Owner == owner && source.Path == path);
 
         void RequireInitialized(string owner, string path = "", bool addressOnly = false, bool includeHandle = true)
         {

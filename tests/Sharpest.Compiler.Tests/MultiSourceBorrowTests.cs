@@ -29,7 +29,6 @@ public sealed class MultiSourceBorrowTests
     [InlineData("Node a=Make(1); Node b=Make(7); ref Node r=ref Nodes(ref a,ref b,true); Node c=b; return r.Value;", "OWN2002")]
     [InlineData("Node a=Make(1); Node b=Make(7); Node c=Nodes(ref a,ref b,false); return a.Value+c.Value;", "OWN2001")]
     [InlineData("Node a=Make(1); Node b=Make(7); Node c=Nodes(ref a,ref b,true); return b.Value+c.Value;", "OWN2001")]
-    [InlineData("Node a=Make(1); Node b=Make(7); ref Node r=ref Nodes(ref a,ref b,true); Node c=r; r=Make(11); return a.Value+b.Value+c.Value;", "OWN2001")]
     [InlineData("Node a=Make(1); return FrozenNodes(in a,Make(7),true).Value;", "SHP3010")]
     [InlineData("Node a=Make(1); return FrozenNodes(Make(7),in a,false).Value;", "SHP3010")]
     [InlineData("int a=1; int b; return Select(ref a,ref b,true);", "SHP2001")]

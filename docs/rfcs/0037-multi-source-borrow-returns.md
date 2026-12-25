@@ -1,7 +1,7 @@
 # RFC 0037: Multi-source borrow returns
 
 Date: 2026-12-25
-Status: Partial implementation: branch-selected multi-candidate ref/Span calls, conditional ref expressions, candidate loans, parent chains and conservative ownership updates are implemented. Source-correlated state refinement and complete soundness acceptance remain unfinished. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
+Status: Partial implementation: branch-selected multi-candidate ref/Span calls, conditional ref expressions, candidate loans, parent chains, conservative ownership updates and same-selection move/write restoration are implemented. General source-correlated state refinement and complete soundness acceptance remain unfinished. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
 
 ## Current implementation
 
@@ -11,7 +11,7 @@ Inference collects structural candidate sets through aliases, forwarding, and an
 
 Call lowering preserves the real returned pointer/header separately from a flattened set of candidate owner paths and parent loans. One ownership loan reserves all its source alternatives; accesses, conflict checks, two-phase activation, ancestor liveness and CFG joins check every candidate. Overlapping alternatives within that loan do not conflict with each other. Distinct call arguments still obey the ordinary disjointness rules. Constant selectors retain the full callee contract. The single-source accessor deliberately returns no source for multi-candidate contracts.
 
-A dynamic move may invalidate any candidate, so each candidate retains both its previous validity and the moved possibility. A dynamic write/out call may initialize only one candidate and cannot promote all candidates to definitely initialized; definite assignment uses the intersection of guaranteed writes. Programs needing source-correlated restoration can consequently be conservatively rejected. Range analysis forgets all possibly written roots and never reads only the representative root for a multi-candidate load. Array-element provenance survives both single- and multi-candidate calls, including mixed root/element candidates, and owned elements cannot be moved out through them. Syntactically present returns are analyzed conservatively even if later CFG analysis could prove a path unreachable. Reachability and source-correlation refinement remain unfinished.
+A dynamic move may invalidate any candidate, so each candidate retains both its previous validity and the moved possibility. A dynamic write/out call may initialize only one candidate and cannot promote all candidates to definitely initialized; definite assignment uses the intersection of guaranteed writes. Except for the same-selection proof below, programs needing source-correlated restoration can consequently be conservatively rejected. Range analysis forgets all possibly written roots and never reads only the representative root for a multi-candidate load. Array-element provenance survives both single- and multi-candidate calls, including mixed root/element candidates, and owned elements cannot be moved out through them. Syntactically present returns are analyzed conservatively even if later CFG analysis could prove a path unreachable. Reachability and source-correlation refinement remain unfinished.
 
 The first-stage shared programs cover scalar and owned values, disjoint fields, readonly class handles, auxiliary replacement/restoration, last use, loops, nested calls, swapped recursive inputs, Span slices, and temporary cleanup. Candidate, escape, permission, ABI, and signed-remainder tests accompany them. The expanded Rust primary comparison and its frozen DLL/IR/disassembly evidence are documented in benchmarks/codegen/2026-12-25-multi-input-borrow-returns.md. The final Release gate passed 5,732 tests and 26 native examples (corrected from 27 by counting the script and original successful log). No complete multi-source soundness or performance acceptance is claimed.
 
@@ -32,6 +32,27 @@ The condition executes once and only the selected arm evaluates its calls, indic
 All candidate permissions and conservative move/write state rules still apply even for constant selectors. A root/owned-field or root/element mixture reserves every relevant owner across an assignment RHS. By-value loads and compound assignments use the selected address, never the representative root. Calls and out writes invalidate numeric facts for every possible root.
 
 Inference may initially learn one arm's sources to anchor recursion, then validates every arm after the fixed point. A legal input arm cannot hide a local, temporary or source-less arm, including through aliases and calls. This separates inference progress from final escape validation; candidates are never silently discarded.
+
+## Move/write restoration through one stable selection
+
+A restricted correlation proof accepts a move followed by a complete write through the exact same exclusive loan. Candidates must be pairwise disjoint owner paths, and both accesses must address the candidate roots themselves. Candidates may be distinct roots or disjoint fields of one owner. The actual pointer is bound once; changing the original boolean selector does not change it.
+
+```csharp
+ref Node selected = ref Choose(ref a, ref b, condition);
+Node old = selected;
+selected = Make(11);
+// Both a and b are initialized again; old remains a separate owned value.
+```
+
+For each candidate leaf definitely initialized before the conditional move, record a static (loan, owner, leaf) repair fact. The selected leaf is moved, while the unselected leaves retain their values. A later complete write to the same candidate root through the same loan initializes every concrete path represented by that fact. Normal validity and conflict checks still run. No runtime selection tag, reference counter or repair flag is added.
+
+Facts are intersected at CFG joins. An intervening write to the leaf invalidates its facts, including writes through another loan. Last use, EndLoan and re-executing the borrow declaration discard that loan's facts, so a new loop iteration cannot reuse an old selection. Repeated complete move/write pairs can establish fresh facts.
+
+This does not prove recovery through an equivalent-looking second call, a child alias, out calls, or individual field writes. A move on only one incoming path does not establish a join fact. Overlapping candidates, partial restoration, general discriminant correlation and ref-local rebinding remain conservative. Element provenance still rejects moving owned array/List elements through references.
+
+Twenty shared programs cover both selection directions, fields, owned structs, array/List handles, branch/loop joins, repeated moves, parent aliases, three candidates, restored ref parameters and ref returns, and a changed selector. They execute through C# behavior, independent HIR resources and native O0/O2, with hand-written resource traces under four native observer configurations. Dedicated source and ownership-CFG tests check intersection, invalidation, loop loan recreation and overlap rejection. Frozen inputs, final gate records and Rust primary code-generation evidence are in benchmarks/results/2026-12-25-borrow-restoration-win-x64/; analysis is in benchmarks/codegen/2026-12-25-borrow-restoration.md. This stage adds no timing or process-memory acceptance.
+
+The final restoration-stage Release gate passed 6,228 tests (zero failures/skips), 26 native examples and a warning/error-free build. All 169 source/configuration/resource/assembly fingerprints and 30 primary compiler/configuration snapshots match. The final Rust O0/O2 comparison verifies 140 outputs and 72 fingerprints; the rebuilt three existing kernels verify 210 outputs with unchanged per-implementation machine code/export RVAs. Ordinary and optimized Python reject 16 evidence mutations. Initial failures and the final deep-expression lowering fix are recorded separately; no new timing, process-memory or full-language acceptance is claimed.
 
 ## Goal and terms
 

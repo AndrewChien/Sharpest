@@ -25,7 +25,6 @@ public sealed class ConditionalRefTests
     [InlineData("Node[] a=new[] { Make(1) }; Node b=Make(7); Node c=Make(11); Node d=Nodes(ref(true?ref a[0]:ref b),ref c,true); return d.Value;", "SHP3014")]
     [InlineData("Node[] a=new[] { Make(1) }; Node b=Make(7); Node c=Make(11); Node d=Nodes(ref(false?ref b:ref a[0]),ref c,true); return d.Value;", "SHP3014")]
     [InlineData("Node a=Make(1); Node b=Make(7); Node c=(true?ref a:ref b); return b.Value+c.Value;", "OWN2001")]
-    [InlineData("Node a=Make(1); Node b=Make(7); ref Node r=ref(true?ref a:ref b); Node c=r; r=Make(9); return a.Value+b.Value+c.Value;", "OWN2001")]
     [InlineData("Node a=Make(1); Holder h=new() { Child=Make(7),Tag=3 }; (true?ref a:ref h.Child)=ReplaceHolder(ref h); return 0;", "OWN2002")]
     public void Conditional_candidates_keep_all_permissions_and_state(string body, string code)
     {
