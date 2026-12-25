@@ -21,3 +21,5 @@ fields 的常量 Right 节点会被两侧优化掉；不能把源码中的四次
 Rust 安全引用不会暂存未初始化的 Box/Pair，所以以 `mem::replace` 表达同一轮的转移。Sharpest 逐字段写回、Rust 先计算标量再构造整体，分配及标量求值顺序有所不同；本实验不包含分配失败恢复、用户析构或展开路径的等价性。
 
 冻结批次为 `benchmarks/results/2026-12-25-borrow-projection-win-x64/primary/`。本实验不计时，也不测实际堆事件或进程内存；语义资源验证与代码生成分析见 `benchmarks/codegen/2026-12-25-borrow-projection.md`。
+
+实际计时入口为 `eng/measure-borrow-projection-costs.ps1 -OutputDirectory <全新目录>`，使用上一轮冻结 DLL，并以 Rust 为主对照、同一 `.sp` 的 .NET JIT 为补充。计时结果、实际堆调用和明确的 GC 速度失败见 `benchmarks/codegen/2026-12-25-borrow-projection-costs.md`。复核入口为 `eng/check-borrow-projection-costs.py`；测量前须保留固定父批次。

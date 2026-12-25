@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
+    <Compile Include="../Kernels.sp" Link="Kernels.cs" />
+  </ItemGroup>
+</Project>
