@@ -44,13 +44,13 @@ def cases():
             result.append(dict(Export=name,Count=count,Seed=seed,Calls=calls,Expected=expected))
     return result
 
-def prepare(root):
+def prepare(root,prior_archive):
     root.mkdir(exist_ok=False);repo=Path.cwd();cli=repo/'src/Sharpest.Cli/bin/Release/net10.0'
     # Keep the temporary dependency copy outside the evidence; parent assemblies are fingerprinted.
     prior=repo/'artifacts/branch-layout-prior-cli'/root.parent.name
     shutil.copytree(cli,prior,ignore=shutil.ignore_patterns('*.pdb'))
     for name in ['sharpest.dll','Sharpest.Compiler.dll','Sharpest.Ownership.dll']:
-        shutil.copyfile(repo/OWNED/'compiler'/name,prior/name)
+        shutil.copyfile(prior_archive/'compiler'/name,prior/name)
     commands=[]
     def run(args,name):
         p=subprocess.run(list(map(str,args)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
@@ -70,7 +70,7 @@ def prepare(root):
     (root/'inputs.json').write_text(json.dumps(cases(),indent=2),encoding='utf-8')
     (root/'prepare.json').write_text(json.dumps(dict(Commands=commands,PriorCompilerSHA256=sha(prior/'Sharpest.Compiler.dll'),
         SourceSHA256={n:sha(repo/n) for n in sources+['benchmarks/steady-state/main.rs','benchmarks/arrays/main.rs']},
-        Images={n:sha(root/n) for n in ['sharpest.dll','prior.dll','rust.dll']}),indent=2),encoding='utf-8')
+        PriorArchive=str(prior_archive),Images={n:sha(root/n) for n in ['sharpest.dll','prior.dll','rust.dll']}),indent=2),encoding='utf-8')
 
 def worker(root,index):
     # The independent oracle runs before loading/timing; every scalar output is retained.
@@ -112,6 +112,7 @@ def worker(root,index):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('directory',type=Path);parser.add_argument('--prepare',action='store_true');parser.add_argument('--worker',type=int)
+    parser.add_argument('--prior',type=Path,default=Path(OWNED))
     args=parser.parse_args()
-    if args.prepare:prepare(args.directory.resolve())
+    if args.prepare:prepare(args.directory.resolve(),args.prior.resolve())
     else:worker(args.directory.resolve(),args.worker)

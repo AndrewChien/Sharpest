@@ -28,6 +28,8 @@ public sealed class DynamicAppendLoopTests
             define i32 @keep_optnone(i32 %x) noinline optnone { ret i32 %x }
             """;
         using var directory = new TestDirectory();
+        // Isolate the append pass from the independent late nullable-drop lowering.
+        input = input.Replace("allockind(\"free\")", "");
         var baseline = Emit(input, directory.Path, "baseline", optimize, "default<O2>");
         var candidate = Emit(input, directory.Path, "candidate", optimize, null);
         var before = Functions(baseline);
@@ -60,6 +62,8 @@ public sealed class DynamicAppendLoopTests
         Assert.True(compilation.Success);
         var input = compilation.EmitLibraryLlvm([new("self", "CopyKernels.Self")]);
         using var directory = new TestDirectory();
+        // Isolate the append pass from the independent late nullable-drop lowering.
+        input = input.Replace("allockind(\"free\")", "");
         var baseline = Emit(input, directory.Path, "baseline", optimize, "default<O2>");
         Assert.DoesNotContain("!sharpest.dynamic.append", baseline);
         Assert.Equal(baseline, Emit(input, directory.Path, "candidate", optimize, null));

@@ -73,6 +73,7 @@ public static partial class NativeLlvm
                             throw new InvalidOperationException($"LLVM append optimization verification failed: {TakeMessage(error)}");
                         if (error != 0) LLVMDisposeMessage(error);
                     }
+                    if (requestedPasses is null) InlineNullableDropChecks(context, module, machine, options);
                 }
                 finally { LLVMDisposePassBuilderOptions(options); }
             }
@@ -88,6 +89,25 @@ public static partial class NativeLlvm
             if (module != 0) LLVMDisposeModule(module);
             LLVMContextDispose(context);
         }
+    }
+
+    private static void InlineNullableDropChecks(nint context, nint module, nint machine, nint options)
+    {
+        var release = LLVMGetNamedFunction(module, "sharpest_drop");
+        var allocKind = LLVMGetEnumAttributeKindForName("allockind", 9);
+        if (release == 0 || LLVMCountBasicBlocks(release) == 0 ||
+            LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) == 0) return;
+        // Preserve matching allocator/free calls through allocation elimination and
+        // storage reuse, then expose the null guard. The non-null release stays shared.
+        var noInlineKind = LLVMGetEnumAttributeKindForName("noinline", 8);
+        var alwaysInlineKind = LLVMGetEnumAttributeKindForName("alwaysinline", 12);
+        LLVMRemoveEnumAttributeAtIndex(release, uint.MaxValue, noInlineKind);
+        LLVMAddAttributeAtIndex(release, uint.MaxValue, LLVMCreateEnumAttribute(context, alwaysInlineKind, 0));
+        var error = LLVMRunPasses(module, "always-inline", machine, options);
+        if (error == 0) return;
+        var message = LLVMGetErrorMessage(error);
+        try { throw new InvalidOperationException($"LLVM drop guard inlining failed: {Marshal.PtrToStringUTF8(message)}"); }
+        finally { LLVMDisposeErrorMessage(message); }
     }
 
     private static bool OptimizeDynamicAppendLoops(nint context, nint module, nint machine, nint options)

@@ -110,6 +110,58 @@ public sealed class StorageReuseTests
         else Assert.DoesNotContain("@HeapAlloc",File.ReadAllText(codegen));
     }
 
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dynamic_empty_and_nonempty_buffers_survive_early_returns_and_shared_cleanup(bool optimize)
+    {
+        var source = """
+            using System;
+            struct Buffers { public int[] Left; public int[] Right; }
+            public static class Api {
+                static Buffers Build(int count, int seed) {
+                    int[] left = new int[count], right = new int[count & 3];
+                    for (int i=0; i<left.Length; i++) left[i]=(seed+i*17)&1023;
+                    for (int i=0; i<right.Length; i++) right[i]=(seed-i*3)&1023;
+                    return new Buffers { Left=left, Right=right };
+                }
+                static int Sum(ReadOnlySpan<int> values) {
+                    int sum=0;
+                    for (int i=0; i<values.Length; i++) sum+=values[i];
+                    return sum;
+                }
+                public static int Run(int count, int seed) {
+                    var first=Build(count,seed);
+                    int sum=Sum(first.Left)+Sum(first.Right);
+                    if ((seed&1)==0) return sum;
+                    var second=Build((count+1)&3,seed+7);
+                    return sum+Sum(second.Left)+Sum(second.Right);
+                }
+            }
+            """;
+        var compilation=Compilation.CreateLibrary(new SourceFile("nullable-cleanup.sp",source));
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildLibraryAsync(compilation,Path.Combine(directory.Path,"nullable.dll"),[new("run","Api.Run")],optimize);
+        var module=NativeLibrary.Load(build.LibraryPath);
+        try
+        {
+            var run=Marshal.GetDelegateForFunctionPointer<Kernel>(NativeLibrary.GetExport(module,"run"));
+            foreach(var count in new[] { 0,1,2,3,4,7,16,257 })
+            foreach(var seed in new[] { -17,0,7,31,1023 })
+            {
+                int Sum(int n,int value) => Enumerable.Range(0,n).Sum(i=>(value+i*17)&1023)
+                    +Enumerable.Range(0,n&3).Sum(i=>(value-i*3)&1023);
+                int expected=Sum(count,seed);
+                if((seed&1)!=0) expected+=Sum((count+1)&3,seed+7);
+                Assert.Equal(expected,run(count,seed));
+            }
+        }
+        finally { NativeLibrary.Free(module); }
+        var ir=await File.ReadAllTextAsync(Path.ChangeExtension(build.LibraryPath,".codegen.ll"));
+        if(optimize) Assert.DoesNotMatch(@"call (?:fastcc )?void @sharpest_drop\(",ir);
+    }
+
     private static string Source(string body)=>"""
         class Node { public int Value; }
         struct Pair { public Node Left; public Node Right; }

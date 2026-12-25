@@ -184,10 +184,14 @@ internal sealed partial class LlvmEmitter
         Line("  %empty = icmp eq ptr %object, null");
         Line("  br i1 %empty, label %done, label %release");
         Line("release:");
-        Line("  %heap = call ptr @GetProcessHeap()");
-        Line("  %freed = call i32 @HeapFree(ptr %heap, i32 0, ptr %object)");
+        Line("  call void @sharpest_dealloc(ptr nonnull %object)");
         Line("  br label %done");
         Line("done:");
+        Line("  ret void");
+        Line("}");
+        Line("define internal void @sharpest_dealloc(ptr nonnull %object) noinline {");
+        Line("  %heap = call ptr @GetProcessHeap()");
+        Line("  %freed = call i32 @HeapFree(ptr %heap, i32 0, ptr %object)");
         Line("  ret void");
         Line("}");
     }

@@ -74,3 +74,18 @@ py -X utf8 benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64/pr
 若一次新的首批因声明的环境门槛失败，`eng/repeat-reusable-branch-layout.py <首批目录> <全新复测目录>` 仅复制不可变证据、重做运行观察并要求前后空工具快照；随后仍需统计与上述两类重放，不将继承门禁称为复测重新执行的门禁。
 
 归档中的 `verification/compare-layout.py` 重放有限的指令序列比较；`verification/ordered-bootstrap.py` 可用 NumPy 独立检查统计枚举。二者均不替代主验证器对真实输出、加载地址、计时顺序、堆、门禁和文件清单的检查。默认 Rust 主总体探索通过仍保留五个 Rust 慢项，旧版对照的短调用约 1.7% 和补充整数数组约 0.6% 回退；完整语言与内存、GC 目标尚未验收。
+
+## 空值清理的独立批次
+
+发布后端在分配消除和存储复用之后内联释放函数的空值判断，非空释放保留共享函数。模块算法和输入不变，默认 Rust 为主对照，上一轮启用分支对齐的 Sharpest struct 为 Prior；主比较七个原生进程，另有八项 CPython/ctypes 补充内核。完整机制、失败候选和实际结果见[空值清理与可复用路径](../../../docs/2026-12-25-空值清理与可复用路径.md)。
+
+首次 `2026-12-25-nullable-drops-win-x64` 为恢复脚本原有换行符而主动中止的准备批，仅有部分测试结果，没有计时，不计为完整门禁。第二次 `2026-12-25-nullable-drops-verified-win-x64` 完整回归有两项追加差分断言失败，也未计时；修正测试以隔离两种独立优化后，第三次 `2026-12-25-nullable-drops-final-win-x64` 因新增 README 提交引起构建元数据/程序集指纹变化而主动中止，也未计时。最终采集先构建再冻结指纹，使用独立目录 `benchmarks/results/2026-12-25-nullable-drops-validated-win-x64/`；需保留本轮三次准备档案和仓库内的父档案链。从仓库根执行只读重放，不依赖 artifacts：
+
+```powershell
+py -X utf8 benchmarks/results/2026-12-25-nullable-drops-validated-win-x64/sources/eng/verify-nullable-drops.py benchmarks/results/2026-12-25-nullable-drops-validated-win-x64 --damage-checks
+py -X utf8 -O benchmarks/results/2026-12-25-nullable-drops-validated-win-x64/sources/eng/verify-nullable-drops.py benchmarks/results/2026-12-25-nullable-drops-validated-win-x64 --damage-checks
+```
+
+重新采集入口为 `eng/measure-nullable-drops.py <全新输出目录>`，随后用 `eng/verify-nullable-drops.py <输出目录> --worktree --save` 写入唯一一次统计结果，再执行普通与 `-O` 损坏检查。工具固定本轮编译器及父对照，重新运行完整门禁、O0/O2 全语料和实际堆观察；采样前后列举的工具快照均须为空。要求相同构建环境及 `artifacts/reusable-null-cleanup-preparation` 中的冻结预试；清理后可从最终档案 `preparation` 恢复到尚不存在的该目录，不覆盖已有文件，也不将恢复写成重新预试。
+
+补充内核的 `eng/branch-layout-regression.py --prepare --prior <父档案目录>` 可显式指定旧编译器来源，旧默认值保持不变；正式收集器固定使用上一轮分支对齐档案。历史结果始终使用各自冻结脚本，后续编译器修改应建立新批次。主统计上下界分别为单侧家族校正界；补充计时包含解释器/调用/输出存储，不并入主总体。此批没有 .NET JIT/AOT、GC 竞争、进程总内存和构建成本的新增结论。
