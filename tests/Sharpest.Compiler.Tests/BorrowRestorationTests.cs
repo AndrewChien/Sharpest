@@ -26,7 +26,6 @@ public sealed class BorrowRestorationTests
     [InlineData("Node a=Make(1); Node b=Make(7); ref readonly Node r=ref(true?ref a:ref b); Node old=r; return old.Value;", "OWN2003")]
     [InlineData("Node a=Make(1); Node b; ref Node r=ref Choose(ref a,ref b,true); Node old=r; r=Make(11); return a.Value+b.Value;", "SHP2001")]
     [InlineData("Node a=Make(1); Node b=Make(7); for(int i=0;i<2;i++) { ref Node r=ref Choose(ref a,ref b,(i&1)==0); Node old=r; if(i==0) continue; r=Make(11); } return a.Value+b.Value;", "OWN2001")]
-    [InlineData("Owned a=new() { Left=Make(1),Right=Make(3) }; Owned b=new() { Left=Make(7),Right=Make(9) }; ref Owned r=ref(true?ref a:ref b); Owned old=r; r.Left=Make(11); return a.Left.Value+b.Left.Value;", "OWN2001")]
     [InlineData("Owned a=new() { Left=Make(1),Right=Make(3) }; Owned b=new() { Left=Make(7),Right=Make(9) }; ref Owned r=ref(true?ref a:ref b); Node old=r.Left; r.Right=Make(11); return a.Left.Value+b.Left.Value;", "OWN2001")]
     [InlineData("Node a=Make(1); Node b=Make(7); ref Node r=ref Choose(ref a,ref b,false); Node old=r; r.Value=11; r=Make(13); return a.Value+b.Value;", "OWN2001")]
     public void Restoration_requires_the_same_initialized_selection_on_every_path(string body,string code)
@@ -78,7 +77,7 @@ public sealed class BorrowRestorationTests
                 new ActivateLoan("s"),
                 new AccessThroughLoan("s",new InitializeField("a","",Conditional:true)),
                 new AccessThroughLoan("s",new InitializeField("b","",Conditional:true)),new EndLoan("s")],
-            "partial-write"=>[new AccessThroughLoan("r",new InitializeField("a","0",Conditional:true))],
+            "partial-write"=>[new AccessThroughLoan("r",new InitializeField("a","0",Conditional:true),"intervening")],
             _=>[]
         };
         var blocks=change=="recreated-loan" ? new OwnershipBlock[] {
@@ -87,7 +86,7 @@ public sealed class BorrowRestorationTests
             new(2,[.. Repair(),new ReadOwner("a","after"),new ReadOwner("b","after")],new OwnershipReturn())
         } : [new(0,[.. Prefix(),.. Take(),.. intervening,.. Repair(),new ReadOwner("a","after"),new ReadOwner("b","after")],new OwnershipReturn())];
         var result=OwnershipChecker.Check(Graph(blocks));
-        Assert.Contains(result.Diagnostics,d=>d.Code=="OWN2001"&&d.Site=="after");
+        Assert.Contains(result.Diagnostics,d=>d.Code=="OWN2001"&&d.Site==(change=="partial-write"?"intervening":"after"));
     }
 
     [Fact]

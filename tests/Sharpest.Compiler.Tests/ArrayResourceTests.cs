@@ -233,7 +233,8 @@ public sealed class ArrayResourceTests
             .Concat(StringAppendCases.ResourceTraces.Select(c => (Source: StringAppendCases.Source(c.Body),c.Events)))
             .Concat(MultiSourceBorrowCases.ResourceTraces())
             .Concat(ConditionalRefCases.ResourceTraces())
-            .Concat(BorrowRestorationCases.ResourceTraces()))
+            .Concat(BorrowRestorationCases.ResourceTraces())
+            .Concat(BorrowProjectionCases.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

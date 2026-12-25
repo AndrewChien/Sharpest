@@ -238,7 +238,7 @@ public static class OwnershipChecker
         }
 
         bool CanRepair(string owner, string path) => throughLoan is { } name && repairable.Contains(name) &&
-            declarations[name].Sources.Any(source => source.Owner == owner && source.Path == path);
+            declarations[name].Sources.Any(source => source.Owner == owner && Contains(source.Path, path));
 
         void RequireInitialized(string owner, string path = "", bool addressOnly = false, bool includeHandle = true)
         {

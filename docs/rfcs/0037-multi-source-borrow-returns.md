@@ -1,7 +1,7 @@
 # RFC 0037: Multi-source borrow returns
 
 Date: 2026-12-25
-Status: Partial implementation: branch-selected multi-candidate ref/Span calls, conditional ref expressions, candidate loans, parent chains, conservative ownership updates and same-selection move/write restoration are implemented. General source-correlated state refinement and complete soundness acceptance remain unfinished. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
+Status: Partial implementation: branch-selected multi-candidate ref/Span calls, conditional ref expressions, candidate loans, parent chains, conservative ownership updates and same-selection root/projected-subtree move/write restoration are implemented. General source-correlated state refinement and complete soundness acceptance remain unfinished. Depends on RFC 0008-0013, 0015, and current LIR/ownership IR.
 
 ## Current implementation
 
@@ -35,7 +35,7 @@ Inference may initially learn one arm's sources to anchor recursion, then valida
 
 ## Move/write restoration through one stable selection
 
-A restricted correlation proof accepts a move followed by a complete write through the exact same exclusive loan. Candidates must be pairwise disjoint owner paths, and both accesses must address the candidate roots themselves. Candidates may be distinct roots or disjoint fields of one owner. The actual pointer is bound once; changing the original boolean selector does not change it.
+A restricted correlation proof accepts a move followed by a complete write through the exact same exclusive loan. Candidates must be pairwise disjoint owner paths, and accesses may address candidate roots or fixed descendant subtrees. Writes restore only covered leaves with the same loan proof; a parent write may cover a moved descendant. Candidates may be distinct roots or disjoint fields of one owner. The actual pointer is bound once; changing the original boolean selector does not change it.
 
 ```csharp
 ref Node selected = ref Choose(ref a, ref b, condition);
@@ -44,15 +44,17 @@ selected = Make(11);
 // Both a and b are initialized again; old remains a separate owned value.
 ```
 
-For each candidate leaf definitely initialized before the conditional move, record a static (loan, owner, leaf) repair fact. The selected leaf is moved, while the unselected leaves retain their values. A later complete write to the same candidate root through the same loan initializes every concrete path represented by that fact. Normal validity and conflict checks still run. No runtime selection tag, reference counter or repair flag is added.
+For each candidate leaf definitely initialized before the conditional move, record a static (loan, owner, leaf) repair fact. The selected leaf is moved, while the unselected leaves retain their values. A later write through the same loan initializes every covered concrete leaf represented by its fact. A moved struct can be rebuilt field by field; its unrepaired siblings and Copy fields remain invalid until restored. Normal validity and conflict checks still run. No runtime selection tag, reference counter or repair flag is added.
 
 Facts are intersected at CFG joins. An intervening write to the leaf invalidates its facts, including writes through another loan. Last use, EndLoan and re-executing the borrow declaration discard that loan's facts, so a new loop iteration cannot reuse an old selection. Repeated complete move/write pairs can establish fresh facts.
 
-This does not prove recovery through an equivalent-looking second call, a child alias, out calls, or individual field writes. A move on only one incoming path does not establish a join fact. Overlapping candidates, partial restoration, general discriminant correlation and ref-local rebinding remain conservative. Element provenance still rejects moving owned array/List elements through references.
+This does not prove recovery through an equivalent-looking second call, a child alias, or out calls. Fixed field writes through the original loan are supported. Strict class ancestors must still be initialized before a descendant store, and RHS address reservations protect every candidate ancestor. A move on only one incoming path does not establish a join fact. Overlapping candidates, general discriminant correlation and ref-local rebinding remain conservative. Partial restoration permits reads of the restored subtree, but never whole-value reads or reads of its unrepaired siblings. Element provenance still rejects moving owned array/List elements through references.
 
 Twenty shared programs cover both selection directions, fields, owned structs, array/List handles, branch/loop joins, repeated moves, parent aliases, three candidates, restored ref parameters and ref returns, and a changed selector. They execute through C# behavior, independent HIR resources and native O0/O2, with hand-written resource traces under four native observer configurations. Dedicated source and ownership-CFG tests check intersection, invalidation, loop loan recreation and overlap rejection. Frozen inputs, final gate records and Rust primary code-generation evidence are in benchmarks/results/2026-12-25-borrow-restoration-win-x64/; analysis is in benchmarks/codegen/2026-12-25-borrow-restoration.md. This stage adds no timing or process-memory acceptance.
 
 The final restoration-stage Release gate passed 6,228 tests (zero failures/skips), 26 native examples and a warning/error-free build. All 169 source/configuration/resource/assembly fingerprints and 30 primary compiler/configuration snapshots match. The final Rust O0/O2 comparison verifies 140 outputs and 72 fingerprints; the rebuilt three existing kernels verify 210 outputs with unchanged per-implementation machine code/export RVAs. Ordinary and optimized Python reject 16 evidence mutations. Initial failures and the final deep-expression lowering fix are recorded separately; no new timing, process-memory or full-language acceptance is claimed.
+
+The projected-restoration stage adds 20 shared programs (80 C#/HIR/native O0/O2 instances), hand-written traces under four native observer combinations and 27 dedicated tests. It broadens only static candidate-path matching; HIR execution, lowering and LLVM emission are unchanged. Fields and whole-struct rebuild Rust comparisons verify 280 outputs and 72 fingerprints; constant right-field allocations disappear in both fields kernels, while rebuild retains four initial and two per-iteration allocation/free paths. Six existing images retain their per-implementation .text bytes/export RVAs. Focused 131 tests and the final 27 dedicated tests pass. The final serial Release gate passes 6,334 tests (zero failures/skips), 26 native examples and a warning/error-free build; all 171 final source/configuration/resource/assembly fingerprints and 30 primary compiler/configuration inputs match. The full gate, independently checked execution records and frozen inputs are recorded in benchmarks/results/2026-12-25-borrow-projection-win-x64/verification/. This stage adds no timing or process-memory result; see benchmarks/codegen/2026-12-25-borrow-projection.md.
 
 ## Goal and terms
 
