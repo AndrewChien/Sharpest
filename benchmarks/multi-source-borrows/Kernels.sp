@@ -5,9 +5,9 @@ public class Node { public int Value; }
 
 public static class Kernels
 {
-    static ref int Select(ref int a,ref int b,bool choose) { if(choose) return ref a; return ref b; }
-    static ref int Field(ref Coord p,bool choose) { if(choose) return ref p.X; return ref p.Y; }
-    static ref Node OwnedSource(ref Node a,ref Node b,bool choose) { if(choose) return ref a; return ref b; }
+    static ref int Select(ref int a,ref int b,bool choose) => ref(choose?ref a:ref b);
+    static ref int Field(ref Coord p,bool choose) => ref(choose?ref p.X:ref p.Y);
+    static ref Node OwnedSource(ref Node a,ref Node b,bool choose) => ref(choose?ref a:ref b);
 
     public static int Scalar(int rounds,int seed)
     {

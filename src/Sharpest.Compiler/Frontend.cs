@@ -725,6 +725,21 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
                     return BindCall(invocation);
                 case SwitchExpressionSyntax selection:
                     return BindSwitch(selection, expectedType);
+                case ConditionalExpressionSyntax conditional when conditional.WhenTrue is RefExpressionSyntax || conditional.WhenFalse is RefExpressionSyntax:
+                    var referenceCondition = BindCondition(conditional.Condition);
+                    if (conditional.WhenTrue is not RefExpressionSyntax trueReference || conditional.WhenFalse is not RefExpressionSyntax falseReference)
+                    {
+                        diagnostics.Report("SHP3008", "条件 ref 表达式的两个分支都必须使用 ref 位置。", conditional);
+                        return new HirConstant(0, TypeSymbol.Int, location);
+                    }
+                    var truePlace = BindExpression(trueReference.Expression);
+                    var falsePlace = BindExpression(falseReference.Expression);
+                    if (!IsPlace(truePlace) || !IsPlace(falsePlace))
+                        diagnostics.Report("SHP3008", "条件 ref 的两个分支都必须是已有位置。", conditional);
+                    RequireType(falsePlace, truePlace.Type, conditional.WhenFalse);
+                    if (truePlace.Type is SpanTypeSymbol)
+                        diagnostics.Report("SHP3013", "ref 视图句柄的条件合并尚未开放。", conditional);
+                    return new HirConditionalReference(referenceCondition, truePlace, falsePlace, location, IsReadOnlyPlace(truePlace) || IsReadOnlyPlace(falsePlace));
                 case ConditionalExpressionSyntax conditional:
                     var condition = BindCondition(conditional.Condition);
                     var numericContext = expectedType is not null && IsInteger(expectedType);
@@ -1083,12 +1098,14 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             HirField field => IsReadOnlyPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
+            HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),
             _ => false
         };
 
         private static bool IsIterationStorage(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.IsIterationVariable,
+            HirConditionalReference choice => IsIterationStorage(choice.WhenTrue) || IsIterationStorage(choice.WhenFalse),
             HirField { Receiver.Type: NamedTypeSymbol { IsStruct: true } } field => IsIterationStorage(field.Receiver),
             _ => false
         };
@@ -1099,6 +1116,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             HirField field => IsPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
+            HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
             _ => false
         };
 
@@ -1108,6 +1126,7 @@ internal sealed class Frontend(DiagnosticBag diagnostics)
             HirField field => field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
+            HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
             _ => false
         };
 

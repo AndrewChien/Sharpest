@@ -694,6 +694,12 @@ internal sealed partial class LlvmEmitter
                 var offset = Register($"zext i32 {index} to i64");
                 Line($"  %ref{element.Target.Id} = getelementptr {Type(element.Target.Type)}, ptr {data}, i64 {offset}");
                 break;
+            case LirPlaceAddress address:
+                Line($"  %ref{address.Target.Id} = getelementptr i8, ptr {Address(address.Source)}, i64 0");
+                break;
+            case LirReferencePhi phi:
+                Line($"  %ref{phi.Target.Id} = phi ptr [ %ref{phi.WhenTrue.Id}, %b{phi.TrueBlock} ], [ %ref{phi.WhenFalse.Id}, %b{phi.FalseBlock} ]");
+                break;
             case LirBorrowStart or LirBorrowActivate or LirBorrowEnd: break;
             case LirDefault defaultValue:
                 Store(defaultValue.Target, "zeroinitializer");

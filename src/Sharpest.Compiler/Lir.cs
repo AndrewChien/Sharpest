@@ -9,6 +9,17 @@ public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation L
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
 // A non-owning header used only by the immediately following append lowering.
 public sealed record StringSnapshot(int Id);
+public sealed record LirPlaceAddress(ReferenceValue Target, Place Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
+public sealed record LirReferencePhi(ReferenceValue Target, ReferenceValue WhenTrue, int TrueBlock,
+    ReferenceValue WhenFalse, int FalseBlock, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
 // AddressReference and its path describe the actual pointer; Sources describes every possible owner.
 public sealed record Place(Slot Root, IReadOnlyList<FieldSymbol> Fields, string? ThroughLoan = null,
     ReferenceValue? AddressReference = null, int ReferenceDepth = 0, int? ElementDepth = null, Place? Provenance = null,
@@ -353,6 +364,11 @@ internal sealed class Lowering
         if (discard && expression is HirAssign assignment)
         {
             LowerAssignment(assignment);
+            value = new(TypeSymbol.Void, null, 0);
+        }
+        else if (discard && expression is HirConditionalReference choice)
+        {
+            LowerConditionalReference(choice);
             value = new(TypeSymbol.Void, null, 0);
         }
         else if (discard && expression is HirCall { Function.ReturnMode: not ParameterMode.Value } call)
@@ -753,6 +769,8 @@ internal sealed class Lowering
                 return LowerVariantSwitch(variantSelection);
             case HirSwitch selection:
                 return LowerSwitch(selection);
+            case HirConditionalReference choice:
+                return Load(LowerConditionalReference(choice), choice.Location);
             case HirConditional conditional:
                 var condition = LowerExpression(conditional.Condition);
                 var whenTrue = NewBlock();
@@ -1039,6 +1057,66 @@ internal sealed class Lowering
         return sources.Length == 1 ? origins[0] : origins[0] with { ThroughLoan = null, Alternatives = sources };
     }
 
+    private Place LowerConditionalReference(HirConditionalReference choice)
+    {
+        var condition = LowerExpression(choice.Condition);
+        var whenTrue = NewBlock();
+        var whenFalse = NewBlock();
+        var join = NewBlock();
+        current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, choice.Location);
+        var first = Branch(whenTrue, choice.WhenTrue);
+        var second = Branch(whenFalse, choice.WhenFalse);
+        var branchLoans = blocks.Skip(whenTrue.Id).SelectMany(b => b.Instructions)
+            .OfType<LirBorrowStart>().ToDictionary(b => b.Loan);
+        var sources = first.Place.Sources.Concat(second.Place.Sources).SelectMany(ExternalSources)
+            .DistinctBy(p => (p.Root.Id, string.Join('.', p.Fields.Select(f => f.Index)), p.ThroughLoan, p.HasElementSource)).ToArray();
+        current = join;
+        var pointer = new ReferenceValue(reference++, choice.Type);
+        current.Instructions.Add(new LirReferencePhi(pointer, first.Pointer, first.Block, second.Pointer, second.Block, choice.Location));
+        var selected = first.Place with { AddressReference = pointer, ReferenceDepth = first.Place.Fields.Count,
+            ThroughLoan = null, Alternatives = sources };
+        if (choice.ReadOnly)
+        {
+            var readonlyLoan = $"choice{loan++}";
+            current.Instructions.Add(new LirBorrowStart(readonlyLoan, selected, choice.Location));
+            selected = selected with { ThroughLoan = readonlyLoan };
+        }
+        return selected;
+
+        (Place Place, ReferenceValue Pointer, int Block) Branch(LirBlock block, HirExpression expression)
+        {
+            current = block;
+            var place = LowerPlace(expression);
+            // Address emission contains no internal branches. Explicit exits keep phi predecessors
+            // correct even when evaluating a branch performed bounds checks or constructed objects.
+            var exit = NewBlock();
+            Goto(exit, choice.Location);
+            current = exit;
+            var addressLoan = $"address{loan++}";
+            current.Instructions.Add(new LirBorrowStart(addressLoan, place, expression.Location, AddressOnly: true));
+            var address = new ReferenceValue(reference++, choice.Type);
+            current.Instructions.Add(new LirPlaceAddress(address, place, expression.Location));
+            current.Instructions.Add(new LirBorrowEnd(addressLoan, expression.Location));
+            Goto(join, choice.Location);
+            return (place, address, exit.Id);
+        }
+
+        IEnumerable<Place> ExternalSources(Place source)
+        {
+            if (source.ThroughLoan is { } parent && branchLoans.TryGetValue(parent, out var declaration))
+            {
+                // Branch-local call loans are not active on both incoming paths. Preserve their
+                // external parents and owner paths instead; the selected address remains the phi.
+                var parents = declaration.Source.Sources.Where(p => p.Root == source.Root &&
+                    p.Fields.SequenceEqual(source.Fields.Take(p.Fields.Count))).ToArray();
+                if (parents.Length == 0) throw new InvalidOperationException("条件借用不能丢失分支来源。");
+                foreach (var candidate in parents)
+                    foreach (var external in ExternalSources(source with { ThroughLoan = candidate.ThroughLoan })) yield return external;
+            }
+            else yield return source;
+        }
+    }
+
     private Place LowerAssignment(HirAssign assignment)
     {
         var target = LowerPlace(assignment.Target);
@@ -1060,13 +1138,13 @@ internal sealed class Lowering
             return target;
         }
         string? reservation = null;
-        if (target.ElementDepth is not null || target.Fields.Count != 0 && !target.Root.Type.IsCopy)
+        if (target.Sources.Any(p => p.HasElementSource || p.Fields.Count != 0 && !p.Root.Type.IsCopy))
         {
             reservation = $"assign{loan++}";
-            current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: target.ElementDepth is null));
+            current.Instructions.Add(new LirBorrowStart(reservation, target, assignment.Location, AddressOnly: !target.HasElementSource));
         }
         var previous = assignment.CompoundOperator is null ? (Operand?)null :
-            target.Fields.Count == 0 && target.ThroughLoan is null && target.ElementDepth is null
+            target.Fields.Count == 0 && target.ThroughLoan is null && target.ElementDepth is null && target.AddressReference is null
                 ? CopyToTemporary(Operand.From(target.Root), assignment.Location) : Load(target, assignment.Location);
         var value = LowerExpression(assignment.Value);
         if (assignment.CompoundOperator is { } op)
@@ -1078,7 +1156,7 @@ internal sealed class Lowering
             value = ConvertInteger(Operand.From(combined), target.Type, assignment.Location);
         }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
-        if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null) Transfer(target.Root, value, assignment.Location);
+        if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null && target.AddressReference is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
         return target;
     }
@@ -1101,6 +1179,7 @@ internal sealed class Lowering
             ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerPlace(field.Receiver).Field(field.Field),
         HirIndex index => LowerIndex(index),
+        HirConditionalReference choice => LowerConditionalReference(choice),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
@@ -1109,7 +1188,7 @@ internal sealed class Lowering
     private Place LowerBorrowPlace(HirExpression expression)
     {
         if (expression.Type is SpanTypeSymbol) return ViewPlace(LowerView(expression));
-        if (expression is HirVariable or HirField or HirIndex or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirIndex or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

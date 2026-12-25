@@ -509,6 +509,11 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return EvaluateVariantSwitch(variantSelection, frame);
             case HirSwitch selection:
                 return EvaluateSwitch(selection, frame);
+            case HirConditionalReference choice:
+                var selectedPlace = BorrowPlace(choice, frame);
+                var selectedValue = selectedPlace.Read().RequireInitialized();
+                if (consume && !choice.Type.IsCopy) selectedPlace.Write(RuntimeValue.Uninitialized(choice.Type));
+                return selectedValue;
             case HirConditional conditional:
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
@@ -619,6 +624,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
         HirIndex index => ArrayElement(index, frame),
+        HirConditionalReference choice => BorrowPlace(Evaluate(choice.Condition, frame).Scalar != 0 ? choice.WhenTrue : choice.WhenFalse, frame),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => Invoke(call, frame).Reference!,
         HirAssign { Type.IsCopy: false } assignment => Assign(assignment, frame),
         _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])

@@ -12,6 +12,7 @@ internal static class BorrowReturns
         var returns = new Dictionary<int, List<HirReturn>>();
         var calls = new List<HirCall>();
         var views = new List<HirDeclare>();
+        var choices = new List<HirConditionalReference>();
         foreach (var function in program.Functions)
         {
             returns[function.Symbol.Id] = [];
@@ -46,7 +47,7 @@ internal static class BorrowReturns
             foreach (var ret in returns[function.Symbol.Id])
                 if (ret.Value is not null)
                 {
-                    var sources = Origins(ret.Value, function.Symbol);
+                    var sources = Origins(ret.Value, function.Symbol, requireAll: true);
                     if (sources.Count == 0)
                         diagnostics.Report("SHP3010", "返回地址必须来自借用输入或它的固定字段路径，不能返回本函数拥有的存储。", ret.Location);
                 }
@@ -65,26 +66,34 @@ internal static class BorrowReturns
             if (!Stable(view.Initializer!))
                 diagnostics.Report("SHP3013", "视图局部来源必须有稳定的拥有者；临时数组不能在表达式清理后继续被借用。", view.Location);
 
+        foreach (var choice in choices)
+            if (!Stable(choice))
+                diagnostics.Report("SHP3010", "条件 ref 的所有候选都必须来自稳定位置，不能依赖临时存储。", choice.Location);
+
         static HirExpression Input(HirCall call, int index) => call.Arguments[index] is HirBorrowArgument borrowed ? borrowed.Value : call.Arguments[index];
 
-        IReadOnlyList<BorrowReturnSource> Origins(HirExpression expression, FunctionSymbol function)
+        IReadOnlyList<BorrowReturnSource> Origins(HirExpression expression, FunctionSymbol function, bool requireAll = false)
         {
             switch (expression)
             {
                 case HirVariable variable:
-                    if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origins(source, function);
+                    if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origins(source, function, requireAll);
                     for (var i = 0; i < function.Parameters.Count; i++)
                         if (function.Parameters[i].Id == variable.Variable.Id && (variable.Variable.Mode is ParameterMode.In or ParameterMode.Ref || variable.Type is SpanTypeSymbol))
                             return [new(i, [])];
                     return [];
-                case HirView view: return Origins(view.Receiver, function);
+                case HirConditionalReference choice:
+                    var first = Origins(choice.WhenTrue, function, requireAll);
+                    var second = Origins(choice.WhenFalse, function, requireAll);
+                    return requireAll && (first.Count == 0 || second.Count == 0) ? [] : Normalize(first.Concat(second));
+                case HirView view: return Origins(view.Receiver, function, requireAll);
                 case HirField field:
-                    return Normalize(Origins(field.Receiver, function).Select(owner => owner with { Fields = [.. owner.Fields, field.Field] }));
+                    return Normalize(Origins(field.Receiver, function, requireAll).Select(owner => owner with { Fields = [.. owner.Fields, field.Field] }));
                 case HirCall call when call.Function.HasBorrowedResult:
                     var result = new List<BorrowReturnSource>();
                     foreach (var candidate in call.Function.BorrowReturnSources)
                     {
-                        var inputs = Origins(Input(call, candidate.ParameterIndex), function);
+                        var inputs = Origins(Input(call, candidate.ParameterIndex), function, requireAll);
                         if (inputs.Count == 0) return [];
                         result.AddRange(inputs.Select(input => input with { Fields = [.. input.Fields, .. candidate.Fields] }));
                     }
@@ -97,6 +106,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirView view => Stable(view.Receiver),
+            HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirField field => Stable(field.Receiver),
             HirIndex index => Stable(index.Receiver),
             HirCall call when call.Function.HasBorrowedResult => call.Function.BorrowReturnSources.Count != 0 &&
@@ -157,6 +167,7 @@ internal static class BorrowReturns
                 case HirIncrement increment: Expression(increment.Target); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
+                case HirConditionalReference choice: choices.Add(choice); Expression(choice.Condition); Expression(choice.WhenTrue); Expression(choice.WhenFalse); break;
                 case HirConditional conditional: Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
                 case HirVariantSwitch variantSelection:
                     Expression(variantSelection.Input);

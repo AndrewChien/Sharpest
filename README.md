@@ -6,7 +6,7 @@ Sharpest 是一门正在实现的原生语言：尽量使用 C# 语法，通过�
 
 Sharpest 源码统一使用 **`.sp`** 后缀，CLI 不再接收 `.cs`。迁移已有 C# 代码时，先将源文件改名为 `.sp`，再处理 Sharpest 语义差异。编译器实现、测试宿主及 .NET 对照仍使用 `.cs`。
 
-**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/byte/bool 与 Option/Result 的穷尽 switch 表达式、负载模式、静态来源 ref/ref readonly 局部、单一输入固定路径的借用返回、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
+**当前是早期原型。** 已接通 `.sp → Roslyn 解析 → 自有绑定/HIR → CFG/LIR → LLVM → Windows x64 EXE`，支持 Copy struct、唯一 class、拥有型 struct、混合内嵌字段、一维拥有数组、Span/ReadOnlySpan 借用视图及内建 List<T> 逐项构造集合、IntoArray 消费转换、IntoIter/foreach 消费迭代、集合借用视图及普通/ref/ref readonly 借用遍历，元素包括标量、Copy struct、唯一 class 和拥有型 struct。源码整体移动检查、按值参数消费、拥有返回、in/ref 函数借用、out 初始化参数与 Try 工厂、Option/Result 活动分支值、int/byte/bool 与 Option/Result 的穷尽 switch 表达式、负载模式、静态来源 ref/ref readonly 局部、多输入/固定字段候选的借用返回、条件 ref 表达式、正常退出递归 drop 与独立资源轨迹已接通；完整借用语言与安全评审尚未完成。
 
 动态追加晚期 LLVM pass 消融已接纳两步删减：移除 sccp 与末尾 simplifycfg，shared dynamic 总体 Candidate/Current 为 0.954852，家族校正上界 0.990330；independent 为 0.991247、区间跨一。全部 32 项没有确认回退，十五个诊断模块与真实编译器的 COFF/IR 对照通过，三套实际 DLL 字节不变。完整 5,619 项、127 专项、26 示例、5,032 输出、46,080 保护页案例、116 堆观察及普通/-O 各 49 项证据破坏检查通过。仅为 LLVM.EmitObject 后端局部成本结果，不代表 Rust 编译速度或完整构建已达标；Rust 仍是运行性能、内存与代码生成主对照。见 benchmarks/codegen/2026-12-25-reduced-append-passes.md。
 
