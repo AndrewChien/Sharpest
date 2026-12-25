@@ -31,10 +31,42 @@ internal sealed partial class LlvmEmitter
         {
             var function = functions[i];
             var type = Type(function.ReturnType);
-            var parameters = function.Parameters.Select((p, index) => $"i32 %a{index}").ToArray();
+            var parameters = function.Parameters.SelectMany((p, index) => p.Type is SpanTypeSymbol
+                ? new[] { $"ptr %a{index}_data", $"i32 %a{index}_length" }
+                : new[] { $"i32 %a{index}" }).ToArray();
             var args = string.Join(", ", parameters);
-            var calls = string.Join(", ", function.Parameters.Select((p, index) => $"i32 %a{index}"));
+            var calls = string.Join(", ", function.Parameters.Select((p, index) => p.Type is SpanTypeSymbol
+                ? $"%sharpest.array %a{index}_view" : $"i32 %a{index}"));
             emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
+            string? invalid = null;
+            for (var index = 0; index < function.Parameters.Count; index++)
+            {
+                if (function.Parameters[index].Type is not SpanTypeSymbol) continue;
+                // Validate descriptor shape before constructing any view. Pointer validity
+                // and the shared read borrow during the call remain the foreign caller's contract.
+                emitter.Line($"  %a{index}_negative = icmp slt i32 %a{index}_length, 0");
+                emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}_data, null");
+                emitter.Line($"  %a{index}_nonempty = icmp ne i32 %a{index}_length, 0");
+                emitter.Line($"  %a{index}_badnull = and i1 %a{index}_null, %a{index}_nonempty");
+                emitter.Line($"  %a{index}_invalid = or i1 %a{index}_negative, %a{index}_badnull");
+                if (invalid is not null)
+                    emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, %a{index}_invalid");
+                invalid = invalid is null ? $"%a{index}_invalid" : $"%a{index}_anyinvalid";
+            }
+            if (invalid is not null)
+            {
+                emitter.Line($"  br i1 {invalid}, label %invalid, label %valid");
+                emitter.Line("invalid:");
+                emitter.Line("  call void @ExitProcess(i32 70)");
+                emitter.Line("  unreachable");
+                emitter.Line("valid:");
+                for (var index = 0; index < function.Parameters.Count; index++)
+                {
+                    if (function.Parameters[index].Type is not SpanTypeSymbol) continue;
+                    emitter.Line($"  %a{index}_pointer = insertvalue %sharpest.array poison, ptr %a{index}_data, 0");
+                    emitter.Line($"  %a{index}_view = insertvalue %sharpest.array %a{index}_pointer, i32 %a{index}_length, 1");
+                }
+            }
             emitter.Line($"  {(function.ReturnType == TypeSymbol.Void ? "" : "%result = ")}call {type} @s{function.Id}({calls})");
             emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : "  ret i32 %result");
             emitter.Line("}");

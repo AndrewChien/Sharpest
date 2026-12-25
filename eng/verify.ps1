@@ -26,6 +26,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'UTF-8 Int32 多文件示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/utf8-int32.exe')
     if ($LASTEXITCODE -ne 0) { throw 'UTF-8 Int32 多文件示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/int32-records/Program.sp lib/Sharpest.Text/Int32Records.sp lib/Sharpest.Text/Utf8Parser.sp lib/Sharpest.Text/Utf8.sp --profile release -o artifacts/verify/int32-records.exe
+    if ($LASTEXITCODE -ne 0) { throw 'Int32 记录多文件示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/int32-records.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Int32 记录多文件示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

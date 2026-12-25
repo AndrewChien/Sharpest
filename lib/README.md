@@ -19,3 +19,5 @@ artifacts/utf8.exe
 dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/utf8-int32/Program.sp lib/Sharpest.Text/Utf8Parser.sp --profile release -o artifacts/utf8-int32.exe
 & .\artifacts\utf8-int32.exe
 ```
+
+`Sharpest.Text/Int32Records.sp` 组合上述两个库，提供 `Int32Records.TrySum(ReadOnlySpan<byte>, out int sum, out int count, out int errorOffset)`：逐行解析非空 UTF-8 标签、TAB 和 Int32，接受 LF/CRLF；验证各条及累计和范围，失败不返回部分汇总。显式编译时同时传入 Utf8.sp、Utf8Parser.sp 和本文件。库不复制、不接管输入，也不增加解析分配；语义及实际 .NET 文件宿主见 [RFC 0041](../docs/rfcs/0041-readonly-buffer-exports.md)和[记录模块示例](../examples/int32-records/README.md)。

@@ -17,9 +17,10 @@ public sealed record NativeExport(string Name, string Function)
                 ?? throw new ArgumentException($"找不到导出函数：{export.Function}", nameof(exports));
             if (!function.IsAccessibleOutsideContainer)
                 throw new ArgumentException($"导出函数必须是 public 或 internal：{export.Function}", nameof(exports));
-            if (function.ReturnMode != ParameterMode.Value || function.Parameters.Any(p => p.Type != TypeSymbol.Int || p.Mode != ParameterMode.Value) ||
+            if (function.ReturnMode != ParameterMode.Value || function.Parameters.Any(p => p.Mode != ParameterMode.Value ||
+                    p.Type != TypeSymbol.Int && (p.Type is not SpanTypeSymbol { ReadOnly: true } span || span.ElementType != TypeSymbol.Byte)) ||
                 (function.ReturnType != TypeSymbol.Int && function.ReturnType != TypeSymbol.Void))
-                throw new ArgumentException($"当前 C ABI 只支持按值 int 参数及 int/void 返回值：{export.Function}", nameof(exports));
+                throw new ArgumentException($"当前 C ABI 只支持按值 int 或 ReadOnlySpan<byte> 参数及 int/void 返回值：{export.Function}", nameof(exports));
             functions.Add(function);
         }
         return functions;
