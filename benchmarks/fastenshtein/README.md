@@ -35,3 +35,19 @@ py -X utf8 -O eng/analyze-fastenshtein-costs.py artifacts/my-fastenshtein-costs 
 20 个案例中 17 个非空案例构成等权主总体，三项空输入单列；二十项加总体共 21 项家族校正。CPU 时间为量化观测，保留零值。HeapSize/请求量与进程内存、GC 竞争及编译成本分别处理。本入口不运行新的完整编译器回归，FreshFullCompilerRegression=false，继承父档案经指纹确认的门禁；它也不提供 JIT/NativeAOT 或全语言达标结论。
 
 本机正式批次及全部慢项见 [Fastenshtein 成本记录](../../docs/2026-12-25-Fastenshtein成本.md)。被冻结的独立检查器和 archive.json 保存在 `benchmarks/results/2026-12-25-fastenshtein-costs-win-x64/`；重放时不带 `--worktree` 可在后续源码变更后继续验证原始档案。
+
+## 原始 C# JIT/PGO/NativeAOT 采用比较
+
+新增入口保持同两份原生 DLL、原生宿主和二十组输入，同时编译直接包含固定上游 C# 静态文件的 .NET 宿主。主载体继续是原生 Rust 宿主；补充三个 .NET 配置各在同进程调用 Sharpest、Rust 与原始 C#。从仓库根执行，输出目录必须尚不存在：
+
+```powershell
+py -X utf8 eng/measure-fastenshtein-adoption.py artifacts/my-fastenshtein-adoption
+py -X utf8 eng/analyze-fastenshtein-adoption.py artifacts/my-fastenshtein-adoption --worktree --damage-checks
+py -X utf8 -O eng/analyze-fastenshtein-adoption.py artifacts/my-fastenshtein-adoption --worktree --damage-checks
+```
+
+必须保留 `benchmarks/results/2026-12-25-fastenshtein-costs-win-x64/` 及其父链，使用 SDK 10.0.302、运行时和 NativeAOT 工具包 10.0.10，已安装 Windows MSVC 工具。入口先锁定还原并构建，再固定四种载体轮转顺序，以七时间块/28 进程采样。两份 string 在整个进程期间固定，输入转换不计时，每次输出全部保留；记录实际托管分配、GC 次数、暂停和 CPU/QPC。
+
+Rust 84 项与 .NET 147 项家族分别校正；较快 .NET 在每块每案例选择三个直接 C# 配置中的最小批中位数，不删空输入或慢配置。普通/-O 检查逐项重算已保存报告，拒绝伪造达标。默认不会手动 GC；PGO 的环境和预热次数可验证，正式 worker 没有逐方法层级认证，因此不能将其自动视作稳定态证据。
+
+本机批次未通过 .NET 补充门槛，七项短/空调用较慢；GC 真实发生，完整失败和波动见 [Fastenshtein 采用成本](../../docs/2026-12-25-Fastenshtein采用成本.md)。冻结独立检查器在 `benchmarks/results/2026-12-25-fastenshtein-adoption-win-x64/sources/eng/`。该入口未测进程内存或 Sharpest/Rust 编译成本，未重跑完整编译器回归，也不验收全语言目标。

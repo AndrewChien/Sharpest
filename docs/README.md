@@ -21,6 +21,7 @@
 | [Fastenshtein 迁移](../modules/Fastenshtein/README.md) | 固定上游静态算法、声明改动、许可证与未迁移范围 |
 | [char 与真实模块迁移记录](2026-12-25-char与Fastenshtein迁移.md) | 迁移修改量、完整码元语料、Rust 生成代码、验证与失败 |
 | [Fastenshtein 成本](2026-12-25-Fastenshtein成本.md) | 冻结模块的 Rust 计时、首输入为空的慢项、实际工作行分配与验证边界 |
+| [Fastenshtein 采用成本](2026-12-25-Fastenshtein采用成本.md) | Rust 主结果、原始 C# JIT/PGO/NativeAOT、短调用失败、实际分配/GC/暂停与采样波动 |
 | [历史成果归档](历史成果归档.md) | 从根 README 和设计方案迁出的阶段记录，保留原结论与限制 |
 | [RFC](rfcs/) | 各语言特性的语义、支持范围与设计决策 |
 | [源码库](../lib/README.md) | `.sp` 库与 UTF-8 验证、解码、Int32 及记录解析入口 |
