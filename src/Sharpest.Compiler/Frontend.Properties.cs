@@ -20,6 +20,11 @@ internal sealed partial class Frontend
 
     private void CollectGetter(BasePropertyDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
+        if (syntax is PropertyDeclarationSyntax auto && IsAutoGetter(auto))
+        {
+            if (owner.IsReadOnlyRecord) Unsupported(syntax, "位置记录中的显式自动属性");
+            return;
+        }
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
             SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword);
         var accessor = syntax.AccessorList?.Accessors;
@@ -56,7 +61,7 @@ internal sealed partial class Frontend
         }
         var parameters = new List<VariableSymbol>();
         var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", owner, SourceLocation.At(syntax),
-            readOnly || owner.IsReadOnlyRecord ? ParameterMode.In : ParameterMode.Ref);
+            readOnly || owner.IsReadOnly ? ParameterMode.In : ParameterMode.Ref);
         if (receiver is not null) parameters.Add(receiver);
         if (indexer is not null)
         {

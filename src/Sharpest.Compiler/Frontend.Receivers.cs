@@ -44,7 +44,7 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private FieldSymbol? ImplicitField(string name) => function.Receiver?.Type is NamedTypeSymbol type
+        private FieldSymbol? ImplicitField(string name) => Receiver?.Type is NamedTypeSymbol type
             ? type.Fields.FirstOrDefault(field => field.Name == name) : null;
 
         private HirExpression BindIdentifier(IdentifierNameSyntax identifier)
@@ -52,10 +52,10 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(identifier);
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
-                return ReadField(new HirVariable(function.Receiver!, location), field, location);
+                return ReadField(new HirVariable(Receiver!, location), field, location);
             if (frontend.instanceProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var instanceGetter))
             {
-                if (function.Receiver is { } receiver)
+                if (Receiver is { } receiver)
                     return ReadInstanceProperty(instanceGetter, new HirVariable(receiver, location), [], identifier);
                 diagnostics.Report("SHP1004", "实例属性需要对象接收者。", identifier);
                 return new HirConstant(0, TypeSymbol.Int, location);
@@ -67,14 +67,14 @@ internal sealed partial class Frontend
 
         private HirExpression BindThis(ThisExpressionSyntax syntax)
         {
-            if (function.Receiver is { } receiver) return new HirVariable(receiver, SourceLocation.At(syntax));
+            if (Receiver is { } receiver) return new HirVariable(receiver, SourceLocation.At(syntax));
             diagnostics.Report("SHP1002", "static 方法中没有 this 接收者。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
         }
 
         private bool IsClassReceiver(HirExpression expression) => expression switch
         {
-            HirVariable variable => variable.Variable == function.Receiver && variable.Type is NamedTypeSymbol { IsStruct: false },
+            HirVariable variable => variable.Variable == Receiver && variable.Type is NamedTypeSymbol { IsStruct: false },
             HirConditionalReference choice => IsClassReceiver(choice.WhenTrue) || IsClassReceiver(choice.WhenFalse),
             _ => false
         };
@@ -101,8 +101,8 @@ internal sealed partial class Frontend
                 var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
                 target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
-                if (target?.Receiver is not null && invocation.Expression is IdentifierNameSyntax && function.Receiver is not null)
-                    receiver = new HirVariable(function.Receiver, SourceLocation.At(invocation.Expression));
+                if (target?.Receiver is not null && invocation.Expression is IdentifierNameSyntax && Receiver is not null)
+                    receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             }
             if (target?.Receiver is not null && receiver is null)
                 diagnostics.Report("SHP1004", "实例方法需要对象接收者。", invocation.Expression);

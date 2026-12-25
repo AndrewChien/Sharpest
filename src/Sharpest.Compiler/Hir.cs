@@ -50,7 +50,7 @@ public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, Typ
     : HirExpression(ResultType, Location);
 public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
-public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceLocation Location)
+public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceLocation Location, bool IsConstructorTarget = false)
     : HirExpression(Field.Type, Location);
 public sealed record HirNewArray(ArrayTypeSymbol ArrayType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
     SourceLocation Location) : HirExpression(ArrayType, Location);
@@ -77,7 +77,7 @@ public sealed record HirArrayLength(HirExpression Receiver, SourceLocation Locat
 public sealed record HirDefault(TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirFieldInitializer(FieldSymbol Field, HirExpression Value);
 public sealed record HirNewStruct(NamedTypeSymbol StructType, IReadOnlyList<HirFieldInitializer> Initializers,
-    SourceLocation Location) : HirExpression(StructType, Location);
+    SourceLocation Location, HirCall? Constructor = null) : HirExpression(StructType, Location);
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location) : HirExpression(ObjectType, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,

@@ -24,6 +24,8 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public bool IsStruct { get; } = isStruct;
     public bool IsStatic { get; } = isStatic;
     public bool IsReadOnlyRecord { get; init; }
+    public bool IsReadOnlyStruct { get; init; }
+    public bool IsReadOnly => IsReadOnlyStruct || IsReadOnlyRecord;
     public SourceLocation Location { get; } = location;
     public IReadOnlyList<FieldSymbol> Fields { get; internal set; } = [];
     public override bool IsCopy => IsStruct && Fields.All(f => f.Type.IsCopy);
@@ -52,7 +54,7 @@ public sealed class EnumMemberSymbol(string name, EnumTypeSymbol declaringType, 
 }
 
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
-    bool IsAccessibleOutsideType, SourceLocation Location, bool IsInitOnlyProperty = false);
+    bool IsAccessibleOutsideType, SourceLocation Location, bool IsInitOnlyProperty = false, bool IsReadOnly = false);
 
 public sealed class StringTypeSymbol() : TypeSymbol("string")
 {

@@ -80,7 +80,7 @@ public sealed class InstanceGetterTests
     [InlineData("struct R{int x;public readonly int Bad{get{x++;return x;}}}")]
     [InlineData("struct R{int[] x;public readonly int[] Bad=>x;}")]
     [InlineData("struct R{int[] x;public readonly Span<int> Bad=>x;}")]
-    [InlineData("struct R{public int Bad{get;}}")] [InlineData("struct R{public int Bad{get=>0;set{}}}")]
+    [InlineData("struct R{public int Bad{get;init;}}")] [InlineData("struct R{public int Bad{get=>0;set{}}}")]
     [InlineData("class R{public readonly int Bad=>0;}")]
     [InlineData("struct R{public static readonly int Bad=>0;}")]
     [InlineData("struct R{public static int this[int i]=>i;}")]

@@ -512,7 +512,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return arrayValue;
             case HirDefault value: return RuntimeValue.Default(value.Type);
             case HirNewStruct creation:
-                var created = RuntimeValue.Default(creation.Type);
+                var created = creation.Constructor is null ? RuntimeValue.Default(creation.Type) : Evaluate(creation.Constructor, frame);
+                Adopt(created);
                 foreach (var initializer in creation.Initializers)
                 {
                     var fieldValue = Evaluate(initializer.Value, frame);

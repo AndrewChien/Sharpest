@@ -205,6 +205,8 @@ JIT/NativeAOT 另作补充家族：两案例乘两个对照共四项，单侧 98
 
 UTF-16 默认 Int32 转换的原始转换器、同源码 C#、Sharpest/Rust O0/O2 全输入与实际堆验证见 [UTF-16 Int32](utf16-int32/README.md)；该验证不提供新计时或进程总内存结论。
 
+struct 显式构造与只读成员的同源码 C#、Sharpest/Rust O0/O2 全输入、实际 DLL 与堆请求验证见 [struct 构造](struct-constructors/README.md)；无新计时或进程总内存结论。
+
 ## 含启动的早期基线复现
 
 在 Windows x64、已安装 MSVC 与 Windows SDK 的环境执行：

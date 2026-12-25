@@ -67,6 +67,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
+        foreach (var (symbol, syntax) in typeDeclarations)
+            foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol);
         BindRecordDefaults();
         if (diagnostics.HasErrors) return null;
         DeclareRecordMembers();
@@ -95,6 +97,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
             bodies.Add(new(symbol, body));
         }
+        foreach (var (symbol, syntax) in constructorDeclarations)
+            bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindConstructor(syntax)));
         bodies.AddRange(recordFunctions);
         foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
             .Concat(iterators.Values.Select(i => i.ElementType)))
@@ -140,11 +144,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         Unsupported(type, "泛型类型、基类、类型属性或主构造函数");
                     var isStruct = type is StructDeclarationSyntax;
                     CheckModifiers(type.Modifiers, type, isStruct
-                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword]
+                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword]
                         : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
                     var fullName = Join(prefix, type.Identifier.ValueText);
                     var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
-                        isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type));
+                        isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type))
+                        { IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) };
                     if (!types.TryAdd(fullName, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
                     else typeDeclarations.Add((symbol, type));
                     foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
@@ -173,7 +178,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
-            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax) continue;
+            if (member is PropertyDeclarationSyntax property && IsAutoGetter(property))
+            {
+                CollectAutoGetter(symbol, property, fields);
+                continue;
+            }
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or ConstructorDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -181,7 +191,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
             if (symbol.IsStatic || field.AttributeLists.Count != 0)
                 Unsupported(field, "静态类字段或字段属性");
-            CheckModifiers(field.Modifiers, field, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
+            CheckModifiers(field.Modifiers, field, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
+            if (symbol.IsReadOnly && !field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
+                diagnostics.Report("SHP3033", "readonly struct 的实例字段必须声明 readonly。", field);
             var fieldType = BindType(field.Declaration.Type, false, symbol.FullName);
             if (fieldType is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图不能存入普通 class/struct 字段；ref struct 尚未开放。", field);
             foreach (var item in field.Declaration.Variables)
@@ -189,7 +201,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 if (item.Initializer is not null) Unsupported(item, "声明处的字段初始值");
                 if (!names.Add(item.Identifier.ValueText)) diagnostics.Report("SHP1003", $"重复的成员 {item.Identifier.ValueText}。", item);
                 fields.Add(new(fields.Count, item.Identifier.ValueText, fieldType, symbol,
-                    field.Modifiers.Any(SyntaxKind.PublicKeyword) || field.Modifiers.Any(SyntaxKind.InternalKeyword), SourceLocation.At(item)));
+                    field.Modifiers.Any(SyntaxKind.PublicKeyword) || field.Modifiers.Any(SyntaxKind.InternalKeyword), SourceLocation.At(item),
+                    IsReadOnly: field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)));
             }
         }
         symbol.Fields = fields;
@@ -200,11 +213,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         var container = declaringType.FullName;
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
         var (receiverReadOnly, noInlining) = BindMethodAttributes(method, isStatic);
-        var readOnly = receiverReadOnly || declaringType.IsReadOnlyRecord && !isStatic;
+        var explicitReadOnly = method.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
+        if (explicitReadOnly && (isStatic || !declaringType.IsStruct)) Unsupported(method, "readonly 方法仅用于 struct 实例");
+        var readOnly = receiverReadOnly || explicitReadOnly || declaringType.IsReadOnly && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
         CheckModifiers(method.Modifiers, method, IsRecordToString(method) && declaringType.IsReadOnlyRecord
             ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
-            : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword]);
+            : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
         if (method.TypeParameterList is not null ||
             (method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
         {
@@ -393,6 +408,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     private sealed partial class BodyBinder(Frontend frontend, DiagnosticBag diagnostics, FunctionSymbol function)
     {
         private Scope scope = CreateRoot(function);
+        private VariableSymbol? constructorReceiver;
+        private VariableSymbol? Receiver => constructorReceiver ?? function.Receiver;
         private int loopDepth;
         private int switchDepth;
 
@@ -481,6 +498,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirReturn BindReturn(ExpressionSyntax? expression, SyntaxNode context)
         {
             var location = SourceLocation.At(context);
+            if (constructorReceiver is not null)
+            {
+                if (expression is not null) frontend.Unsupported(context, "构造函数不能返回表达式");
+                return new(new HirVariable(constructorReceiver, location), location);
+            }
             if (function.ReturnMode != ParameterMode.Value)
             {
                 if (expression is not RefExpressionSyntax reference)
@@ -1214,11 +1236,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 
         private HirExpression BindPlace(ExpressionSyntax syntax)
         {
-            var expression = BindExpression(syntax, null);
-            if (!IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
+            var expression = BindConstructorTarget(syntax) ?? BindExpression(syntax, null);
+            bool constructorTarget = expression is HirField { IsConstructorTarget: true };
+            if (!constructorTarget && !IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
             if (IsClassReceiver(expression))
                 diagnostics.Report("SHP3004", "class 的 this 不能重新赋值。", syntax);
-            if (IsReadOnlyPlace(expression) || IsIterationStorage(expression))
+            if (!constructorTarget && IsReadOnlyPlace(expression) || IsIterationStorage(expression))
                 diagnostics.Report("SHP3006", "不能通过只读借用修改其位置或负载，也不能将其再借用为 ref。", syntax);
             return expression;
         }
@@ -1226,7 +1249,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private static bool IsReadOnlyPlace(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
-            HirField field => field.Field.IsInitOnlyProperty || IsReadOnlyPlace(field.Receiver),
+            HirField field => field.Field.IsReadOnly || field.Field.IsInitOnlyProperty || IsReadOnlyPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),
@@ -1372,7 +1395,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 frontend.Unsupported(syntax, "需要可构造的具名类型");
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
-            if (arguments is { Arguments.Count: > 0 }) frontend.Unsupported(arguments, "用户构造函数");
+            var constructor = BindConstructorCall(named, arguments, syntax);
             var fields = new List<HirFieldInitializer>();
             var initialized = new HashSet<int>();
             if (initializer is not null)
@@ -1392,15 +1415,16 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         continue;
                     }
                     CheckFieldAccessibility(field, item);
+                    if (field.IsReadOnly) diagnostics.Report("SHP3006", "readonly 字段与仅有 get 的自动属性只能在本类型构造函数中赋值。", item);
                     if (!initialized.Add(field.Index)) diagnostics.Report("SHP1003", $"重复的字段初始值 {name}。", item);
                     var value = BindExpression(assignment.Right, field.Type);
                     RequireType(value, field.Type, assignment.Right);
                     fields.Add(new(field, value));
                 }
             }
-            foreach (var field in named.Fields.Where(f => !f.Type.HasDefaultValue && !initialized.Contains(f.Index)))
+            foreach (var field in named.Fields.Where(f => constructor is null && !f.Type.HasDefaultValue && !initialized.Contains(f.Index)))
                 diagnostics.Report("SHP3007", $"构造 {named} 必须显式初始化拥有字段 {field.Name}。", syntax);
-            return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax))
+            return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax), constructor)
                 : new HirNewObject(named, fields, SourceLocation.At(syntax));
         }
 

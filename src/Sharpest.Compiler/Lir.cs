@@ -765,14 +765,15 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirDefault(zero, expression.Location));
                 return Operand.From(zero);
             case HirNewStruct creation:
-                var created = Temporary(creation.Type, expression.Location);
-                current.Instructions.Add(new LirDefault(created, expression.Location));
+                var created = creation.Constructor is null ? Temporary(creation.Type, expression.Location)
+                    : LowerExpression(creation.Constructor).Slot!;
+                if (creation.Constructor is null) current.Instructions.Add(new LirDefault(created, expression.Location));
                 var initializedFields = new HashSet<FieldSymbol>();
                 foreach (var initializer in creation.Initializers)
                 {
                     var value = LowerExpression(initializer.Value);
                     current.Instructions.Add(new LirStore(new Place(created, [initializer.Field]), value, initializer.Value.Location,
-                        IsInitialization: initializedFields.Add(initializer.Field)));
+                        IsInitialization: creation.Constructor is null && initializedFields.Add(initializer.Field)));
                 }
                 return Operand.From(created);
             case HirNewObject creation:
@@ -1305,7 +1306,7 @@ internal sealed class Lowering
     private Place LowerFieldPlace(HirField field)
     {
         var place = LowerPlace(field.Receiver).Field(field.Field);
-        if (!field.Field.IsInitOnlyProperty || field.Type.IsCopy) return place;
+        if (field.IsConstructorTarget || !field.Field.IsInitOnlyProperty && !field.Field.IsReadOnly || field.Type.IsCopy) return place;
         var id = $"property{loan++}";
         current.Instructions.Add(new LirBorrowStart(id, place, field.Location));
         return place with { ThroughLoan = id };
