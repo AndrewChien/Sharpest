@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-static class HeapObservation
+static partial class HeapObservation
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Kernel(int depth, int rounds, int seed);

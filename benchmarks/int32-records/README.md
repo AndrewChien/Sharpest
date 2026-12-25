@@ -16,3 +16,17 @@ py -X utf8 eng/verify-int32-records.py artifacts/record-evidence --worktree --da
 本入口不计时、不测完整进程内存；生成代码、IR 与导入检查仅证明本产物的调用路径和依赖范围。冻结工程门禁、旧整数 ABI 对照与证据清单随专题档案保存。此示例是可运行的 .NET 原生模块采用路径，不是外部真实项目迁移完成证据。
 
 宿主另以独立进程运行保护页探针：把原始输入放在只读页面，两侧禁止访问，分别靠左/靠右放置有效记录和非法尾字节。它检查四种原生配置，验证只读访问和边界；保留逐案例长度、位置、输入摘要及结果。
+
+## 运行成本与进程内存
+
+以下入口直接复用上述冻结批次的实际 DLL，不重编译内核；从仓库根目录执行，输出目录必须尚不存在：
+
+```powershell
+py -X utf8 eng/measure-int32-record-costs.py artifacts/record-costs
+py -X utf8 eng/check-int32-record-costs.py artifacts/record-costs --worktree
+py -X utf8 -O eng/check-int32-record-costs.py artifacts/record-costs --worktree
+```
+
+六种记录类型各有 8/512/32,768 条三档输入，另有空调用诊断。每个完整结果由四次同步 C ABI 调用获得，双方的全部重扫和返回值捕获都计入耗时；文件读取、固定、加载、校验和编码在计时之外。每方七个独立进程、每进程每项十二批；原始逐次结果随 gzip JSON 保存。主几何均值预先限定十八个非空案例，十九个单项加总体共二十项分别校正。宿主锁定 .NET 10.0.10，关闭分层编译及动态 PGO。
+
+另以 21 个独立进程对照仅读取/固定输入的空宿主、Sharpest 与 Rust，保留输入仍存活时的五阶段工作集、私有提交和峰值。Rust 模块的 HeapAlloc/HeapReAlloc/HeapFree IAT 观察有独立正向控制，控制操作不计入解析器计数；Sharpest 的导入与完整 IR 证据单列。当前批次上界未通过探索门槛，不能据接近 1 的点估计宣称 Rust 性能达标；结果与限制见[记录解析成本专题](../../docs/2026-12-25-记录解析成本.md)。
