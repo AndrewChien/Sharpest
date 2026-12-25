@@ -90,6 +90,8 @@ internal static class DefiniteAssignment
                     CheckPlace(new Place(parameter, []), initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirMissingReturn)
                 diagnostics.Report("SHP2002", $"{function.Symbol.FullName} 并非所有正常路径都返回值。", block.Terminator.Location);
+            if (block.Terminator is LirSwitchFallthrough)
+                diagnostics.Report("SHP3026", "switch 分支不能正常到达末尾；请使用 break、continue 或 return。", block.Terminator.Location);
         }
     }
 

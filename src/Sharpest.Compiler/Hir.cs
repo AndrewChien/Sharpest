@@ -111,6 +111,9 @@ public sealed record HirDeclare(VariableSymbol Variable, HirExpression? Initiali
 public sealed record HirExpressionStatement(HirExpression Expression, SourceLocation Location) : HirStatement(Location);
 public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatement? Else, SourceLocation Location)
     : HirStatement(Location);
+public sealed record HirSwitchSection(IReadOnlyList<ScalarPatternRange> Matches, bool IsDefault, HirBlock Body);
+public sealed record HirSwitchStatement(HirExpression Input, IReadOnlyList<HirSwitchSection> Sections,
+    bool Exhaustive, SourceLocation Location) : HirStatement(Location);
 public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
 public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
     IReadOnlyList<HirExpression> Incrementors, HirStatement Body, SourceLocation Location) : HirStatement(Location);

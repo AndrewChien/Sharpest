@@ -179,6 +179,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirIf branch:
                 return FullExpression(branch.Condition, frame).Scalar != 0 ? Execute(branch.Then, frame)
                     : branch.Else is not null ? Execute(branch.Else, frame) : default;
+            case HirSwitchStatement selection:
+                return ExecuteSwitchStatement(selection, frame);
             case HirWhile loop:
                 return ExecuteLoop(null, loop.Condition, [], loop.Body, frame);
             case HirFor loop:
@@ -187,6 +189,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirEmpty: return default;
             default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
         }
+    }
+
+    private Completion ExecuteSwitchStatement(HirSwitchStatement selection, Frame frame)
+    {
+        var input = FullExpression(selection.Input, frame).Scalar;
+        var section = selection.Sections.FirstOrDefault(s => s.Matches.Any(r => input >= r.Min && input <= r.Max))
+            ?? selection.Sections.FirstOrDefault(s => s.IsDefault);
+        if (section is null) return default;
+        var completion = Execute(section.Body, frame);
+        return completion.Flow == Flow.Break ? default : completion;
     }
 
     private Completion ExecuteLoop(HirStatement? initializer, HirExpression? condition,

@@ -143,6 +143,10 @@ internal static class BorrowReturns
                 case HirIf branch:
                     Expression(branch.Condition); Statement(branch.Then, result); if (branch.Else is not null) Statement(branch.Else, result);
                     break;
+                case HirSwitchStatement selection:
+                    Expression(selection.Input);
+                    foreach (var section in selection.Sections) Statement(section.Body, result);
+                    break;
                 case HirForEach loop: Expression(loop.Source); Statement(loop.Body, result); break;
                 case HirWhile loop: Expression(loop.Condition); Statement(loop.Body, result); break;
                 case HirFor loop:

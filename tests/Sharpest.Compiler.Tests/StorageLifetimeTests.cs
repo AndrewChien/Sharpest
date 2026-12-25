@@ -33,6 +33,12 @@ public sealed class StorageLifetimeTests
         yield return Path("return-from-loop", "int outer=0; for(int index=0;index<3;index++) { int inner=index; return inner; } return outer;",
             [true], ["inner", "index", "outer"]);
         yield return Path("unreachable-declaration", "int live=1; return live; int unreachable=2;", [], ["live"]);
+        yield return Path("switch-break", "int outer=1; switch(1) { default: { int inner=2; break; } } return outer;", [], ["inner","outer"]);
+        yield return Path("switch-return", "int outer=1; switch(1) { default: { int inner=2; return inner; } }", [], ["inner","outer"]);
+        yield return Path("switch-continue", "int result=0; for(int index=0;index<2;index++) { int outer=index; switch(index) { default: { int inner=outer; continue; } } } return result;",
+            [true,true,false], ["inner","outer","inner","outer","index","result"]);
+        yield return Path("switch-case", "int outer=1; switch(1) { case 1: { int inner=2; break; } default: return 0; } return outer;", [true], ["inner","outer"]);
+        yield return Path("switch-default", "int outer=1; switch(2) { case 1: return 0; default: { int inner=2; break; } } return outer;", [false], ["inner","outer"]);
         yield return Path("return-snapshot", "struct Value { public int Number; }",
             "Value outer=new() { Number=7 }; { Value inner=outer; return inner.Number; }", [], ["inner", "outer"]);
     }

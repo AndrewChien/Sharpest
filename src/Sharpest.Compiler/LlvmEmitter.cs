@@ -613,7 +613,7 @@ internal sealed partial class LlvmEmitter
                     else Line($"  ret {Type(value.Type)} {Read(value)}");
                     break;
                 case LirReturn: Line("  ret void"); break;
-                case LirMissingReturn: Line("  unreachable"); break;
+                case LirMissingReturn or LirSwitchFallthrough: Line("  unreachable"); break;
                 default: throw new InvalidOperationException("Unterminated LIR block.");
             }
         }

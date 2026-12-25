@@ -360,6 +360,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     {
         private Scope scope = CreateRoot(function);
         private int loopDepth;
+        private int switchDepth;
 
         private static Scope CreateRoot(FunctionSymbol function)
         {
@@ -415,10 +416,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     var body = BindEmbedded(loop.Statement);
                     loopDepth--;
                     return new HirWhile(condition, body, location);
+                case SwitchStatementSyntax selection: return BindSwitchStatement(selection);
                 case ForStatementSyntax loop: return BindFor(loop);
                 case ForEachStatementSyntax loop: return BindForEach(loop);
                 case BreakStatementSyntax:
-                    if (loopDepth == 0) diagnostics.Report("SHP1005", "break 只能用于循环内。", statement);
+                    if (loopDepth == 0 && switchDepth == 0) diagnostics.Report("SHP1005", "break 只能用于循环或 switch 语句内。", statement);
                     return new HirBreak(location);
                 case ContinueStatementSyntax:
                     if (loopDepth == 0) diagnostics.Report("SHP1005", "continue 只能用于循环内。", statement);

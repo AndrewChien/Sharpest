@@ -266,6 +266,7 @@ public sealed record LirReturn(Operand? Value, SourceLocation Location, Place? R
     public override IEnumerable<Operand> Inputs => Value is { } value ? [value] : [];
 }
 public sealed record LirMissingReturn(SourceLocation Location) : LirTerminator(Location);
+public sealed record LirSwitchFallthrough(SourceLocation Location) : LirTerminator(Location);
 
 public sealed class LirBlock(int id)
 {
@@ -290,7 +291,7 @@ internal sealed class Lowering
     private sealed record ViewValue(Slot Value, Place Source);
     private readonly Dictionary<int, ViewValue> views = [];
     private readonly List<LirBlock> blocks = [];
-    private readonly Stack<(int Break, int Continue, int ScopeDepth)> loops = [];
+    private readonly Stack<(int Break, int? Continue, int ScopeDepth)> controls = [];
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
     private int loan;
@@ -475,6 +476,9 @@ internal sealed class Lowering
                 Goto(join, branch.Location);
                 current = join;
                 break;
+            case HirSwitchStatement selection:
+                LowerSwitchStatement(selection);
+                break;
             case HirWhile loop:
                 LowerLoop(null, loop.Condition, [], loop.Body, loop.Location);
                 break;
@@ -485,16 +489,52 @@ internal sealed class Lowering
                 LowerForEach(loop);
                 break;
             case HirBreak:
-                EmitScopeExits(loops.Peek().ScopeDepth, statement.Location);
-                current.Terminator = new LirGoto(loops.Peek().Break, statement.Location);
+                EmitScopeExits(controls.Peek().ScopeDepth, statement.Location);
+                current.Terminator = new LirGoto(controls.Peek().Break, statement.Location);
                 break;
             case HirContinue:
-                EmitScopeExits(loops.Peek().ScopeDepth, statement.Location);
-                current.Terminator = new LirGoto(loops.Peek().Continue, statement.Location);
+                var loopTarget = controls.First(c => c.Continue is not null);
+                EmitScopeExits(loopTarget.ScopeDepth, statement.Location);
+                current.Terminator = new LirGoto(loopTarget.Continue!.Value, statement.Location);
                 break;
             case HirEmpty: break;
             default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
         }
+    }
+
+    private void LowerSwitchStatement(HirSwitchStatement selection)
+    {
+        var location = selection.Location;
+        // Finish selector temporaries before entering a section, including an
+        // empty switch. FullExpression returns a frozen scalar temporary.
+        var input = FullExpression(selection.Input);
+        var after = NewBlock();
+        var bodies = selection.Sections.Select(_ => NewBlock()).ToArray();
+        var fallback = Array.FindIndex(selection.Sections.ToArray(), s => s.IsDefault);
+        var tests = selection.Sections.Select((s, i) => (Section: s, Index: i)).Where(s => s.Section.Matches.Count != 0).ToArray();
+        for (var i = 0; i < tests.Length; i++)
+        {
+            var test = tests[i];
+            if (i == tests.Length - 1 && selection.Exhaustive && fallback < 0)
+                Goto(bodies[test.Index], location);
+            else
+            {
+                var next = NewBlock();
+                current.Terminator = new LirBranch(LowerScalarMembership(input, test.Section.Matches, location),
+                    bodies[test.Index].Id, next.Id, location);
+                current = next;
+            }
+        }
+        Goto(fallback < 0 ? after : bodies[fallback], location);
+        controls.Push((after.Id, null, scopes.Count));
+        for (var i = 0; i < bodies.Length; i++)
+        {
+            current = bodies[i];
+            LowerStatement(selection.Sections[i].Body);
+            current.Terminator ??= new LirSwitchFallthrough(selection.Sections[i].Body.Location);
+        }
+        controls.Pop();
+        current = after;
     }
 
     private void LowerLoop(HirStatement? initializer, HirExpression? condition,
@@ -510,14 +550,14 @@ internal sealed class Lowering
         current = test;
         var predicate = condition is null ? Operand.Bool(true) : FullExpression(condition);
         current.Terminator = new LirBranch(predicate, bodyBlock.Id, after.Id, location);
-        loops.Push((after.Id, increment.Id, scopes.Count));
+        controls.Push((after.Id, increment.Id, scopes.Count));
         current = bodyBlock;
         LowerStatement(body);
         Goto(increment, location);
         current = increment;
         foreach (var expression in incrementors) FullExpression(expression, discard: true);
         Goto(test, location);
-        loops.Pop();
+        controls.Pop();
         current = after;
         EndScope(location);
     }
@@ -544,7 +584,7 @@ internal sealed class Lowering
         var hasNext = Temporary(TypeSymbol.Bool, loop.Location);
         current.Instructions.Add(new LirIteratorHasNext(hasNext, new(iterator, []), loop.Location));
         current.Terminator = new LirBranch(Operand.From(hasNext), body.Id, after.Id, loop.Location);
-        loops.Push((after.Id, test.Id, scopes.Count));
+        controls.Push((after.Id, test.Id, scopes.Count));
         current = body;
         scopes.Add([]);
         var element = AddVariable(loop.Variable);
@@ -553,7 +593,7 @@ internal sealed class Lowering
         LowerStatement(loop.Body);
         EndScope(loop.Location);
         Goto(test, loop.Location);
-        loops.Pop();
+        controls.Pop();
         current = after;
         EndScope(loop.Location);
     }
@@ -583,7 +623,7 @@ internal sealed class Lowering
         var predicate = Temporary(TypeSymbol.Bool, loop.Location);
         current.Instructions.Add(new LirBinary(predicate, Operand.From(index), BinaryOperator.Less, Operand.From(length), loop.Location));
         current.Terminator = new LirBranch(Operand.From(predicate), body.Id, after.Id, loop.Location);
-        loops.Push((after.Id, increment.Id, scopes.Count));
+        controls.Push((after.Id, increment.Id, scopes.Count));
         current = body;
         scopes.Add([]);
         var address = new ReferenceValue(reference++, loop.Variable.Type);
@@ -610,7 +650,7 @@ internal sealed class Lowering
         current = increment;
         current.Instructions.Add(new LirBinary(index, Operand.From(index), BinaryOperator.Add, Operand.Int(1), loop.Location));
         Goto(test, loop.Location);
-        loops.Pop();
+        controls.Pop();
         current = after;
         EndScope(loop.Location);
     }

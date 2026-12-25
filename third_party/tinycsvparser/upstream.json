@@ -1,0 +1,36 @@
+{
+  "Repository": "https://github.com/TinyCsvParser/TinyCsvParser",
+  "Commit": "1dd89c087df09f0547e449e3d10c5f563d33ee3e",
+  "License": "MIT",
+  "Files": {
+    "LICENSE": {
+      "Path": "LICENSE",
+      "SHA256": "BB209D0C92B61D56D1B6584D5072A6F5337B08E506338AC6D074920FF7F83EC5"
+    },
+    "CsvParser.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/CsvParser.cs",
+      "SHA256": "618111E8EE76BBBEF005D1324AA43C9361ACE79A89C58DCF05A63762E2AA08D3"
+    },
+    "CsvFieldRange.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Models/CsvFieldRange.cs",
+      "SHA256": "DDC2DADFCAFDBC88D5441D9B8771197BE94412E581AEDFC1737C7B067B7C3746"
+    },
+    "CsvOptions.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Models/CsvOptions.cs",
+      "SHA256": "7952AEA819A4AE209A778A3F079C4D4E87B3241A343F0C0CFD26DEBB23FA5C28"
+    },
+    "CsvMappingError.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/Models/CsvMappingError.cs",
+      "SHA256": "70B3A3C65A825282D8470076F5F46614C9DF832B902F171FD974B755C256DE9A"
+    },
+    "CsvParserTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/Parsing/CsvParserTest.cs",
+      "SHA256": "B77BB0CF078EC6950595EA3352C068B35BFD6B6A89883B24368F5C41BEC13093"
+    },
+    "CsvParserLargeColumnCountTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/Parsing/CsvParserLargeColumnCountTest.cs",
+      "SHA256": "4FF64C2F9E7F89EFEC4F69150C64BA85888F64A1F0FF7E264CA17423C7AC99BE"
+    }
+  },
+  "Scope": "Pinned original source and tests; only a SplitLine migration probe is adapted. The generic parser, mapping, I/O, async and package are not ported."
+}

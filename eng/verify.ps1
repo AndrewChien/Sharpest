@@ -38,6 +38,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 可复用示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/fastenshtein-reusable.exe')
     if ($LASTEXITCODE -ne 0) { throw 'Fastenshtein 可复用示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-state-machine/Program.sp examples/csv-state-machine/SplitLine.sp --profile release -o artifacts/verify/csv-state-machine.exe
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/csv-state-machine.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'CSV 状态机探针结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }
