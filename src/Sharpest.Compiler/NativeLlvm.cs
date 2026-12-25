@@ -203,6 +203,9 @@ public static partial class NativeLlvm
         LLVMGetVersion(out var major, out var minor, out var patch);
         if (major != 20 || minor != 1 || patch != 2)
             throw new InvalidOperationException($"需要固定的 LLVM 20.1.2，实际为 {major}.{minor}.{patch}。");
+        // Keep conditional branches and fused compare/branch pairs inside 32-byte
+        // boundaries. Configure LLVM once, before any target machine is created.
+        LLVMParseCommandLineOptions(2, ["sharpest", "-x86-branches-within-32B-boundaries"], "");
         LLVMInitializeX86TargetInfo();
         LLVMInitializeX86Target();
         LLVMInitializeX86TargetMC();
@@ -217,6 +220,8 @@ public static partial class NativeLlvm
     }
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMGetVersion(out uint major, out uint minor, out uint patch);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMParseCommandLineOptions(int count,
+        [In, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPStr, SizeParamIndex = 0)] string[] arguments, string overview);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86TargetInfo();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86Target();
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMInitializeX86TargetMC();

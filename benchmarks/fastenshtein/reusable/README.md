@@ -52,3 +52,25 @@ py -X utf8 benchmarks/results/2026-12-25-reusable-fastenshtein-costs-win-x64/sou
 ```
 
 归档内 `verification/ordered-bootstrap.py` 可另用 NumPy 全有序枚举核对 84 组统计量。主重放不依赖 NumPy 或 artifacts。此批没有 .NET JIT/NativeAOT、GC 竞争、进程总内存和构建成本结论，也没有完整语言验收结论。
+
+## 分支布局修正的独立批次
+
+后端固定分支边界对齐后，以默认 Rust 为主对照，另保留相同调优的 Rust 与旧 Sharpest struct。本轮新执行完整编译器门禁、O0/O2 全语料和实际堆检查，并补充整数、Copy struct、数组的八项运行对照；详见[分支边界对齐与可复用热循环](../../../docs/2026-12-25-分支边界对齐与可复用热循环.md)。
+
+首批目录 `benchmarks/results/2026-12-25-reusable-branch-layout-win-x64/` 的前后工具身份不一致，环境门槛未通过，全部证据与失败结果保留。有效运行复测位于 `benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64/`，继承首批 370 个不可变文件，沿用相同映像、输入、计划与权重，前后工具快照均为空。复测只重做运行观察，没有重建编译器或重跑完整门禁；6,933 项测试与 30 个示例按本轮首批新门禁计一次。主验证器的 `FreshFullCompilerRegression=true` 指向该同轮证据，`repetition.json` 的 `FreshFullGateReexecuted=false` 限定复测范围。
+
+从仓库根执行只读重放，不依赖 artifacts，但需保留首批及仓库中的两个父档案。主验证与复测继承验证需要一起运行：
+
+```powershell
+py -X utf8 benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64/sources/eng/verify-reusable-branch-layout.py benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64 --damage-checks
+py -X utf8 -O benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64/sources/eng/verify-reusable-branch-layout.py benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64 --damage-checks
+py -X utf8 benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64/protocol/repeat-reusable-branch-layout.py benchmarks/results/2026-12-25-reusable-branch-layout-win-x64 benchmarks/results/2026-12-25-reusable-branch-layout-clean-win-x64 --verify
+```
+
+首批可使用首批自身的 `sources/eng/verify-reusable-branch-layout.py` 和首批目录参数重放，仍返回环境门槛失败。不得因命令成功就将 `ExploratoryDefaultRustThresholdPassed=false` 写成性能通过。
+
+重新采集入口为 `eng/measure-reusable-branch-layout.py <全新输出目录>`，随后用 `eng/verify-reusable-branch-layout.py <输出目录> --worktree --save` 写入唯一一次统计结果。它固定本轮单点后端改动和父对照，要求相同工具链，且 `artifacts/reusable-hotloop-preparation` 已含受控预试及同样对齐的 Rust。清理工作区后可从首批 `preparation` 恢复该目录，已有目录不得覆盖；这会恢复冻结准备产物，不会重新执行预试。后续编译器发生其他改动时应建立新的采集契约，历史结果继续使用档案内脚本重放。
+
+若一次新的首批因声明的环境门槛失败，`eng/repeat-reusable-branch-layout.py <首批目录> <全新复测目录>` 仅复制不可变证据、重做运行观察并要求前后空工具快照；随后仍需统计与上述两类重放，不将继承门禁称为复测重新执行的门禁。
+
+归档中的 `verification/compare-layout.py` 重放有限的指令序列比较；`verification/ordered-bootstrap.py` 可用 NumPy 独立检查统计枚举。二者均不替代主验证器对真实输出、加载地址、计时顺序、堆、门禁和文件清单的检查。默认 Rust 主总体探索通过仍保留五个 Rust 慢项，旧版对照的短调用约 1.7% 和补充整数数组约 0.6% 回退；完整语言与内存、GC 目标尚未验收。
