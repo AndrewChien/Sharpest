@@ -63,12 +63,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
         }
         if (diagnostics.HasErrors) return null;
+        CheckRefStructFields();
+        if (diagnostics.HasErrors) return null;
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
         foreach (var (symbol, syntax) in typeDeclarations)
             foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol);
+        foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
+            if (!constructors.ContainsKey(symbol))
+                diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
         BindRecordDefaults();
         if (diagnostics.HasErrors) return null;
         DeclareRecordMembers();
@@ -102,7 +107,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         bodies.AddRange(recordFunctions);
         foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
             .Concat(iterators.Values.Select(i => i.ElementType)))
-            if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true })
+            if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true } or NamedTypeSymbol { IsRefLike: true })
                 diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         foreach (var variant in variants.Values)
@@ -144,12 +149,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         Unsupported(type, "泛型类型、基类、类型属性或主构造函数");
                     var isStruct = type is StructDeclarationSyntax;
                     CheckModifiers(type.Modifiers, type, isStruct
-                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword]
+                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword, SyntaxKind.RefKeyword]
                         : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
                     var fullName = Join(prefix, type.Identifier.ValueText);
                     var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
                         isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type))
-                        { IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) };
+                        { IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
+                          IsRefLike = isStruct && type.Modifiers.Any(SyntaxKind.RefKeyword) };
+                    if (symbol.IsRefLike && !symbol.IsReadOnly)
+                        diagnostics.Report("SHP3034", "当前借用聚合要求 readonly ref struct。", type);
                     if (!types.TryAdd(fullName, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
                     else typeDeclarations.Add((symbol, type));
                     foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
@@ -195,7 +203,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             if (symbol.IsReadOnly && !field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
                 diagnostics.Report("SHP3033", "readonly struct 的实例字段必须声明 readonly。", field);
             var fieldType = BindType(field.Declaration.Type, false, symbol.FullName);
-            if (fieldType is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图不能存入普通 class/struct 字段；ref struct 尚未开放。", field);
+            if (fieldType.IsBorrowedValue && !symbol.IsRefLike)
+                diagnostics.Report("SHP3013", "借用值只能存储在受检查的 readonly ref struct 中。", field);
             foreach (var item in field.Declaration.Variables)
             {
                 if (item.Initializer is not null) Unsupported(item, "声明处的字段初始值");
@@ -230,7 +239,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         var returnMode = returnReference is null ? ParameterMode.Value :
             returnReference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
         var resultType = BindType(returnReference?.Type ?? method.ReturnType, allowVoid: returnReference is null, container);
-        if (resultType is SpanTypeSymbol && returnMode != ParameterMode.Value)
+        if (resultType.IsBorrowedValue && returnMode != ParameterMode.Value)
             diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", method);
         var parameters = new List<VariableSymbol>();
         var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", declaringType,
@@ -249,7 +258,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
                 BindType(parameter.Type!, allowVoid: false, container), SourceLocation.At(parameter), mode));
         }
-        foreach (var parameter in parameters.Where(p => p.Type is SpanTypeSymbol && p.Mode != ParameterMode.Value))
+        foreach (var parameter in parameters.Where(p => p.Type.IsBorrowedValue && p.Mode != ParameterMode.Value && p != receiver))
             diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
         var symbol = new FunctionSymbol(functions.Count, method.Identifier.ValueText, container,
             resultType, parameters, SourceLocation.At(method),
@@ -327,7 +336,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         }
         var value = BindType(args[0], false, container);
         var error = args.Count == 2 ? BindType(args[1], false, container) : null;
-        if (value is SpanTypeSymbol || error is SpanTypeSymbol)
+        if (value.IsBorrowedValue || error?.IsBorrowedValue == true)
             diagnostics.Report("SHP3019", "失败值不能拥有借用视图负载。", syntax);
         return VariantOf(value, error);
     }
@@ -540,7 +549,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 if (type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
                 if (initializer is not null) RequireType(initializer, type, item);
-                if (type is SpanTypeSymbol && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
+                if (type.IsBorrowedValue && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
@@ -571,7 +580,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source) || IsClassReceiver(source)))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
-                if (type is SpanTypeSymbol) diagnostics.Report("SHP3013", "ref 视图句柄局部尚未开放。", item);
+                if (type.IsBorrowedValue) diagnostics.Report("SHP3013", "ref 借用值句柄局部尚未开放。", item);
                 RequireType(source, type, initializer);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
@@ -812,7 +821,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     if (!IsPlace(truePlace) || !IsPlace(falsePlace))
                         diagnostics.Report("SHP3008", "条件 ref 的两个分支都必须是已有位置。", conditional);
                     RequireType(falsePlace, truePlace.Type, conditional.WhenFalse);
-                    if (truePlace.Type is SpanTypeSymbol)
+                    if (truePlace.Type.IsBorrowedValue)
                         diagnostics.Report("SHP3013", "ref 视图句柄的条件合并尚未开放。", conditional);
                     return new HirConditionalReference(referenceCondition, truePlace, falsePlace, location, IsReadOnlyPlace(truePlace) || IsReadOnlyPlace(falsePlace));
                 case ConditionalExpressionSyntax conditional:
@@ -911,8 +920,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 var value = BindExpression(arm.Expression, resultType);
                 resultType ??= value.Type;
                 RequireType(value, resultType, arm.Expression);
-                if (value.Type is SpanTypeSymbol)
-                    diagnostics.Report("SHP3013", "switch 视图结果的动态来源合并尚未开放。", arm.Expression);
+                if (value.Type.IsBorrowedValue)
+                    diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
                 if (value.Type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
                 arms.Add(new(matches, bindings, guard, value));
@@ -953,7 +962,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 var value = BindExpression(arm.Expression, resultType);
                 resultType ??= value.Type;
                 RequireType(value, resultType, arm.Expression);
-                if (value.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "switch 视图结果的动态来源合并尚未开放。", arm.Expression);
+                if (value.Type.IsBorrowedValue) diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
                 if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
                 arms.Add(new(cases, bindings, guard, value));
                 PopScope();
@@ -1179,7 +1188,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
             var target = BindPlace(assignment.Left);
-            if (target.Type is SpanTypeSymbol) diagnostics.Report("SHP3013", "视图句柄重新绑定尚未开放；请声明新的视图局部。", assignment);
+            if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true, Type: SpanTypeSymbol } &&
+                assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
+                diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；视图字段仅可在构造函数的独立赋值语句中初始化。", assignment);
             var location = SourceLocation.At(assignment);
             HirExpression value;
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);
@@ -1396,6 +1407,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             var constructor = BindConstructorCall(named, arguments, syntax);
+            if (named.IsRefLike && (constructor is null || initializer is not null))
+                diagnostics.Report("SHP3034", "借用聚合需要显式构造，不支持默认构造或对象初始化器。", syntax);
             var fields = new List<HirFieldInitializer>();
             var initialized = new HashSet<int>();
             if (initializer is not null)

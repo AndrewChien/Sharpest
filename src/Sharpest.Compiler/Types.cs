@@ -11,6 +11,7 @@ public class TypeSymbol
     public string Name { get; }
     public virtual bool IsCopy => this != Void;
     public virtual bool HasDefaultValue => this != Void;
+    public bool IsBorrowedValue => this is SpanTypeSymbol or NamedTypeSymbol { IsRefLike: true };
 
     protected TypeSymbol(string name) => Name = name;
     public override string ToString() => Name;
@@ -25,11 +26,12 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public bool IsStatic { get; } = isStatic;
     public bool IsReadOnlyRecord { get; init; }
     public bool IsReadOnlyStruct { get; init; }
+    public bool IsRefLike { get; init; }
     public bool IsReadOnly => IsReadOnlyStruct || IsReadOnlyRecord;
     public SourceLocation Location { get; } = location;
     public IReadOnlyList<FieldSymbol> Fields { get; internal set; } = [];
     public override bool IsCopy => IsStruct && Fields.All(f => f.Type.IsCopy);
-    public override bool HasDefaultValue => IsStruct && Fields.All(f => f.Type.HasDefaultValue);
+    public override bool HasDefaultValue => IsStruct && !IsRefLike && Fields.All(f => f.Type.HasDefaultValue);
     public override string ToString() => FullName;
 }
 

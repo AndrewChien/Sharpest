@@ -20,13 +20,14 @@ public sealed record FunctionSymbol(
     ParameterMode ReturnMode = ParameterMode.Value)
 {
     public VariableSymbol? Receiver { get; init; }
+    internal VariableSymbol? ConstructorReceiver { get; set; }
     public bool NoInlining { get; init; }
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
     // Convenience projection; call lowering uses the complete candidate set.
     public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
     public bool MayReturnFrom(int index) => BorrowReturnSources.Any(source => source.ParameterIndex == index);
-    public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType is SpanTypeSymbol;
+    public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType.IsBorrowedValue;
     public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
         !MayReturnFrom(index);
     public bool PassesListParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ListTypeSymbol } &&

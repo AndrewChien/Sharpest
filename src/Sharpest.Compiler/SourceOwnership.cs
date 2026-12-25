@@ -8,7 +8,7 @@ internal static class SourceOwnership
     {
         foreach (var function in program.Functions)
         {
-            if (!function.Slots.Any(s => !s.Type.IsCopy || s.IsBorrowed || s.Type is SpanTypeSymbol) &&
+            if (!function.Slots.Any(s => !s.Type.IsCopy || s.IsBorrowed || s.Type.IsBorrowedValue) &&
                 !function.Blocks.SelectMany(b => b.Instructions).Any(i => i is LirBorrowStart)) continue;
             var locations = new Dictionary<string, SourceLocation>();
             var blocks = new List<OwnershipBlock>();
@@ -39,7 +39,7 @@ internal static class SourceOwnership
                                 : new ResetOwner(Name(live.Slot), site));
                             break;
                         case LirStorageDead dead:
-                            if (dead.Slot.IsBorrowed || dead.Slot is { IsParameter: true, Type: SpanTypeSymbol }) operations.Add(new CheckInitialized(Name(dead.Slot), site));
+                            if (dead.Slot.IsBorrowed || dead.Slot.IsParameter && dead.Slot.Type.IsBorrowedValue) operations.Add(new CheckInitialized(Name(dead.Slot), site));
                             else operations.Add(new DropOwner(Name(dead.Slot), site));
                             break;
                         case LirDrop drop:

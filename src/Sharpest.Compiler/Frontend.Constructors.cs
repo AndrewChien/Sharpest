@@ -31,7 +31,8 @@ internal sealed partial class Frontend
             }) != 1)
             diagnostics.Report("SHP1003", "自动属性与类型或已有成员同名。", syntax);
         var type = BindType(syntax.Type, false, owner.FullName);
-        if (type is SpanTypeSymbol) diagnostics.Report("SHP3013", "普通 struct 自动属性不能存储借用视图。", syntax);
+        if (type.IsBorrowedValue && !owner.IsRefLike)
+            diagnostics.Report("SHP3013", "普通 struct 自动属性不能存储借用值。", syntax);
         fields.Add(new(fields.Count, name, type, owner,
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword),
             SourceLocation.At(syntax), IsInitOnlyProperty: true, IsReadOnly: true));
@@ -55,6 +56,8 @@ internal sealed partial class Frontend
             if (parameters.Any(p => p.Name == name)) diagnostics.Report("SHP1003", "构造参数名称重复。", parameter);
             parameters.Add(new(nextVariable++, name, BindType(parameter.Type!, false, owner.FullName), SourceLocation.At(parameter)));
         }
+        if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue))
+            diagnostics.Report("SHP3034", "借用聚合构造函数需要按值视图或借用聚合输入。", syntax);
         if (parameters.Count == 0 && !syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
             diagnostics.Report("SHP3033", "显式无参数 struct 构造函数必须为 public。", syntax);
         var function = new FunctionSymbol(functions.Count, "<new>", owner.FullName, owner, parameters, SourceLocation.At(syntax),
@@ -73,6 +76,7 @@ internal sealed partial class Frontend
         {
             var location = SourceLocation.At(syntax);
             constructorReceiver = new(frontend.nextVariable++, "this", function.ReturnType, location);
+            function.ConstructorReceiver = constructorReceiver;
             var receiver = new HirVariable(constructorReceiver, location);
             var statements = new List<HirStatement> { new HirDeclare(constructorReceiver, null, location) };
             InitializeDefaults(receiver);

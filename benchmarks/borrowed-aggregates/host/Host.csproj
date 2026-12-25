@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Kernels.sp" Link="Kernels.sp" />
+    <Compile Include="../../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
+  </ItemGroup>
+</Project>

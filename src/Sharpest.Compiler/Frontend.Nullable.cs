@@ -9,7 +9,7 @@ internal sealed partial class Frontend
     private TypeSymbol BindNullableType(NullableTypeSyntax syntax, string container)
     {
         var value = BindType(syntax.ElementType, false, container);
-        if (value is SpanTypeSymbol or VariantTypeSymbol { IsNullable: true })
+        if (value.IsBorrowedValue || value is VariantTypeSymbol { IsNullable: true })
             diagnostics.Report("SHP3029", "可空值不能存储借用视图或直接嵌套可空类型。", syntax);
         return VariantOf(value, null, nullable: true);
     }

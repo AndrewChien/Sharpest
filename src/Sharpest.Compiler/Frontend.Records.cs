@@ -52,7 +52,7 @@ internal sealed partial class Frontend
             var name = parameter.Identifier.ValueText;
             if (name == type.Name || !names.Add(name)) diagnostics.Report("SHP1003", "记录属性与类型或已有成员同名。", parameter);
             var fieldType = BindType(parameter.Type!, false, type.FullName);
-            if (fieldType is SpanTypeSymbol) diagnostics.Report("SHP3013", "记录不能存储借用视图。", parameter);
+            if (fieldType.IsBorrowedValue) diagnostics.Report("SHP3013", "记录不能存储借用视图。", parameter);
             fields.Add(new(fields.Count, name, fieldType, type, true, SourceLocation.At(parameter), IsInitOnlyProperty: true));
         }
         foreach (var member in syntax.Members)

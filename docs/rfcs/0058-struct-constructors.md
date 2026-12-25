@@ -30,6 +30,6 @@ Copy 自动属性读取返回快照，不能作为显式 in/ref/out、ref 局部
 
 ## 迁移与验收边界
 
-原始 TinyCsvParser.CsvRow 的 readonly ref struct、两项 ReadOnlySpan 字段、借用聚合的来源传递与返回/存活规则仍需后续 RFC。GetString/反转义还涉及 UTF-16 拥有文本与原始 .NET 字符串语义。不能把只含位置数字的示例称为完整原始 CsvRow 迁移。
+原始 TinyCsvParser.CsvRow 的 readonly ref struct、两项 ReadOnlySpan 字段、借用聚合的来源传递与返回/存活规则另见 [RFC 0059](0059-readonly-ref-structs.md)。GetString/反转义还涉及 UTF-16 拥有文本与原始 .NET 字符串语义。不能把只含位置数字的示例称为完整原始 CsvRow 迁移。
 
 验证应覆盖同源码 C# / HIR / native O0/O2、非法构造与只读访问、提前返回/部分初始化、构造与初始化器顺序、手写真实资源轨迹，以及 Rust 的实际产物。静态消除和代码大小不替代计时、完整进程内存、GC 对照或编译速度验收。

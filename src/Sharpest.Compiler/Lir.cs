@@ -314,7 +314,7 @@ internal sealed class Lowering
         foreach (var parameter in function.Symbol.Parameters)
         {
             var slot = AddVariable(parameter, isParameter: true);
-            if (parameter.Type is SpanTypeSymbol) views.Add(parameter.Id, new(slot, new(slot, [])));
+            if (parameter.Type.IsBorrowedValue) views.Add(parameter.Id, new(slot, new(slot, [])));
         }
         current = NewBlock();
         LowerStatement(function.Body);
@@ -412,13 +412,24 @@ internal sealed class Lowering
                 if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
                 break;
             case HirDeclare declaration:
-                if (declaration.Variable.Type is SpanTypeSymbol span)
+                if (declaration.Variable.Type is NamedTypeSymbol { IsRefLike: true } && declaration.Initializer is null)
+                {
+                    // Constructor this is physical storage. Its referents are conservatively
+                    // all borrowed inputs, independently of field assignment order or branches.
+                    var sources = views.Values.SelectMany(v => v.Source.Sources).ToArray();
+                    var receiver = AddVariable(declaration.Variable);
+                    current.Instructions.Add(new LirStorageLive(receiver, statement.Location));
+                    views.Add(declaration.Variable.Id, BorrowView(receiver, sources[0] with { Alternatives = sources },
+                        declaration.Variable.Type, statement.Location));
+                    break;
+                }
+                if (declaration.Variable.Type.IsBorrowedValue)
                 {
                     var sourceView = LowerView(declaration.Initializer!);
                     var viewSlot = AddVariable(declaration.Variable);
                     current.Instructions.Add(new LirStorageLive(viewSlot, statement.Location));
                     current.Instructions.Add(new LirViewCopy(viewSlot, Operand.From(sourceView.Value), statement.Location));
-                    views.Add(declaration.Variable.Id, BorrowView(viewSlot, ViewPlace(sourceView), span, statement.Location));
+                    views.Add(declaration.Variable.Id, BorrowView(viewSlot, ViewPlace(sourceView), declaration.Variable.Type, statement.Location));
                     EndExpression(statement.Location);
                     break;
                 }
@@ -444,7 +455,7 @@ internal sealed class Lowering
                 FullExpression(expression.Expression, discard: true);
                 break;
             case HirReturn ret:
-                if (ret.Value?.Type is SpanTypeSymbol)
+                if (ret.Value?.Type.IsBorrowedValue == true)
                 {
                     var returned = LowerView(ret.Value);
                     var returnSlot = Temporary(ret.Value.Type, ret.Location);
@@ -664,7 +675,7 @@ internal sealed class Lowering
 
     private Operand LowerExpression(HirExpression expression)
     {
-        if (expression.Type is SpanTypeSymbol) return Operand.From(LowerView(expression).Value);
+        if (expression.Type.IsBorrowedValue) return Operand.From(LowerView(expression).Value);
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
@@ -1049,6 +1060,19 @@ internal sealed class Lowering
     {
         var arguments = call.Arguments.Select(a =>
         {
+            if (a.Type is NamedTypeSymbol { IsRefLike: true })
+            {
+                var aggregate = LowerView(a is HirBorrowArgument borrowedAggregate ? borrowedAggregate.Value : a);
+                var referents = ViewPlace(aggregate);
+                var id = $"call{loan++}";
+                current.Instructions.Add(new LirBorrowStart(id, referents, a.Location));
+                if (a is HirBorrowArgument) return new LirArgument(null, new Place(aggregate.Value, []), id, referents);
+                // Later arguments may update scalar fields of constructor this.
+                // A by-value input observes its value at its own evaluation point.
+                var snapshot = Temporary(a.Type, a.Location);
+                current.Instructions.Add(new LirViewCopy(snapshot, Operand.From(aggregate.Value), a.Location));
+                return new LirArgument(Operand.From(snapshot), Loan: id, ViewSource: referents);
+            }
             if (a.Type is SpanTypeSymbol span)
             {
                 var view = LowerView(a);
@@ -1083,10 +1107,10 @@ internal sealed class Lowering
 
     private static Place ViewPlace(ViewValue view) => new(view.Value, [], view.Source.ThroughLoan, Provenance: view.Source.Canonical);
 
-    private ViewValue BorrowView(Slot value, Place source, SpanTypeSymbol type, SourceLocation location)
+    private ViewValue BorrowView(Slot value, Place source, TypeSymbol type, SourceLocation location)
     {
         var id = $"view{loan++}";
-        current.Instructions.Add(new LirBorrowStart(id, source, location, type.ReadOnly ? ParameterMode.In : ParameterMode.Ref));
+        current.Instructions.Add(new LirBorrowStart(id, source, location, type is SpanTypeSymbol { ReadOnly: false } ? ParameterMode.Ref : ParameterMode.In));
         return new(value, source.Canonical with { ThroughLoan = id });
     }
 
@@ -1094,6 +1118,14 @@ internal sealed class Lowering
     {
         switch (expression)
         {
+            case HirUnary { Operator: UnaryOperator.Identity } snapshot:
+                return LowerView(snapshot.Operand);
+            case HirNewStruct { Constructor: { } constructor }:
+                return LowerView(constructor);
+            case HirField field:
+                var aggregate = LowerView(field.Receiver);
+                var loaded = Load(new Place(aggregate.Value, [field.Field]), field.Location);
+                return BorrowView(loaded.Slot!, aggregate.Source, field.Type, field.Location);
             case HirVariable variable:
                 var view = views[variable.Variable.Id];
                 current.Instructions.Add(new LirViewUse(view.Value, view.Source, expression.Location));
@@ -1114,7 +1146,7 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirCall(result, call.Function, arguments, call.Location));
                 EndArguments(arguments, call.Location);
                 var origin = ReturnedSources(call, arguments);
-                return BorrowView(result, origin, (SpanTypeSymbol)call.Type, call.Location);
+                return BorrowView(result, origin, call.Type, call.Location);
             case HirConditional choice:
                 var condition = LowerExpression(choice.Condition);
                 var whenTrue = NewBlock();
@@ -1127,7 +1159,7 @@ internal sealed class Lowering
                 var sources = ConditionalSources(first.Source, second.Source, whenTrue.Id);
                 current = join;
                 return BorrowView(selected, first.Source with { ThroughLoan = null, Alternatives = sources },
-                    (SpanTypeSymbol)choice.Type, choice.Location);
+                    choice.Type, choice.Location);
 
                 ViewValue Branch(LirBlock block, HirExpression expression)
                 {
@@ -1293,6 +1325,7 @@ internal sealed class Lowering
 
     private Place LowerPlace(HirExpression expression) => expression switch
     {
+        HirVariable { Type: NamedTypeSymbol { IsRefLike: true } } variable => new(LowerView(variable).Value, []),
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerFieldPlace(field),
@@ -1305,6 +1338,8 @@ internal sealed class Lowering
 
     private Place LowerFieldPlace(HirField field)
     {
+        if (field.IsConstructorTarget && field.Receiver is HirVariable { Type: NamedTypeSymbol { IsRefLike: true } } receiver)
+            return new Place(variables[receiver.Variable.Id], [field.Field]);
         var place = LowerPlace(field.Receiver).Field(field.Field);
         if (field.IsConstructorTarget || !field.Field.IsInitOnlyProperty && !field.Field.IsReadOnly || field.Type.IsCopy) return place;
         var id = $"property{loan++}";
