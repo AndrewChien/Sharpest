@@ -4,6 +4,7 @@
 using System;
 
 public readonly record struct CsvFieldRange(int Start, int Length, bool IsQuoted, bool NeedsUnescape);
+public readonly record struct CsvParseError(int RecordIndex, int LineNumber, int ColumnIndex, int Code, int Position);
 struct CsvOptions
 {
     public char Delimiter;
@@ -13,14 +14,13 @@ struct CsvOptions
 static class CsvTokenizer
 {
     private enum ParseState { Normal, InQuotedField, AfterQuote }
-    public static int SplitLine(ReadOnlySpan<char> line, Span<CsvFieldRange> ranges, in CsvOptions options, out bool overflow, out int errorCode, out int errorPosition)
+    public static int SplitLine(ReadOnlySpan<char> line, Span<CsvFieldRange> ranges, in CsvOptions options, int recordIndex, int lineNumber, out bool overflow, out CsvParseError? error)
     {
         int rangeCount = 0, fieldStart = 0;
         ParseState state = ParseState.Normal;
         bool needsUnescape = false;
         overflow = false;
-        errorCode = 0;
-        errorPosition = 0;
+        error = null;
 
         for (int i = 0; i < line.Length; i++)
         {
@@ -34,8 +34,7 @@ static class CsvTokenizer
                     {
                         if (i != fieldStart)
                         {
-                            errorCode = 1;
-                            errorPosition = i + 1;
+                            error = new CsvParseError(recordIndex, lineNumber, rangeCount, 1, i + 1);
                             return rangeCount;
                         }
 
@@ -69,8 +68,7 @@ static class CsvTokenizer
                     }
                     else
                     {
-                        errorCode = 2;
-                        errorPosition = i + 1;
+                        error = new CsvParseError(recordIndex, lineNumber, rangeCount, 2, i + 1);
                         return rangeCount;
                     }
                     break;

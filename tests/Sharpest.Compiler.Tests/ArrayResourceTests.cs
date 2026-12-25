@@ -238,6 +238,7 @@ public sealed class ArrayResourceTests
             .Concat(BorrowRestorationCases.ResourceTraces())
             .Concat(BorrowProjectionCases.ResourceTraces())
             .Concat(SwitchStatementCases.ResourceTraces())
+            .Concat(NullableCases.ResourceTraces())
             .Concat(ReusableFastenshteinTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);

@@ -11,7 +11,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
     private readonly Dictionary<string, TypeSymbol> types = new(StringComparer.Ordinal);
     private readonly Dictionary<TypeSymbol, ArrayTypeSymbol> arrays = [];
-    private readonly Dictionary<(TypeSymbol Value, TypeSymbol? Error), VariantTypeSymbol> variants = [];
+    private readonly Dictionary<(TypeSymbol Value, TypeSymbol? Error, bool Nullable), VariantTypeSymbol> variants = [];
     private readonly Dictionary<TypeSymbol, ListTypeSymbol> lists = [];
     private readonly Dictionary<TypeSymbol, IteratorTypeSymbol> iterators = [];
     private readonly Dictionary<(TypeSymbol Element, bool ReadOnly), SpanTypeSymbol> spans = [];
@@ -242,6 +242,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
 
     private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
     {
+        if (syntax is NullableTypeSyntax nullable) return BindNullableType(nullable, container);
         if (VariantName(syntax) is { } variant) return BindVariant(variant, container);
         var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
             ? qualified : syntax as GenericNameSyntax;
@@ -305,10 +306,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         return VariantOf(value, error);
     }
 
-    private VariantTypeSymbol VariantOf(TypeSymbol value, TypeSymbol? error)
+    private VariantTypeSymbol VariantOf(TypeSymbol value, TypeSymbol? error, bool nullable = false)
     {
-        if (!variants.TryGetValue((value, error), out var type))
-            variants.Add((value, error), type = new(variants.Count, value, error));
+        if (!variants.TryGetValue((value, error, nullable), out var type))
+            variants.Add((value, error, nullable), type = new(variants.Count, value, error, nullable));
         return type;
     }
 
@@ -628,6 +629,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
             var value = BindExpressionCore(expression, expectedType);
+            if (expectedType is VariantTypeSymbol { IsNullable: true } nullable && value.Type != nullable)
+                return LiftNullable(value, nullable, expression);
             if (expectedType is EnumTypeSymbol && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte) && EnumOperations.IsZero(Constant(expression)))
                 value = ConvertScalar(value, expectedType, value.Location);
             if (expectedType == TypeSymbol.Int) value = PromoteByte(value);
@@ -654,6 +657,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             var location = SourceLocation.At(expression);
             switch (expression)
             {
+                case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.NullLiteralExpression):
+                    return BindNull(expectedType, literal);
                 case LiteralExpressionSyntax literal when literal.Token.Value is int number:
                     return new HirConstant(number, TypeSymbol.Int, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
@@ -711,7 +716,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     return BindNewStruct(frontend.BindType(creation.Type, false, function.Container),
                         creation.ArgumentList, creation.Initializer, creation);
                 case ImplicitObjectCreationExpressionSyntax creation when expectedType is not null:
-                    return BindNewStruct(expectedType, creation.ArgumentList, creation.Initializer, creation);
+                    return BindNewStruct(expectedType is VariantTypeSymbol { IsNullable: true } targetNullable ? targetNullable.ValueType : expectedType, creation.ArgumentList, creation.Initializer, creation);
                 case DefaultExpressionSyntax value:
                     return BindDefault(frontend.BindType(value.Type, false, function.Container), value);
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.DefaultLiteralExpression) && expectedType is not null:
@@ -742,6 +747,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                     if (required == TypeSymbol.Int) operand = PromoteByte(operand);
                     RequireType(operand, required, prefix);
                     return new HirUnary(unary.Value, operand, required, location);
+                case IsPatternExpressionSyntax pattern:
+                    return BindNullPattern(pattern);
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression):
+                    return BindCoalesce(binary);
+                case BinaryExpressionSyntax binary when IsNull(binary.Left) || IsNull(binary.Right):
+                    return BindNullComparison(binary);
                 case BinaryExpressionSyntax binary:
                     return BindBinary(binary.Left, binary.OperatorToken.Kind(), binary.Right, location);
                 case AssignmentExpressionSyntax assignment:
@@ -809,6 +820,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             var location = SourceLocation.At(cast);
             var castType = frontend.BindType(cast.Type, false, function.Container);
             var castValue = BindExpression(cast.Expression, castType);
+            if (castType is VariantTypeSymbol { IsNullable: true } && castValue.Type == castType) return castValue;
+            if (castValue.Type is VariantTypeSymbol { IsNullable: true } sourceNullable && sourceNullable.ValueType == castType)
+                return new HirVariantUnwrap(castValue, 1, location);
             if ((castType is EnumTypeSymbol || castValue.Type is EnumTypeSymbol) &&
                 (IsInteger(castType) || castType is EnumTypeSymbol) && (IsInteger(castValue.Type) || castValue.Type is EnumTypeSymbol))
             {
@@ -925,6 +939,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             {
                 switch (pattern)
                 {
+                    case ConstantPatternSyntax constant when type.IsNullable && IsNull(constant.Expression):
+                        return [new(0, Domain(0))];
                     case DiscardPatternSyntax: return All();
                     case ParenthesizedPatternSyntax parentheses: return Pattern(parentheses.Pattern, bindings, allowBinding);
                     case UnaryPatternSyntax negated when negated.IsKind(SyntaxKind.NotPattern):
@@ -938,13 +954,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         Capture(capture.Designation, type, -1, bindings, allowBinding);
                         return All();
                     case DeclarationPatternSyntax declaration:
-                        RequirePatternType(declaration.Type, type);
-                        Capture(declaration.Designation, type, -1, bindings, allowBinding);
-                        return All();
+                        RequirePatternType(declaration.Type, type.IsNullable ? type.ValueType : type);
+                        Capture(declaration.Designation, type.IsNullable ? type.ValueType : type, type.IsNullable ? 1 : -1, bindings, allowBinding);
+                        return type.IsNullable ? [new(1, Domain(1))] : All();
                     case TypePatternSyntax typed:
-                        RequirePatternType(typed.Type, type);
-                        return All();
-                    case RecursivePatternSyntax recursive when recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is not null:
+                        RequirePatternType(typed.Type, type.IsNullable ? type.ValueType : type);
+                        return type.IsNullable ? [new(1, Domain(1))] : All();
+                    case RecursivePatternSyntax recursive when type.IsNullable && recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is { Subpatterns.Count: 0 }:
+                        if (recursive.Type is not null) RequirePatternType(recursive.Type, type.ValueType);
+                        if (recursive.Designation is not null) Capture(recursive.Designation, type.ValueType, 1, bindings, allowBinding);
+                        return [new(1, Domain(1))];
+                    case RecursivePatternSyntax recursive when !type.IsNullable && recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is not null:
                         if (recursive.Type is not null) RequirePatternType(recursive.Type, type);
                         if (recursive.Designation is not null) Capture(recursive.Designation, type, -1, bindings, allowBinding);
                         var properties = recursive.PropertyPatternClause.Subpatterns;
@@ -1240,6 +1260,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             var receiver = BindExpression(syntax.Expression, null);
+            if (receiver.Type is VariantTypeSymbol { IsNullable: true } nullable)
+                return BindNullableMember(receiver, nullable, syntax);
             if (receiver.Type == TypeSymbol.String)
             {
                 if (syntax.Name.Identifier.ValueText == "ByteLength") return new HirArrayLength(receiver, SourceLocation.At(syntax));
@@ -1319,6 +1341,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
             }
             if (type is EnumTypeSymbol && arguments is not { Arguments.Count: > 0 } && initializer is null)
                 return new HirConstant(0, type, SourceLocation.At(syntax));
+            if (type is VariantTypeSymbol { IsNullable: true } nullable)
+                return BindNullableConstruction(nullable, arguments, initializer, syntax);
             if (type is NamedTypeSymbol { IsReadOnlyRecord: true } record)
                 return BindRecordConstruction(record, arguments, initializer, syntax);
             if (type is not NamedTypeSymbol named || named.IsStatic)
@@ -1478,7 +1502,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 unwrap.Identifier.ValueText is "Unwrap" or "UnwrapErr" && IsValueReceiver(extraction.Expression))
             {
                 var receiver = instanceReceiver ?? BindExpression(extraction.Expression);
-                if (receiver.Type is not VariantTypeSymbol type || type.IsOption && unwrap.Identifier.ValueText == "UnwrapErr" ||
+                if (receiver.Type is not VariantTypeSymbol type || type.IsNullable || type.IsOption && unwrap.Identifier.ValueText == "UnwrapErr" ||
                     invocation.ArgumentList.Arguments.Count != 0)
                 {
                     diagnostics.Report("SHP3019", "Unwrap 需要 Option/Result，UnwrapErr 需要 Result；两者均不接收实参。", invocation);

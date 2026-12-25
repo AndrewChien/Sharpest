@@ -91,12 +91,13 @@ public sealed class IteratorTypeSymbol(TypeSymbol elementType) : TypeSymbol("Own
     public override bool HasDefaultValue => false;
 }
 
-public sealed class VariantTypeSymbol(int id, TypeSymbol valueType, TypeSymbol? errorType)
-    : TypeSymbol(errorType is null ? $"Option<{valueType}>" : $"Result<{valueType},{errorType}>")
+public sealed class VariantTypeSymbol(int id, TypeSymbol valueType, TypeSymbol? errorType, bool isNullable = false)
+    : TypeSymbol(isNullable ? $"{valueType}?" : errorType is null ? $"Option<{valueType}>" : $"Result<{valueType},{errorType}>")
 {
     public int Id { get; } = id;
     public TypeSymbol ValueType { get; } = valueType;
     public TypeSymbol? ErrorType { get; } = errorType;
+    public bool IsNullable { get; } = isNullable;
     public bool IsOption => ErrorType is null;
     public bool UsesNullNiche => IsOption && ValueType is NamedTypeSymbol { IsStruct: false, IsStatic: false };
     public override bool IsCopy => ValueType.IsCopy && (ErrorType?.IsCopy ?? true);

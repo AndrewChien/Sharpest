@@ -287,7 +287,7 @@ static int Example()
 
 RFC 0022 已接通已有位置的 out 初始化与 Try 工厂：正常返回 false 也必须输出完整有效值；失败可以安装空集合并释放已构造前缀。它是普通返回路径的初始化基础，不表示完整错误类型系统已经实现。实参先按顺序求值，激活独占借用后释放旧拥有子树，再进入被调用方。Copy 位置不增加清零；拥有位置清空物理表示以安全执行第一次安装。已有局部、字段、ref 位置与元素已支持；out var、out T name、丢弃位置、视图句柄输出和可恢复 OOM 仍待实现；RFC 0023 随后接通 Option/Result 的活动分支值。
 
-这与 C# 的“引用类型默认是 null”存在重要区别；不能只靠启用 nullable 警告来实现这套规则。C# 的 nullable reference types 主要是编译期可空性分析，Sharpest 的非空所有者是更强的有效性约束。[R09]
+这与 C# 的“引用类型默认是 null”存在重要区别；不能只靠启用 nullable 警告来实现这套规则。C# 的 nullable reference types 主要是编译期可空性分析，Sharpest 的非空所有者是更强的有效性约束。[R09] 显式可空值、消费提取与惰性合并的当前契约见 [RFC 0048](docs/rfcs/0048-nullable-values.md)。
 
 ### 5.5 数组、跨度与连续存储
 

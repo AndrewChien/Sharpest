@@ -17,11 +17,11 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-state-machi
 | 私有实例函数及 `_options` | static 函数，显式传入 `in CsvOptions` |
 | `ParseState` 枚举 | 保留原始 private 枚举声明、状态名与标签 |
 | readonly record struct、位置构造 | 保留原始只读记录声明与三处位置构造 |
-| `CsvMappingError?` 和插值消息 | `out int errorCode` 与 `errorPosition`；记录/行元数据由外层负责 |
+| `CsvMappingError?` 和插值消息 | `out CsvParseError? error`，含 RecordIndex/LineNumber/ColumnIndex/Code/Position；文本仍为适配 |
 | 完整 `CsvOptions` | 仅分隔符、引号和转义字符三个字段 |
 
-错误码 0 表示无错误，1 表示字段内部出现未包围整个字段的引号，2 表示结束引号后出现非分隔符。错误位置沿用原函数消息中的 1 起始码元位置。`overflow` 和返回的已写字段数保留原含义；字段范围包含原始引号，解转义工作不在本函数内。
+`error == null` 表示无错误；非空错误的 Code 为 1 表示字段内部出现未包围整个字段的引号，2 表示结束引号后出现非分隔符。RecordIndex/LineNumber 来自显式入参，ColumnIndex 为错误发生时已写字段数。错误位置沿用原函数消息中的 1 起始码元位置。`overflow` 和返回的已写字段数保留原含义；字段范围包含原始引号，解转义工作不在本函数内。
 
 原始叶函数并不自行拒绝行尾未闭合引号；完整上游读取器另有处理。探针保留这一行为，不能用作完整 RFC 4180 解析器。泛型实体映射、跨行记录、注释、编码、流、异步、完整错误消息和公开 API 尚未迁移；保留的上游测试尚未作为整个包的测试运行。
 
-回归测试直接提取固定原始函数，配合原始 C# 模型执行，并逐项对照所有字段、标志、错误、未写槽及前后哨兵；原生开发态和发布态执行相同语料。语言契约见 [RFC 0045](../../docs/rfcs/0045-scalar-switch-statements.md)、[RFC 0046](../../docs/rfcs/0046-open-domain-enums.md) 与 [RFC 0047](../../docs/rfcs/0047-readonly-positional-records.md)。
+回归测试直接提取固定原始函数，配合原始 C# 模型执行，并逐项对照所有字段、标志、错误、未写槽及前后哨兵；原生开发态和发布态执行相同语料。语言契约见 [RFC 0045](../../docs/rfcs/0045-scalar-switch-statements.md)、[RFC 0046](../../docs/rfcs/0046-open-domain-enums.md)、[RFC 0047](../../docs/rfcs/0047-readonly-positional-records.md) 与 [RFC 0048](../../docs/rfcs/0048-nullable-values.md)。

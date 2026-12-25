@@ -97,7 +97,15 @@ public sealed class CsvStateMachineTests
                 for(int i=0;i<fields.Length;i++) fields[i]=new CsvFieldRange { Start=-11,Length=-13,IsQuoted=true,NeedsUnescape=true };
                 bool overflow;
                 int errorCode,errorPosition;
-                int count=CsvTokenizer.SplitLine(line,fields.AsSpan(1,capacity),in options,out overflow,out errorCode,out errorPosition);
+                CsvParseError? error;
+                int count=CsvTokenizer.SplitLine(line,fields.AsSpan(1,capacity),in options,7,9,out overflow,out error);
+                errorCode=0; errorPosition=0;
+                if(error.HasValue)
+                {
+                    CsvParseError detail=error.Value;
+                    if(detail.RecordIndex!=7 || detail.LineNumber!=9 || detail.ColumnIndex!=count) return 97;
+                    errorCode=detail.Code; errorPosition=detail.Position;
+                }
                 if(count!=expected[0] || (overflow?1:0)!=expected[1] || errorCode!=expected[2] || errorPosition!=expected[3]) return 1;
                 for(int i=0;i<fields.Length;i++)
                     if(fields[i].Start!=expected[4+i*4] || fields[i].Length!=expected[5+i*4] ||
