@@ -1,0 +1,22 @@
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.cs b/src/Sharpest.Compiler/LlvmEmitter.cs
+index 40e71f9..f926431 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -812,7 +812,11 @@ internal sealed partial class LlvmEmitter
+                 var loaded = Register($"load {Type(load.Source.Type)}, ptr {source}");
+                 if (!load.Source.Type.IsCopy)
+                 {
+-                    Line($"  store {Type(load.Source.Type)} {Empty(load.Source.Type)}, ptr {source}");
++                    // Copy-element buffers drop only their data pointer. Ownership rejects
++                    // all observations of a moved handle until it has been reinitialized.
++                    if (load.Source.Type is ArrayTypeSymbol { ElementType.IsCopy: true } or ListTypeSymbol { ElementType.IsCopy: true })
++                        Line($"  store ptr null, ptr {source}");
++                    else Line($"  store {Type(load.Source.Type)} {Empty(load.Source.Type)}, ptr {source}");
+                     Drop(load.Target);
+                 }
+                 Store(load.Target, loaded);
+@@ -1150,3 +1154,3 @@
+-    // Storage clearing remains all-zero and drop-safe. Logical defaults may use
++    // Fresh storage is zeroed and drop-safe. Logical defaults may use
+     // a nonzero niche sentinel and must be installed before exposing a value.
+     private void InitializeDefaults(TypeSymbol type, string address, bool objectPayload = false)
