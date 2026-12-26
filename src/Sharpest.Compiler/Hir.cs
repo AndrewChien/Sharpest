@@ -12,7 +12,11 @@ public enum ParameterMode { Value, In, Ref, Out }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
     ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false);
 
-public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields);
+public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields)
+{
+    // -1 denotes independent static empty storage, never an argument position.
+    public bool IsStatic => ParameterIndex == -1;
+}
 
 public sealed record FunctionSymbol(
     int Id, string Name, string Container, TypeSymbol ReturnType,
@@ -70,10 +74,13 @@ public sealed record HirVariantTest(HirExpression Receiver, int Tag, SourceLocat
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirVariantUnwrap(HirExpression Receiver, int Tag, SourceLocation Location)
     : HirExpression(Tag == 2 ? ((VariantTypeSymbol)Receiver.Type).ErrorType! : ((VariantTypeSymbol)Receiver.Type).ValueType, Location);
-public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location)
+public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location, bool FromEnd = false)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,
     SourceLocation Location) : HirExpression(ViewType, Location);
+public sealed record HirEmptyView(SpanTypeSymbol ViewType, SourceLocation Location) : HirExpression(ViewType, Location);
+public sealed record HirRange(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? End,
+    bool StartFromEnd, bool EndFromEnd, SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirArrayLength(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirDefault(TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirFieldInitializer(FieldSymbol Field, HirExpression Value);

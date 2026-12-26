@@ -16,7 +16,7 @@ internal static class SourceOwnership
             {
                 var operations = new List<OwnershipOperation>();
                 if (block.Id == 0)
-                    foreach (var parameter in function.Slots.Where(s => s.IsParameter && (s.Mode != ParameterMode.Out || s.Type.IsCopy)))
+                    foreach (var parameter in function.Slots.Where(s => s.IsStaticBorrowRoot || s.IsParameter && (s.Mode != ParameterMode.Out || s.Type.IsCopy)))
                     {
                         var site = $"parameter:{parameter.Id}";
                         locations.Add(site, parameter.Location);

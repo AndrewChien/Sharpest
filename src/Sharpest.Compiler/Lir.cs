@@ -1,7 +1,7 @@
 namespace Sharpest.Compiler;
 
 public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation Location, bool IsParameter = false,
-    ParameterMode Mode = ParameterMode.Value)
+    ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false)
 {
     public bool IsBorrowed => Mode != ParameterMode.Value;
     public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
@@ -1130,6 +1130,24 @@ internal sealed class Lowering
                 var view = views[variable.Variable.Id];
                 current.Instructions.Add(new LirViewUse(view.Value, view.Source, expression.Location));
                 return view;
+            case HirEmptyView empty:
+                var emptyValue = Temporary(empty.Type, empty.Location);
+                current.Instructions.Add(new LirDefault(emptyValue, empty.Location));
+                return BorrowView(emptyValue, StaticBorrowRoot(empty.Location), empty.Type, empty.Location);
+            case HirRange range:
+                var rangeSource = LowerBorrowPlace(range.Receiver);
+                var rangeLoan = $"range{loan++}";
+                current.Instructions.Add(new LirBorrowStart(rangeLoan, rangeSource, range.Location));
+                var rangeStart = range.Start is null ? Operand.Int(0) : LowerExpression(range.Start);
+                var last = range.End is null ? (Operand?)null : LowerExpression(range.End);
+                var count = SequenceLength(rangeSource with { ThroughLoan = rangeLoan }, range.Location);
+                if (range.StartFromEnd) rangeStart = Subtract(count, rangeStart, range.Location);
+                var end = last is null ? count : range.EndFromEnd ? Subtract(count, last.Value, range.Location) : last.Value;
+                var rangeValue = Temporary(range.Type, range.Location);
+                current.Instructions.Add(new LirNewView(rangeValue, rangeSource with { ThroughLoan = rangeLoan }, rangeStart,
+                    Subtract(end, rangeStart, range.Location), range.Location));
+                current.Instructions.Add(new LirBorrowEnd(rangeLoan, range.Location));
+                return BorrowView(rangeValue, rangeSource, range.Type, range.Location);
             case HirView slice:
                 var source = LowerBorrowPlace(slice.Receiver);
                 var reservation = $"slice{loan++}";
@@ -1187,10 +1205,33 @@ internal sealed class Lowering
         return source with { ThroughLoan = resultLoan };
     }
 
-    private static Place ReturnedSources(HirCall call, IReadOnlyList<LirArgument> arguments)
+    private Place StaticBorrowRoot(SourceLocation location)
+    {
+        // An immortal, compile-time-only permission root. Never address or emit this slot.
+        var root = new Slot(slots.Count, $"$empty{slots.Count}", TypeSymbol.Int, location, IsStaticBorrowRoot: true);
+        slots.Add(root);
+        return new(root, []);
+    }
+
+    private Operand SequenceLength(Place source, SourceLocation location)
+    {
+        var result = Temporary(TypeSymbol.Int, location);
+        current.Instructions.Add(new LirArrayLength(result, source, location));
+        return Operand.From(result);
+    }
+
+    private Operand Subtract(Operand left, Operand right, SourceLocation location)
+    {
+        var result = Temporary(TypeSymbol.Int, location);
+        current.Instructions.Add(new LirBinary(result, left, BinaryOperator.Subtract, right, location));
+        return Operand.From(result);
+    }
+
+    private Place ReturnedSources(HirCall call, IReadOnlyList<LirArgument> arguments)
     {
         var origins = call.Function.BorrowReturnSources.Select(contract =>
         {
+            if (contract.IsStatic) return StaticBorrowRoot(call.Location);
             var origin = arguments[contract.ParameterIndex].ViewSource ?? arguments[contract.ParameterIndex].Reference!;
             foreach (var field in contract.Fields) origin = origin.Field(field);
             return origin;
@@ -1317,6 +1358,7 @@ internal sealed class Lowering
         var reservation = $"index{loan++}";
         current.Instructions.Add(new LirBorrowStart(reservation, source, index.Location));
         var offset = LowerExpression(index.Index);
+        if (index.FromEnd) offset = Subtract(SequenceLength(source with { ThroughLoan = reservation }, index.Location), offset, index.Location);
         var address = new ReferenceValue(reference++, index.Type);
         current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location));
         current.Instructions.Add(new LirBorrowEnd(reservation, index.Location));

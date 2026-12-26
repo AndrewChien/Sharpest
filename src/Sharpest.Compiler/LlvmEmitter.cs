@@ -564,7 +564,7 @@ internal sealed partial class LlvmEmitter
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
         payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i) || symbol.PassesListParts(i))).Select(s => s.Id).ToHashSet();
-        foreach (var slot in function.Slots.Where(s => !s.IsBorrowed || !s.IsParameter || payloadParameters.Contains(s.Id)))
+        foreach (var slot in function.Slots.Where(s => !s.IsStaticBorrowRoot && (!s.IsBorrowed || !s.IsParameter || payloadParameters.Contains(s.Id))))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var conversion in function.Blocks.SelectMany(b => b.Instructions).OfType<LirStringFromUtf8>())
         {

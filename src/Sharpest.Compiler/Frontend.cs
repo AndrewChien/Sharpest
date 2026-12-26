@@ -753,11 +753,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                         diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
                         return new HirConstant(0, TypeSymbol.Int, location);
                     }
-                    var index = BindExpression(indices[0].Expression, TypeSymbol.Int);
                     if (indices[0].NameColon is not null || !indices[0].RefKindKeyword.IsKind(SyntaxKind.None))
                         frontend.Unsupported(indices[0], "带名称或修饰符的数组下标");
-                    RequireType(index, TypeSymbol.Int, indices[0]);
-                    return new HirIndex(receiver, index, location);
+                    return BindSequenceIndex(receiver, indices[0].Expression, location);
                 case ObjectCreationExpressionSyntax creation:
                     return BindNewStruct(frontend.BindType(creation.Type, false, function.Container),
                         creation.ArgumentList, creation.Initializer, creation);
@@ -1298,6 +1296,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
             if (syntax.Expression is PredefinedTypeSyntax && Constant(syntax) is { } constant) return constant;
+            if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Empty" } && EmptyViewType(syntax.Expression) is { } emptyType)
+                return new HirEmptyView(emptyType, SourceLocation.At(syntax));
             if (!IsValueReceiver(syntax.Expression) && syntax.Name is IdentifierNameSyntax &&
                 frontend.ResolveType(syntax.Expression.ToString(), function.Container, syntax.Expression) is NamedTypeSymbol owner &&
                 frontend.staticProperties.TryGetValue(Join(owner.FullName, syntax.Name.Identifier.ValueText), out var getter))
@@ -1341,6 +1341,45 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
                 return ReadInstanceProperty(instanceGetter, receiver, [], syntax);
             diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+        }
+
+        private SpanTypeSymbol? EmptyViewType(ExpressionSyntax syntax)
+        {
+            var generic = syntax as GenericNameSyntax ?? (syntax is MemberAccessExpressionSyntax {
+                Expression: IdentifierNameSyntax { Identifier.ValueText: "System" }, Name: GenericNameSyntax qualified } ? qualified : null);
+            return generic is { Identifier.ValueText: "Span" or "ReadOnlySpan", TypeArgumentList.Arguments.Count: 1 }
+                ? (SpanTypeSymbol)frontend.BindType(generic, false, function.Container) : null;
+        }
+
+        private HirExpression BindSequenceIndex(HirExpression receiver, ExpressionSyntax syntax, SourceLocation location)
+        {
+            while (syntax is ParenthesizedExpressionSyntax parentheses) syntax = parentheses.Expression;
+            if (syntax is RangeExpressionSyntax range)
+            {
+                if (receiver.Type is not SpanTypeSymbol span)
+                {
+                    diagnostics.Report("SHP3013", "范围切片当前只支持 Span/ReadOnlySpan；数组范围复制尚未实现。", syntax);
+                    return new HirConstant(0, TypeSymbol.Int, location);
+                }
+                var (start, startFromEnd) = Endpoint(range.LeftOperand);
+                var (end, endFromEnd) = Endpoint(range.RightOperand);
+                return new HirRange(span, receiver, start, end, startFromEnd, endFromEnd, location);
+            }
+            var (index, fromEnd) = Endpoint(syntax);
+            if (fromEnd && receiver.Type is not SpanTypeSymbol)
+                diagnostics.Report("SHP3013", "从末尾索引当前只支持 Span/ReadOnlySpan。", syntax);
+            return new HirIndex(receiver, index!, location, fromEnd);
+
+            (HirExpression? Value, bool FromEnd) Endpoint(ExpressionSyntax? endpoint)
+            {
+                if (endpoint is null) return (null, false);
+                while (endpoint is ParenthesizedExpressionSyntax parentheses) endpoint = parentheses.Expression;
+                var fromEnd = endpoint is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.IndexExpression);
+                if (fromEnd) endpoint = ((PrefixUnaryExpressionSyntax)endpoint).Operand;
+                var value = PromoteByte(BindExpression(endpoint, TypeSymbol.Int));
+                RequireType(value, TypeSymbol.Int, endpoint);
+                return (value, fromEnd);
+            }
         }
 
         private HirExpression BindArray(ArrayTypeSymbol type, ExpressionSyntax? size,

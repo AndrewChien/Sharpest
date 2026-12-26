@@ -448,6 +448,19 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirArrayLength length:
                 var array = BorrowPlace(length.Receiver, frame).Read().RequireInitialized();
                 return new(TypeSymbol.Int, SequenceLength(array));
+            case HirEmptyView empty:
+                return new(empty.Type, View: new(new(empty.Type, Fields: []), 0, 0));
+            case HirRange range:
+                var rangeSource = BorrowPlace(range.Receiver, frame).Read().RequireInitialized();
+                var rangeStart = range.Start is null ? 0 : Evaluate(range.Start, frame).Scalar;
+                var rangeEnd = range.End is null ? SequenceLength(rangeSource) : Evaluate(range.End, frame).Scalar;
+                var rangeCount = SequenceLength(rangeSource);
+                if (range.StartFromEnd) rangeStart = unchecked(rangeCount - rangeStart);
+                if (range.EndFromEnd) rangeEnd = unchecked(rangeCount - rangeEnd);
+                if ((uint)rangeStart > (uint)rangeCount || (uint)rangeEnd > (uint)rangeCount || rangeEnd < rangeStart)
+                    throw new SharpestPanicException("切片范围越界。");
+                return new(range.Type, View: new(rangeSource.View?.Storage ?? rangeSource,
+                    (rangeSource.View?.Offset ?? 0) + rangeStart, rangeEnd - rangeStart));
             case HirView view:
                 var source = BorrowPlace(view.Receiver, frame).Read().RequireInitialized();
                 var start = view.Start is null ? 0 : Evaluate(view.Start, frame).Scalar;
@@ -687,6 +700,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         var value = source.Read().RequireInitialized();
         var offset = Evaluate(index.Index, frame).Scalar;
         var count = SequenceLength(value);
+        if (index.FromEnd) offset = unchecked(count - offset);
         if ((uint)offset >= (uint)count) throw new SharpestPanicException("数组索引越界。");
         return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }

@@ -47,18 +47,18 @@ internal static class BorrowReturns
         foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
         {
             if (function.Symbol.BorrowReturnSources.Count == 0)
-                diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
+                diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入或独立静态空视图；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
             foreach (var ret in returns[function.Symbol.Id])
                 if (ret.Value is not null)
                 {
                     var sources = Origins(ret.Value, function.Symbol, requireAll: true);
                     if (sources.Count == 0)
-                        diagnostics.Report("SHP3010", "返回地址必须来自借用输入或它的固定字段路径，不能返回本函数拥有的存储。", ret.Location);
+                        diagnostics.Report("SHP3010", "返回地址必须来自借用输入、它的固定字段路径或独立静态空视图，不能返回本函数拥有的存储。", ret.Location);
                 }
         }
         foreach (var call in calls.Where(c => c.Function.HasBorrowedResult))
         {
-            foreach (var index in call.Function.BorrowReturnSources.Select(s => s.ParameterIndex).Distinct())
+            foreach (var index in call.Function.BorrowReturnSources.Where(s => !s.IsStatic).Select(s => s.ParameterIndex).Distinct())
             {
                 var input = Input(call, index);
                 if (!Stable(input))
@@ -72,7 +72,7 @@ internal static class BorrowReturns
 
         foreach (var (function, assignment) in borrowedAssignments)
             if (Origins(assignment.Value, function, requireAll: true).Count == 0)
-                diagnostics.Report("SHP3010", "借用字段必须来自构造函数的借用输入；局部拥有存储不能进入返回的聚合。", assignment.Location);
+                diagnostics.Report("SHP3010", "借用字段必须来自构造函数的借用输入或独立静态空视图；局部拥有存储不能进入返回的聚合。", assignment.Location);
 
         foreach (var choice in choices)
             if (!Stable(choice))
@@ -107,6 +107,8 @@ internal static class BorrowReturns
                     return requireAll && (trueSources.Count == 0 || falseSources.Count == 0) ? [] : Normalize(trueSources.Concat(falseSources));
                 case HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue:
                     return Origins(snapshot.Operand, function, requireAll);
+                case HirEmptyView: return [new(-1, [])];
+                case HirRange range: return Origins(range.Receiver, function, requireAll);
                 case HirView view: return Origins(view.Receiver, function, requireAll);
                 case HirNewStruct { Constructor: { } constructor }:
                     return Origins(constructor, function, requireAll);
@@ -118,6 +120,7 @@ internal static class BorrowReturns
                     var result = new List<BorrowReturnSource>();
                     foreach (var candidate in call.Function.BorrowReturnSources)
                     {
+                        if (candidate.IsStatic) { result.Add(candidate); continue; }
                         var inputs = Origins(Input(call, candidate.ParameterIndex), function, requireAll);
                         if (inputs.Count == 0) return [];
                         result.AddRange(inputs.Select(input => input with { Fields = [.. input.Fields, .. candidate.Fields] }));
@@ -131,6 +134,8 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
+            HirEmptyView => true,
+            HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirConditional choice when choice.Type.IsBorrowedValue => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
@@ -138,7 +143,7 @@ internal static class BorrowReturns
             HirField field => Stable(field.Receiver),
             HirIndex index => Stable(index.Receiver),
             HirCall call when call.Function.HasBorrowedResult => call.Function.BorrowReturnSources.Count != 0 &&
-                call.Function.BorrowReturnSources.All(source => Stable(Input(call, source.ParameterIndex))),
+                call.Function.BorrowReturnSources.All(source => source.IsStatic || Stable(Input(call, source.ParameterIndex))),
             _ => false
         };
 
@@ -183,6 +188,7 @@ internal static class BorrowReturns
                 case HirBorrowArgument borrowed: Expression(borrowed.Value); break;
                 case HirField field: Expression(field.Receiver); break;
                 case HirIndex index: Expression(index.Receiver); Expression(index.Index); break;
+                case HirRange range: Expression(range.Receiver); if (range.Start is not null) Expression(range.Start); if (range.End is not null) Expression(range.End); break;
                 case HirView view: Expression(view.Receiver); if (view.Start is not null) Expression(view.Start); if (view.Length is not null) Expression(view.Length); break;
                 case HirArrayLength length: Expression(length.Receiver); break;
                 case HirNewList list: Expression(list.Capacity); break;
