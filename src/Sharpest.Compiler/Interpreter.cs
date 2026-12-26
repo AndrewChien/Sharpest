@@ -497,6 +497,13 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
+            case HirSequenceEqual equal:
+                var equalLeft = BorrowPlace(equal.Left, frame).Read().RequireInitialized().View!;
+                var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;
+                var same = equalLeft.Length == equalRight.Length;
+                for (var i = 0; same && i < equalLeft.Length; i++)
+                    same = equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar == equalRight.Storage.ReadField(equalRight.Offset + i).Scalar;
+                return new(TypeSymbol.Bool, same ? 1 : 0);
             case HirSpanCopy copy:
                 var transferSource = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized().View!;
                 var transferTarget = BorrowPlace(copy.Target, frame).Read().RequireInitialized().View!;

@@ -199,6 +199,7 @@ internal static class BorrowReturns
                 case HirVariantUnwrap unwrap: Expression(unwrap.Receiver); break;
                 case HirIntoIterator iteration: Expression(iteration.Receiver); break;
                 case HirIntoArray conversion: Expression(conversion.Receiver); break;
+                case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;
                 case HirSpanCopy copy: Expression(copy.Receiver); Expression(copy.Target); break;
                 case HirSpanToArray copy: Expression(copy.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;

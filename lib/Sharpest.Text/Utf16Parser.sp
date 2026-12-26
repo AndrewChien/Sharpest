@@ -107,9 +107,7 @@ namespace Sharpest.Text
 
         private static bool EqualsOrdinal(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
         {
-            if(left.Length!=right.Length) return false;
-            for(int i=0;i<left.Length;i++) if(left[i]!=right[i]) return false;
-            return true;
+            return left.SequenceEqual(right);
         }
 
         private static bool IsFieldWhiteSpace(ReadOnlySpan<char> data)

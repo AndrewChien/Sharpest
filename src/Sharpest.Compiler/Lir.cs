@@ -115,6 +115,11 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
+public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirSpanCopy(Slot? Result, Place Source, Place TargetView, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => Result;
@@ -754,6 +759,13 @@ internal sealed class Lowering
                 var newIterator = Temporary(iteration.Type, iteration.Location);
                 current.Instructions.Add(new LirIntoIterator(newIterator, iteratedSource, iteration.Location));
                 return Operand.From(newIterator);
+            case HirSequenceEqual equal:
+                var equalLeft = LowerBorrowPlace(equal.Left);
+                // Both sources remain live through right evaluation and the comparison.
+                var equalRight = LowerBorrowPlace(equal.Right);
+                var equalResult = Temporary(TypeSymbol.Bool, equal.Location);
+                current.Instructions.Add(new LirSequenceEqual(equalResult, equalLeft, equalRight, equal.Location));
+                return Operand.From(equalResult);
             case HirSpanCopy copy:
                 var copySource = LowerBorrowPlace(copy.Receiver);
                 // The later use keeps its source loan alive while evaluating destination.

@@ -128,6 +128,8 @@ internal sealed partial class LlvmEmitter
         emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy))
             emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
+            emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -655,6 +657,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
+            case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
@@ -952,6 +955,34 @@ internal sealed partial class LlvmEmitter
         var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");
         var withLength = Register($"insertvalue {handleType} {handle}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
         Store(target, target.Type is ListTypeSymbol ? Register($"insertvalue {handleType} {withLength}, i32 {length}, 2") : withLength);
+    }
+
+    private void EmitSequenceEqual(LirSequenceEqual equal)
+    {
+        var left = Register($"load %sharpest.array, ptr {Address(equal.Left)}");
+        var right = Register($"load %sharpest.array, ptr {Address(equal.Right)}");
+        var length = Register($"extractvalue %sharpest.array {left}, 1");
+        var otherLength = Register($"extractvalue %sharpest.array {right}, 1");
+        var sameLength = Register($"icmp eq i32 {length}, {otherLength}");
+        var id = guard++;
+        Line($"  br i1 {sameLength}, label %equal_size{id}, label %equal_false{id}");
+        Line($"equal_false{id}:");
+        Line($"  br label %equal_done{id}");
+        Line($"equal_size{id}:");
+        var empty = Register($"icmp eq i32 {length}, 0");
+        Line($"  br i1 {empty}, label %equal_empty{id}, label %equal_compare{id}");
+        Line($"equal_empty{id}:");
+        Line($"  br label %equal_done{id}");
+        Line($"equal_compare{id}:");
+        var pointer = Register($"extractvalue %sharpest.array {left}, 0");
+        var other = Register($"extractvalue %sharpest.array {right}, 0");
+        var wide = Register($"zext i32 {length} to i64");
+        var bytes = Register($"mul i64 {wide}, {TargetLayout.Get(((SpanTypeSymbol)equal.Left.Type).ElementType).Size}");
+        var compared = Register($"call i32 @memcmp(ptr {pointer}, ptr {other}, i64 {bytes})");
+        var same = Register($"icmp eq i32 {compared}, 0");
+        Line($"  br label %equal_done{id}");
+        Line($"equal_done{id}:");
+        Store(equal.Target, Register($"phi i1 [ false, %equal_false{id} ], [ true, %equal_empty{id} ], [ {same}, %equal_compare{id} ]"));
     }
 
     private void EmitSpanCopy(LirSpanCopy copy)

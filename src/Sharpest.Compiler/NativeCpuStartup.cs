@@ -55,7 +55,7 @@ internal static class NativeCpuStartup
                     name = image[checked(table + count * 18 + BinaryPrimitives.ReadInt32LittleEndian(name[4..]))..];
                 var end = name.IndexOf((byte)0);
                 if (end >= 0) name = name[..end];
-                if (name.SequenceEqual("memcpy"u8) || name.SequenceEqual("memmove"u8) || name.SequenceEqual("memset"u8))
+                if (name.SequenceEqual("memcpy"u8) || name.SequenceEqual("memmove"u8) || name.SequenceEqual("memset"u8) || name.SequenceEqual("memcmp"u8))
                     return true;
             }
             index += 1 + symbol[17];

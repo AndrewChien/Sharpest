@@ -81,6 +81,11 @@ internal static class DefiniteAssignment
                 if (instruction is LirNewView view) CheckPlace(view.Source, initialized, view.Location, diagnostics);
                 if (instruction is LirArrayLength length) CheckPlace(length.Array, initialized, length.Location, diagnostics);
                 if (instruction is LirSpanToArray copy) CheckPlace(copy.Source, initialized, copy.Location, diagnostics);
+                if (instruction is LirSequenceEqual equal)
+                {
+                    CheckPlace(equal.Left, initialized, equal.Location, diagnostics);
+                    CheckPlace(equal.Right, initialized, equal.Location, diagnostics);
+                }
                 if (instruction is LirSpanCopy transfer)
                 {
                     CheckPlace(transfer.Source, initialized, transfer.Location, diagnostics);

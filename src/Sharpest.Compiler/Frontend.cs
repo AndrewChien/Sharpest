@@ -470,7 +470,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSequenceEqual and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1583,6 +1583,33 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return null;
         }
 
+        private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
+        {
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SequenceEqual" } equalMember && IsValueReceiver(equalMember.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(equalMember.Expression);
+                if (receiver.Type is SpanTypeSymbol span)
+                {
+                    var args = invocation.ArgumentList.Arguments;
+                    var element = span.ElementType;
+                    if (equalMember.Name is not IdentifierNameSyntax ||
+                        element != TypeSymbol.Int && element != TypeSymbol.Byte && element != TypeSymbol.Char && element != TypeSymbol.Bool ||
+                        args.Count != 1 || args.Any(a => a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "other" ||
+                            !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                    {
+                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要 int/byte/char/bool 视图和一个按值 other 视图。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    var type = frontend.SpanOf(element, true);
+                    var left = span.ReadOnly ? receiver : MakeView(type, receiver, null, null, equalMember);
+                    var right = BindExpression(args[0].Expression, type);
+                    RequireType(right, type, args[0]);
+                    return new HirSequenceEqual(left, right, SourceLocation.At(invocation));
+                }
+            }
+            return null;
+        }
+
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
             HirExpression? instanceReceiver = null;
@@ -1594,6 +1621,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindUserCall(invocation, instanceReceiver);
             }
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
+            if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
             {
                 var bound = frontend.BindVariant(generic, function.Container);
