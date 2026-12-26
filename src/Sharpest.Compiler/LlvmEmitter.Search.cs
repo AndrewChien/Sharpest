@@ -52,14 +52,27 @@ internal sealed partial class LlvmEmitter
             Line($"  %eq_second = icmp eq {vector} %items, %seconds");
             Line($"  %matches = or <{lanes} x i1> %eq_first, %eq_second");
             // Windows x64 is little endian: lane zero becomes the least significant mask bit.
-            Line($"  %bits = bitcast <{lanes} x i1> %matches to i{lanes}");
-            Line($"  %mask = zext i{lanes} %bits to i32");
+            if (width == 16)
+            {
+                // Preserve both byte sign bits of each matching UTF-16 lane for PMOVMSKB.
+                Line("  %wide = sext <8 x i1> %matches to <8 x i16>");
+                Line("  %bytes = bitcast <8 x i16> %wide to <16 x i8>");
+                Line("  %byte_matches = icmp slt <16 x i8> %bytes, zeroinitializer");
+                Line("  %bits = bitcast <16 x i1> %byte_matches to i16");
+                Line("  %mask = zext i16 %bits to i32");
+            }
+            else
+            {
+                Line($"  %bits = bitcast <{lanes} x i1> %matches to i{lanes}");
+                Line($"  %mask = zext i{lanes} %bits to i32");
+            }
             Line("  %hit = icmp ne i32 %mask, 0");
             Line("  br i1 %hit, label %found_chunk, label %advance");
             Line("found_chunk:");
-            Line("  %lane = call i32 @llvm.cttz.i32(i32 %mask, i1 true)");
+            Line("  %bit = call i32 @llvm.cttz.i32(i32 %mask, i1 true)");
+            if (width == 16) Line("  %lane = lshr i32 %bit, 1");
             Line("  %base = trunc i64 %index to i32");
-            Line("  %found = add i32 %base, %lane");
+            Line($"  %found = add i32 %base, {(width == 16 ? "%lane" : "%bit")}");
             Line("  ret i32 %found");
             Line("advance:");
             Line($"  %next = add i64 %index, {lanes}");

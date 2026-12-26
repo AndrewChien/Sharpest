@@ -30,13 +30,15 @@ fn run(f:Search,data:*const u8,n:i32,a:i32,b:i32,expected:i32,calls:usize)->u128
     clock.elapsed().as_nanos()
 }
 fn main() {
-    let args:Vec<_>=env::args().collect();assert_eq!(args.len(),6);
+    let args:Vec<_>=env::args().collect();assert!(args.len()==6||args.len()==7);
     let sharp=load(&args[1]);let rust=load(&args[2]);let process:usize=args[3].parse().unwrap();
+    let parent=if args.len()==7 {Some(load(&args[6]))}else{None};
     clr_absent();
     let mut out=format!("{{\"pid\":{},\"process\":{},\"clr_absent\":true,\"rows\":[",unsafe{GetCurrentProcessId()},process);
     let mut first_row=true;
     for (width,name,scalar) in [(2,"chars","scalar_chars"),(1,"bytes","scalar_bytes")] {
-        let functions=[symbol(sharp,name),symbol(rust,name),symbol(sharp,scalar),symbol(rust,scalar)];
+        let functions=if let Some(module)=parent {vec![symbol(sharp,name),symbol(rust,name),symbol(module,name)]}
+            else {vec![symbol(sharp,name),symbol(rust,name),symbol(sharp,scalar),symbol(rust,scalar)]};
         for length in [0usize,1,7,8,9,15,16,17,31,32,33,64,257,4096,262144] {
             for shape in ["miss","first","middle","last","both","equal"] {
                 let mut storage=vec![0x8181u16;length+17];
@@ -51,16 +53,16 @@ fn main() {
                 let before=storage.clone();
                 let scanned=if expected<0 {length}else{expected as usize+1};
                 let calls=(524288/(scanned.max(1))).clamp(32,4096);
-                for f in functions {run(f,data,length as i32,a,b,expected,10);}
-                // Three comparisons share one Sharpest sample: Rust SSE2 primary, Sharpest/Rust scalar controls.
+                for &f in &functions {run(f,data,length as i32,a,b,expected,10);}
+                // Pair the candidate with Rust SSE2 and either the parent or scalar controls.
                 let mut values=vec![];
                 for sample in 0..12 {
-                    let mut ns=[0u128;4];
-                    for step in 0..4 {
-                        let index=(step+process+sample)%4;
+                    let mut ns=vec![0u128;functions.len()];
+                    for step in 0..functions.len() {
+                        let index=(step+process+sample)%functions.len();
                         ns[index]=run(functions[index],data,length as i32,a,b,expected,calls);
                     }
-                    values.push(format!("[{},{},{},{}]",ns[0],ns[1],ns[2],ns[3]));
+                    values.push(format!("[{}]",ns.iter().map(|v|v.to_string()).collect::<Vec<_>>().join(",")));
                 }
                 assert_eq!(before,storage);
                 if !first_row{out.push(',');}first_row=false;
@@ -70,6 +72,7 @@ fn main() {
     }
     clr_absent();out.push_str("]}");fs::write(&args[4],out).unwrap();
     // The final argument binds the invocation to the frozen protocol version.
-    assert_eq!(args[5],"index-of-any-v2");
+    assert_eq!(args[5],if parent.is_some(){"index-of-any-v3"}else{"index-of-any-v2"});
+    if let Some(module)=parent {assert_ne!(unsafe{FreeLibrary(module)},0);}
     assert_ne!(unsafe{FreeLibrary(sharp)},0);assert_ne!(unsafe{FreeLibrary(rust)},0);
 }

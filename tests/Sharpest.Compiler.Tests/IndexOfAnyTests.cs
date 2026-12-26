@@ -125,6 +125,25 @@ public sealed class IndexOfAnyTests
                         Assert.Equal(0,search(sample+lanes*width,1,code,code));
                         Assert.Equal(-1,search(sample,lanes-1,code,code));
                     }
+                    if(width==2)
+                    {
+                        // Every simultaneous UTF-16 lane mask, after zero or one missing chunk.
+                        // Partial byte matches must not count; a tail match must lose to any earlier lane.
+                        foreach(int prefix in new[]{0,8})
+                        for(int mask=0;mask<256;mask++)
+                        {
+                            int length=prefix+9,expected=prefix+8;
+                            for(int i=0;i<length;i++)Marshal.WriteInt16(sample,i*2,unchecked((short)0x8181));
+                            for(int lane=0;lane<8;lane++)if((mask&(1<<lane))!=0)
+                            {
+                                Marshal.WriteInt16(sample,(prefix+lane)*2,(short)(lane%2==0?0x0081:0x0100));
+                                expected=Math.Min(expected,prefix+lane);
+                            }
+                            Marshal.WriteInt16(sample,(length-1)*2,0x0081);
+                            Assert.Equal(expected,search(sample,length,0x0081,0x0100));
+                            Assert.Equal(expected,search(sample,length,0x0100,0x0081));
+                        }
+                    }
                     Assert.Equal(-1,search(storage,0,0,1));Assert.Equal(-1,search(storage+page*2,0,0,1));
                 }
                 finally{Assert.True(VirtualFree(storage,0,0x8000));}

@@ -27,3 +27,17 @@ py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-search-stud
 ```
 
 prepare 的首个 CLI 应由修改前的干净父版本构建，第二个由当前候选构建。`--before-revision` 默认为 HEAD；生产代码采用后须明确指定含标量读取器的版本，并确保本地可读取该 Git 提交。源码修补点变化时脚本拒绝构造模糊候选。每项及聚合的父版保护上界为1.03，Rust 主对照上界为1.10；保留全部失败。CSV 输出折叠消费每个字段码元，但哈希不具有无碰撞证明；不能据此代替完整语言验收或据小改动直接采用读取器。
+
+`compare.py` 用于后续编译器迭代：同一原生进程载入父版、候选和 Rust SSE2，轮换三个实现，保留相同的180项、预热、采样与前缀批次数；不把两个独立批次冒充父版配对测量。父版和候选各自的 O0／O2 正确性矩阵都重新执行，计时 Rust 主对照的 `.text` 与宿主代码逐字节核对。PE 时间戳、调试身份和 O0 中的源码路径可能不同，因此不以整个 Rust 镜像的字节相等作为代码相等的条件。完整指纹仍各自冻结。
+
+```powershell
+py -X utf8 benchmarks/index-of-any/compare.py prepare artifacts/parent-cli/sharpest.dll src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/search-compare
+# 等待所有构建／测试结束，再顺序执行两套计时。
+py -X utf8 benchmarks/index-of-any/compare.py measure artifacts/search-compare
+py -X utf8 benchmarks/index-of-any/compare.py verify artifacts/search-compare > artifacts/search-compare-report.json
+py -X utf8 benchmarks/index-of-any/csv-study.py prepare artifacts/parent-cli/sharpest.dll src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/csv-compiler-compare --same-reader
+py -X utf8 benchmarks/index-of-any/csv-study.py measure artifacts/csv-compiler-compare
+py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-compiler-compare > artifacts/csv-compiler-report.json
+```
+
+`--same-reader` 让 CSV 两侧从同一 Git 版本取得完全相同的已接入读取器，仅更换编译器；Rust 仍使用 SSE2 搜索，统计门槛不变。此模式默认 HEAD，也可显式指定 `--before-revision`。未提供该选项时仍是原有的标量／接入采用实验。

@@ -1,4 +1,4 @@
-"""Isolated CSV adoption experiment; keeps the production reader unchanged.
+"""CSV adoption or compiler-only experiment; keeps the production reader unchanged.
 
 prepare <parent-cli> <candidate-cli> <new-directory>; measure/verify <directory>.
 Reuses the complete CsvRowScan oracle, native carrier, heap model and fixed policy.
@@ -21,7 +21,7 @@ def patched(data,old,new):
     require(data.count(old)==1,'Exactly one newline search to change')
     return data.replace(old,new)
 
-def prepare(before,after,folder,revision):
+def prepare(before,after,folder,revision,same_reader=False):
     folder.mkdir(parents=True,exist_ok=False)
     modules=['lib/Sharpest.Text/Utf16String.sp',*['modules/TinyCsvParser/'+n+'.sp' for n in
         ['CsvMappingError','CsvFieldRange','CsvOptions','CsvTokenizer','CsvBufferReader','CsvRow']],'benchmarks/csv-row-scan/Kernels.sp']
@@ -30,7 +30,7 @@ def prepare(before,after,folder,revision):
     for side in ['before','after']:
         for name in modules:
             data=subprocess.check_output(['git','show',head+':'+name],cwd=ROOT)
-            if side=='after' and name.endswith('/CsvBufferReader.sp'):
+            if not same_reader and side=='after' and name.endswith('/CsvBufferReader.sp'):
                 data=patched(data,b"            int end=lineStart;\r\n            while (end<_input.Length&&_input[end]!='\\r'&&_input[end]!='\\n') end++;",
                     b"            ReadOnlySpan<char> remaining=_input.AsSpan(lineStart);\r\n            int found=remaining.IndexOfAny('\\r','\\n');\r\n            int end=found<0?_input.Length:lineStart+found;")
             path=folder/'source'/side/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
@@ -44,7 +44,8 @@ def prepare(before,after,folder,revision):
     rust_path=folder/'source/rust.rs';rust_path.write_bytes(rust);sources['source/rust.rs']=sha(rust_path)
     save(folder/'source-identity.json',dict(parent=head,sources=sources,
         compiler={n:sha(p.parent/'Sharpest.Compiler.dll') for n,p in [('before',before),('after',after)]},
-        experiment='Only physical-line CR/LF scan changes in Sharpest and Rust; complete-call workflow unchanged.'))
+        experiment=('Same adopted reader and Rust SSE2 reference; only the Sharpest compiler changes.' if same_reader else
+            'Only physical-line CR/LF scan changes in Sharpest and Rust; complete-call workflow unchanged.')))
     save(folder/'datasets.json',BASE.API.API['datasets']()+BASE.API.API['datasets'](memory=True))
     command(folder,['dotnet','run','--project','benchmarks/csv-row-scan/oracle-host/OracleHost.csproj','-c','Release','-p:RestoreLockedMode=true','--',folder/'datasets.json',folder/'original.json'],'oracle.log')
     original,cases,correct=BASE.matrices(folder)
@@ -77,10 +78,11 @@ def prepare(before,after,folder,revision):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['prepare','measure','verify']);parser.add_argument('paths',nargs='+',type=Path)
-    parser.add_argument('--before-revision',default='HEAD',help='Git revision containing the scalar reader');args=parser.parse_args()
+    parser.add_argument('--before-revision',default='HEAD',help='Git revision supplying modules (scalar reader required without --same-reader)')
+    parser.add_argument('--same-reader',action='store_true',help='Compare compilers on identical modules with Rust SSE2 as primary');args=parser.parse_args()
     paths=[p.resolve() for p in args.paths]
     if args.mode=='prepare':
-        require(len(paths)==3,'prepare <parent-cli> <candidate-cli> <new-directory>');prepare(*paths,args.before_revision)
+        require(len(paths)==3,'prepare <parent-cli> <candidate-cli> <new-directory>');prepare(*paths,args.before_revision,args.same_reader)
     else:
         require(len(paths)==1,'measure/verify <directory>')
         if args.mode=='measure':BASE.measure(paths[0])
