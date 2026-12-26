@@ -81,22 +81,32 @@ public static class NativeBuild
         if (!Path.GetExtension(outputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("当前输出必须使用 .exe 扩展名。", nameof(outputPath));
         var ir = compilation.EmitLlvm();
-        toolchain ??= NativeToolchain.Discover();
-        var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
-        var memoryLibrary = toolchain.ResolveMemoryLibrary();
+        string runtimeLibrary, memoryLibrary;
+        using (compilation.Timings?.Measure("native.toolchain"))
+        {
+            toolchain ??= NativeToolchain.Discover();
+            runtimeLibrary = toolchain.ResolveRuntimeLibrary();
+            memoryLibrary = toolchain.ResolveMemoryLibrary();
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
-        await File.WriteAllTextAsync(llvmPath, ir);
-        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
-        var startup = NativeCpuStartup.Emit(objectPath, library: false, optimize);
+        using (compilation.Timings?.Measure("native.write-ir")) await File.WriteAllTextAsync(llvmPath, ir);
+        using (compilation.Timings?.Measure("native.object"))
+            NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
+                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings);
+        string? startup;
+        using (compilation.Timings?.Measure("native.startup"))
+            startup = NativeCpuStartup.Emit(objectPath, library: false, optimize);
         var arguments = new List<string>
         {
             "/nologo", "/machine:x64", "/subsystem:console", startup is null ? "/entry:sharpest_entry" : "/entry:sharpest_runtime_entry", "/nodefaultlib",
             "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
         if (startup is not null) arguments.Add(startup);
-        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
+        ProcessResult result;
+        using (compilation.Timings?.Measure("native.link"))
+            result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"原生链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
         return new(outputPath, objectPath, llvmPath);
@@ -110,15 +120,23 @@ public static class NativeBuild
         if (!Path.GetExtension(outputPath).Equals(".dll", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("原生库输出必须使用 .dll 扩展名。", nameof(outputPath));
         var ir = compilation.EmitLibraryLlvm(exports);
-        toolchain ??= NativeToolchain.Discover();
-        var runtimeLibrary = toolchain.ResolveRuntimeLibrary();
-        var memoryLibrary = toolchain.ResolveMemoryLibrary();
+        string runtimeLibrary, memoryLibrary;
+        using (compilation.Timings?.Measure("native.toolchain"))
+        {
+            toolchain ??= NativeToolchain.Discover();
+            runtimeLibrary = toolchain.ResolveRuntimeLibrary();
+            memoryLibrary = toolchain.ResolveMemoryLibrary();
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var llvmPath = Path.ChangeExtension(outputPath, ".ll");
         var objectPath = Path.ChangeExtension(outputPath, ".obj");
-        await File.WriteAllTextAsync(llvmPath, ir);
-        NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes, Path.ChangeExtension(outputPath, ".codegen.ll"));
-        var startup = NativeCpuStartup.Emit(objectPath, library: true, optimize);
+        using (compilation.Timings?.Measure("native.write-ir")) await File.WriteAllTextAsync(llvmPath, ir);
+        using (compilation.Timings?.Measure("native.object"))
+            NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
+                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings);
+        string? startup;
+        using (compilation.Timings?.Measure("native.startup"))
+            startup = NativeCpuStartup.Emit(objectPath, library: true, optimize);
         var importLibrary = Path.ChangeExtension(outputPath, ".lib");
         var arguments = new List<string>
         {
@@ -127,7 +145,9 @@ public static class NativeBuild
         };
         if (startup is not null) arguments.Add(startup);
         arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
-        var result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
+        ProcessResult result;
+        using (compilation.Timings?.Measure("native.link"))
+            result = await ProcessRunner.RunAsync(toolchain.LinkerPath, arguments);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"原生库链接失败（{result.ExitCode}）：\n{result.StandardOutput}{result.StandardError}");
         return new(outputPath, objectPath, llvmPath);

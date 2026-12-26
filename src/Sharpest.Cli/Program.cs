@@ -1,9 +1,51 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Sharpest.Compiler;
 
 return await MainAsync(args);
 
-static async Task<int> MainAsync(string[] args)
+static Task<int> MainAsync(string[] args)
+{
+    var index = Array.IndexOf(args, "--timings");
+    return index < 0 ? RunCommandAsync(args, null) : RunWithTimingsAsync(args, index);
+}
+
+static async Task<int> RunWithTimingsAsync(string[] args, int index)
+{
+    try
+    {
+        if (index + 1 == args.Length || args[index + 1].StartsWith('-') ||
+            args.Count(a => a == "--timings") != 1)
+            throw new ArgumentException("--timings 需要一个输出路径，且只能指定一次。");
+        var path = Path.GetFullPath(args[index + 1]);
+        var commandArgs = args[..index].Concat(args[(index + 2)..]).ToArray();
+        var timings = new BuildTimings();
+        int exitCode;
+        using (timings.Measure("command")) exitCode = await RunCommandAsync(commandArgs, timings);
+        var report = new
+        {
+            SchemaVersion = 1,
+            Command = commandArgs.FirstOrDefault(),
+            ExitCode = exitCode,
+            timings.TimestampFrequency,
+            ProcessStartupIncluded = false,
+            AllocationScope = "Process-wide managed allocations; nested entries overlap; native allocations excluded.",
+            Cache = new { Enabled = false, Reason = "Incremental compilation cache is not implemented." },
+            timings.Entries
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+        return exitCode;
+    }
+    catch (ArgumentException exception) { Console.Error.WriteLine(exception.Message); return 64; }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"SHP9001: {exception.Message}");
+        return 2;
+    }
+}
+
+static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
 {
     if (args.Length == 0 || args is ["--help"] or ["-h"])
     {
@@ -16,6 +58,8 @@ static async Task<int> MainAsync(string[] args)
               sharpest build <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
               sharpest build-library <file.sp> [more.sp ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
               sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
+
+            任意命令可附加 --timings path.json，记录分阶段诊断（不含进程启动）。
 
             目前支持 int/byte/bool、Copy struct、唯一 class、数组/视图/集合、静态函数和基本控制流。
             原生目标：Windows x64。LLVM 20.1.2 随 NuGet 依赖还原；链接需要 MSVC 和 Windows SDK。
@@ -58,14 +102,16 @@ static async Task<int> MainAsync(string[] args)
                 var path = Path.GetFullPath(args[i]);
                 if (!Path.GetExtension(path).Equals(".sp", StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException($"输入必须为 .sp 文件：{path}");
-                sources.Add(new(path, await File.ReadAllTextAsync(path)));
+                using (timings?.Measure("source.read")) sources.Add(new(path, await File.ReadAllTextAsync(path)));
             }
         }
         if (sources.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件。");
         if (command != "build-library" && exports.Count != 0)
             throw new ArgumentException("--export 只用于 build-library。");
         var stopwatch = Stopwatch.StartNew();
-        var compilation = command == "build-library" ? Compilation.CreateLibrary(sources.ToArray()) : Compilation.Create(sources.ToArray());
+        var compilation = command == "build-library"
+            ? Compilation.CreateLibraryWithTimings(timings, sources.ToArray())
+            : Compilation.CreateWithTimings(timings, sources.ToArray());
         foreach (var diagnostic in compilation.Diagnostics) Console.Error.WriteLine(diagnostic);
         if (!compilation.Success) return 1;
         switch (command)
@@ -135,7 +181,9 @@ static async Task<int> MainAsync(string[] args)
                 var result = await NativeBuild.BuildAsync(compilation, output, optimize);
                 Console.WriteLine($"已生成 {result.ExecutablePath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
                 if (command == "build") return 0;
-                var execution = await ProcessRunner.RunAsync(result.ExecutablePath, []);
+                ProcessResult execution;
+                using (timings?.Measure("program.execute"))
+                    execution = await ProcessRunner.RunAsync(result.ExecutablePath, []);
                 Console.Write(execution.StandardOutput);
                 Console.Error.Write(execution.StandardError);
                 return execution.ExitCode;

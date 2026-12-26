@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Sharpest.Compiler;
 
-internal sealed partial class Frontend(DiagnosticBag diagnostics)
+internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? timings = null)
 {
     private readonly Dictionary<string, FunctionSymbol> functions = new(StringComparer.Ordinal);
     private readonly List<(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax)> declarations = [];
@@ -21,71 +21,79 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics)
     public HirProgram? Bind(IEnumerable<SourceFile> sources, bool requireEntryPoint)
     {
         var roots = new List<CompilationUnitSyntax>();
-        foreach (var source in sources)
+        using (timings?.Measure("frontend.syntax"))
         {
-            var tree = CSharpSyntaxTree.ParseText(source.Text,
-                new CSharpParseOptions(LanguageVersion.CSharp12), source.Path);
-            foreach (var diagnostic in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
-                diagnostics.Report("SHP0001", diagnostic.GetMessage(), SourceLocation.At(diagnostic.Location));
-            var root = tree.GetCompilationUnitRoot();
-            roots.Add(root);
-            foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
-                if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None) ||
-                    !directive.GlobalKeyword.IsKind(SyntaxKind.None))
-                    Unsupported(directive, "using 别名、using static 与 global using");
-            foreach (var attribute in root.AttributeLists)
-                Unsupported(attribute, "程序集属性");
-            foreach (var trivia in root.DescendantTrivia(descendIntoTrivia: true))
-                if (trivia.IsDirective)
-                    diagnostics.Report("SHP0002", "当前不支持预处理指令。", SourceLocation.At(trivia.GetLocation()));
+            foreach (var source in sources)
+            {
+                var tree = CSharpSyntaxTree.ParseText(source.Text,
+                    new CSharpParseOptions(LanguageVersion.CSharp12), source.Path);
+                foreach (var diagnostic in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
+                    diagnostics.Report("SHP0001", diagnostic.GetMessage(), SourceLocation.At(diagnostic.Location));
+                var root = tree.GetCompilationUnitRoot();
+                roots.Add(root);
+                foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+                    if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None) ||
+                        !directive.GlobalKeyword.IsKind(SyntaxKind.None))
+                        Unsupported(directive, "using 别名、using static 与 global using");
+                foreach (var attribute in root.AttributeLists)
+                    Unsupported(attribute, "程序集属性");
+                foreach (var trivia in root.DescendantTrivia(descendIntoTrivia: true))
+                    if (trivia.IsDirective)
+                        diagnostics.Report("SHP0002", "当前不支持预处理指令。", SourceLocation.At(trivia.GetLocation()));
+            }
         }
 
         if (diagnostics.HasErrors) return null;
-        var usesStrings = roots.Any(r => r.DescendantNodes().Any(n =>
-            n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax));
-        var constructsUtf8 = roots.Any(r => r.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(m =>
-            m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
-        if (usesStrings) AddRuntime("Text");
-        if (constructsUtf8) AddRuntime("Utf8");
-        foreach (var root in roots) CollectTypes(root.Members, "");
-        BindEnumMembers();
-        foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
-        if (diagnostics.HasErrors) return null;
-        foreach (var (symbol, _) in typeDeclarations)
+        FunctionSymbol[] entries;
+        using (timings?.Measure("frontend.declarations"))
         {
-            try
+            var usesStrings = roots.Any(r => r.DescendantNodes().Any(n =>
+                n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax));
+            var constructsUtf8 = roots.Any(r => r.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(m =>
+                m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
+            if (usesStrings) AddRuntime("Text");
+            if (constructsUtf8) AddRuntime("Utf8");
+            foreach (var root in roots) CollectTypes(root.Members, "");
+            BindEnumMembers();
+            foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
+            if (diagnostics.HasErrors) return null;
+            foreach (var (symbol, _) in typeDeclarations)
             {
-                _ = symbol.IsStruct ? TargetLayout.Get(symbol) : symbol.IsStatic ? null : TargetLayout.GetObjectPayload(symbol);
+                try
+                {
+                    _ = symbol.IsStruct ? TargetLayout.Get(symbol) : symbol.IsStatic ? null : TargetLayout.GetObjectPayload(symbol);
+                }
+                catch (Exception error) when (error is ArgumentException or OverflowException)
+                {
+                    diagnostics.Report("SHP3002", $"无法计算 {symbol} 的有限布局：{error.Message}", symbol.Location);
+                }
             }
-            catch (Exception error) when (error is ArgumentException or OverflowException)
+            if (diagnostics.HasErrors) return null;
+            CheckRefStructFields();
+            if (diagnostics.HasErrors) return null;
+            foreach (var (symbol, syntax) in typeDeclarations)
+                foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
+            foreach (var (symbol, syntax) in typeDeclarations)
+                foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
+            foreach (var (symbol, syntax) in typeDeclarations)
+                foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol);
+            foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
+                if (!constructors.ContainsKey(symbol))
+                    diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
+            BindRecordDefaults();
+            if (diagnostics.HasErrors) return null;
+            DeclareRecordMembers();
+            entries = functions.Values.Where(f => f.Name == "Main" && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
+                (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
+            if (requireEntryPoint && entries.Length != 1)
             {
-                diagnostics.Report("SHP3002", $"无法计算 {symbol} 的有限布局：{error.Message}", symbol.Location);
+                diagnostics.Report("SHP1001", "程序必须且只能包含一个无参数的 static int/void Main()。",
+                    declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
+                return null;
             }
-        }
-        if (diagnostics.HasErrors) return null;
-        CheckRefStructFields();
-        if (diagnostics.HasErrors) return null;
-        foreach (var (symbol, syntax) in typeDeclarations)
-            foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
-        foreach (var (symbol, syntax) in typeDeclarations)
-            foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
-        foreach (var (symbol, syntax) in typeDeclarations)
-            foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol);
-        foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
-            if (!constructors.ContainsKey(symbol))
-                diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
-        BindRecordDefaults();
-        if (diagnostics.HasErrors) return null;
-        DeclareRecordMembers();
-        var entries = functions.Values.Where(f => f.Name == "Main" && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
-            (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
-        if (requireEntryPoint && entries.Length != 1)
-        {
-            diagnostics.Report("SHP1001", "程序必须且只能包含一个无参数的 static int/void Main()。",
-                declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
-            return null;
         }
 
+        using var bodyTiming = timings?.Measure("frontend.bodies");
         var bodies = new List<HirFunction>();
         foreach (var (symbol, syntax) in declarations)
         {
