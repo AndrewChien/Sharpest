@@ -73,7 +73,8 @@ public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, Source
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
-public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Location,
+    bool InitializationOverwritten = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
@@ -316,6 +317,7 @@ internal sealed class Lowering
     private readonly Stack<(int Break, int? Continue, int ScopeDepth)> controls = [];
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
+    private readonly HashSet<HirNewArray> overwrittenArrays = new(ReferenceEqualityComparer.Instance);
     private int loan;
     private int reference;
     private LirBlock current = null!;
@@ -422,6 +424,7 @@ internal sealed class Lowering
         switch (statement)
         {
             case HirBlock block:
+                foreach (var allocation in ArrayInitialization.Overwritten(block)) overwrittenArrays.Add(allocation);
                 if (block.CreatesScope) scopes.Add([]);
                 foreach (var child in block.Statements) LowerStatement(child);
                 if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
@@ -795,7 +798,7 @@ internal sealed class Lowering
             case HirNewArray array:
                 var count = LowerExpression(array.Length);
                 var buffer = Temporary(array.Type, expression.Location);
-                current.Instructions.Add(new LirNewArray(buffer, count, expression.Location));
+                current.Instructions.Add(new LirNewArray(buffer, count, expression.Location, overwrittenArrays.Contains(array)));
                 for (var i = 0; i < array.Initializers.Count; i++)
                 {
                     var value = LowerExpression(array.Initializers[i]);

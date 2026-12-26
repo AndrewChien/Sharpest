@@ -106,7 +106,7 @@ def verify(directory):
                             require(row[key] == 3, 'Heap allocation count')
                         for key in ('TotalRequestedBytes', 'PeakLiveRequestedBytes', 'PeakLiveHeapBytes'):
                             require(row[key] == 40 + 4 * count, 'Heap byte count')
-                        expected_flags = {'24/8': 1, f'{2*(count+4)}/8': 2} if stem.startswith('sharpest') else {'24/0': 1, f'{2*(count+4)}/0': 1, f'{2*(count+4)}/8': 1}
+                        expected_flags = {'24/8': 1, f'{2*(count+4)}/0': 1, f'{2*(count+4)}/8': 1} if stem.startswith('sharpest') else {'24/0': 1, f'{2*(count+4)}/0': 1, f'{2*(count+4)}/8': 1}
                         require(row['AllocationHistogram'] == expected_flags, 'Allocator flags')
                     require({k: v for k, v in left.items() if k != 'Export'} == {k: v for k, v in right.items() if k != 'Export'}, 'Mapped/direct heap cost')
         reports[stem] = dict(records=report['Records'], outputs=report['Outputs'], heap_records=len(report['Heap']))

@@ -1,0 +1,93 @@
+namespace Sharpest.Compiler;
+
+// A deliberately closed region: a fresh scalar array, one counted write loop,
+// and an optional constant-size suffix. Nothing can observe the default values.
+internal static class ArrayInitialization
+{
+    public static IEnumerable<HirNewArray> Overwritten(HirBlock block)
+    {
+        var statements = block.Statements;
+        for (var at = 0; at + 1 < statements.Count; at++)
+        {
+            if (Single(statements[at]) is not HirDeclare { Variable.Mode: ParameterMode.Value,
+                    Initializer: HirNewArray { Initializers.Count: 0 } array } declaration ||
+                !Scalar(array.ArrayType.ElementType) || statements[at + 1] is not HirFor loop ||
+                Single(loop.Initializer) is not HirDeclare { Initializer: HirConstant { Value: 0 } } index ||
+                index.Variable.Type != TypeSymbol.Int || index.Variable.Mode != ParameterMode.Value ||
+                loop.Condition is not HirBinary { Operator: BinaryOperator.Less } condition ||
+                !Variable(condition.Left, index.Variable) || loop.Incrementors.Count != 1 ||
+                loop.Incrementors[0] is not HirIncrement { Delta: 1 } increment ||
+                !Variable(increment.Target, index.Variable) ||
+                Single(loop.Body) is not HirExpressionStatement { Expression: HirAssign { CompoundOperator: null,
+                    Target: HirIndex { FromEnd: false } target } assignment } ||
+                !Variable(target.Receiver, declaration.Variable) || !Variable(target.Index, index.Variable) ||
+                !Pure(assignment.Value)) continue;
+
+            // Reading this fresh array's Length is also an exact full-coverage bound.
+            if (condition.Right is HirArrayLength length && Variable(length.Receiver, declaration.Variable))
+            {
+                yield return array;
+                continue;
+            }
+            var bound = array.Length;
+            var suffix = 0;
+            if (bound is HirBinary { Operator: BinaryOperator.Add, Right: HirConstant { Value: > 0 } extra } add)
+            {
+                bound = add.Left;
+                suffix = extra.Value;
+            }
+            if (!StableBound(bound) || !Same(bound, condition.Right) || suffix > statements.Count - at - 2) continue;
+            var complete = true;
+            for (var offset = 0; offset < suffix; offset++)
+            {
+                if (statements[at + 2 + offset] is not HirExpressionStatement { Expression: HirAssign {
+                        CompoundOperator: null, Target: HirIndex { FromEnd: false } tail } write } ||
+                    !Variable(tail.Receiver, declaration.Variable) || !Offset(tail.Index, bound, offset) || !Pure(write.Value))
+                {
+                    complete = false;
+                    break;
+                }
+            }
+            // If bound is negative but bound+suffix is a valid allocation length,
+            // the first suffix store panics before any read or escape. Scalar drop
+            // only releases storage. Overflowed/negative lengths keep their guard.
+            if (complete) yield return array;
+        }
+    }
+
+    private static HirStatement? Single(HirStatement? statement)
+    {
+        while (statement is HirBlock { Statements.Count: 1 } block) statement = block.Statements[0];
+        return statement;
+    }
+
+    private static bool Scalar(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte ||
+        type == TypeSymbol.Char || type == TypeSymbol.Bool;
+
+    private static bool Variable(HirExpression expression, VariableSymbol variable) =>
+        expression is HirVariable value && value.Variable.Id == variable.Id;
+
+    private static bool StableBound(HirExpression expression) => expression is HirConstant ||
+        expression is HirVariable { Variable.Mode: ParameterMode.Value, Type: var type } && type == TypeSymbol.Int;
+
+    private static bool Same(HirExpression left, HirExpression right) => (left, right) switch
+    {
+        (HirConstant a, HirConstant b) => a.Value == b.Value && a.Type == b.Type,
+        (HirVariable a, HirVariable b) => a.Variable.Id == b.Variable.Id,
+        _ => false
+    };
+
+    private static bool Offset(HirExpression expression, HirExpression bound, int offset) =>
+        offset == 0 && Same(expression, bound) ||
+        expression is HirBinary { Operator: BinaryOperator.Add, Right: HirConstant delta } add &&
+        delta.Value == offset && Same(add.Left, bound);
+
+    private static bool Pure(HirExpression expression) => expression switch
+    {
+        HirConstant => true,
+        HirVariable variable => Scalar(variable.Type),
+        HirUnary unary => Pure(unary.Operand),
+        HirBinary binary => Pure(binary.Left) && Pure(binary.Right),
+        _ => false
+    };
+}

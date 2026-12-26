@@ -19,3 +19,5 @@ py -X utf8 -O benchmarks/csv-entity-mapping/verify.py artifacts/csv-entity-mappi
 Rust的完整Row保留input／ranges／options／record／line，repr(C)的选项、范围及实体与Sharpest核对大小／对齐／偏移。两种视图的长度ABI仍分别为Rust usize与Sharpest i32，Option标签和padding也不是跨语言ABI承诺。配置和结果均为内部值；不将其当成可直接互传的C结构体。
 
 保存实际DLL、对象、生成前后IR及Rust汇编。反汇编必须读取同批实际DLL，Rust始终是主对照；导出可能只是包装器，代码字节数不表示完整任务速度。本入口没有正式计时、进程总内存、GC速度或编译提速结论；非法指针、负列号、坏范围和不足scratch由另外的模块／语言测试处理。逐轮结果见[验证专题](../../docs/2026-12-26-CSV实体映射.md)。
+
+当前编译器可对输入缓冲区的完整标量写入证明消除重复清零：Sharpest输入使用flags0，范围和scratch仍为flags8；实际次数与请求字节继续严格核对。历史产物须使用其对应版本校验器。[独立进程计时](../csv-entity-mapping-timing/README.md)补充父版／候选／Rust交错采样、完整计时输出及逐项回退检查。

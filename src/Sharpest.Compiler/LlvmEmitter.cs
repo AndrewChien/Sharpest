@@ -160,7 +160,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
             emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings,
-                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray));
+                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
             if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
@@ -311,9 +311,9 @@ internal sealed partial class LlvmEmitter
         }
     }
 
-    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings, bool copiesViews)
+    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings, bool uninitializedArrays)
     {
-        if (lists.Count != 0 || concatenatesStrings || appendsStrings || copiesViews)
+        if (lists.Count != 0 || concatenatesStrings || appendsStrings || uninitializedArrays)
         {
             // Callers initialize every observable byte before publishing a list, string or array.
             Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
@@ -679,7 +679,7 @@ internal sealed partial class LlvmEmitter
                 InitializeDefaults(allocation.ObjectType, objectAddress, objectPayload: true);
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
-            case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
+            case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
@@ -944,7 +944,7 @@ internal sealed partial class LlvmEmitter
         Line($"ok{id}:");
     }
 
-    private void EmitBuffer(Slot target, Operand requested)
+    private void EmitBuffer(Slot target, Operand requested, bool initializationOverwritten = false)
     {
         var length = Read(requested);
         PanicIf(Register($"icmp slt i32 {length}, 0"));
@@ -965,7 +965,7 @@ internal sealed partial class LlvmEmitter
         var wide = Register($"zext i32 {length} to i64");
         var size = TargetLayout.Get(((SequenceTypeSymbol)target.Type).ElementType).Size;
         var bytes = Register($"mul i64 {wide}, {size}");
-        var allocation = Register($"call ptr @{(target.Type is ListTypeSymbol ? "sharpest_alloc_uninit" : "sharpest_alloc")}(i64 {bytes})");
+        var allocation = Register($"call ptr @{(target.Type is ListTypeSymbol || initializationOverwritten ? "sharpest_alloc_uninit" : "sharpest_alloc")}(i64 {bytes})");
         var element = ((SequenceTypeSymbol)target.Type).ElementType;
         if (target.Type is ArrayTypeSymbol && HasNonzeroDefault(element))
         {
