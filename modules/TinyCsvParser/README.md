@@ -26,12 +26,18 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 `CurrentFieldCount()`、`CurrentFieldLength(index)`、`CurrentField(index,scratch)` 提供实际字段内容。普通字段直接借用输入并移除外层引号；需要反转义时按固定原始 CsvRow.GetSpan 的标志和规则写入调用者的 UTF-16 scratch，保留 NUL、孤立代理项及原始换行。可以复用 scratch，尾部不变，容量不足在写入前 panic 70。结果只读，保守保护读取器和 scratch 至最后使用。
 
-[字段示例](../../examples/csv-fields/README.md)与 [RFC 0053](../../docs/rfcs/0053-csv-field-values.md)说明长度、索引、寿命及原始反斜线标志行为。上游原始 CsvRow 已固定用于 GetSpan/GetString 正确性对照；当前没有直接恢复其 ref struct、视图字段和 UTF-16 GetString 接口，不能据此宣称完整源码兼容或完整包已迁移。
+[字段示例](../../examples/csv-fields/README.md)与 [RFC 0053](../../docs/rfcs/0053-csv-field-values.md)说明长度、索引、寿命及原始反斜线标志行为。上游原始 CsvRow 已固定用于 GetSpan/GetString 正确性对照；可直接构造的行适配接口见下节，完整源码兼容和完整包仍未完成。
 
 ## 独立拥有字段
 
-[CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明接口及原始 GetString/ref struct 仍未恢复的边界。
+[CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明该独立字段入口的所有权与迁移边界；直接行适配接口见下节。
 
 默认 Int32 字段可直接交给 `Sharpest.Text.Utf16Parser.TryParseInt32(reader.CurrentField(index,scratch),out value)`，不经 UTF-8 转码或临时拥有文本。它对齐固定原始默认转换器的 InvariantCulture/NumberStyles.Integer，包括空白和尾部 NUL，见 [RFC 0057](../../docs/rfcs/0057-utf16-int32-parsing.md)和 [CSV 整数示例](../../examples/csv-int32/README.md)。可配置区域/格式、转换器类和泛型映射仍未恢复。
 
 完整同步调用的 Rust 成本、跨 Reset 字段保存、实际堆请求及独立进程内存见[基准入口](../../benchmarks/csv-scan/README.md)与[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。非空任务与空调用分别报告，完整包验收仍未完成。
+
+## 可直接构造的 CsvRow
+
+[CsvRow.sp](CsvRow.sp) 提供 `TinyCsvParser.Native.CsvRow`，保留原始 readonly ref struct 的两个只读视图字段、选项、构造函数、Count、RecordIndex 和 LineNumber。`GetSpan(index,scratch)` 返回输入或调用者 scratch 的借用视图，`GetSpanLength(index)` 支持精确容量查询；`GetString(index)` 返回独立拥有的 Utf16String，已加引号的转义字段直接解码到最终数组。两条字段路径分别保留原始标志判断顺序，包括手工构造不一致标志时的差别。
+
+可从 `reader.CurrentText()` 与 `reader.CurrentRanges()` 构造行，由调用者提供相同 options 和位置元数据。行及其借用结果最后使用后才允许推进读取器；拥有文本可跨推进、Reset 和函数返回保存。直接使用该文件需显式加入 Utf16String 源码；既有读取器入口的依赖不变。见 [运行示例](../../examples/csv-row/README.md)与 [RFC 0061](../../docs/rfcs/0061-csv-row-owned-text.md)。GetSpan 增加参数、GetString 改变返回类型且命名空间改变；System.String、stackalloc、隐式托管寿命与完整包没有照搬。

@@ -1,6 +1,6 @@
 # RFC 0059：只读借用聚合
 
-状态：原型。提供原始 TinyCsvParser.CsvRow 所需的 readonly ref struct、视图字段及来源传递基础。性能、内存和生成代码继续以 Rust 为主对照；完整 CsvRow 的文本与反转义行为仍需后续实现。
+状态：原型。提供原始 TinyCsvParser.CsvRow 所需的 readonly ref struct、视图字段及来源传递基础。性能、内存和生成代码继续以 Rust 为主对照；实际 CsvRow 的文本与反转义适配见 [RFC 0061](0061-csv-row-owned-text.md)，原始 C# 接口仍有显式所有权差异。
 
 ## 类型与表面语法
 
@@ -51,6 +51,6 @@ readonly ref struct Row
 
 ## 迁移与验收边界
 
-原始 CsvRow 的两个 ReadOnlySpan 字段、Copy options、记录位置自动属性和构造形状可以用本契约表达。示例和基准只验证这种借用聚合及切片返回；空视图和范围表达式见 RFC 0060；完整原始 GetSpan 还涉及从拥有字符串返回视图的语义，GetString/反转义还涉及原始 .NET UTF-16 字符串 API、stackalloc 与拥有结果协议。不能把行视图探针称为完整原库迁移。
+原始 CsvRow 的两个 ReadOnlySpan 字段、Copy options、记录位置自动属性和构造形状可以用本契约表达。示例和基准只验证这种借用聚合及切片返回；空视图和范围表达式见 RFC 0060；原始 GetSpan 从拥有字符串返回视图的语义，以及 GetString 的 .NET UTF-16 字符串 API、stackalloc，不能直接照搬；显式 scratch 与拥有结果的行接口见 RFC 0061。不能把借用聚合探针或该适配接口称为完整原库迁移。
 
 验收覆盖同源码 C#/HIR/native O0/O2、不同底层拥有者、复制/传参/返回、构造分支、递归、条件来源、只读自动属性快照、来源失效拒绝、最后使用后恢复、真实分配/释放轨迹，以及实际 Rust DLL 的输出、堆请求和代码。代码体积与静态消除不替代计时、完整进程内存、GC 主张、编译速度、多平台或借用检查器独立安全评审。

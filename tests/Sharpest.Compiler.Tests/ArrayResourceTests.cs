@@ -240,7 +240,7 @@ public sealed class ArrayResourceTests
             .Concat(SwitchStatementCases.ResourceTraces())
             .Concat(NullableCases.ResourceTraces())
             .Concat(StringInterpolationCases.ResourceTraces()).Concat(OwnedRecordCases.ResourceTraces()).Concat(PropertyDefaultCases.ResourceTraces())
-            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()))
+            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()).Concat(CsvRowTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
