@@ -37,6 +37,7 @@
     <Compile Include="../../benchmarks/interface-constraints/ReadOnlyReceiverAttribute.cs" Link="Reference/ReadOnlyReceiverAttribute.cs" />
     <None Include="../../benchmarks/interface-constraints/Kernels.sp" Link="TestInputs/InterfaceConversionKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/csv-field-mapping/Program.sp" Link="TestInputs/CsvFieldMappingProgram.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/csv-entity-mapping/Program.sp" Link="TestInputs/CsvEntityMappingProgram.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../benchmarks/csv-conversions/Probe.cs" Link="CsvConversionProbe.cs" />
     <Compile Include="../../benchmarks/csv-ordinal-tokens/Probe.cs" Link="OrdinalConversionProbe.cs" />
     <Compile Include="../../modules/TinyCsvParser/OrdinalBoolConverter.sp" Link="Reference/OrdinalBoolConverter.sp" />

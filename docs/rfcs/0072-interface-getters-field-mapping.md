@@ -70,7 +70,7 @@ public static bool TryMap<TMapping, TValue>(in TMapping mapping, CsvRow row,
 
 读取行和 scratch 的借用只维持到调用及相关来源的最后使用。泛型值参数仍不能是 ref struct／视图类型，TValue 不能借此携带逃逸视图；拥有型输出可以由转换器构造，并由调用者管理，包括返回 false 时已经初始化的输出。转换器必须在全部正常返回路径写满 out。
 
-这是 Sharpest 原生的类型化列映射 API，并未恢复上游反射配置、Type TargetType、动态 ICsvMapping、实体构造／成员赋值、错误聚合、流／编码或异步 API。固定上游原始 ICsvMapping 定义不在当前已保存的源码集合中，不能将本 API 称为其源码兼容迁移。完整实体映射仍是后续工作。
+这是 Sharpest 原生的类型化列映射 API，并未恢复上游反射配置、Type TargetType、动态 ICsvMapping、实体构造／成员赋值、错误聚合、流／编码或异步 API。固定上游原始 ICsvMapping 定义不在当前已保存的源码集合中，不能将本 API 称为其源码兼容迁移。显式工厂／setter的原生实体组合由[RFC 0073](0073-csv-entity-mapping.md)接续，完整上游映射API仍是后续工作。
 
 ## 验证边界
 

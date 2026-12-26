@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Kernels.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvEntityMapping.sp" Link="CsvEntityMapping.sp" />
+    <Compile Include="../../lib/Sharpest.Text/Utf16Parser.sp" Link="Utf16Parser.sp" />
+    <Compile Include="../../lib/Sharpest.Text/Utf16String.sp" Link="Utf16String.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvRow.sp" Link="CsvRow.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvOptions.sp" Link="CsvOptions.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvFieldRange.sp" Link="CsvFieldRange.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvFieldConverters.sp" Link="CsvFieldConverters.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvFieldMapping.sp" Link="CsvFieldMapping.sp" />
+    <Compile Include="../interface-constraints/ReadOnlyReceiverAttribute.cs" Link="ReadOnlyReceiverAttribute.cs" />
+    <Compile Include="../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
+  </ItemGroup>
+</Project>

@@ -51,6 +51,6 @@ static class Reader
 
 ## 实际模块与验证
 
-[CsvFieldConverters.sp](../../modules/TinyCsvParser/CsvFieldConverters.sp) 提供 `TinyCsvParser.Native.ICsvFieldConverter<T>`、四个默认值转换器和静态泛型 CsvFieldConversion.TryConvert。UTF-16 输入直接借用，out 初始化返回值，复用现有 Utf16Parser。该原生 API 没有恢复上游 ITypeConverter 的 Type TargetType、反射或基类契约；[CsvFieldMapping.sp](../../modules/TinyCsvParser/CsvFieldMapping.sp) 进一步组合列号 getter 与转换器，用调用者 scratch 读取 CsvRow 字段；完整泛型实体映射仍未实现。
+[CsvFieldConverters.sp](../../modules/TinyCsvParser/CsvFieldConverters.sp) 提供 `TinyCsvParser.Native.ICsvFieldConverter<T>`、四个默认值转换器和静态泛型 CsvFieldConversion.TryConvert。UTF-16 输入直接借用，out 初始化返回值，复用现有 Utf16Parser。该原生 API 没有恢复上游 ITypeConverter 的 Type TargetType、反射或基类契约；[CsvFieldMapping.sp](../../modules/TinyCsvParser/CsvFieldMapping.sp) 进一步组合列号 getter 与转换器，用调用者 scratch 读取 CsvRow 字段；[RFC 0073](0073-csv-entity-mapping.md)进一步提供显式工厂／setter的原生实体组合；完整上游反射映射API仍未迁移。
 
 正例通过 C#／独立 HIR／native O0、O2 对照，负例覆盖名义身份、接口实现、约束传递、未使用模板、接收者权限、循环及歧义。拥有值轨迹检查实际分配和释放；[可复用探针](../../benchmarks/interface-constraints/README.md)通过原始转换器、共享 C# 接口路径及 Sharpest／Rust trait O0、O2 核对完整输入记录，并保存布局、实际产物和构建诊断。结果、失败、成本与验证范围放在[专题记录](../2026-12-26-接口约束与静态分派.md)，不从功能接通推导整体性能或内存目标完成。

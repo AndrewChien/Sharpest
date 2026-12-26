@@ -90,6 +90,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 泛型列映射示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-field-mapping.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 泛型列映射示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-entity-mapping/Program.sp modules/TinyCsvParser/CsvEntityMapping.sp modules/TinyCsvParser/CsvFieldMapping.sp modules/TinyCsvParser/CsvFieldConverters.sp modules/TinyCsvParser/CsvRow.sp modules/TinyCsvParser/CsvOptions.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvBufferReader.sp modules/TinyCsvParser/CsvTokenizer.sp modules/TinyCsvParser/CsvMappingError.sp lib/Sharpest.Text/Utf16Parser.sp lib/Sharpest.Text/Utf16String.sp --profile release -o artifacts/verify/csv-entity-mapping.exe
+    if ($LASTEXITCODE -ne 0) { throw 'CSV实体映射示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/csv-entity-mapping.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'CSV实体映射示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

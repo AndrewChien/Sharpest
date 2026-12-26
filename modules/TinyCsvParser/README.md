@@ -1,6 +1,6 @@
 # TinyCsvParser 原生缓冲区读取与字段切分
 
-这是固定 TinyCsvParser 提交 `1dd89c087df09f0547e449e3d10c5f563d33ee3e` 的部分迁移。它提供同步 UTF-16 缓冲区逻辑记录读取、单行字段范围切分与原始拥有错误记录；整个包、泛型实体映射、编码/流和异步尚未迁移。
+这是固定 TinyCsvParser 提交 `1dd89c087df09f0547e449e3d10c5f563d33ee3e` 的部分迁移。它提供同步 UTF-16 缓冲区逻辑记录读取、单行字段范围切分与原始拥有错误记录；整个包、原始反射映射API、编码/流和异步尚未迁移。
 
 `CsvFieldRange.sp`、`CsvMappingError.sp` 直接复制自 [固定原始模型](../../third_party/tinycsvparser/upstream.json)，保持源码字节与命名空间，仅将后缀改为 `.sp`。保留上游 MIT 版权声明，授权见 [LICENSE](../../third_party/tinycsvparser/LICENSE)。
 
@@ -18,7 +18,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 ## 可复用缓冲区读取器
 
-[CsvBufferReader.sp](CsvBufferReader.sp) 接管完整 char[] 输入和显式初始字段容量，支持 CR/LF/CRLF、引号内原始换行、注释、跳过表头、末条记录、错误记录、范围缓冲区扩容与 Reset。CurrentText/CurrentRanges 返回借用视图，最后使用结束后才能前进或重置；文本直接切片输入，无逐行复制。注释保留索引 -1，数据与错误分别按原始规则维护记录索引和物理行号。字段范围/标志仍可直接访问，字段值接口见下节；实体映射尚未实现。
+[CsvBufferReader.sp](CsvBufferReader.sp) 接管完整 char[] 输入和显式初始字段容量，支持 CR/LF/CRLF、引号内原始换行、注释、跳过表头、末条记录、错误记录、范围缓冲区扩容与 Reset。CurrentText/CurrentRanges 返回借用视图，最后使用结束后才能前进或重置；文本直接切片输入，无逐行复制。注释保留索引 -1，数据与错误分别按原始规则维护记录索引和物理行号。字段范围/标志仍可直接访问，字段值接口见下节；原生实体映射见末节。
 
 [完整运行示例](../../examples/csv-reader/README.md)与 [RFC 0052](../../docs/rfcs/0052-csv-buffer-reader.md)说明接口、寿命和 EOF 状态。该缓冲区 API 明确区别于上游完整 Stream/Encoding/泛型 API；完整包与 E08 继续进行。
 
@@ -42,7 +42,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 可从 `reader.CurrentText()` 与 `reader.CurrentRanges()` 构造行，由调用者提供相同 options 和位置元数据。行及其借用结果最后使用后才允许推进读取器；拥有文本可跨推进、Reset 和函数返回保存。直接使用该文件需显式加入 Utf16String 源码；既有读取器入口的依赖不变。见 [运行示例](../../examples/csv-row/README.md)与 [RFC 0061](../../docs/rfcs/0061-csv-row-owned-text.md)。GetSpan 增加参数、GetString 改变返回类型且命名空间改变；System.String、stackalloc、隐式托管寿命与完整包没有照搬。实际从读取器构造行、推进和 Reset 后保存字段的用法见 [行读取示例](../../examples/csv-row-reader/README.md)，完整调用的 Rust 主对照与采用成本见 [基准入口](../../benchmarks/csv-row-scan/README.md)。
 
-默认 bool、bool?、int? 字段还可分别交给 `Utf16Parser.TryParseBoolean`、`TryParseNullableBoolean`、`TryParseNullableInt32`。布尔不修剪空白；可空入口将空字段／全 Unicode 空白视为成功的 null，其他输入严格沿用对应默认转换器，失败将输出写为 false／null。输入直接来自 CurrentField，可在最后使用后复用 scratch、MoveNext 或 Reset。见[完整调用示例](../../examples/csv-conversions/README.md)和 [RFC 0065](../../docs/rfcs/0065-default-csv-conversions.md)；原始泛型转换器类、自定义 token／文化和映射实体仍待迁移。
+默认 bool、bool?、int? 字段还可分别交给 `Utf16Parser.TryParseBoolean`、`TryParseNullableBoolean`、`TryParseNullableInt32`。布尔不修剪空白；可空入口将空字段／全 Unicode 空白视为成功的 null，其他输入严格沿用对应默认转换器，失败将输出写为 false／null。输入直接来自 CurrentField，可在最后使用后复用 scratch、MoveNext 或 Reset。见[完整调用示例](../../examples/csv-conversions/README.md)和 [RFC 0065](../../docs/rfcs/0065-default-csv-conversions.md)；原始泛型转换器类、自定义 token／文化和原始反射映射API仍待迁移。
 
 [CsvFieldConverters.sp](CsvFieldConverters.sp) 新增原生 `ICsvFieldConverter<T>` 和 Int32／Boolean／NullableBoolean／NullableInt32 四个 readonly struct 实现，经 `CsvFieldConversion.TryConvert<TConverter,TValue>(in converter,input,out value)` 静态泛型调用。UTF-16 输入保持借用，复用既有默认解析规则，不装箱或创建接口字典。它位于 TinyCsvParser.Native，未恢复上游 ITypeConverter 的 Type TargetType、反射、基类和完整映射 API；见[接口示例](../../examples/interface-constraints/README.md)和 [RFC 0070](../../docs/rfcs/0070-static-interface-constraints.md)。
 
@@ -53,3 +53,9 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 [CsvFieldMapping.sp](CsvFieldMapping.sp) 提供 `ICsvFieldMapping<T>`、`CsvFieldMapping<TConverter,TValue>` 和静态 `CsvFieldMapping.TryMap<TMapping,TValue>`。配置接管转换器并保存 ColumnIndex；接口 getter 读取列号，再将 `row.GetSpan(column,scratch)` 直接借用给转换器。内建空转换器不增加映射字段存储，映射对象占4 B；有状态或拥有型转换器沿用其实际布局。失败时 out 也须已初始化，拥有输出仍由调用者管理。
 
 非负缺列按空字段转换，因此可空 Int32 成功返回 null，非可空 Int32 失败写0；负列号和不足 scratch 沿用行接口 panic。此入口没有必需列验证、表头绑定、自动实体构造或错误聚合，也不是上游 ICsvMapping 的完整迁移。用法见[列映射示例](../../examples/csv-field-mapping/README.md)，接口／所有权契约见 [RFC 0072](../../docs/rfcs/0072-interface-getters-field-mapping.md)，Rust 主对照见[验证入口](../../benchmarks/csv-field-mapping/README.md)。
+
+## 可组合实体映射
+
+[CsvEntityMapping.sp](CsvEntityMapping.sp)将列转换组合为整行实体映射。ICsvEntityFactory显式构造完整实体，ICsvMemberSetter消费字段值并通过ref赋值；CsvEntityMapping<TEntity>.Start／Append根据参数推断阶段类型，Map借用配置并返回Result<TEntity,CsvEntityMappingError>。按追加顺序执行，列号读取一次，首个失败后跳过后续阶段；错误保存RecordIndex／LineNumber／ColumnIndex。高层Map失败释放已构造实体，低层TryMap失败仍把完整有效的部分赋值实体交给调用者。
+
+配置可包含拥有状态；Start／Append转交它们，Map按只读契约复用。拥有字段由转换器显式构造，可保存到集合并跨读取器前进／Reset。见[完整读取示例](../../examples/csv-entity-mapping/README.md)、[RFC 0073](../../docs/rfcs/0073-csv-entity-mapping.md)和[Rust主对照](../../benchmarks/csv-entity-mapping/README.md)。原始反射注册、lambda／表达式树、自动表头绑定、错误聚合与整个包仍待迁移，此原生API不宣称ICsvMapping源码兼容。
