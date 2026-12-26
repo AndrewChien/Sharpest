@@ -309,41 +309,53 @@ public static class OwnershipChecker
     {
         var liveIn = program.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(StringComparer.Ordinal));
         var points = new Dictionary<(int, int), HashSet<string>>();
+        var ancestors = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         bool changed;
         do
         {
             changed = false;
             foreach (var block in program.Blocks.Reverse())
             {
-                var live = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var target in blocks[block.Id].Terminator.Successors) live.UnionWith(liveIn[target]);
-                points[(block.Id, block.Operations.Count)] = new(live, StringComparer.Ordinal);
-                for (var i = block.Operations.Count - 1; i >= 0; i--)
-                {
-                    switch (block.Operations[i])
-                    {
-                        case Borrow borrow:
-                            live.Remove(borrow.Loan);
-                            foreach (var source in borrow.Sources)
-                                if (source.ParentLoan is { } parent) Add(parent);
-                            break;
-                        case ActivateLoan activate: Add(activate.Loan); break;
-                        case ReadLoan read: Add(read.Loan); break;
-                        case WriteLoan write: Add(write.Loan); break;
-                        case EndLoan end: Add(end.Loan); break;
-                        case AccessThroughLoan access: Add(access.Loan); break;
-                    }
-                    points[(block.Id, i)] = new(live, StringComparer.Ordinal);
-                }
+                var live = Before(block, recordPoints: false);
                 if (!live.SetEquals(liveIn[block.Id])) { liveIn[block.Id] = live; changed = true; }
-
-                void Add(string loan)
-                {
-                    live.UnionWith(Ancestors(loan, declarations));
-                }
             }
         } while (changed);
+        // Only the converged block entries are needed while iterating. Materialize operation
+        // snapshots once afterwards, so no caller can observe or mutate an intermediate set.
+        foreach (var block in program.Blocks) Before(block, recordPoints: true);
         return points;
+
+        HashSet<string> Before(OwnershipBlock block, bool recordPoints)
+        {
+            var live = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var target in blocks[block.Id].Terminator.Successors) live.UnionWith(liveIn[target]);
+            if (recordPoints) points[(block.Id, block.Operations.Count)] = new(live, StringComparer.Ordinal);
+            for (var i = block.Operations.Count - 1; i >= 0; i--)
+            {
+                switch (block.Operations[i])
+                {
+                    case Borrow borrow:
+                        live.Remove(borrow.Loan);
+                        foreach (var source in borrow.Sources)
+                            if (source.ParentLoan is { } parent) Add(parent);
+                        break;
+                    case ActivateLoan activate: Add(activate.Loan); break;
+                    case ReadLoan read: Add(read.Loan); break;
+                    case WriteLoan write: Add(write.Loan); break;
+                    case EndLoan end: Add(end.Loan); break;
+                    case AccessThroughLoan access: Add(access.Loan); break;
+                }
+                if (recordPoints) points[(block.Id, i)] = new(live, StringComparer.Ordinal);
+            }
+            return live;
+
+            void Add(string loan)
+            {
+                if (!ancestors.TryGetValue(loan, out var parents))
+                    ancestors.Add(loan, parents = Ancestors(loan, declarations));
+                live.UnionWith(parents);
+            }
+        }
     }
 
     private static List<OwnershipDiagnostic> Validate(OwnershipProgram program)
