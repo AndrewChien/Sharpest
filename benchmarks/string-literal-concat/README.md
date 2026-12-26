@@ -1,6 +1,6 @@
 # 字符串字面量拼接复核
 
-根据设计第 8.2 节，比较 Sharpest 父版、新版和 Rust `concat!` 的静态文本。Rust 是性能、内存和生成代码的主对照。此入口验证完整内容、实际堆请求与代码生成，不执行计时，也不产生全语言达标结论。
+根据设计第 8.2 节，比较 Sharpest 父版、新版和 Rust `concat!` 的静态文本。Rust 是性能、内存和生成代码的主对照。`recheck.py` 入口验证完整内容、实际堆请求与代码生成；独立原生计时见 [timing](timing/README.md)。两条入口均不产生全语言达标结论。
 
 需要 Windows x64、项目固定的 .NET SDK／10.0.10 运行时、Rust MSVC 工具链和 Visual Studio `dumpbin.exe`。先构建两个版本的 CLI，各自保留完整输出目录；父版必须没有字面量拼接折叠。入口显式接受 CLI 路径，普通源码检出无需历史 `benchmarks/results`。
 
