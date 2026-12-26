@@ -27,7 +27,14 @@ public sealed record FunctionSymbol(
     internal VariableSymbol? ConstructorReceiver { get; set; }
     public bool NoInlining { get; init; }
     public string FullName => $"{Container}.{Name}";
-    public IReadOnlyList<BorrowReturnSource> BorrowReturnSources { get; internal set; } = [];
+    public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
+    internal FunctionSymbol? GenericTemplate { get; set; }
+    private IReadOnlyList<BorrowReturnSource> borrowReturnSources = [];
+    public IReadOnlyList<BorrowReturnSource> BorrowReturnSources
+    {
+        get => GenericTemplate?.BorrowReturnSources ?? borrowReturnSources;
+        internal set => borrowReturnSources = value;
+    }
     // Convenience projection; call lowering uses the complete candidate set.
     public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
     public bool MayReturnFrom(int index) => BorrowReturnSources.Any(source => source.ParameterIndex == index);

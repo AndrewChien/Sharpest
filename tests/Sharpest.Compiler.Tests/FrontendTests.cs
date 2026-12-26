@@ -103,9 +103,18 @@ public sealed class FrontendTests
     [InlineData("static class Program { static int X; static int Main() => 0; }")]
     [InlineData("using static System.Math; static class Program { static int Main() => 0; }")]
     [InlineData("#define X\nstatic class Program { static int Main() => 0; }")]
-    [InlineData("static class Program { static int Main() => 0; static T F<T>(T x) => x; }")]
+    [InlineData("static class Program { static int Main() => 0; } class Generic<T> { }")]
     public void Unsupported_features_do_not_silently_disappear(string source) =>
         Assert.Contains(Compile(source).Diagnostics, d => d.Code == "SHP0002");
+
+    [Fact]
+    public void Unused_generic_method_is_checked_without_emitting_a_concrete_body()
+    {
+        var compilation = Compile("static class Program { static int Main() => 0; static T F<T>(T x) => x; }");
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        Assert.Equal(0, compilation.Interpret());
+        Assert.Equal("Main", Assert.Single(compilation.Hir!.Functions).Symbol.Name);
+    }
 
     [Fact]
     public void Syntax_errors_are_not_accepted() => Assert.Contains(

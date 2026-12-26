@@ -30,6 +30,26 @@ def verify(path):
             previous=entries[index-1];require(start>=previous['StartTicks'],'Entry opening order')
         for prior in entries[1:index]:
             if prior['ParentIndex']==parent:require(prior['EndTicks']<=start,'Sibling overlap')
+    if 'GenericInstantiations' in data:
+        instances=data['GenericInstantiations'];definitions=data['GenericDefinitions']
+        require(isinstance(instances,list) and isinstance(definitions,list),'Generic reports')
+        require(len({i['SymbolId'] for i in instances})==len(instances),'Unique generic symbols')
+        require(len({d['Definition'] for d in definitions})==len(definitions),'Unique generic definitions')
+        for item in instances:
+            require(type(item['SymbolId']) is int and item['SymbolId']>=0,'Generic symbol id')
+            require(all(isinstance(item[k],str) and item[k] for k in ['Definition','Instance']),'Generic names')
+            require(isinstance(item['TypeArguments'],list) and item['TypeArguments'] and all(isinstance(t,str) and t for t in item['TypeArguments']),'Generic arguments')
+            elapsed=item['BindingMilliseconds'];require(type(elapsed) in [float,int] and math.isfinite(elapsed) and elapsed>=0,'Generic binding time')
+            for key in ['LlvmIrBytes','ObjectCodeExtentBytes']:
+                require(item[key] is None or type(item[key]) is int and item[key]>=0,'Generic code extent')
+            require(any(d['Definition']==item['Definition'] for d in definitions),'Known generic definition')
+        for definition in definitions:
+            group=[i for i in instances if i['Definition']==definition['Definition']]
+            require(type(definition['InstanceCount']) is int and definition['InstanceCount']==len(group),'Generic instance count')
+            require(math.isclose(definition['BindingMilliseconds'],sum(i['BindingMilliseconds'] for i in group),rel_tol=1e-12,abs_tol=1e-12),'Generic time aggregate')
+            for key in ['LlvmIrBytes','ObjectCodeExtentBytes']:
+                total=None if any(i[key] is None for i in group) else sum(i[key] for i in group)
+                require(definition[key]==total,'Generic code aggregate')
     phases=[entry['Phase'] for entry in entries]
     cache=data['Cache']
     if data['SchemaVersion']==1:

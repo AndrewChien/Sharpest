@@ -27,7 +27,7 @@ internal static class BorrowReturns
         do
         {
             changed = false;
-            foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
+            foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult && f.Symbol.GenericTemplate is null))
             {
                 var sources = Normalize(function.Symbol.BorrowReturnSources.Concat(returns[function.Symbol.Id]
                     .Where(r => r.Value is not null).SelectMany(r => Origins(r.Value!, function.Symbol))));

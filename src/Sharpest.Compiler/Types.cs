@@ -17,6 +17,16 @@ public class TypeSymbol
     public override string ToString() => Name;
 }
 
+internal enum TypeParameterConstraint { Any, Class, Struct, Unmanaged }
+
+// struct alone does not imply Copy: Sharpest structs can own resources.
+internal sealed class TypeParameterSymbol(string name, TypeParameterConstraint constraint) : TypeSymbol(name)
+{
+    public TypeParameterConstraint Constraint { get; } = constraint;
+    public override bool IsCopy => Constraint == TypeParameterConstraint.Unmanaged;
+    public override bool HasDefaultValue => Constraint == TypeParameterConstraint.Unmanaged;
+}
+
 public sealed class NamedTypeSymbol(int id, string name, string fullName, bool isStruct, bool isStatic,
     SourceLocation location) : TypeSymbol(name)
 {

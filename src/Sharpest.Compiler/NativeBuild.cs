@@ -97,6 +97,7 @@ public static class NativeBuild
         using (compilation.Timings?.Measure("native.object"))
             NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
                 Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings, cache);
+        compilation.Timings?.RecordGenericObject(objectPath);
         string? startup;
         using (compilation.Timings?.Measure("native.startup"))
             startup = NativeCpuStartup.Emit(objectPath, library: false, optimize);
@@ -138,6 +139,7 @@ public static class NativeBuild
         using (compilation.Timings?.Measure("native.object"))
             NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
                 Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings, cache);
+        compilation.Timings?.RecordGenericObject(objectPath);
         string? startup;
         using (compilation.Timings?.Measure("native.startup"))
             startup = NativeCpuStartup.Emit(objectPath, library: true, optimize);

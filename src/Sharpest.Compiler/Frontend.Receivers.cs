@@ -82,19 +82,25 @@ internal sealed partial class Frontend
         private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null)
         {
             FunctionSymbol? target = null;
+            var explicitName = invocation.Expression as GenericNameSyntax ??
+                (invocation.Expression as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax;
+            if (receiver is null && invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax typeName } &&
+                frontend.activeTypeArguments?.ContainsKey(typeName.Identifier.ValueText) == true && !IsValueReceiver(typeName))
+            {
+                diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
             if (receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
             {
-                if (member.Name is not IdentifierNameSyntax) frontend.Unsupported(member.Name, "泛型实例调用");
                 target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
             }
             else if (invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
                 frontend.ResolveType(staticMember.Expression.ToString(), function.Container, staticMember.Expression) is NamedTypeSymbol owner)
             {
-                if (staticMember.Name is not IdentifierNameSyntax) frontend.Unsupported(staticMember.Name, "泛型 static 调用");
                 target = frontend.functions.GetValueOrDefault(Join(owner.FullName, staticMember.Name.Identifier.ValueText));
             }
-            else if (QualifiedName(invocation.Expression) is { } name &&
-                !(invocation.Expression is IdentifierNameSyntax id &&
+            else if ((invocation.Expression is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(invocation.Expression)) is { } name &&
+                !(invocation.Expression is SimpleNameSyntax id &&
                     (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)))
             {
                 var nsIndex = function.Container.LastIndexOf('.');
@@ -103,6 +109,12 @@ internal sealed partial class Frontend
                     frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
                 if (target?.Receiver is not null && invocation.Expression is IdentifierNameSyntax && Receiver is not null)
                     receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
+            }
+            Dictionary<int, HirExpression>? inferredValues = null;
+            if (target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
+            {
+                inferredValues = [];
+                target = BindGenericTarget(target, explicitName, invocation, inferredValues);
             }
             if (target?.Receiver is not null && receiver is null)
                 diagnostics.Report("SHP1004", "实例方法需要对象接收者。", invocation.Expression);
@@ -137,7 +149,9 @@ internal sealed partial class Frontend
                 };
                 if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
                 var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
-                var value = BindExpression(argument.Expression, explicitReference ? null : parameter?.Type);
+                var expected = explicitReference ? null : parameter?.Type;
+                var value = inferredValues is not null && inferredValues.TryGetValue(index, out var inferred)
+                    ? ConvertExpression(inferred, argument.Expression, expected) : BindExpression(argument.Expression, expected);
                 if (explicitReference && !IsBorrowPlace(value))
                     diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
                 if (mode is ParameterMode.Ref or ParameterMode.Out &&

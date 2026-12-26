@@ -31,6 +31,9 @@ static async Task<int> RunWithTimingsAsync(string[] args, int index)
             ProcessStartupIncluded = false,
             AllocationScope = "Process-wide managed allocations; nested entries overlap; native allocations excluded.",
             timings.Cache,
+            timings.GenericDefinitions,
+            timings.GenericInstantiations,
+            GenericCodeSizeScope = "Object symbol extent including trailing alignment; excludes inlined copies, optimizer clones and linked dependencies. Zero means the original symbol is absent. Null means not measured.",
             timings.Entries
         };
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

@@ -44,14 +44,18 @@ public sealed class Compilation
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能生成 LLVM IR。");
         using var timing = Timings?.Measure("emit.ir");
-        return LlvmEmitter.Emit(Lir!);
+        var ir = LlvmEmitter.Emit(Lir!);
+        Timings?.RecordGenericIr(ir);
+        return ir;
     }
 
     public string EmitLibraryLlvm(IReadOnlyList<NativeExport> exports)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能生成 LLVM IR。");
         using var timing = Timings?.Measure("emit.ir");
-        return LlvmEmitter.EmitLibrary(Lir!, exports);
+        var ir = LlvmEmitter.EmitLibrary(Lir!, exports);
+        Timings?.RecordGenericIr(ir);
+        return ir;
     }
 
     public int Interpret(int stepLimit = 1_000_000)
