@@ -6,7 +6,9 @@
 
 **Rust 是性能、内存占用和生成代码的主要参照；.NET JIT/NativeAOT 仅作补充比较。** 当前实验包括：`integer-kernel` 记录包含启动的端到端 smoke；`steady-state` 在独立宿主进程内预热后比较整数与 Copy struct，同时补充 .NET；`owned-objects` 直接比较唯一 class / Rust Box 及 in/ref / Rust 引用的输出、布局、分配和机器码，并作单进程计时 smoke；`two-phase-borrows` 和 `assignment-expressions` 核对借用/赋值的代码生成。递归 borrowed 负载双方已保留实际堆分配，独立内存、字符串、集合、泛型、线程、异步和真实模块的完整基准仍未建立，根设计第 17.8 节验收未完成。
 
-现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见 [归档约定](results/README.md)。
+现行 Sharpest 基准输入统一使用 `.sp`，共享输入的 .NET 项目通过显式 `Compile` 项引用。旧批次与历史报告保留测量发生时的文件名和指纹，详见[基准证据与归档](../docs/基准证据与归档.md)。
+
+`results/` 是本机忽略目录，原始样本、实际二进制、日志、源码快照及指纹不随 Git 检出。Git 保留基准输入、宿主、可复用脚本与结果总结。以下历史命令若引用固定旧批次或候选产物，需要先恢复独立归档；普通构建和回归测试不依赖这些历史文件。
 
 当前 .NET 宿主与 NativeAOT 运行时要求统一为本机安装的 **10.0.10**，SDK 继续由根 `global.json` 固定为 10.0.302。两个 NativeAOT 基准保留该版本 ILCompiler 的 NU1903 安全审计警告；详见[版本调整记录](../docs/2026-12-25-dotnet-runtime.md)。下文旧批次的运行库版本是测量环境记录，不是当前构建要求。
 
