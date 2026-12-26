@@ -768,6 +768,11 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         var bytes = (long)capacity * TargetLayout.Get(element).Size;
         var fields = Enumerable.Range(0, capacity).Select(i => i < resource.Fields.Length
             ? resource.Fields[i] : RuntimeValue.Uninitialized(element)).ToArray();
+        if (bytes == 0)
+        {
+            resource.Fields = fields;
+            return;
+        }
         events.Add($"resize:{resource.Type}#{resource.Id}:{resource.PayloadBytes}->{bytes}");
         reallocations++;
         totalReallocatedPayloadBytes += bytes;
@@ -787,6 +792,14 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private RuntimeValue Allocate(TypeSymbol type, RuntimeValue[] fields, long bytes)
     {
+        // The reference executor still materializes logical elements; zero-byte buffers
+        // carry ownership/liveness without claiming a native heap allocation.
+        if (bytes == 0)
+        {
+            var zero = new RuntimeValue(type, Object: new(0, type, fields, 0));
+            expressionRoots.Peek().Add(zero);
+            return zero;
+        }
         var resource = new OwnedObject(++allocations, type, fields, bytes);
         events.Add($"allocate:{type}#{resource.Id}");
         peakLive = Math.Max(peakLive, ++live);
@@ -870,6 +883,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         if (resource is null || !resource.Alive) return;
         resource.Alive = false;
         foreach (var field in resource.Fields.Skip(start).Take((initializedCount ?? resource.Fields.Length) - start)) DropValue(field);
+        if (resource.Id == 0) return;
         drops++;
         live--;
         livePayloadBytes -= resource.PayloadBytes;

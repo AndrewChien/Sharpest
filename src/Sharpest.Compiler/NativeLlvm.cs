@@ -228,7 +228,7 @@ public static partial class NativeLlvm
             var encoding = TargetLayout.GetVariant(variant);
             if (actual == 0 || LLVMABISizeOfType(layout, actual) != (ulong)expected.Size ||
                 LLVMABIAlignmentOfType(layout, actual) != (uint)expected.Alignment ||
-                LLVMCountStructElementTypes(actual) != (variant.UsesNullNiche ? 1u : encoding.Niche is null ? 3u : 2u) ||
+                LLVMCountStructElementTypes(actual) != (encoding.PayloadSize == 0 ? 2u : variant.UsesNullNiche ? 1u : encoding.Niche is null ? 3u : 2u) ||
                 LLVMOffsetOfElement(layout, actual, encoding.Niche is null ? 1u : 0u) != (ulong)encoding.PayloadOffset ||
                 encoding.Niche is not null && !variant.UsesNullNiche &&
                     LLVMOffsetOfElement(layout, actual, 1) != (ulong)encoding.Alignment)
@@ -241,7 +241,8 @@ public static partial class NativeLlvm
             var expected = type.IsStruct ? TargetLayout.Get(type) : TargetLayout.GetObjectPayload(type);
             if (LLVMABISizeOfType(layout, actual) != (ulong)expected.Size ||
                 LLVMABIAlignmentOfType(layout, actual) != (uint)expected.Alignment ||
-                LLVMCountStructElementTypes(actual) != Math.Max(1u, (uint)expected.Fields.Count))
+                LLVMCountStructElementTypes(actual) != (uint)(expected.Fields.Count +
+                    (!type.IsStruct && type.Fields.All(f => TargetLayout.Get(f.Type).Size == 0) ? 1 : 0)))
                 throw new InvalidOperationException($"LLVM 与 Sharpest 的 {type} 大小、对齐或字段数不一致。");
             foreach (var field in expected.Fields)
                 if (LLVMOffsetOfElement(layout, actual, (uint)field.Field.Index) != (ulong)field.Offset)

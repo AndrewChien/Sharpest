@@ -103,7 +103,7 @@ public sealed class StructTests
             """);
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var types = compilation.Hir!.Types.ToDictionary(t => t.Name);
-        AssertLayout(types["Empty"], 1, 1);
+        AssertLayout(types["Empty"], 0, 1);
         AssertLayout(types["Pair"], 8, 4, 0, 4);
         AssertLayout(types["State"], 16, 4, 0, 4, 12);
         AssertLayout(types["Node"], 8, 8);

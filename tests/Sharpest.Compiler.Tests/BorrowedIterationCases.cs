@@ -12,7 +12,7 @@ public static class BorrowedIterationCases
         yield return Case("borrow-bool", "List<bool> a=new(5); a.Add(true); a.Add(false); int n=0; foreach(bool item in a) if(item) n++; return n;",1,1);
         yield return Case("borrow-copy-struct", "Point[] a={ new() { X=3,Y=7 } }; int n=0; foreach(var item in a) { var copy=item; copy.X++; n=copy.X+copy.Y; } return n+a[0].X;",14,1);
         yield return Case("borrow-owned-struct", "List<Entry> a=new(2); a.Add(MakeEntry(3)); int n=0; foreach(var item in a) n=item.Left.Value+item.Right.Value+item.Tag; return n+a[0].Tag;",17,3);
-        yield return Case("borrow-empty-struct", "List<Empty> a=new(3); a.Add(new()); int n=0; foreach(var item in a) n++; return n;",1,1);
+        yield return Case("borrow-empty-struct", "List<Empty> a=new(3); a.Add(new()); int n=0; foreach(var item in a) n++; return n;",1,0);
         yield return Case("borrow-empty-list", "List<Leaf> a=new(); foreach(var item in a) return 7; return a.Count;",0,0);
         yield return Case("borrow-reserved-empty", "List<Leaf> a=new(5); foreach(var item in a) return 7; return a.Count;",0,1);
         yield return Case("borrow-empty-array", "foreach(var item in new Leaf[0]) return 7; return 0;",0,0);

@@ -209,7 +209,7 @@ public static class TargetLayout
         // The other arm must fit wholly before or after the discriminant scalar.
         // A byte carrier preserves every arm's bits, including inactive bool niches.
         var niche = Fit(value, error, 1) ?? (type.IsOption ? null : Fit(error, value, 2));
-        return new(size - alignment, niche is null ? Align(1, alignment) : 0, size, alignment, niche);
+        return new(Math.Max(0, size - alignment), niche is null ? Align(1, alignment) : 0, size, alignment, niche);
 
         VariantNiche? Fit(TypeLayout data, TypeLayout other, int tag)
         {
@@ -238,7 +238,7 @@ public static class TargetLayout
                 size = checked(size + layout.Size);
                 alignment = Math.Max(alignment, layout.Alignment);
             }
-            return new(Math.Max(1, Align(size, alignment)), alignment, fields, niche);
+            return new(Math.Max(type.IsStruct ? 0 : 1, Align(size, alignment)), alignment, fields, niche);
         }
         finally { active.Remove(type); }
     }

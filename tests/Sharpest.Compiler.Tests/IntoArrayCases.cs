@@ -29,7 +29,7 @@ public static class IntoArrayCases
         yield return Case("convert-scalars", "List<int> a=new(5); a.Add(3); a.Add(7); int[] b=a.IntoArray(); b[0]++; return b[0]+b[1];",11,1);
         yield return Case("convert-bools", "List<bool> a=new(5); a.Add(true); a.Add(false); bool[] b=a.IntoArray(); return b[0] && !b[1] ? b.Length : 0;",2,1);
         yield return Case("convert-copy-struct", "List<Point> a=new(4); a.Add(new() { X=3,Y=7 }); Point[] b=a.IntoArray(); return b[0].X+b[0].Y;",10,1);
-        yield return Case("convert-empty-struct", "List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;",1,1);
+        yield return Case("convert-empty-struct", "List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;",1,0);
         yield return Case("convert-loop-break", "for(int i=0;i<3;i++) { Leaf[] a=Build(1).IntoArray(); if(i==1) break; } return 7;",7,4);
         yield return Case("convert-loop-continue", "int n=0; for(int i=0;i<3;i++) { Leaf[] a=Build(1).IntoArray(); if(i==1) continue; n+=a[0].Value; } return n;",2,6);
         yield return Case("convert-early-return", "List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());",7,2);

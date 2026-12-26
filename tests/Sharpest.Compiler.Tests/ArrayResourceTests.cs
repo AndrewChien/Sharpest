@@ -77,7 +77,7 @@ public sealed class ArrayResourceTests
             ("Shelf h=new() { Values=Build(1) }; Leaf[] b=h.Values.IntoArray(); return b.Length;", ["a1:16","a2:8","a3:4","d3","d2","d1"]),
             ("List<int> a=new(5); a.Add(7); int[] b=a.IntoArray(); return b.Length;", ["a1:20","r1:4","d1"]),
             ("List<bool> a=new(5); a.Add(true); bool[] b=a.IntoArray(); return b.Length;", ["a1:5","r1:1","d1"]),
-            ("List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;", ["a1:3","r1:1","d1"]),
+            ("List<Empty> a=new(3); a.Add(new()); Empty[] b=a.IntoArray(); return b.Length;", []),
             ("Leaf[] b=Build(2).IntoArray(); b=Build(1).IntoArray(); return b.Length;", ["a1:16","a2:4","a3:4","a4:8","a5:4","d2","d3","d1","d5","d4"]),
             ("List<Leaf> a=new(4); a.Add(Make(7)); return SumArray(a.IntoArray());", ["a1:32","a2:4","r1:8","d2","d1"]),
             ("int n=0; Leaf[] a=GetShelf(ref n).Values.IntoArray(); return n+a.Length;", ["a1:16","a2:8","a3:4","d1","d3","d2"])
@@ -105,7 +105,7 @@ public sealed class ArrayResourceTests
             ("foreach(var outer in Build(1).IntoIter()) { foreach(var inner in Build(2).IntoIter()) break; } return 0;", ["a1:8","a2:4","a3:16","a4:4","a5:4","d4","d5","d3","d2","d1"]),
             ("List<Entry> a=new(3); a.Add(MakeEntry(1)); a.Add(MakeEntry(7)); foreach(var item in a.IntoIter()) { Take(item.Left); break; } return 0;", ["a1:72","a2:4","a3:4","a4:4","a5:4","d2","d3","d4","d5","d1"]),
             ("List<bool> a=new(5); a.Add(true); foreach(var item in a.IntoIter()) {} return 0;", ["a1:5","d1"]),
-            ("List<Empty> a=new(3); a.Add(new()); foreach(var item in a.IntoIter()) {} return 0;", ["a1:3","d1"]),
+            ("List<Empty> a=new(3); a.Add(new()); foreach(var item in a.IntoIter()) {} return 0;", []),
             ("int n=0; foreach(var item in MakeOnce(ref n).IntoIter()) {} return n;", ["a1:16","a2:4","a3:4","d2","d3","d1"])
         };
         var borrowedCases = new (string Body,string[] Events)[] {
@@ -240,7 +240,7 @@ public sealed class ArrayResourceTests
             .Concat(SwitchStatementCases.ResourceTraces())
             .Concat(NullableCases.ResourceTraces())
             .Concat(StringInterpolationCases.ResourceTraces()).Concat(OwnedRecordCases.ResourceTraces()).Concat(PropertyDefaultCases.ResourceTraces())
-            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(CsvConversionTests.ResourceTraces()).Concat(OrdinalConversionTests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()).Concat(CsvRowTests.ResourceTraces()).Concat(SpanToArrayCases.ResourceTraces()).Concat(SpanCopyCases.ResourceTraces()).Concat(SequenceEqualCases.ResourceTraces()).Concat(GenericMethodTests.ResourceTraces()).Concat(GenericTypeTests.ResourceTraces()).Concat(InterfaceConstraintTests.ResourceTraces()))
+            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(CsvConversionTests.ResourceTraces()).Concat(OrdinalConversionTests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()).Concat(CsvRowTests.ResourceTraces()).Concat(SpanToArrayCases.ResourceTraces()).Concat(SpanCopyCases.ResourceTraces()).Concat(SequenceEqualCases.ResourceTraces()).Concat(GenericMethodTests.ResourceTraces()).Concat(GenericTypeTests.ResourceTraces()).Concat(InterfaceConstraintTests.ResourceTraces()).Concat(ZeroSizedTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

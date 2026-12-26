@@ -136,7 +136,10 @@ internal sealed partial class LlvmEmitter
         if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringData(program);
         foreach (var type in program.Types)
         {
-            var fields = type.Fields.Count == 0 ? "i8" : string.Join(", ", type.Fields.Select(f => Type(f.Type)));
+            var fields = string.Join(", ", type.Fields.Select(f => Type(f.Type)));
+            // Classes retain distinct allocated objects even when every field is zero-sized.
+            if (!type.IsStruct && type.Fields.All(f => TargetLayout.Get(f.Type).Size == 0))
+                fields += fields.Length == 0 ? "i8" : ", i8";
             emitter.Line($"%t{type.Id} = type {{ {fields} }}");
         }
         foreach (var variant in valueTypes.OfType<VariantTypeSymbol>())
@@ -145,10 +148,12 @@ internal sealed partial class LlvmEmitter
             // Use a full-width scalar carrier: typed bool/struct carriers could truncate
             // another arm's bits when the whole union is transported by value.
             var carrier = layout.Alignment == 8 ? "ptr" : $"i{layout.Alignment * 8}";
-            var fields = variant.UsesNullNiche ? "ptr" : layout.Niche is not null
+            var fields = layout.PayloadSize == 0 ? "i8, [0 x i8]" : variant.UsesNullNiche ? "ptr" : layout.Niche is not null
                 ? $"{carrier}, [{layout.TailBytes} x i8]" : $"i8, {carrier}, [{layout.TailBytes} x i8]";
             emitter.Line($"%sharpest.variant{variant.Id} = type {{ {fields} }}");
         }
+        if (valueTypes.OfType<SequenceTypeSymbol>().Any(t => TargetLayout.Get(t.ElementType).Size == 0))
+            emitter.Line("@sharpest_zst = private global i8 0, align 1");
         var appendsStrings = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringAppend);
         if (appendsStrings || emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
@@ -216,6 +221,7 @@ internal sealed partial class LlvmEmitter
             }
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {
+                if (field.Type is SequenceTypeSymbol sequence && TargetLayout.Get(sequence.ElementType).Size == 0) continue;
                 Line($"  %field{field.Index} = getelementptr %t{type.Id}, ptr %object, i32 0, i32 {field.Index}");
                 if (field.Type == TypeSymbol.String)
                 {
@@ -369,10 +375,12 @@ internal sealed partial class LlvmEmitter
             Line($"  %bytes = mul i64 %wide_capacity, {size}");
             Line("  br i1 %zero, label %allocate, label %relocate");
             Line("allocate:");
-            Line("  %initial = call ptr @sharpest_alloc_uninit(i64 %bytes)");
+            Line(size == 0 ? "  %initial = getelementptr i8, ptr @sharpest_zst, i64 0"
+                : "  %initial = call ptr @sharpest_alloc_uninit(i64 %bytes)");
             Line("  br label %install");
             Line("relocate:");
-            Line("  %grown = call ptr @sharpest_realloc(ptr %data, i64 %bytes)");
+            Line(size == 0 ? "  %grown = getelementptr i8, ptr @sharpest_zst, i64 0"
+                : "  %grown = call ptr @sharpest_realloc(ptr %data, i64 %bytes)");
             Line("  br label %install");
             Line("install:");
             Line("  %allocation = phi ptr [ %initial, %allocate ], [ %grown, %relocate ]");
@@ -398,6 +406,12 @@ internal sealed partial class LlvmEmitter
         foreach (var (iterator, id) in iterators)
         {
             Line($"define internal void @sharpest_drop_iterator{id}(%sharpest.iterator %iterator) {{");
+            if (TargetLayout.Get(iterator.ElementType).Size == 0)
+            {
+                Line("  ret void");
+                Line("}");
+                continue;
+            }
             Line("entry:");
             Line("  %data = extractvalue %sharpest.iterator %iterator, 0");
             Line("  %length = extractvalue %sharpest.iterator %iterator, 1");
@@ -503,6 +517,15 @@ internal sealed partial class LlvmEmitter
         foreach (var (list, id) in arrayConversions)
         {
             Line($"define internal %sharpest.array @sharpest_into_array{id}(%sharpest.list %list) {{");
+            if (TargetLayout.Get(list.ElementType).Size == 0)
+            {
+                Line("  %count = extractvalue %sharpest.list %list, 1");
+                Line("  %with_data = insertvalue %sharpest.array poison, ptr @sharpest_zst, 0");
+                Line("  %result = insertvalue %sharpest.array %with_data, i32 %count, 1");
+                Line("  ret %sharpest.array %result");
+                Line("}");
+                continue;
+            }
             Line("entry:");
             Line("  %data = extractvalue %sharpest.list %list, 0");
             Line("  %count = extractvalue %sharpest.list %list, 1");
@@ -878,7 +901,7 @@ internal sealed partial class LlvmEmitter
 
     private void DropAt(TypeSymbol type, string address)
     {
-        if (type.IsCopy) return;
+        if (type.IsCopy || type is SequenceTypeSymbol sequence && TargetLayout.Get(sequence.ElementType).Size == 0) return;
         if (type == TypeSymbol.String) { Line($"  call void @sharpest_drop_string(ptr {address})"); return; }
         if (type is VariantTypeSymbol variant)
         {
@@ -925,6 +948,14 @@ internal sealed partial class LlvmEmitter
     {
         var length = Read(requested);
         PanicIf(Register($"icmp slt i32 {length}, 0"));
+        if (TargetLayout.Get(((SequenceTypeSymbol)target.Type).ElementType).Size == 0)
+        {
+            var zeroType = Type(target.Type);
+            var zeroData = Register($"insertvalue {zeroType} poison, ptr @sharpest_zst, 0");
+            var zeroLength = Register($"insertvalue {zeroType} {zeroData}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
+            Store(target, target.Type is ListTypeSymbol ? Register($"insertvalue {zeroType} {zeroLength}, i32 {length}, 2") : zeroLength);
+            return;
+        }
         var id = guard++;
         var empty = Register($"icmp eq i32 {length}, 0");
         Line($"  br i1 {empty}, label %array_empty{id}, label %array_alloc{id}");
@@ -1020,6 +1051,12 @@ internal sealed partial class LlvmEmitter
         var source = Register($"load %sharpest.array, ptr {Address(copy.Source)}");
         var pointer = Register($"extractvalue %sharpest.array {source}, 0");
         var length = Register($"extractvalue %sharpest.array {source}, 1");
+        if (TargetLayout.Get(((ArrayTypeSymbol)copy.Target.Type).ElementType).Size == 0)
+        {
+            var zeroData = Register("insertvalue %sharpest.array poison, ptr @sharpest_zst, 0");
+            Store(copy.Target, Register($"insertvalue %sharpest.array {zeroData}, i32 {length}, 1"));
+            return;
+        }
         var id = guard++;
         var empty = Register($"icmp eq i32 {length}, 0");
         Line($"  br i1 {empty}, label %copy_empty{id}, label %copy_alloc{id}");

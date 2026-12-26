@@ -12,6 +12,6 @@
 
 Rust 使用 edition2024、panic=abort、单 codegen-unit、target-cpu=x86-64，无 LTO／PGO；工具链版本由入口实际记录。Sharpest 额外保存布局、原始／优化后 IR 和可校验的 `--timings` 报告，Rust 保存对象、IR 和汇编及独立布局程序。入口没有执行正式计时、进程总内存或构建提速比较；报告中的构建时间只是相应一次诊断。
 
-接口方法为只读接收者，具体化后调用实际实现，不需要动态接口值。Sharpest 四个空转换器的静态布局为1 B／align1，Rust 对应类型为0 B／align1，差距须保留。有效输入的结果对齐不代表非法描述符退出码相同：Sharpest 使用现有失败出口，Rust 参考使用 abort。
+接口方法为只读接收者，具体化后调用实际实现，不需要动态接口值。按 [RFC 0071](../../docs/rfcs/0071-zero-sized-values.md)，当前 Sharpest 四个空转换器与 Rust 对应类型均为0 B／align1；初次冻结批次的1 B／Rust0 B差距保留在原专题与归档中，不改写历史产物。有效输入的结果对齐不代表非法描述符退出码相同：Sharpest 使用现有失败出口，Rust 参考使用 abort。
 
 示例见[接口字段转换](../../examples/interface-constraints/README.md)，契约见 [RFC 0070](../../docs/rfcs/0070-static-interface-constraints.md)，本机验证与生成代码分析见[专题记录](../../docs/2026-12-26-接口约束与静态分派.md)。生成物按根 AGENTS.md 存放在忽略目录，不进入 Git。

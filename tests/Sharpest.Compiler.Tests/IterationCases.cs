@@ -25,7 +25,7 @@ public static class IterationCases
         yield return Case("iterate-int", "int[] a={ 1,3,7 }; int n=0; foreach(int item in a.IntoIter()) n+=item; return n;",11,1);
         yield return Case("iterate-bool", "List<bool> a=new(5); a.Add(true); a.Add(false); int n=0; foreach(bool item in a.IntoIter()) { if(item) n++; } return n;",1,1);
         yield return Case("iterate-copy-struct", "Point[] a={ new() { X=3,Y=7 } }; int n=0; foreach(var item in a.IntoIter()) { Point copy=item; copy.X++; n=copy.X+copy.Y; } return n;",11,1);
-        yield return Case("iterate-empty-struct", "List<Empty> a=new(3); a.Add(new()); int n=0; foreach(var item in a.IntoIter()) n++; return n;",1,1);
+        yield return Case("iterate-empty-struct", "List<Empty> a=new(3); a.Add(new()); int n=0; foreach(var item in a.IntoIter()) n++; return n;",1,0);
         yield return Case("iterate-stored", "OwnedIterator<Leaf> it=Build(2).IntoIter(); int n=0; foreach(var item in it) n+=item.Value; return n;",3,3);
         yield return Case("iterate-qualified", "Sharpest.Collections.OwnedIterator<Leaf> it=Build(1).IntoIter(); return SumIter(it);",1,2);
         yield return Case("iterate-unconsumed-drop", "var it=Build(3).IntoIter(); return 7;",7,4);
