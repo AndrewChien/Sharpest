@@ -1653,7 +1653,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 if (left is HirStringLiteral first && right is HirStringLiteral second)
                     return new HirStringLiteral([.. first.Utf8, .. second.Utf8], location ?? SourceLocation.At(node));
-                return new HirBinary(left, op.Value, right, TypeSymbol.String, location ?? SourceLocation.At(node));
+                return new HirBinary(left, op.Value, right, TypeSymbol.String, location ?? SourceLocation.At(node))
+                {
+                    HasStableStringOperands = StringConcatenation.StableInput(left) && StringConcatenation.StableInput(right)
+                };
             }
             var equality = op is BinaryOperator.Equal or BinaryOperator.NotEqual;
             if (equality && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)

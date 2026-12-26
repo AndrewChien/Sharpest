@@ -230,7 +230,7 @@ public sealed class ArrayResourceTests
             .Concat(ByteCases.ResourceTraces.Select(c => (Source: ByteCases.Source(c.Body),c.Events)))
             .Concat(CharCases.ResourceTraces.Select(c => (Source: CharCases.Source(c.Body),c.Events)))
             .Concat(StringCases.ResourceTraces.Select(c => (Source: StringCases.Source(c.Body),c.Events)))
-            .Concat(StringConcatCases.ResourceTraces.Select(c => (Source: StringConcatCases.Source(c.Body),c.Events))).Concat(StringLiteralConcatTests.ResourceTraces())
+            .Concat(StringConcatCases.ResourceTraces.Select(c => (Source: StringConcatCases.Source(c.Body),c.Events))).Concat(StringLiteralConcatTests.ResourceTraces()).Concat(StringConcatChainTests.ResourceTraces())
             .Concat(StringAppendCases.ResourceTraces.Select(c => (Source: StringAppendCases.Source(c.Body),c.Events)))
             .Concat(MultiSourceBorrowCases.ResourceTraces())
             .Concat(ConditionalRefCases.ResourceTraces())

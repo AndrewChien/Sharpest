@@ -707,25 +707,7 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirStringLiteral(text, literal.Utf8, literal.Location));
                 return Operand.From(text);
             case HirStringInterpolation interpolation:
-                var parts = new List<StringInterpolationPart>();
-                var textLoans = new List<string>();
-                foreach (var part in interpolation.Parts)
-                {
-                    if (part.Type == TypeSymbol.String)
-                    {
-                        var place = LowerBorrowPlace(part);
-                        var partLoan = $"format{loan++}";
-                        current.Instructions.Add(new LirBorrowStart(partLoan, place, part.Location));
-                        parts.Add(new(place with { ThroughLoan = partLoan }, null));
-                        textLoans.Add(partLoan);
-                    }
-                    else parts.Add(new(null, LowerExpression(part)));
-                }
-                var formatted = Temporary(TypeSymbol.String, interpolation.Location);
-                current.Instructions.Add(new LirStringInterpolation(formatted, parts, interpolation.Location));
-                foreach (var partLoan in textLoans.AsEnumerable().Reverse())
-                    current.Instructions.Add(new LirBorrowEnd(partLoan, interpolation.Location));
-                return Operand.From(formatted);
+                return LowerStringAssembly(interpolation.Parts, interpolation.Location);
             case HirStringFromUtf8 fromUtf8:
                 var bytes = LowerExpression(fromUtf8.Bytes);
                 var textResult = Temporary(fromUtf8.Type, fromUtf8.Location);
@@ -854,6 +836,8 @@ internal sealed class Lowering
                 var unaryResult = Temporary(unary.Type, expression.Location);
                 current.Instructions.Add(new LirUnary(unaryResult, unary.Operator, operand, expression.Location));
                 return Operand.From(unaryResult);
+            case HirBinary { Type: StringTypeSymbol } binary when StringConcatenation.Chain(binary) is { } chain:
+                return LowerStringAssembly(chain, binary.Location);
             case HirBinary { Type: StringTypeSymbol } binary:
                 var textLeft = LowerBorrowPlace(binary.Left);
                 var leftLoan = $"concat{loan++}";
@@ -1486,6 +1470,29 @@ internal sealed class Lowering
         current.Instructions.Add(new LirUnary(result, type == TypeSymbol.Byte
             ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, location));
         return Operand.From(result);
+    }
+
+    private Operand LowerStringAssembly(IReadOnlyList<HirExpression> sourceParts, SourceLocation location)
+    {
+        var parts = new List<StringInterpolationPart>();
+        var textLoans = new List<string>();
+        foreach (var part in sourceParts)
+        {
+            if (part.Type == TypeSymbol.String)
+            {
+                var place = LowerBorrowPlace(part);
+                var partLoan = $"format{loan++}";
+                current.Instructions.Add(new LirBorrowStart(partLoan, place, part.Location));
+                parts.Add(new(place with { ThroughLoan = partLoan }, null));
+                textLoans.Add(partLoan);
+            }
+            else parts.Add(new(null, LowerExpression(part)));
+        }
+        var formatted = Temporary(TypeSymbol.String, location);
+        current.Instructions.Add(new LirStringInterpolation(formatted, parts, location));
+        foreach (var partLoan in textLoans.AsEnumerable().Reverse())
+            current.Instructions.Add(new LirBorrowEnd(partLoan, location));
+        return Operand.From(formatted);
     }
 
     private Operand LowerShortCircuit(HirBinary binary)

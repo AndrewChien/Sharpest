@@ -48,7 +48,6 @@ pub extern "C" fn empty(count: i32, kind: i32) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn chain(count: i32, kind: i32) -> i32 {
     let a = make(count, kind);
-    let intermediate = ["A", a.as_str()].concat();
-    let result = [intermediate.as_str(), "\0中"].concat();
+    let result = ["A", a.as_str(), "\0中"].concat();
     observe(&result, &a, "")
 }

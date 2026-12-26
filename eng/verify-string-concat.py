@@ -58,7 +58,7 @@ def heap_oracle(export, count, kind):
     b = (count//2)*(1 if kind&1 else 4)
     initial = [a, b] if export == "concat" else [a]
     result = a+b if export == "concat" else a*2 if export == "self_concat" else a
-    outputs = [a+1, a+5] if export == "chain" else [result]
+    outputs = [a+5] if export == "chain" else [result]
     sizes = [size for size in initial+outputs if size]
     histogram = Counter(f"{size}/8" for size in initial if size)
     histogram.update(f"{size}/0" for size in outputs if size)

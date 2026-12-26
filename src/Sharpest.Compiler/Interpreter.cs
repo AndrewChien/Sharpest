@@ -618,6 +618,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
+            case HirBinary { Type: StringTypeSymbol } binary when StringConcatenation.Chain(binary) is { } chain:
+                var joinedValues = chain.Select(part => BorrowPlace(part, frame).Read().RequireInitialized()).ToArray();
+                long joinedLength = 0;
+                foreach (var part in joinedValues)
+                {
+                    joinedLength += SequenceLength(part);
+                    if (joinedLength > int.MaxValue) throw new SharpestPanicException("字符串拼接长度溢出。");
+                }
+                var joinedBytes = joinedValues.SelectMany(part => (part.Object?.Fields ?? part.Fields!).Take(SequenceLength(part))).ToArray();
+                return joinedLength == 0 ? new(TypeSymbol.String, Fields: []) : Allocate(TypeSymbol.String, joinedBytes, joinedLength);
             case HirBinary { Type: StringTypeSymbol } binary:
                 var textLeft = BorrowPlace(binary.Left, frame).Read().RequireInitialized();
                 var textRight = BorrowPlace(binary.Right, frame).Read().RequireInitialized();

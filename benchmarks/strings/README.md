@@ -36,7 +36,7 @@ py -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
 py -O -X utf8 eng/test-string-concat-evidence.py artifacts/new-string-concat
 ~~~
 
-此入口保存实际 DLL、IR、DLL 反汇编、每侧 2,256 个输出和 128 份配对堆观察，包含一般、自身、单空和连接链四种内核。结果用未初始化分配并复制已有有效字节；单空输入仍需独立副本，双空输入无需分配。字面量常量折叠和连接链融合尚未实现；有容量复用的 += 已由 RFC 0034 接通，使用下方独立入口。没有正式时序或总进程内存结论，细节见 RFC 0033 与 benchmarks/codegen/2026-12-24-string-concat.md；现有十八项构造/比较时序任务保持原范围。
+此入口保存实际 DLL、IR、DLL 反汇编、每侧 2,256 个输出和 128 份配对堆观察，包含一般、自身、单空和连接链四种内核。结果用未初始化分配并复制已有有效字节；单空输入仍需独立副本，双空输入无需分配。静态字面量会折叠，稳定只读输入的动态连接链会融合；Rust chain 使用单次多切片 concat，完整字节、新旧编译器资源对照和原生计时入口见 [连接链实验](../string-concat-chain/README.md)；有容量复用的 += 已由 RFC 0034 接通，使用下方独立入口。没有正式时序或总进程内存结论，细节见 RFC 0033 与 benchmarks/codegen/2026-12-24-string-concat.md；现有十八项构造/比较时序任务保持原范围。
 
 ## 容量复用追加
 
