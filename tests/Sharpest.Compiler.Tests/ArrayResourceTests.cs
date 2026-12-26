@@ -240,7 +240,7 @@ public sealed class ArrayResourceTests
             .Concat(SwitchStatementCases.ResourceTraces())
             .Concat(NullableCases.ResourceTraces())
             .Concat(StringInterpolationCases.ResourceTraces()).Concat(OwnedRecordCases.ResourceTraces()).Concat(PropertyDefaultCases.ResourceTraces())
-            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(CsvConversionTests.ResourceTraces()).Concat(OrdinalConversionTests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()).Concat(CsvRowTests.ResourceTraces()).Concat(SpanToArrayCases.ResourceTraces()).Concat(SpanCopyCases.ResourceTraces()).Concat(SequenceEqualCases.ResourceTraces()).Concat(GenericMethodTests.ResourceTraces()))
+            .Concat(ReusableFastenshteinTests.ResourceTraces()).Concat(CsvBufferReaderTests.ResourceTraces()).Concat(Utf16StringTests.ResourceTraces()).Concat(Utf16Int32Tests.ResourceTraces()).Concat(CsvConversionTests.ResourceTraces()).Concat(OrdinalConversionTests.ResourceTraces()).Concat(StructConstructorCases.ResourceTraces()).Concat(RefStructCases.ResourceTraces()).Concat(SpanRangeCases.ResourceTraces()).Concat(CsvRowTests.ResourceTraces()).Concat(SpanToArrayCases.ResourceTraces()).Concat(SpanCopyCases.ResourceTraces()).Concat(SequenceEqualCases.ResourceTraces()).Concat(GenericMethodTests.ResourceTraces()).Concat(GenericTypeTests.ResourceTraces()))
         {
             var compilation=FrontendTests.Compile(test.Source);
             Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

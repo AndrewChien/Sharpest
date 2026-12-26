@@ -66,6 +66,7 @@ internal sealed partial class Frontend
         else
         {
             functions.Add(function.FullName, function);
+            LinkTypeMember(function, owner);
             constructorDeclarations.Add((function, syntax));
         }
     }
@@ -118,7 +119,7 @@ internal sealed partial class Frontend
                 if (supplied.Count != 0) frontend.Unsupported(context, "没有匹配的用户构造函数");
                 return null;
             }
-            if (function.Container != target.Container && !target.IsAccessibleOutsideContainer)
+            if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
             if (supplied.Count != target.Parameters.Count)
                 diagnostics.Report("SHP1004", $"{type} 构造需要 {target.Parameters.Count} 个参数。", context);

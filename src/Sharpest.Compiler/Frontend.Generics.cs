@@ -38,6 +38,7 @@ internal sealed partial class Frontend
         TypeParameterSymbol => true,
         SequenceTypeSymbol sequence => ContainsTypeParameter(sequence.ElementType),
         IteratorTypeSymbol iterator => ContainsTypeParameter(iterator.ElementType),
+        NamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter),
         VariantTypeSymbol variant => ContainsTypeParameter(variant.ValueType) ||
             variant.ErrorType is { } error && ContainsTypeParameter(error),
         _ => false
@@ -47,36 +48,16 @@ internal sealed partial class Frontend
     {
         if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword))
         {
-            diagnostics.Report("SHP3038", "当前用户泛型方法需要 static；实例泛型方法与泛型类型尚未开放。", syntax);
+            diagnostics.Report("SHP3038", "当前用户泛型方法需要 static；实例泛型方法尚未开放。", syntax);
             return;
         }
-        var parameters = new List<TypeParameterSymbol>();
-        foreach (var parameter in syntax.TypeParameterList!.Parameters)
-        {
-            var clauses = syntax.ConstraintClauses.Where(c => c.Name.Identifier.ValueText == parameter.Identifier.ValueText).ToArray();
-            var constraint = TypeParameterConstraint.Any;
-            if (clauses.Length == 1 && clauses[0].Constraints.Count == 1)
-                constraint = clauses[0].Constraints[0] switch
-                {
-                    ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword) && c.QuestionToken.IsKind(SyntaxKind.None) => TypeParameterConstraint.Class,
-                    ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) => TypeParameterConstraint.Struct,
-                    TypeConstraintSyntax { Type: IdentifierNameSyntax name } when name.Identifier.Text == "unmanaged" => TypeParameterConstraint.Unmanaged,
-                    _ => TypeParameterConstraint.Any
-                };
-            if (clauses.Length != 0 && constraint == TypeParameterConstraint.Any ||
-                parameter.AttributeLists.Count != 0 || !parameter.VarianceKeyword.IsKind(SyntaxKind.None))
-                diagnostics.Report("SHP3038", "当前泛型仅支持无约束或单一 class、struct、unmanaged 约束。", parameter);
-            if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
-                diagnostics.Report("SHP1003", "泛型类型参数名称重复。", parameter);
-            else parameters.Add(new(parameter.Identifier.ValueText, constraint));
-        }
-        foreach (var clause in syntax.ConstraintClauses)
-            if (!parameters.Any(p => p.Name == clause.Name.Identifier.ValueText))
-                diagnostics.Report("SHP3038", "约束需要引用本方法的类型参数。", clause);
+        var parameters = CollectTypeParameters(syntax.TypeParameterList!, syntax.ConstraintClauses);
         if (diagnostics.HasErrors) return;
-        activeTypeArguments = parameters.ToDictionary(p => p.Name, p => (TypeSymbol)p);
+        var previous = activeTypeArguments;
+        activeTypeArguments = previous is null ? [] : new Dictionary<string, TypeSymbol>(previous);
+        foreach (var parameter in parameters) ((Dictionary<string, TypeSymbol>)activeTypeArguments)[parameter.Name] = parameter;
         try { CollectMethod(syntax, owner, new(null, parameters, syntax.Identifier.ValueText, 0)); }
-        finally { activeTypeArguments = null; }
+        finally { activeTypeArguments = previous; }
         if (!diagnostics.HasErrors)
         {
             var symbol = functions[Join(owner.FullName, syntax.Identifier.ValueText)];
@@ -91,11 +72,18 @@ internal sealed partial class Frontend
         var depth = activeGenericDepth;
         var wasOpen = bindingOpenTemplate;
         var binding = genericBindings.GetValueOrDefault(symbol);
-        bindingOpenTemplate = binding is { IsOpen: true };
+        bindingOpenTemplate = IsOpenFunction(symbol);
+        if (genericTypeOwners.TryGetValue(symbol.Container, out var owner))
+        {
+            var definition = genericTypes[owner.GenericDefinition ?? owner];
+            activeTypeArguments = definition.Parameters.Zip(owner.TypeArguments).ToDictionary(p => p.First.Name, p => p.Second);
+        }
         if (binding is not null)
         {
             var names = syntax.TypeParameterList!.Parameters.Select(p => p.Identifier.ValueText);
-            activeTypeArguments = names.Zip(binding.Arguments).ToDictionary(p => p.First, p => p.Second);
+            var map = activeTypeArguments is null ? new Dictionary<string, TypeSymbol>() : new(activeTypeArguments);
+            foreach (var pair in names.Zip(binding.Arguments)) map[pair.First] = pair.Second;
+            activeTypeArguments = map;
             activeGenericDepth = binding.Depth;
         }
         using var timing = binding is { IsOpen: false } ? timings?.Measure($"frontend.generic-instance:{symbol.FullName}") : null;
@@ -109,7 +97,7 @@ internal sealed partial class Frontend
         finally
         {
             if (timings is not null && binding is { IsOpen: false })
-                timings.RecordGenericBinding(symbol, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                timings.RecordGenericBinding(symbol, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, binding.Definition!.Symbol.FullName);
             activeTypeArguments = previous; activeGenericDepth = depth; bindingOpenTemplate = wasOpen;
         }
     }
@@ -122,12 +110,12 @@ internal sealed partial class Frontend
         _ => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool
     };
 
-    private FunctionSymbol? Instantiate(GenericMethod definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
+    private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments, string name, SyntaxNode site)
     {
-        if (arguments.Count != definition.Parameters.Count)
+        if (arguments.Count != parameters.Count)
         {
-            diagnostics.Report("SHP3038", $"{definition.Symbol.FullName} 需要 {definition.Parameters.Count} 个类型实参。", site);
-            return null;
+            diagnostics.Report("SHP3038", $"{name} 需要 {parameters.Count} 个类型实参。", site);
+            return false;
         }
         var pending = new Stack<TypeSymbol>(arguments);
         for (var count = 0; pending.TryPop(out var type); count++)
@@ -135,8 +123,9 @@ internal sealed partial class Frontend
             if (count >= 256)
             {
                 diagnostics.Report("SHP3039", "泛型实参的类型结构超过256个节点；请检查不断扩张的类型。", site);
-                return null;
+                return false;
             }
+            if (type is NamedTypeSymbol named) foreach (var argument in named.TypeArguments) pending.Push(argument);
             if (type is SequenceTypeSymbol sequence) pending.Push(sequence.ElementType);
             if (type is IteratorTypeSymbol iterator) pending.Push(iterator.ElementType);
             if (type is VariantTypeSymbol variant)
@@ -149,18 +138,23 @@ internal sealed partial class Frontend
         {
             var argument = arguments[i];
             var valid = !argument.IsBorrowedValue && argument != TypeSymbol.Void && argument is not NamedTypeSymbol { IsStatic: true };
-            valid &= definition.Parameters[i].Constraint switch
+            valid &= parameters[i].Constraint switch
             {
                 TypeParameterConstraint.Class => argument is NamedTypeSymbol { IsStruct: false, IsStatic: false } or StringTypeSymbol or ArrayTypeSymbol or ListTypeSymbol ||
                     argument is TypeParameterSymbol { Constraint: TypeParameterConstraint.Class },
                 TypeParameterConstraint.Struct => argument is NamedTypeSymbol { IsStruct: true } or EnumTypeSymbol || IsUnmanaged(argument) ||
                     argument is TypeParameterSymbol { Constraint: TypeParameterConstraint.Struct },
-                TypeParameterConstraint.Unmanaged => IsUnmanaged(argument),
+                TypeParameterConstraint.Unmanaged => !typeFieldsReady && argument is NamedTypeSymbol || IsUnmanaged(argument),
                 _ => true
             };
-            if (!valid) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {definition.Parameters[i].Name} 的 {definition.Parameters[i].Constraint} 约束或不能用作类型实参。", site);
+            if (!valid) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {parameters[i].Name} 的 {parameters[i].Constraint} 约束或不能用作类型实参。", site);
         }
-        if (diagnostics.HasErrors) return null;
+        return !diagnostics.HasErrors;
+    }
+
+    private FunctionSymbol? Instantiate(GenericMethod definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
+    {
+        if (!CheckGenericArguments(definition.Parameters, arguments, definition.Symbol.FullName, site)) return null;
         var key = new GenericKey(definition, arguments);
         if (genericInstances.TryGetValue(key, out var existing))
             return RequestGenericBody(existing, definition, site) ? existing : null;
@@ -173,6 +167,7 @@ internal sealed partial class Frontend
         TypeSymbol Substitute(TypeSymbol type) => type switch
         {
             TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
+            NamedTypeSymbol named when named.TypeArguments.Count != 0 => InstantiateType(genericTypes[named.GenericDefinition ?? named], named.TypeArguments.Select(Substitute).ToArray(), site),
             ArrayTypeSymbol array => ArrayOf(Substitute(array.ElementType)),
             SpanTypeSymbol span => SpanOf(Substitute(span.ElementType), span.ReadOnly),
             ListTypeSymbol list => ListOf(Substitute(list.ElementType)),
@@ -183,7 +178,8 @@ internal sealed partial class Frontend
         var template = definition.Symbol;
         var name = template.Name + "<" + string.Join(",", arguments) + ">";
         var parameters = template.Parameters.Select(p => new VariableSymbol(nextVariable++, p.Name, Substitute(p.Type), p.Location, p.Mode)).ToArray();
-        var symbol = new FunctionSymbol(functions.Count, name, template.Container, Substitute(template.ReturnType),
+        var resultType = Substitute(template.ReturnType);
+        var symbol = new FunctionSymbol(functions.Count, name, template.Container, resultType,
             parameters, template.Location, template.IsAccessibleOutsideContainer, template.ReturnMode)
             { NoInlining = template.NoInlining, TypeArguments = arguments, GenericTemplate = template };
         functions.Add($"<generic:{symbol.Id}>", symbol);
@@ -245,6 +241,11 @@ internal sealed partial class Frontend
                 {
                     if (inferred.TryGetValue(parameter, out var prior)) valid &= prior == actual;
                     else inferred.Add(parameter, actual);
+                }
+                else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
+                    expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))
+                {
+                    for (var i = 0; i < expected.TypeArguments.Count; i++) Infer(expected.TypeArguments[i], actualNamed.TypeArguments[i]);
                 }
                 else if (pattern is SequenceTypeSymbol sequence && actual is SequenceTypeSymbol input &&
                     pattern.GetType() == actual.GetType() &&

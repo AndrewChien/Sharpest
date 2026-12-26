@@ -30,8 +30,8 @@ public sealed class BuildTimings
             instances.All(i => i.ObjectCodeExtentBytes.HasValue) ? instances.Sum(i => i.ObjectCodeExtentBytes!.Value) : null);
     }).ToArray();
     internal void RecordGenericDefinition(string definition) => genericDefinitions.Add(definition);
-    internal void RecordGenericBinding(FunctionSymbol symbol, double milliseconds) => genericInstantiations.Add(new(
-        symbol.Id, symbol.FullName[..symbol.FullName.IndexOf('<')], symbol.FullName,
+    internal void RecordGenericBinding(FunctionSymbol symbol, double milliseconds, string definition) => genericInstantiations.Add(new(
+        symbol.Id, definition, symbol.FullName,
         symbol.TypeArguments.Select(t => t.ToString()).ToArray(), milliseconds));
     internal void RecordGenericIr(string ir) => GenericMetrics.RecordIr(genericInstantiations, ir);
     internal void RecordGenericObject(string path) => GenericMetrics.RecordObject(genericInstantiations, path);

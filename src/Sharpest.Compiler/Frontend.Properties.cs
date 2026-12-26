@@ -71,6 +71,7 @@ internal sealed partial class Frontend
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
         functions.Add(symbol.FullName, symbol);
+        LinkTypeMember(symbol, owner);
         if (indexer is not null) indexers.Add(owner, symbol);
         else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
         propertyDeclarations.Add((symbol, syntax));

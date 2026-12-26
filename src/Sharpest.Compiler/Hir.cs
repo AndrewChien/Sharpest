@@ -32,7 +32,24 @@ public sealed record FunctionSymbol(
     private IReadOnlyList<BorrowReturnSource> borrowReturnSources = [];
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources
     {
-        get => GenericTemplate?.BorrowReturnSources ?? borrowReturnSources;
+        get
+        {
+            if (GenericTemplate is not { } template) return borrowReturnSources;
+            var sources = template.BorrowReturnSources;
+            if (!sources.Any(source => source.Fields.Count != 0)) return sources;
+            return sources.Select(source =>
+            {
+                if (source.IsStatic || source.Fields.Count == 0) return source;
+                var type = Parameters[source.ParameterIndex].Type;
+                var fields = new List<FieldSymbol>();
+                foreach (var field in source.Fields)
+                {
+                    var actual = ((NamedTypeSymbol)type).Fields[field.Index];
+                    fields.Add(actual); type = actual.Type;
+                }
+                return new BorrowReturnSource(source.ParameterIndex, fields);
+            }).ToArray();
+        }
         internal set => borrowReturnSources = value;
     }
     // Convenience projection; call lowering uses the complete candidate set.

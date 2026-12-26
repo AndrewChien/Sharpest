@@ -32,6 +32,8 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
 {
     public int Id { get; } = id;
     public string FullName { get; } = fullName;
+    public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
+    internal NamedTypeSymbol? GenericDefinition { get; init; }
     public bool IsStruct { get; } = isStruct;
     public bool IsStatic { get; } = isStatic;
     public bool IsReadOnlyRecord { get; init; }

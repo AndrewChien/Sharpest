@@ -55,28 +55,39 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
             BindEnumMembers();
-            foreach (var (symbol, syntax) in typeDeclarations) CollectFields(symbol, syntax);
-            if (diagnostics.HasErrors) return null;
-            foreach (var (symbol, _) in typeDeclarations)
+            for (var index = 0; index < typeDeclarations.Count; index++)
             {
-                try
-                {
-                    _ = symbol.IsStruct ? TargetLayout.Get(symbol) : symbol.IsStatic ? null : TargetLayout.GetObjectPayload(symbol);
-                }
-                catch (Exception error) when (error is ArgumentException or OverflowException)
-                {
-                    diagnostics.Report("SHP3002", $"无法计算 {symbol} 的有限布局：{error.Message}", symbol.Location);
-                }
+                var (symbol, syntax) = typeDeclarations[index]; EnsureFields(symbol, syntax);
             }
+            if (diagnostics.HasErrors) return null;
+            typeFieldsReady = true;
+            CheckTypeLayouts();
+            if (diagnostics.HasErrors) return null;
+            CheckTypeArguments();
             if (diagnostics.HasErrors) return null;
             CheckRefStructFields();
             if (diagnostics.HasErrors) return null;
-            foreach (var (symbol, syntax) in typeDeclarations)
-                foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol);
-            foreach (var (symbol, syntax) in typeDeclarations)
-                foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol);
-            foreach (var (symbol, syntax) in typeDeclarations)
-                foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol);
+            for (var index = 0; index < typeDeclarations.Count; index++)
+            {
+                var (symbol, syntax) = typeDeclarations[index];
+                if (collectedMethods.Add(symbol)) InTypeContext(symbol, () =>
+                { foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol); });
+            }
+            for (var index = 0; index < typeDeclarations.Count; index++)
+            {
+                var (symbol, syntax) = typeDeclarations[index];
+                if (collectedGetters.Add(symbol)) InTypeContext(symbol, () =>
+                { foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol); });
+            }
+            for (var index = 0; index < typeDeclarations.Count; index++)
+            {
+                var (symbol, syntax) = typeDeclarations[index];
+                if (collectedConstructors.Add(symbol)) InTypeContext(symbol, () =>
+                { foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol); });
+            }
+            genericMembersReady = true;
+            for (var index = 0; index < typeDeclarations.Count; index++)
+            { var (symbol, syntax) = typeDeclarations[index]; EnsureMembers(symbol, syntax); }
             foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
                 if (!constructors.ContainsKey(symbol))
                     diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
@@ -95,26 +106,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         using var bodyTiming = timings?.Measure("frontend.bodies");
         var bodies = new List<HirFunction>();
-        for (var index = 0; index < declarations.Count; index++)
-        {
-            var (symbol, syntax) = declarations[index];
-            if (!genericBindings.TryGetValue(symbol, out var binding) || binding.IsOpen)
-                bodies.Add(BindMethodBody(symbol, syntax));
-        }
-        foreach (var (symbol, syntax) in propertyDeclarations)
-        {
-            var binder = new BodyBinder(this, diagnostics, symbol);
-            var getter = syntax.AccessorList?.Accessors.Single();
-            var body = getter?.Body is { } block ? binder.BindBlock(block, newScope: false)
-                : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
-            bodies.Add(new(symbol, body));
-        }
-        foreach (var (symbol, syntax) in constructorDeclarations)
-            bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindConstructor(syntax)));
+        var bound = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+        BindPending(concrete: false);
         bodies.AddRange(recordFunctions);
-        if (!diagnostics.HasErrors && genericMethods.Count != 0)
+        if (!diagnostics.HasErrors && (genericMethods.Count != 0 || genericTypes.Count != 0))
         {
-            // Check unused open templates too, before binding any concrete instance body.
             using (timings?.Measure("frontend.generic-template-analysis"))
             {
                 var templates = new HirProgram(bodies, null, types.Values.OfType<NamedTypeSymbol>().ToArray());
@@ -127,18 +123,55 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
             }
             if (diagnostics.HasErrors) return null;
-            bodies.RemoveAll(body => genericBindings.TryGetValue(body.Symbol, out var binding) && binding.IsOpen);
-            for (var index = 0; index < declarations.Count; index++)
-            {
-                var (symbol, syntax) = declarations[index];
-                if (genericBindings.TryGetValue(symbol, out var binding) && !binding.IsOpen)
-                    bodies.Add(BindMethodBody(symbol, syntax));
-            }
-            foreach (var symbol in genericBindings.Keys.Where(symbol => symbol.GenericTemplate is not null))
+            bodies.RemoveAll(body => IsOpenFunction(body.Symbol));
+            BindPending(concrete: true);
+            foreach (var symbol in functions.Values.Where(symbol => symbol.GenericTemplate is not null))
             {
                 var contract = symbol.BorrowReturnSources;
                 symbol.GenericTemplate = null;
                 symbol.BorrowReturnSources = contract;
+            }
+        }
+        if (genericTypes.Count != 0)
+        {
+            CheckTypeLayouts(); CheckRefStructFields();
+        }
+        void BindPending(bool concrete)
+        {
+            int before;
+            do
+            {
+                before = bound.Count;
+                for (var index = 0; index < declarations.Count; index++)
+                {
+                    var (symbol, syntax) = declarations[index];
+                    if (ShouldBind(symbol)) bodies.Add(BindMethodBody(symbol, syntax));
+                }
+                for (var index = 0; index < propertyDeclarations.Count; index++)
+                {
+                    var (symbol, syntax) = propertyDeclarations[index];
+                    if (!ShouldBind(symbol)) continue;
+                    InFunctionContext(symbol, () =>
+                    {
+                        var binder = new BodyBinder(this, diagnostics, symbol);
+                        var getter = syntax.AccessorList?.Accessors.Single();
+                        var body = getter?.Body is { } block ? binder.BindBlock(block, newScope: false)
+                            : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
+                        bodies.Add(new(symbol, body));
+                    });
+                }
+                for (var index = 0; index < constructorDeclarations.Count; index++)
+                {
+                    var (symbol, syntax) = constructorDeclarations[index];
+                    if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
+                        bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindConstructor(syntax))));
+                }
+            } while (!diagnostics.HasErrors && before != bound.Count);
+
+            bool ShouldBind(FunctionSymbol symbol)
+            {
+                if (bound.Contains(symbol) || (concrete ? IsOpenFunction(symbol) : IsConcreteGenericFunction(symbol))) return false;
+                bound.Add(symbol); return true;
             }
         }
         foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
@@ -155,7 +188,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
             }
         }
-        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.OfType<NamedTypeSymbol>().ToArray());
+        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.OfType<NamedTypeSymbol>().Where(t => !ContainsTypeParameter(t)).ToArray());
 
         void AddRuntime(string name)
         {
@@ -180,22 +213,36 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
                     break;
                 case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax:
-                    if (type.TypeParameterList is not null || type.BaseList is not null ||
+                    if (type.BaseList is not null ||
                         type.AttributeLists.Count != 0 || type.ParameterList is not null)
-                        Unsupported(type, "泛型类型、基类、类型属性或主构造函数");
+                        Unsupported(type, "基类、类型属性或主构造函数");
+                    if (type.TypeParameterList is null && type.ConstraintClauses.Count != 0)
+                        diagnostics.Report("SHP3038", "非泛型类型不能声明类型参数约束。", type);
                     var isStruct = type is StructDeclarationSyntax;
                     CheckModifiers(type.Modifiers, type, isStruct
                         ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword, SyntaxKind.RefKeyword]
                         : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
-                    var fullName = Join(prefix, type.Identifier.ValueText);
+                    var typeParameters = type.TypeParameterList is null ? [] : CollectTypeParameters(type.TypeParameterList, type.ConstraintClauses);
+                    var fullName = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "<" + string.Join(",", typeParameters) + ">");
                     var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
                         isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type))
-                        { IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
+                        { TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
                           IsRefLike = isStruct && type.Modifiers.Any(SyntaxKind.RefKeyword) };
                     if (symbol.IsRefLike && !symbol.IsReadOnly)
                         diagnostics.Report("SHP3034", "当前借用聚合要求 readonly ref struct。", type);
-                    if (!types.TryAdd(fullName, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
-                    else typeDeclarations.Add((symbol, type));
+                    var typeKey = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "`" + typeParameters.Count);
+                    if (!types.TryAdd(typeKey, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
+                    else
+                    {
+                        typeDeclarations.Add((symbol, type));
+                        if (typeParameters.Count != 0)
+                        {
+                            var definition = new GenericType(symbol, type, typeParameters);
+                            genericTypes.Add(symbol, definition); genericTypeOwners.Add(fullName, symbol);
+                            genericTypeInstances.Add(new(definition, typeParameters), symbol);
+                            if (type.Members.OfType<EnumDeclarationSyntax>().Any()) Unsupported(type, "泛型类型内的嵌套枚举");
+                        }
+                    }
                     foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
                     break;
                 case EnumDeclarationSyntax enumeration:
@@ -312,6 +359,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         else
         {
             declarations.Add((symbol, method));
+            LinkTypeMember(symbol, declaringType);
             if (genericBinding is not null) genericBindings.Add(symbol, genericBinding);
         }
     }
@@ -424,6 +472,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     private TypeSymbol? ResolveType(string name, string container, SyntaxNode context)
     {
         if (activeTypeArguments?.GetValueOrDefault(name) is { } argument) return argument;
+        if (ResolveGenericType(name, container, context) is { } constructed) return constructed;
         if (name.StartsWith("global::", StringComparison.Ordinal)) return types.GetValueOrDefault(name[8..]);
         var prefix = container;
         while (true)
@@ -1453,7 +1502,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private void CheckFieldAccessibility(FieldSymbol field, SyntaxNode context)
         {
-            if (!field.IsAccessibleOutsideType && field.DeclaringType.FullName != function.Container)
+            if (!field.IsAccessibleOutsideType && !frontend.SameTypeDefinition(field.DeclaringType.FullName, function.Container))
                 diagnostics.Report("SHP1006", $"无法访问私有字段 {field.DeclaringType}.{field.Name}。", context);
         }
 
@@ -1811,6 +1860,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 ImplicitField(identifier.Identifier.ValueText) is not null ||
                 frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
+            GenericNameSyntax generic => frontend.ResolveGenericType(generic.ToString(), function.Container, generic) is null,
             AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||
                 frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner &&

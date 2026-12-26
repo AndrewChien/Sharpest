@@ -103,7 +103,7 @@ public sealed class FrontendTests
     [InlineData("static class Program { static int X; static int Main() => 0; }")]
     [InlineData("using static System.Math; static class Program { static int Main() => 0; }")]
     [InlineData("#define X\nstatic class Program { static int Main() => 0; }")]
-    [InlineData("static class Program { static int Main() => 0; } class Generic<T> { }")]
+    [InlineData("static class Program { static int Main() => 0; } interface I<T> { }")]
     public void Unsupported_features_do_not_silently_disappear(string source) =>
         Assert.Contains(Compile(source).Diagnostics, d => d.Code == "SHP0002");
 
@@ -114,6 +114,15 @@ public sealed class FrontendTests
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         Assert.Equal(0, compilation.Interpret());
         Assert.Equal("Main", Assert.Single(compilation.Hir!.Functions).Symbol.Name);
+    }
+
+    [Fact]
+    public void Unused_generic_type_is_checked_without_emitting_open_layouts()
+    {
+        var compilation = Compile("static class Program { static int Main() => 0; } class Generic<T> { }");
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        Assert.Equal(0, compilation.Interpret());
+        Assert.DoesNotContain(compilation.Hir!.Types, type => type.TypeArguments.Count != 0);
     }
 
     [Fact]
