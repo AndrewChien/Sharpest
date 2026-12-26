@@ -1,6 +1,6 @@
 # TinyCsvParser 原生缓冲区读取与字段切分
 
-这是固定 TinyCsvParser 提交 `1dd89c087df09f0547e449e3d10c5f563d33ee3e` 的部分迁移。它提供同步 UTF-16 缓冲区逻辑记录读取、单行字段范围切分与原始拥有错误记录；整个包、泛型映射、编码/流和异步尚未迁移。
+这是固定 TinyCsvParser 提交 `1dd89c087df09f0547e449e3d10c5f563d33ee3e` 的部分迁移。它提供同步 UTF-16 缓冲区逻辑记录读取、单行字段范围切分与原始拥有错误记录；整个包、泛型实体映射、编码/流和异步尚未迁移。
 
 `CsvFieldRange.sp`、`CsvMappingError.sp` 直接复制自 [固定原始模型](../../third_party/tinycsvparser/upstream.json)，保持源码字节与命名空间，仅将后缀改为 `.sp`。保留上游 MIT 版权声明，授权见 [LICENSE](../../third_party/tinycsvparser/LICENSE)。
 
@@ -47,3 +47,9 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 [CsvFieldConverters.sp](CsvFieldConverters.sp) 新增原生 `ICsvFieldConverter<T>` 和 Int32／Boolean／NullableBoolean／NullableInt32 四个 readonly struct 实现，经 `CsvFieldConversion.TryConvert<TConverter,TValue>(in converter,input,out value)` 静态泛型调用。UTF-16 输入保持借用，复用既有默认解析规则，不装箱或创建接口字典。它位于 TinyCsvParser.Native，未恢复上游 ITypeConverter 的 Type TargetType、反射、基类和完整映射 API；见[接口示例](../../examples/interface-constraints/README.md)和 [RFC 0070](../../docs/rfcs/0070-static-interface-constraints.md)。
 
 `OrdinalBoolConverter.sp` 提供两个只读 UTF-16 token 的 `readonly ref struct` 配置，通过 TryConvert／TryConvertNullable 对齐固定原始 BoolConverter／NullableBoolConverter 的 StringComparison.Ordinal 行为。先处理空／Unicode 全空白，再依次比较真／假 token；不忽略大小写，不丢弃 NUL，非空白且相同 token 时真值优先。配置可复制／转发，token 拥有者在最后使用前须保持有效且只读。用法见 [CSV token 示例](../../examples/csv-ordinal-tokens/README.md)，语义及原始泛型API差异见 [RFC 0066](../../docs/rfcs/0066-ordinal-bool-tokens.md)。Unicode忽略大小写／区域比较与完整映射仍未实现。
+
+## 类型化列映射
+
+[CsvFieldMapping.sp](CsvFieldMapping.sp) 提供 `ICsvFieldMapping<T>`、`CsvFieldMapping<TConverter,TValue>` 和静态 `CsvFieldMapping.TryMap<TMapping,TValue>`。配置接管转换器并保存 ColumnIndex；接口 getter 读取列号，再将 `row.GetSpan(column,scratch)` 直接借用给转换器。内建空转换器不增加映射字段存储，映射对象占4 B；有状态或拥有型转换器沿用其实际布局。失败时 out 也须已初始化，拥有输出仍由调用者管理。
+
+非负缺列按空字段转换，因此可空 Int32 成功返回 null，非可空 Int32 失败写0；负列号和不足 scratch 沿用行接口 panic。此入口没有必需列验证、表头绑定、自动实体构造或错误聚合，也不是上游 ICsvMapping 的完整迁移。用法见[列映射示例](../../examples/csv-field-mapping/README.md)，接口／所有权契约见 [RFC 0072](../../docs/rfcs/0072-interface-getters-field-mapping.md)，Rust 主对照见[验证入口](../../benchmarks/csv-field-mapping/README.md)。

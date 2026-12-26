@@ -115,21 +115,31 @@ internal sealed partial class Frontend
         foreach (var contract in InterfaceClosure(type.Interfaces))
         foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
         {
+            if (required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
+                type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsInitOnlyProperty: true } field &&
+                field.Type == required.ReturnType && field.Type.IsCopy &&
+                (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&
+                    d.Syntax.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))
+                continue;
             var actual = functions.GetValueOrDefault(Join(type.FullName, required.Name));
             var valid = actual is { Receiver: not null } && actual.TypeArguments.Count == 0 &&
                 actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
                 actual.Parameters.Count == required.Parameters.Count &&
                 actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
                 (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
-                declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword));
+                (declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+                 propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
             if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.Name} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
         }
     }
 
-    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site)
+    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false)
     {
-        var members = InterfaceClosure(parameter.Interfaces).Select(contract =>
-            (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, name))))
+        var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract => new[]
+            {
+                (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, name))),
+                (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, "<get_"+name+">")))
+            })
             .Where(entry => entry.Method is not null).ToArray();
         var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
             InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method!).ToArray();
@@ -140,6 +150,7 @@ internal sealed partial class Frontend
             return null;
         }
         var method = candidates[0];
+        if (getter != method.Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
         var key = (parameter, method.Id);
         if (constraintMethods.TryGetValue(key, out var existing)) return existing;
         var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);

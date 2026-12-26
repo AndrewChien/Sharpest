@@ -17,7 +17,8 @@ internal sealed partial class Frontend
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
         var getter = syntax.AccessorList!.Accessors[0];
-        if (!owner.IsStruct || owner.IsStatic || syntax.AttributeLists.Count != 0 || syntax.Initializer is not null ||
+        BindMemberAttributes(syntax, isStatic: false);
+        if (!owner.IsStruct || owner.IsStatic || syntax.Initializer is not null ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax ||
             getter.AttributeLists.Count != 0 || getter.Modifiers.Count != 0)
             Unsupported(syntax, "自动属性当前仅支持 struct 中无初始值、按值且仅有 get 的实例属性");

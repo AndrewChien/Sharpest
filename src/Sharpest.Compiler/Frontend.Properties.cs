@@ -20,25 +20,34 @@ internal sealed partial class Frontend
 
     private void CollectGetter(BasePropertyDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
-        if (syntax is PropertyDeclarationSyntax auto && IsAutoGetter(auto))
+        if (!owner.IsInterface && syntax is PropertyDeclarationSyntax auto && IsAutoGetter(auto))
         {
             if (owner.IsReadOnlyRecord) Unsupported(syntax, "位置记录中的显式自动属性");
             return;
         }
-        CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword,
-            SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword);
+        CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
+            ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.NewKeyword]
+            : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
         var accessor = syntax.AccessorList?.Accessors;
         bool expression = GetterExpression(syntax) is not null && accessor is null;
         bool getter = GetterExpression(syntax) is null && accessor is { Count: 1 } &&
             accessor.Value[0].IsKind(SyntaxKind.GetAccessorDeclaration) &&
             accessor.Value[0].AttributeLists.Count == 0 && accessor.Value[0].Modifiers.Count == 0 &&
-            (accessor.Value[0].Body is not null ^ accessor.Value[0].ExpressionBody is not null);
+            (owner.IsInterface ? accessor.Value[0].Body is null && accessor.Value[0].ExpressionBody is null
+                : accessor.Value[0].Body is not null ^ accessor.Value[0].ExpressionBody is not null);
         bool isStatic = syntax.Modifiers.Any(SyntaxKind.StaticKeyword);
-        bool readOnly = syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
+        var (receiverReadOnly, _) = BindMemberAttributes(syntax, isStatic);
+        bool readOnly = receiverReadOnly || syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var indexer = syntax as IndexerDeclarationSyntax;
-        if (syntax.Type is RefTypeSyntax || syntax.AttributeLists.Count != 0 || syntax.ExplicitInterfaceSpecifier is not null ||
+        if (owner.IsInterface && syntax.Type is RefTypeSyntax)
+        {
+            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", syntax);
+            return;
+        }
+        if (syntax.Type is RefTypeSyntax || syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !getter ||
-            readOnly && (isStatic || !owner.IsStruct) || !isStatic && owner.IsStatic || indexer is not null && isStatic)
+            syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || isStatic))
         {
             Unsupported(syntax, "用户属性/索引器需要按值只读 getter；readonly 仅用于 struct 实例，自动、set/init、ref、属性初始化和静态索引器尚未开放");
             return;
@@ -53,6 +62,8 @@ internal sealed partial class Frontend
         string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
         var key = Join(owner.FullName, name);
         var result = BindType(syntax.Type, false, owner.FullName);
+        if (owner.IsInterface && result.IsBorrowedValue)
+            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", syntax);
         if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
             name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
@@ -69,12 +80,12 @@ internal sealed partial class Frontend
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
         }
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
-            syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
+            owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
         functions.Add(symbol.FullName, symbol);
         LinkTypeMember(symbol, owner);
         if (indexer is not null) indexers.Add(owner, symbol);
         else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
-        propertyDeclarations.Add((symbol, syntax));
+        if (!owner.IsInterface) propertyDeclarations.Add((symbol, syntax));
     }
 
     private void BindRecordDefaults()

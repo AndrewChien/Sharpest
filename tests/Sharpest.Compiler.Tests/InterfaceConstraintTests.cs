@@ -77,7 +77,7 @@ public sealed class InterfaceConstraintTests
     [InlineData("interface I{int Read()=>7;}","SHP0002")]
     [InlineData("interface I{static abstract int Read();}","SHP0002")]
     [InlineData("interface I{T Read<T>();}","SHP0002")]
-    [InlineData("interface I{int Value{get;}}","SHP0002")]
+    [InlineData("interface I{int Value{get;set;}}","SHP0002")]
     [InlineData("interface I{ref int Read();}","SHP3040")]
     [InlineData("interface I{ReadOnlySpan<int> Read();}","SHP3040")]
     [InlineData("interface I{}class Item{public I Value;}","SHP3040")]

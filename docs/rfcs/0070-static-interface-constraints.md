@@ -33,7 +33,7 @@ static class Reader
 
 ## 成员、接收者与安全检查
 
-当前接口成员限无函数体的非泛型实例方法，支持普通／拥有值返回和普通值、in／ref／out 参数。接口方法的默认接收者为 ref；标注 ReadOnlyReceiver 后为 in。实现必须为 public 实例方法，参数类型、参数模式、返回类型和返回模式精确匹配。只读实现可以满足可写接收者契约；需要可写接收者的实现不能满足只读契约。readonly struct 的既有只读接收者规则继续适用。
+接口支持无函数体的非泛型实例方法，以及 [RFC 0072](0072-interface-getters-field-mapping.md) 的按值 getter／单 int 索引器。方法支持普通／拥有值返回和普通值、in／ref／out 参数。接口方法的默认接收者为 ref；标注 ReadOnlyReceiver 后为 in。实现必须为 public 实例方法，参数类型、参数模式、返回类型和返回模式精确匹配。只读实现可以满足可写接收者契约；需要可写接收者的实现不能满足只读契约。readonly struct 的既有只读接收者规则继续适用。
 
 未使用的接口实现、泛型方法和泛型类型成员也检查。开放 T 只获得约束已证明的能力，接口约束或 struct 约束本身都不证明 Copy、合法 default 或重复消费安全。调用通过既有接收者借用、out 初始化、拥有值转交和作用域清理检查。
 
@@ -47,10 +47,10 @@ static class Reader
 
 ## 明确限制
 
-动态接口值／借用、接口装箱、异构接口容器、接口变型、属性／索引器、默认实现、static abstract、接口泛型方法及显式接口实现尚未开放。接口借用返回需要独立的来源契约，当前拒绝 ref／视图等借用返回；不把实现方法推断出的某一来源直接冒充所有实现的共同承诺。class 继承、类型参数依赖约束、new()／notnull、跨包泛型 IR 与完整增量编译继续待实现。
+动态接口值／借用、接口装箱、异构接口容器、接口变型、set／init、默认实现、static abstract、接口泛型方法及显式接口实现尚未开放。接口借用返回需要独立的来源契约，当前拒绝 ref／视图等借用返回；不把实现方法推断出的某一来源直接冒充所有实现的共同承诺。class 继承、类型参数依赖约束、new()／notnull、跨包泛型 IR 与完整增量编译继续待实现。
 
 ## 实际模块与验证
 
-[CsvFieldConverters.sp](../../modules/TinyCsvParser/CsvFieldConverters.sp) 提供 `TinyCsvParser.Native.ICsvFieldConverter<T>`、四个默认值转换器和静态泛型 CsvFieldConversion.TryConvert。UTF-16 输入直接借用，out 初始化返回值，复用现有 Utf16Parser。该原生 API 没有恢复上游 ITypeConverter 的 Type TargetType、反射或基类契约；完整泛型实体映射仍未实现。
+[CsvFieldConverters.sp](../../modules/TinyCsvParser/CsvFieldConverters.sp) 提供 `TinyCsvParser.Native.ICsvFieldConverter<T>`、四个默认值转换器和静态泛型 CsvFieldConversion.TryConvert。UTF-16 输入直接借用，out 初始化返回值，复用现有 Utf16Parser。该原生 API 没有恢复上游 ITypeConverter 的 Type TargetType、反射或基类契约；[CsvFieldMapping.sp](../../modules/TinyCsvParser/CsvFieldMapping.sp) 进一步组合列号 getter 与转换器，用调用者 scratch 读取 CsvRow 字段；完整泛型实体映射仍未实现。
 
 正例通过 C#／独立 HIR／native O0、O2 对照，负例覆盖名义身份、接口实现、约束传递、未使用模板、接收者权限、循环及歧义。拥有值轨迹检查实际分配和释放；[可复用探针](../../benchmarks/interface-constraints/README.md)通过原始转换器、共享 C# 接口路径及 Sharpest／Rust trait O0、O2 核对完整输入记录，并保存布局、实际产物和构建诊断。结果、失败、成本与验证范围放在[专题记录](../2026-12-26-接口约束与静态分派.md)，不从功能接通推导整体性能或内存目标完成。

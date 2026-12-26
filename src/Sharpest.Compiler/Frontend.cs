@@ -259,8 +259,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         if (symbol.IsInterface)
         {
-            foreach (var member in syntax.Members.Where(m => m is not MethodDeclarationSyntax))
-                Unsupported(member, "接口当前需要无函数体的实例方法；属性、嵌套类型等成员尚未开放");
+            foreach (var member in syntax.Members.Where(m => m is not (MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax)))
+                Unsupported(member, "接口当前需要无函数体的实例方法或 getter；嵌套类型等成员尚未开放");
             return;
         }
         if (symbol.IsReadOnlyRecord)
@@ -322,7 +322,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             diagnostics.Report("SHP3038", "非泛型方法不能声明类型参数约束。", method);
         var container = declaringType.FullName;
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
-        var (receiverReadOnly, noInlining) = BindMethodAttributes(method, isStatic);
+        var (receiverReadOnly, noInlining) = BindMemberAttributes(method, isStatic);
         var explicitReadOnly = method.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         if (explicitReadOnly && (isStatic || !declaringType.IsStruct)) Unsupported(method, "readonly 方法仅用于 struct 实例");
         var readOnly = receiverReadOnly || explicitReadOnly || declaringType.IsReadOnly && !isStatic;
@@ -860,6 +860,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindArray(array, null, initializer, initializer);
                 case ElementAccessExpressionSyntax element:
                     var receiver = BindExpression(element.Expression);
+                    if (receiver.Type is TypeParameterSymbol indexedParameter &&
+                        frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Parameters.Count: 2 } constrainedIndexer)
+                        return ReadIndexer(constrainedIndexer, receiver, element);
                     if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
                         return ReadIndexer(indexer, receiver, element);
                     if (receiver.Type == TypeSymbol.String)
@@ -1453,6 +1456,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CheckFieldAccessibility(field, syntax);
                 return ReadField(receiver, field, SourceLocation.At(syntax));
             }
+            if (receiver.Type is TypeParameterSymbol propertyParameter && syntax.Name is IdentifierNameSyntax constrainedName &&
+                frontend.ResolveConstraintMethod(propertyParameter, constrainedName.Identifier.ValueText, syntax, getter: true) is { Parameters.Count: 1 } constrainedGetter)
+                return ReadInstanceProperty(constrainedGetter, receiver, [], syntax);
             if (receiver.Type is NamedTypeSymbol propertyOwner && syntax.Name is IdentifierNameSyntax propertyName &&
                 frontend.instanceProperties.TryGetValue(Join(propertyOwner.FullName, propertyName.Identifier.ValueText), out var instanceGetter))
                 return ReadInstanceProperty(instanceGetter, receiver, [], syntax);

@@ -6,7 +6,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private (bool ReadOnly, bool NoInlining) BindMethodAttributes(MethodDeclarationSyntax method, bool isStatic)
+    private (bool ReadOnly, bool NoInlining) BindMemberAttributes(MemberDeclarationSyntax method, bool isStatic)
     {
         var readOnly = false;
         var noInlining = false;
@@ -15,12 +15,12 @@ internal sealed partial class Frontend
         {
             var name = attribute.Name.ToString();
             if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
-            if (IsMethodImplAttribute(method, name))
+            if (method is MethodDeclarationSyntax declaration && IsMethodImplAttribute(declaration, name))
             {
                 if (list.Target is not null || noInlining ||
                     attribute.ArgumentList is not { Arguments.Count: 1 } arguments ||
                     arguments.Arguments[0] is not { NameColon: null, NameEquals: null } argument ||
-                    !IsNoInliningOption(method, argument.Expression))
+                    !IsNoInliningOption(declaration, argument.Expression))
                     Unsupported(attribute, "MethodImpl 仅支持一次无目标的 MethodImplOptions.NoInlining 参数");
                 else noInlining = true;
                 continue;
@@ -36,7 +36,7 @@ internal sealed partial class Frontend
                 shortName && (imported || string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
                     .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices");
             if (!recognized || list.Target is not null || attribute.ArgumentList is { Arguments.Count: > 0 } || readOnly || isStatic)
-                Unsupported(attribute, "仅实例方法可声明一次无参数的 Sharpest.CompilerServices.ReadOnlyReceiver 属性");
+                Unsupported(attribute, "仅实例方法或 getter 可声明一次无参数的 Sharpest.CompilerServices.ReadOnlyReceiver 属性");
             else readOnly = true;
         }
         return (readOnly, noInlining);

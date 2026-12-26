@@ -19,8 +19,10 @@ internal sealed partial class Frontend
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
-        if (syntax.TypeParameterList is not null || syntax.BaseList is not null || syntax.AttributeLists.Count != 0)
-            Unsupported(syntax, "记录泛型、基类/接口或类型属性");
+        if (syntax.TypeParameterList is not null || syntax.AttributeLists.Count != 0)
+            Unsupported(syntax, "记录泛型或类型属性");
+        if (syntax.BaseList?.Types.Any(t => t is not SimpleBaseTypeSyntax) == true)
+            Unsupported(syntax.BaseList, "记录接口基表不能包含构造实参");
         var name = syntax.Identifier.ValueText;
         var type = new NamedTypeSymbol(types.Count, name, Join(prefix, name), true, false, SourceLocation.At(syntax)) { IsReadOnlyRecord = true };
         if (!types.TryAdd(type.FullName, type)) diagnostics.Report("SHP1003", $"重复的类型 {type.FullName}。", syntax);
