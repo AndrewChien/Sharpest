@@ -112,7 +112,7 @@ internal sealed partial class Frontend
                 var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
                 target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
-                if (target?.Receiver is not null && invocation.Expression is IdentifierNameSyntax && Receiver is not null)
+                if (target?.Receiver is not null && invocation.Expression is SimpleNameSyntax && Receiver is not null)
                     receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             }
             Dictionary<int, HirExpression>? inferredValues = null;

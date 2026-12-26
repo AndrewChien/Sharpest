@@ -4,7 +4,7 @@
 
 ## 表面语法和能力
 
-使用 C# 静态泛型方法语法，如 `static T Move<T>(T value) => value`、`Swap<T>(ref T left, ref T right)`，允许多个类型参数、显式类型实参及从实参推断。返回、局部、in/ref/out、数组、视图、List、OwnedIterator、Option/Result 中的类型参数均通过现有类型绑定和安全流水线处理。方法可跨源文件、命名空间和 using 调用，保留访问权限和 NoInlining 规则。
+使用 C# 泛型方法语法，如 `static T Move<T>(T value) => value`、`Swap<T>(ref T left, ref T right)`，允许多个类型参数、显式类型实参及从实参推断。返回、局部、in/ref/out、数组、视图、List、OwnedIterator、Option/Result 中的类型参数均通过现有类型绑定和安全流水线处理。方法可跨源文件、命名空间和 using 调用，保留访问权限和 NoInlining 规则。
 
 当前允许无约束或单一 `where T : class`、`struct`、`unmanaged`。无约束 T 是不透明的拥有值：按值传参、赋值和返回消费值，退出清理由具体类型决定；不能假定可复制、有默认值、存在字段、支持算术或相等。`struct` 只约束类型类别，不保证 Copy 或默认值，因为 Sharpest struct 可以拥有资源。
 
@@ -16,7 +16,7 @@ class 约束允许非静态用户 class，以及现有 string／数组／List �
 
 借用返回沿用当前参数及固定字段来源、条件候选和整段视图契约。从数组／视图内部直接返回元素 ref 的来源路径尚未表达，非泛型和泛型形式都继续报 SHP3010；不会把元素地址当成容器句柄绕过来源检查。本轮探针使用非泛型包装器建立原生导出，尚未实现仅根据导出请求启动具体化。
 
-用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法、基类／类型参数依赖约束、new()／notnull、重载、命名调用参数、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
+用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法由 [RFC 0076](0076-instance-generic-methods.md) 接续。基类／类型参数依赖约束、new()／notnull、重载、命名调用参数、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
 
 ## 先验证模板，再绑定具体函数体
 

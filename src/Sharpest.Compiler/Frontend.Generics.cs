@@ -46,11 +46,6 @@ internal sealed partial class Frontend
 
     private void CollectGenericMethod(MethodDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
-        if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword))
-        {
-            diagnostics.Report("SHP3038", "当前用户泛型方法需要 static；实例泛型方法尚未开放。", syntax);
-            return;
-        }
         var parameters = CollectTypeParameters(syntax.TypeParameterList!, syntax.ConstraintClauses);
         if (diagnostics.HasErrors) return;
         var previous = activeTypeArguments;
@@ -193,7 +188,8 @@ internal sealed partial class Frontend
         var resultType = Substitute(template.ReturnType);
         var symbol = new FunctionSymbol(functions.Count, name, template.Container, resultType,
             parameters, template.Location, template.IsAccessibleOutsideContainer, template.ReturnMode)
-            { NoInlining = template.NoInlining, TypeArguments = arguments, GenericTemplate = template };
+            { Receiver = template.Receiver is null ? null : parameters[0],
+                NoInlining = template.NoInlining, TypeArguments = arguments, GenericTemplate = template };
         functions.Add($"<generic:{symbol.Id}>", symbol);
         genericInstances.Add(key, symbol);
         var binding = new GenericBinding(definition, arguments, name, activeGenericDepth + 1);
@@ -231,14 +227,15 @@ internal sealed partial class Frontend
             var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
             var valid = true;
             var supplied = invocation.ArgumentList.Arguments;
-            for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count); index++)
+            var offset = target.Receiver is null ? 0 : 1;
+            for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
             {
                 var syntax = supplied[index].Expression;
                 if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax.IsKind(SyntaxKind.NullLiteralExpression) || syntax is ImplicitObjectCreationExpressionSyntax)
                     continue;
                 var value = BindExpression(syntax);
                 inferredValues.Add(index, value);
-                Infer(target.Parameters[index].Type, value.Type);
+                Infer(target.Parameters[index + offset].Type, value.Type);
             }
             if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p)))
             {
