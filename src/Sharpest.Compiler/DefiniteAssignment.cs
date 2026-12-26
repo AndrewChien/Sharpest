@@ -36,6 +36,10 @@ internal static class DefiniteAssignment
         var parameters = function.Slots.Where(s => s.IsStaticBorrowRoot || s.IsParameter && s.Mode != ParameterMode.Out).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
         var input = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         var output = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
+        // LIR places and type layouts are stable during this function analysis. Expand each
+        // write once; keep the cached leaf arrays separate from every mutable flow state.
+        var writes = function.Blocks.Where(b => reachable.Contains(b.Id)).ToDictionary(b => b.Id,
+            b => b.Instructions.Select(ComputeWrites).ToArray());
         bool changed;
         do
         {
@@ -46,8 +50,7 @@ internal static class DefiniteAssignment
                 if (block.Id != 0)
                     foreach (var predecessor in predecessors[block.Id]) incoming.IntersectWith(output[predecessor]);
                 var outgoing = new HashSet<string>(incoming);
-                foreach (var instruction in block.Instructions)
-                    ApplyWrites(instruction, outgoing);
+                foreach (var write in writes[block.Id]) ApplyWrites(write, outgoing);
                 if (!incoming.SetEquals(input[block.Id]) || !outgoing.SetEquals(output[block.Id])) changed = true;
                 input[block.Id] = incoming;
                 output[block.Id] = outgoing;
@@ -57,9 +60,11 @@ internal static class DefiniteAssignment
         foreach (var block in function.Blocks.Where(b => reachable.Contains(b.Id)))
         {
             var initialized = new HashSet<string>(input[block.Id]);
-            foreach (var instruction in block.Instructions)
+            for (var index = 0; index < block.Instructions.Count; index++)
             {
-                if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
+                var instruction = block.Instructions[index];
+                var write = writes[block.Id][index];
+                if (instruction is LirStorageLive) initialized.ExceptWith(write.Removed);
                 CheckInputs(instruction.Inputs, initialized, instruction.Location, diagnostics);
                 if (instruction is LirLoad load) CheckPlace(load.Source, initialized, load.Location, diagnostics);
                 if (instruction is LirElementAddress element) CheckPlace(element.Array, initialized, element.Location, diagnostics);
@@ -82,7 +87,7 @@ internal static class DefiniteAssignment
                 }
                 if (instruction is LirStore store)
                     CheckAddress(store.Target, initialized, store.Location, diagnostics);
-                ApplyWrites(instruction, initialized);
+                ApplyWrites(write, initialized);
             }
             CheckInputs(block.Terminator.Inputs, initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirReturn { Reference: { } reference })
@@ -97,16 +102,31 @@ internal static class DefiniteAssignment
         }
     }
 
-    private static void ApplyWrites(LirInstruction instruction, HashSet<string> initialized)
+    private readonly record struct WriteEffect(string[] Removed, string[] Added);
+
+    private static void ApplyWrites(WriteEffect write, HashSet<string> initialized)
     {
-        if (instruction is LirStorageLive live) initialized.ExceptWith(Leaves(new Place(live.Slot, [])));
-        else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) initialized.ExceptWith(Leaves(new Place(dead.Slot, [])));
-        else if (instruction is LirStore { Target.ElementDepth: null } store) initialized.UnionWith(DefiniteWrites(store.Target));
-        else if (instruction.Destination is { } destination) initialized.UnionWith(Leaves(new Place(destination, [])));
+        initialized.ExceptWith(write.Removed);
+        initialized.UnionWith(write.Added);
+    }
+
+    private static WriteEffect ComputeWrites(LirInstruction instruction)
+    {
+        string[] removed = [];
+        IEnumerable<string> added = [];
+        if (instruction is LirStorageLive live) removed = Leaves(new Place(live.Slot, [])).ToArray();
+        else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) removed = Leaves(new Place(dead.Slot, [])).ToArray();
+        else if (instruction is LirStore { Target.ElementDepth: null } store) added = DefiniteWrites(store.Target);
+        else if (instruction.Destination is { } destination) added = Leaves(new Place(destination, []));
         if (instruction is LirCall call)
+        {
+            var outputs = added.ToHashSet();
             for (var i = 0; i < call.Arguments.Count; i++)
                 if (call.Function.Parameters[i].Mode == ParameterMode.Out && call.Arguments[i].Reference is { ElementDepth: null } output)
-                    initialized.UnionWith(DefiniteWrites(output));
+                    outputs.UnionWith(DefiniteWrites(output));
+            return new(removed, outputs.ToArray());
+        }
+        return new(removed, added.ToArray());
     }
 
     private static IEnumerable<string> DefiniteWrites(Place place)
