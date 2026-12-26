@@ -497,6 +497,13 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
+            case HirSpanToArray copy:
+                var copiedFrom = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized();
+                var copiedStorage = copiedFrom.View!.Storage;
+                var copiedElements = Enumerable.Range(0, copiedFrom.View.Length)
+                    .Select(i => copiedStorage.ReadField(copiedFrom.View.Offset + i)).ToArray();
+                return copiedElements.Length == 0 ? new(copy.Type, Fields: [])
+                    : Allocate(copy.Type, copiedElements, (long)copiedElements.Length * TargetLayout.Get(copy.ArrayType.ElementType).Size);
             case HirIntoArray conversion:
                 var consumed = Evaluate(conversion.Receiver, frame);
                 Adopt(consumed);

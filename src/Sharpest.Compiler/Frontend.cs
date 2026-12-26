@@ -470,7 +470,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1647,6 +1647,19 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的数组或 List。", invocation);
                 return new HirIntoIterator(frontend.IteratorOf(((SequenceTypeSymbol)receiver.Type).ElementType), receiver, SourceLocation.At(invocation));
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "ToArray" } } copy && IsValueReceiver(copy.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(copy.Expression);
+                if (receiver.Type is SpanTypeSymbol span)
+                {
+                    if (invocation.ArgumentList.Arguments.Count != 0 || !span.ElementType.IsCopy)
+                    {
+                        diagnostics.Report("SHP3035", "Span.ToArray 仅支持 Copy 元素且不接受实参；拥有元素不能隐式克隆。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    return new HirSpanToArray(frontend.ArrayOf(span.ElementType), receiver, SourceLocation.At(invocation));
+                }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))
             {

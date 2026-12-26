@@ -150,7 +150,8 @@ internal sealed partial class LlvmEmitter
         {
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
-            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings);
+            emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings,
+                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray));
             if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
@@ -300,11 +301,11 @@ internal sealed partial class LlvmEmitter
         }
     }
 
-    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings)
+    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings, bool copiesViews)
     {
-        if (lists.Count != 0 || concatenatesStrings || appendsStrings)
+        if (lists.Count != 0 || concatenatesStrings || appendsStrings || copiesViews)
         {
-            // Callers initialize every observable byte before publishing a list or string.
+            // Callers initialize every observable byte before publishing a list, string or array.
             Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
             Line("  %heap = call ptr @GetProcessHeap()");
             Line("  %object = call ptr @HeapAlloc(ptr %heap, i32 0, i64 %size)");
@@ -652,6 +653,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
+            case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
             case LirStringConcat text: EmitStringConcat(text); break;
             case LirStringInterpolation text: EmitStringInterpolation(text); break;
@@ -947,6 +949,30 @@ internal sealed partial class LlvmEmitter
         var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");
         var withLength = Register($"insertvalue {handleType} {handle}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
         Store(target, target.Type is ListTypeSymbol ? Register($"insertvalue {handleType} {withLength}, i32 {length}, 2") : withLength);
+    }
+
+    private void EmitSpanToArray(LirSpanToArray copy)
+    {
+        var source = Register($"load %sharpest.array, ptr {Address(copy.Source)}");
+        var pointer = Register($"extractvalue %sharpest.array {source}, 0");
+        var length = Register($"extractvalue %sharpest.array {source}, 1");
+        var id = guard++;
+        var empty = Register($"icmp eq i32 {length}, 0");
+        Line($"  br i1 {empty}, label %copy_empty{id}, label %copy_alloc{id}");
+        Line($"copy_empty{id}:");
+        Line($"  br label %copy_done{id}");
+        Line($"copy_alloc{id}:");
+        var wide = Register($"zext i32 {length} to i64");
+        var size = TargetLayout.Get(((ArrayTypeSymbol)copy.Target.Type).ElementType).Size;
+        var bytes = Register($"mul i64 {wide}, {size}");
+        var allocation = Register($"call ptr @sharpest_alloc_uninit(i64 {bytes})");
+        // The fresh destination cannot overlap the borrowed source. Publish only after copying.
+        Line($"  call void @llvm.memcpy.p0.p0.i64(ptr {allocation}, ptr {pointer}, i64 {bytes}, i1 false)");
+        Line($"  br label %copy_done{id}");
+        Line($"copy_done{id}:");
+        var data = Register($"phi ptr [ null, %copy_empty{id} ], [ {allocation}, %copy_alloc{id} ]");
+        var handle = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
+        Store(copy.Target, Register($"insertvalue %sharpest.array {handle}, i32 {length}, 1"));
     }
 
     private void EmitBinary(LirBinary binary)

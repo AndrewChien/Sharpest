@@ -11,12 +11,7 @@ public struct Utf16String
     public static Utf16String Empty=>FromArray(new char[0]);
     public static Utf16String FromArray(char[] data)=>new Utf16String {_data=data};
 
-    public static Utf16String FromChars(ReadOnlySpan<char> source)
-    {
-        char[] data=new char[source.Length];
-        for(int i=0;i<source.Length;i++)data[i]=source[i];
-        return FromArray(data);
-    }
+    public static Utf16String FromChars(ReadOnlySpan<char> source)=>FromArray(source.ToArray());
 
     public readonly int Length=>_data.Length;
     public readonly char this[int index]=>_data[index];

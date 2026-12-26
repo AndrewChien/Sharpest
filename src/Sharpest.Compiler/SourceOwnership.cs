@@ -54,6 +54,9 @@ internal static class SourceOwnership
                         case LirElementAddress element:
                             operations.AddRange(Access(element.Array, new ReadOwner(Name(element.Array.Canonical.Root), site, Path(element.Array)), site));
                             break;
+                        case LirSpanToArray copy:
+                            operations.AddRange(Access(copy.Source, new ReadOwner(Name(copy.Source.Canonical.Root), site, Path(copy.Source)), site));
+                            break;
                         case LirArrayLength length:
                             operations.AddRange(Access(length.Array, new ReadOwner(Name(length.Array.Canonical.Root), site, Path(length.Array)), site));
                             break;
@@ -191,7 +194,7 @@ internal static class SourceOwnership
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
                     LirStringSnapshot t => t.Source, LirStringAppend t => t.Target,
-                    LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
                     .SelectMany(r => new[] { r.Reference, r.ViewSource }).OfType<Place>())
                 .SelectMany(p => p.Sources).ToLookup(p => p.Canonical.Root);
