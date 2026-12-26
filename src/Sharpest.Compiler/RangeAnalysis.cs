@@ -225,6 +225,10 @@ internal static class RangeAnalysis
                     break;
                 case LirNewArray array: Write(array.Target, IntRange.Full); break;
                 case LirSpanToArray copy: Write(copy.Target, IntRange.Full); break;
+                case LirSpanCopy copy:
+                    foreach (var candidate in copy.TargetView.Sources) Write(candidate.Root, IntRange.Full);
+                    if (copy.Result is { } result) Write(result, new(0, 1));
+                    break;
                 case LirStringLiteral text: Write(text.Target, IntRange.Full); break;
                 case LirStringConcat text: Write(text.Target, IntRange.Full); break;
                 case LirStringInterpolation text: Write(text.Target, IntRange.Full); break;

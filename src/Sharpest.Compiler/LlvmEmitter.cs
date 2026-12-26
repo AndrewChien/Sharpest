@@ -126,6 +126,8 @@ internal sealed partial class LlvmEmitter
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy))
+            emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -653,6 +655,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length); break;
+            case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
             case LirStringConcat text: EmitStringConcat(text); break;
@@ -949,6 +952,36 @@ internal sealed partial class LlvmEmitter
         var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");
         var withLength = Register($"insertvalue {handleType} {handle}, i32 {(target.Type is ListTypeSymbol ? "0" : length)}, 1");
         Store(target, target.Type is ListTypeSymbol ? Register($"insertvalue {handleType} {withLength}, i32 {length}, 2") : withLength);
+    }
+
+    private void EmitSpanCopy(LirSpanCopy copy)
+    {
+        var source = Register($"load %sharpest.array, ptr {Address(copy.Source)}");
+        var target = Register($"load %sharpest.array, ptr {Address(copy.TargetView)}");
+        var length = Register($"extractvalue %sharpest.array {source}, 1");
+        var capacity = Register($"extractvalue %sharpest.array {target}, 1");
+        var fits = Register($"icmp ule i32 {length}, {capacity}");
+        var id = guard++;
+        Line($"  br i1 {fits}, label %transfer_check{id}, label %transfer_fail{id}");
+        Line($"transfer_fail{id}:");
+        if (copy.Result is null)
+        {
+            Line("  call void @ExitProcess(i32 70)");
+            Line("  unreachable");
+        }
+        else Line($"  br label %transfer_done{id}");
+        Line($"transfer_check{id}:");
+        var empty = Register($"icmp eq i32 {length}, 0");
+        Line($"  br i1 {empty}, label %transfer_done{id}, label %transfer_copy{id}");
+        Line($"transfer_copy{id}:");
+        var pointer = Register($"extractvalue %sharpest.array {source}, 0");
+        var destination = Register($"extractvalue %sharpest.array {target}, 0");
+        var wide = Register($"zext i32 {length} to i64");
+        var bytes = Register($"mul i64 {wide}, {TargetLayout.Get(((SpanTypeSymbol)copy.Source.Type).ElementType).Size}");
+        Line($"  call void @llvm.memmove.p0.p0.i64(ptr {destination}, ptr {pointer}, i64 {bytes}, i1 false)");
+        Line($"  br label %transfer_done{id}");
+        Line($"transfer_done{id}:");
+        if (copy.Result is { } result) Store(result, fits);
     }
 
     private void EmitSpanToArray(LirSpanToArray copy)

@@ -497,6 +497,19 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
+            case HirSpanCopy copy:
+                var transferSource = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized().View!;
+                var transferTarget = BorrowPlace(copy.Target, frame).Read().RequireInitialized().View!;
+                var fits = transferSource.Length <= transferTarget.Length;
+                if (!fits && !copy.Try) throw new SharpestPanicException("复制目标容量不足。");
+                if (fits)
+                {
+                    // Snapshot before writes gives memmove semantics for permitted aliases.
+                    var values = Enumerable.Range(0, transferSource.Length).Select(i => transferSource.Storage.ReadField(transferSource.Offset + i)).ToArray();
+                    for (var i = 0; i < values.Length; i++)
+                        transferTarget.Storage.WithField(transferTarget.Offset + i, values[i]);
+                }
+                return new(copy.Type, fits ? 1 : 0);
             case HirSpanToArray copy:
                 var copiedFrom = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized();
                 var copiedStorage = copiedFrom.View!.Storage;

@@ -470,7 +470,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1647,6 +1647,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的数组或 List。", invocation);
                 return new HirIntoIterator(frontend.IteratorOf(((SequenceTypeSymbol)receiver.Type).ElementType), receiver, SourceLocation.At(invocation));
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax copyName } copyMember &&
+                copyName.Identifier.ValueText is "CopyTo" or "TryCopyTo" && IsValueReceiver(copyMember.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(copyMember.Expression);
+                if (receiver.Type is SpanTypeSymbol span)
+                {
+                    var args = invocation.ArgumentList.Arguments;
+                    if (!span.ElementType.IsCopy || args.Count != 1 || args.Any(a =>
+                        a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "destination" || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                    {
+                        diagnostics.Report("SHP3036", "Span.CopyTo/TryCopyTo 仅支持 Copy 元素和一个可写 destination 视图。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    var type = frontend.SpanOf(span.ElementType, false);
+                    var target = BindExpression(args[0].Expression, type);
+                    RequireType(target, type, args[0]);
+                    return new HirSpanCopy(receiver, target, copyName.Identifier.ValueText == "TryCopyTo", SourceLocation.At(invocation));
+                }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "ToArray" } } copy && IsValueReceiver(copy.Expression))
             {

@@ -64,6 +64,8 @@ public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity,
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
+public sealed record HirSpanCopy(HirExpression Receiver, HirExpression Target, bool Try, SourceLocation Location)
+    : HirExpression(Try ? TypeSymbol.Bool : TypeSymbol.Void, Location);
 public sealed record HirSpanToArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)
     : HirExpression(ArrayType, Location);
 public sealed record HirIntoArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)
