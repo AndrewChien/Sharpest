@@ -4,7 +4,7 @@ namespace Sharpest.Compiler;
 // and an optional constant-size suffix. Nothing can observe the default values.
 internal static class ArrayInitialization
 {
-    public static IEnumerable<HirNewArray> Overwritten(HirBlock block)
+    public static IEnumerable<(HirNewArray Array, HirIndex LoopIndex)> Prove(HirBlock block)
     {
         var statements = block.Statements;
         for (var at = 0; at + 1 < statements.Count; at++)
@@ -26,7 +26,7 @@ internal static class ArrayInitialization
             // Reading this fresh array's Length is also an exact full-coverage bound.
             if (condition.Right is HirArrayLength length && Variable(length.Receiver, declaration.Variable))
             {
-                yield return array;
+                yield return (array, target);
                 continue;
             }
             var bound = array.Length;
@@ -51,7 +51,11 @@ internal static class ArrayInitialization
             // If bound is negative but bound+suffix is a valid allocation length,
             // the first suffix store panics before any read or escape. Scalar drop
             // only releases storage. Overflowed/negative lengths keep their guard.
-            if (complete) yield return array;
+            // A successful allocation has length >= 0. If n >= 0, n+k cannot
+            // wrap to another nonnegative int for positive k, so i<n implies
+            // 0<=i<n<=length. If n<0 the loop is never entered. Only this
+            // exact loop target is proven; suffix stores keep their guards.
+            if (complete) yield return (array, target);
         }
     }
 

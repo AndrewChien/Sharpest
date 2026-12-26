@@ -318,6 +318,7 @@ internal sealed class Lowering
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
     private readonly HashSet<HirNewArray> overwrittenArrays = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<HirIndex> boundsProvenIndexes = new(ReferenceEqualityComparer.Instance);
     private int loan;
     private int reference;
     private LirBlock current = null!;
@@ -424,7 +425,11 @@ internal sealed class Lowering
         switch (statement)
         {
             case HirBlock block:
-                foreach (var allocation in ArrayInitialization.Overwritten(block)) overwrittenArrays.Add(allocation);
+                foreach (var proof in ArrayInitialization.Prove(block))
+                {
+                    overwrittenArrays.Add(proof.Array);
+                    boundsProvenIndexes.Add(proof.LoopIndex);
+                }
                 if (block.CreatesScope) scopes.Add([]);
                 foreach (var child in block.Statements) LowerStatement(child);
                 if (block.CreatesScope) EndScope(block.EndLocation ?? block.Location);
@@ -1397,7 +1402,8 @@ internal sealed class Lowering
         var offset = LowerExpression(index.Index);
         if (index.FromEnd) offset = Subtract(SequenceLength(source with { ThroughLoan = reservation }, index.Location), offset, index.Location);
         var address = new ReferenceValue(reference++, index.Type);
-        current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location));
+        current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location,
+            BoundsProven: boundsProvenIndexes.Contains(index)));
         current.Instructions.Add(new LirBorrowEnd(reservation, index.Location));
         return source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count };
     }
