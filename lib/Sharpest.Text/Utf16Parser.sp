@@ -38,5 +38,53 @@ namespace Sharpest.Text
         }
 
         private static bool IsIntegerWhiteSpace(char value) => value==' ' || value>='\t' && value<='\r';
+
+        // Default TinyCsvParser bool tokens are exact, ordinal and case-insensitive.
+        // Unlike bool.TryParse, this does not trim whitespace or trailing NULs.
+        public static bool TryParseBoolean(ReadOnlySpan<char> data, out bool value)
+        {
+            value=false;
+            if(data.Length==4 && (data[0]|32)=='t' && (data[1]|32)=='r' &&
+                (data[2]|32)=='u' && (data[3]|32)=='e')
+            {
+                value=true;
+                return true;
+            }
+            return data.Length==5 && (data[0]|32)=='f' && (data[1]|32)=='a' &&
+                (data[2]|32)=='l' && (data[3]|32)=='s' && (data[4]|32)=='e';
+        }
+
+        public static bool TryParseNullableBoolean(ReadOnlySpan<char> data, out bool? value)
+        {
+            value=null;
+            if(IsFieldWhiteSpace(data)) return true;
+            bool parsed;
+            if(!TryParseBoolean(data,out parsed)) return false;
+            value=parsed;
+            return true;
+        }
+
+        public static bool TryParseNullableInt32(ReadOnlySpan<char> data, out int? value)
+        {
+            value=null;
+            if(IsFieldWhiteSpace(data)) return true;
+            int parsed;
+            if(!TryParseInt32(data,out parsed)) return false;
+            value=parsed;
+            return true;
+        }
+
+        private static bool IsFieldWhiteSpace(ReadOnlySpan<char> data)
+        {
+            for(int i=0;i<data.Length;i++)
+            {
+                char value=data[i];
+                if(!(value>='\t' && value<='\r' || value==' ' || value==(char)0x85 || value==(char)0xa0 ||
+                    value==(char)0x1680 || value>=(char)0x2000 && value<=(char)0x200a ||
+                    value==(char)0x2028 || value==(char)0x2029 || value==(char)0x202f ||
+                    value==(char)0x205f || value==(char)0x3000)) return false;
+            }
+            return true;
+        }
     }
 }

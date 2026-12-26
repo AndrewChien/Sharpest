@@ -58,7 +58,35 @@
     "Int32ConverterTest.cs": {
       "Path": "TinyCsvParser/TinyCsvParser.Test/TypeConverter/Int32ConverterTest.cs",
       "SHA256": "AF9A0374C2B24C69C81F3ABD09B2DEFAD10D37875A0A6EA9EFDF599396370EF5"
+    },
+    "BoolConverter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/BoolConverter.cs",
+      "SHA256": "5249FBBC8DBBCCA3A7C5678CFCD2FE400CB2251070BF60F7C3A6DD0D20FC1ED0"
+    },
+    "NullableConverter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/NullableConverter.cs",
+      "SHA256": "EE14BE312F685686B5A18A9D25D4C6374EA0564242B896C1238547614ED066A1"
+    },
+    "NullableBoolConverter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/NullableBoolConverter.cs",
+      "SHA256": "9E0B010B815E317CC6ED3C218233E378889A47B11E5037FA78AEB1122A5F3D16"
+    },
+    "NullableInt32Converter.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser/TypeConverters/NullableInt32Converter.cs",
+      "SHA256": "D4F44C042333383E63BB4383A1E9FB4052C7EECC776D6F692981CB7E7FB93813"
+    },
+    "BoolConverterTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/TypeConverter/BoolConverterTest.cs",
+      "SHA256": "430D252779F680726B8C6E95DBE4D50C81CC5E1B0902BFF038831427DD0BC4FC"
+    },
+    "NullableBoolConverterTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/TypeConverter/NullableBoolConverterTest.cs",
+      "SHA256": "F6D25C3CCA15DCFCC191251ADA051205157DE429FF895AD8E53A9EB3CE308254"
+    },
+    "NullableInt32ConverterTest.cs": {
+      "Path": "TinyCsvParser/TinyCsvParser.Test/TypeConverter/NullableInt32ConverterTest.cs",
+      "SHA256": "0DCA3AF8BC90B9015F686D4DF1E689B48A77D783FAEF745ACD474D5F8D27BB06"
     }
   },
-  "Scope": "Pinned original source and tests, including synchronous LineReader and CsvRow field-value oracles. Native UTF-16 buffer, tokenization and caller-buffer field access are adapted; original ref-struct/string API, generic mapping, I/O, encoding, async and the complete package are not ported. Original default Int32 converter and its dependencies are retained for UTF-16 invariant Integer conversion oracles; custom formats/cultures and generic mapping remain incomplete."
+  "Scope": "Pinned original source and tests, including synchronous LineReader and CsvRow field-value oracles. Native UTF-16 buffer, tokenization and caller-buffer field access are adapted; original ref-struct/string API, generic mapping, I/O, encoding, async and the complete package are not ported. Original default Int32 converter and its dependencies are retained for UTF-16 invariant Integer conversion oracles; custom formats/cultures and generic mapping remain incomplete. Default bool and nullable bool/Int32 converters are retained as additional oracles; custom tokens/culture and original generic APIs remain incomplete."
 }

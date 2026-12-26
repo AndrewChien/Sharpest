@@ -11,3 +11,5 @@
 新增 Int32Converter.cs、NonNullableConverter.cs、ITypeConverter.cs、SpanExtensions.cs 与原始 Int32ConverterTest.cs 均来自同一固定提交，检出字节和 git show 仅有 LF→CRLF 差异，指纹已加入 upstream.json。原始默认转换器直接作为 UTF-16 默认整数行为 oracle；自定义格式/区域和泛型继承尚未迁移。
 
 新增 CsvRow.cs 来自同一固定提交，检出字节与 git show 仅有 LF→CRLF 差异；完整原始 GetSpan/GetString/UnescapeAndCreateString 用于字段 oracle，指纹已加入 upstream.json。原始 ref struct 和字符串公开 API 仍待迁移，当前显式 scratch API 见[字段示例](../../examples/csv-fields/README.md)。
+
+新增 BoolConverter.cs、NullableConverter.cs、NullableBoolConverter.cs、NullableInt32Converter.cs 及三个对应原始测试来自同一固定提交，检出字节和 git show 仅有 LF→CRLF 差异；指纹加入 upstream.json。四份原始转换实现与既有依赖实际编译为语义 oracle。原始 NUnit 测试继续作为需求快照，不冒充完整上游测试运行；默认行为的源码库适配见 [RFC 0065](../../docs/rfcs/0065-default-csv-conversions.md)，非默认真假 token、文化／格式和泛型公开 API 尚未迁移。

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Probe.cs" Link="Probe.cs" />
+    <Compile Include="../../utf16-int32/Probe.cs" Link="Utf16Int32Probe.cs" />
+    <Compile Include="../../../lib/Sharpest.Text/Utf16Parser.sp" Link="Utf16Parser.sp" />
+    <Compile Include="../../../third_party/tinycsvparser/Int32Converter.cs" Link="Original/Int32Converter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/BoolConverter.cs" Link="Original/BoolConverter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/NullableBoolConverter.cs" Link="Original/NullableBoolConverter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/NullableInt32Converter.cs" Link="Original/NullableInt32Converter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/NullableConverter.cs" Link="Original/NullableConverter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/NonNullableConverter.cs" Link="Original/NonNullableConverter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/ITypeConverter.cs" Link="Original/ITypeConverter.cs" />
+    <Compile Include="../../../third_party/tinycsvparser/SpanExtensions.cs" Link="Original/SpanExtensions.cs" />
+    <Compile Include="../../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
+  </ItemGroup>
+</Project>

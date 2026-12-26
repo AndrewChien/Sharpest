@@ -28,6 +28,13 @@
     <Compile Include="../../benchmarks/utf16-int32/Probe.cs" Link="Utf16Int32Probe.cs" />
     <None Include="../../benchmarks/utf16-int32/Kernels.sp" Link="TestInputs/Utf16Int32Kernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../third_party/tinycsvparser/Int32Converter.cs" Link="Reference/Int32Converter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/BoolConverter.cs" Link="Reference/BoolConverter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/NullableConverter.cs" Link="Reference/NullableConverter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/NullableBoolConverter.cs" Link="Reference/NullableBoolConverter.cs" />
+    <Compile Include="../../third_party/tinycsvparser/NullableInt32Converter.cs" Link="Reference/NullableInt32Converter.cs" />
+    <Compile Include="../../benchmarks/csv-conversions/Probe.cs" Link="CsvConversionProbe.cs" />
+    <None Include="../../benchmarks/csv-conversions/Kernels.sp" Link="TestInputs/CsvConversionKernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/csv-conversions/Program.sp" Link="TestInputs/CsvConversionProgram.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../third_party/tinycsvparser/NonNullableConverter.cs" Link="Reference/NonNullableConverter.cs" />
     <Compile Include="../../third_party/tinycsvparser/ITypeConverter.cs" Link="Reference/ITypeConverter.cs" />
     <Compile Include="../../third_party/tinycsvparser/SpanExtensions.cs" Link="Reference/SpanExtensions.cs" />

@@ -52,6 +52,8 @@
 | [UTF-16 拥有文本](rfcs/0055-utf16-owned-text.md) | Utf16String 源码库、完整码元与独立 CSV 字段 |
 | [getter 与 UTF-16 验证](2026-12-26-实例getter与UTF16拥有文本.md) | C#、原始 CSV、实际资源及 Rust 产物对照 |
 | [同步 CSV 完整调用成本](2026-12-26-同步CSV完整调用成本.md) | Rust 完整调用、字段保存、空路径退步、实际堆与独立进程内存 |
+| [默认 bool 与可空字段转换](rfcs/0065-default-csv-conversions.md) | UTF-16 bool／bool?／int?、空白与失败输出、借用和迁移边界 |
+| [默认字段转换验证](2026-12-26-默认CSV字段转换.md) | 固定上游、完整码元位置、Rust 原生对照、实际堆和完整门禁 |
 | [UTF-16 默认整数转换](rfcs/0057-utf16-int32-parsing.md) | 默认 CSV Int32 文法、尾部 NUL、借用与数值安全 |
 | [UTF-16 整数与 CSV 验证](2026-12-26-UTF16整数与CSV转换.md) | 原始转换器、完整码元域、Rust 与实际资源 |
 | [方法 NoInlining](rfcs/0056-method-noinlining.md) | 受限 C# 属性形式、函数控制及优化边界 |

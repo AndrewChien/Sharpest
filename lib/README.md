@@ -25,3 +25,5 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/ut
 `Sharpest.Text/Utf16Parser.sp` 提供 `Utf16Parser.TryParseInt32(ReadOnlySpan<char>, out int)`，直接解析完整 UTF-16 字段，对齐固定 TinyCsvParser 默认转换器的 InvariantCulture/NumberStyles.Integer 行为，包含前后 ASCII 整数空白和尾部 NUL。失败输出为零，无转码或解析分配；区别于 Utf8Parser 的严格文法。契约见 [RFC 0057](../docs/rfcs/0057-utf16-int32-parsing.md)，用法见 [CSV 整数字段示例](../examples/csv-int32/README.md)。
 
 `Sharpest.Text/Utf16String.sp` 提供唯一拥有、不可变的完整 UTF-16 码元文本：Length、整数索引、只读 AsSpan、显式 Clone，以及 FromArray/IntoArray 的数组所有权转交。FromChars 显式复制，空值使用 Empty；未配对代理项保持原值。显式多文件用法见 [UTF-16 示例](../examples/utf16-string/README.md)，所有权、默认值和迁移边界见 [RFC 0055](../docs/rfcs/0055-utf16-owned-text.md)。
+
+`Utf16Parser.TryParseBoolean`、`TryParseNullableBoolean`、`TryParseNullableInt32` 对齐固定 CSV 默认 bool／bool?／int? 转换：布尔为不修剪的大小写不敏感 true／false，可空空字段或全 Unicode 空白成功得到 null；无效输入清除旧输出。均直接借用 UTF-16，无转码或解析分配。它们是显式源码库接口，原始泛型转换器和自定义配置继续实现，见 [RFC 0065](../docs/rfcs/0065-default-csv-conversions.md)和[字段转换示例](../examples/csv-conversions/README.md)。
