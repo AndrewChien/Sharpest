@@ -1241,7 +1241,10 @@ internal sealed class Lowering
         EndArguments(arguments, call.Location);
         var source = ReturnedSources(call, arguments);
         // The pointer comes from the actual call; the canonical path is only its checked provenance.
-        source = source with { AddressReference = result, ReferenceDepth = source.Fields.Count };
+        source = source with { AddressReference = result, ReferenceDepth = source.Fields.Count,
+            // A declared interface source protects its entire anchor; it does not
+            // identify which field the actual returned pointer addresses.
+            ElementDepth = call.Function.BorrowReturnSources.Any(s => s.IsWholeSource) ? source.Fields.Count : source.ElementDepth };
         var resultLoan = $"return{loan++}";
         current.Instructions.Add(new LirBorrowStart(resultLoan, source, call.Location, call.Function.ReturnMode));
         return source with { ThroughLoan = resultLoan };

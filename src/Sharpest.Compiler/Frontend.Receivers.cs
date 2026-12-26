@@ -13,6 +13,7 @@ internal sealed partial class Frontend
         foreach (var list in method.AttributeLists)
         foreach (var attribute in list.Attributes)
         {
+            if (method.Parent is InterfaceDeclarationSyntax && IsBorrowedFromAttribute(method, attribute)) continue;
             var name = attribute.Name.ToString();
             if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
             if (method is MethodDeclarationSyntax declaration && IsMethodImplAttribute(declaration, name))

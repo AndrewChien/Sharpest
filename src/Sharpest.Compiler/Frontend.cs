@@ -340,8 +340,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var returnMode = returnReference is null ? ParameterMode.Value :
             returnReference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
         var resultType = BindType(returnReference?.Type ?? method.ReturnType, allowVoid: returnReference is null, container);
-        if (declaringType.IsInterface && (returnReference is not null || resultType.IsBorrowedValue))
-            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", method);
         if (resultType.IsBorrowedValue && returnMode != ParameterMode.Value)
             diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", method);
         var parameters = new List<VariableSymbol>();
@@ -368,6 +366,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
             { Receiver = receiver, NoInlining = noInlining,
                 TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol };
+        if (declaringType.IsInterface) BindInterfaceBorrowContract(symbol, method);
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else

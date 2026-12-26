@@ -56,6 +56,12 @@ internal static class BorrowReturns
                         diagnostics.Report("SHP3010", "返回地址必须来自借用输入、它的固定字段路径或独立静态空视图，不能返回本函数拥有的存储。", ret.Location);
                 }
         }
+        foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
+        foreach (var contract in function.Symbol.BorrowReturnContracts)
+            if (function.Symbol.BorrowReturnSources.Any(source => !source.IsStatic &&
+                !contract.BorrowReturnSources.Any(allowed => allowed.ParameterIndex == source.ParameterIndex)))
+                diagnostics.Report("SHP3044", $"{function.Symbol.FullName} 的借用返回超出接口 {contract.FullName} 声明的来源。", function.Symbol.Location);
+
         foreach (var call in calls.Where(c => c.Function.HasBorrowedResult))
         {
             foreach (var index in call.Function.BorrowReturnSources.Where(s => !s.IsStatic).Select(s => s.ParameterIndex).Distinct())
@@ -115,7 +121,7 @@ internal static class BorrowReturns
                 case HirField field when field.Receiver.Type is NamedTypeSymbol { IsRefLike: true }:
                     return field.Type.IsBorrowedValue ? Origins(field.Receiver, function, requireAll) : [];
                 case HirField field:
-                    return Normalize(Origins(field.Receiver, function, requireAll).Select(owner => owner with { Fields = [.. owner.Fields, field.Field] }));
+                    return Normalize(Origins(field.Receiver, function, requireAll).Select(owner => owner.IsWholeSource ? owner : owner with { Fields = [.. owner.Fields, field.Field] }));
                 case HirCall call when call.Function.HasBorrowedResult:
                     var result = new List<BorrowReturnSource>();
                     foreach (var candidate in call.Function.BorrowReturnSources)
@@ -123,7 +129,9 @@ internal static class BorrowReturns
                         if (candidate.IsStatic) { result.Add(candidate); continue; }
                         var inputs = Origins(Input(call, candidate.ParameterIndex), function, requireAll);
                         if (inputs.Count == 0) return [];
-                        result.AddRange(inputs.Select(input => input with { Fields = [.. input.Fields, .. candidate.Fields] }));
+                        result.AddRange(inputs.Select(input => input with {
+                            Fields = input.IsWholeSource ? input.Fields : [.. input.Fields, .. candidate.Fields],
+                            IsWholeSource = input.IsWholeSource || candidate.IsWholeSource }));
                     }
                     return Normalize(result);
                 default: return [];
@@ -248,11 +256,12 @@ internal static class BorrowReturns
     {
         public static readonly SourceComparer Instance = new();
         public bool Equals(BorrowReturnSource? left, BorrowReturnSource? right) =>
-            left is not null && right is not null && left.ParameterIndex == right.ParameterIndex && left.Fields.SequenceEqual(right.Fields);
+            left is not null && right is not null && left.ParameterIndex == right.ParameterIndex && left.IsWholeSource == right.IsWholeSource && left.Fields.SequenceEqual(right.Fields);
         public int GetHashCode(BorrowReturnSource source)
         {
             var hash = new HashCode();
             hash.Add(source.ParameterIndex);
+            hash.Add(source.IsWholeSource);
             foreach (var field in source.Fields) hash.Add(field);
             return hash.ToHashCode();
         }

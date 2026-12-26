@@ -12,7 +12,7 @@ public enum ParameterMode { Value, In, Ref, Out }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
     ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false);
 
-public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields)
+public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields, bool IsWholeSource = false)
 {
     // -1 denotes independent static empty storage, never an argument position.
     public bool IsStatic => ParameterIndex == -1;
@@ -29,6 +29,7 @@ public sealed record FunctionSymbol(
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
     internal FunctionSymbol? GenericTemplate { get; set; }
+    internal List<FunctionSymbol> BorrowReturnContracts { get; } = [];
     private IReadOnlyList<BorrowReturnSource> borrowReturnSources = [];
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources
     {
@@ -47,7 +48,7 @@ public sealed record FunctionSymbol(
                     var actual = ((NamedTypeSymbol)type).Fields[field.Index];
                     fields.Add(actual); type = actual.Type;
                 }
-                return new BorrowReturnSource(source.ParameterIndex, fields);
+                return new BorrowReturnSource(source.ParameterIndex, fields, source.IsWholeSource);
             }).ToArray();
         }
         internal set => borrowReturnSources = value;

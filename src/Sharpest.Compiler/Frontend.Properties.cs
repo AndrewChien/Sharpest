@@ -62,8 +62,6 @@ internal sealed partial class Frontend
         string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
         var key = Join(owner.FullName, name);
         var result = BindType(syntax.Type, false, owner.FullName);
-        if (owner.IsInterface && result.IsBorrowedValue)
-            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", syntax);
         if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
             name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
@@ -81,6 +79,7 @@ internal sealed partial class Frontend
         }
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
             owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
+        if (owner.IsInterface) BindInterfaceBorrowContract(symbol, syntax);
         functions.Add(symbol.FullName, symbol);
         LinkTypeMember(symbol, owner);
         if (indexer is not null) indexers.Add(owner, symbol);

@@ -120,7 +120,11 @@ internal sealed partial class Frontend
                 field.Type == required.ReturnType && field.Type.IsCopy &&
                 (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&
                     d.Syntax.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))
+            {
+                if (required.HasBorrowedResult && !required.MayReturnFrom(0))
+                    diagnostics.Report("SHP3044", $"{type} 的自动属性借用来自 this，超出接口 {required.FullName} 声明的来源。", type.Location);
                 continue;
+            }
             var actual = functions.GetValueOrDefault(Join(type.FullName, required.Name));
             var valid = actual is { Receiver: not null } && actual.TypeArguments.Count == 0 &&
                 actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
@@ -130,6 +134,7 @@ internal sealed partial class Frontend
                 (declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
                  propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
             if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.Name} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
+            else if (required.HasBorrowedResult) actual!.BorrowReturnContracts.Add(required);
         }
     }
 
@@ -157,7 +162,8 @@ internal sealed partial class Frontend
         var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
             new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
         var symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name, "<constraint>", method.ReturnType,
-            arguments, method.Location, true, method.ReturnMode) { Receiver = receiver };
+            arguments, method.Location, true, method.ReturnMode)
+            { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources };
         constraintMethods.Add(key, symbol);
         return symbol;
     }
