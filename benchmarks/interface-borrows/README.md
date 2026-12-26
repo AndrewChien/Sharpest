@@ -17,3 +17,5 @@ py -O -X utf8 benchmarks/interface-borrows/verify.py verify artifacts/interface-
 宿主记录所加载 DLL 的 SHA256，复核时与实际 DLL 匹配。复用项目已有 IAT 堆观察器，先通过实际导入槽分配17 B并释放进行正校准；对固定选择子集和全部 owned 输入观察 HeapAlloc／HeapReAlloc／HeapFree，核对无残留。观察范围是被测模块的 Windows 堆入口，请求字节与 HeapSize 不能当作进程总内存。输出保留清零 flags 及所有请求形状差异，不强制把不同优化级别的分配数视为相同。
 
 探针保存 Sharpest／Rust 布局、实际 DLL、IR、对象文件、Rust 汇编、dumpbin 实际反汇编与 PE 元数据。独立验证同时检查关键布局。没有计时环节，不产生速度改善、比 GC 更快或完整部署体积结论。结果与失败见[本轮专题](../../docs/2026-12-27-接口借用返回契约.md)；原始产物仅存忽略目录。
+
+拥有数组包装对象的父版／候选／Rust O2原生计时由独立的[timing工具](timing/README.md)执行；上述正确性／堆观察入口仍不计时。计时政策、完整结果重放及性能失败的保留方式见该说明。

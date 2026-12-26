@@ -770,7 +770,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirViewUse: break;
             case LirNewView view:
-                var original = Register($"load %sharpest.array, ptr {Address(view.Source)}");
+                var original = LoadArrayHeader(Address(view.Source));
                 var originalLength = Register($"extractvalue %sharpest.array {original}, 1");
                 var start = Read(view.Start);
                 PanicIf(Register($"icmp ugt i32 {start}, {originalLength}"));
@@ -784,11 +784,11 @@ internal sealed partial class LlvmEmitter
                 Store(view.Target, Register($"insertvalue %sharpest.array {viewHandle}, i32 {viewLength}, 1"));
                 break;
             case LirArrayLength length:
-                var handle = Register($"load %sharpest.array, ptr {Address(length.Array)}");
+                var handle = LoadArrayHeader(Address(length.Array));
                 Store(length.Target, Register($"extractvalue %sharpest.array {handle}, 1"));
                 break;
             case LirElementAddress element:
-                var arrayHandle = Register($"load %sharpest.array, ptr {Address(element.Array)}");
+                var arrayHandle = LoadArrayHeader(Address(element.Array));
                 var count = Register($"extractvalue %sharpest.array {arrayHandle}, 1");
                 var index = Read(element.Index);
                 if (!element.BoundsProven) PanicIf(Register($"icmp uge i32 {index}, {count}"));
@@ -1159,6 +1159,15 @@ internal sealed partial class LlvmEmitter
                 InitializeDefaults(field.Type, Register($"getelementptr %t{named.Id}, ptr {address}, i32 0, i32 {field.Index}"));
     }
 
+    private string LoadArrayHeader(string address)
+    {
+        var data = Register($"load ptr, ptr {address}");
+        var lengthAddress = Register($"getelementptr %sharpest.array, ptr {address}, i32 0, i32 1");
+        var length = Register($"load i32, ptr {lengthAddress}");
+        var header = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
+        return Register($"insertvalue %sharpest.array {header}, i32 {length}, 1");
+    }
+
     private void StoreAt(TypeSymbol type, string address, string value)
     {
         if (type == TypeSymbol.Bool)
@@ -1173,6 +1182,15 @@ internal sealed partial class LlvmEmitter
                 var fieldAddress = Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 {field.Index}");
                 StoreAt(field.Type, fieldAddress, fieldValue);
             }
+        }
+        else if (type is ArrayTypeSymbol)
+        {
+            // Keep array header fields visible to allocation elimination.
+            var data = Register($"extractvalue {Type(type)} {value}, 0");
+            var length = Register($"extractvalue {Type(type)} {value}, 1");
+            Line($"  store ptr {data}, ptr {address}");
+            var lengthAddress = Register($"getelementptr {Type(type)}, ptr {address}, i32 0, i32 1");
+            Line($"  store i32 {length}, ptr {lengthAddress}");
         }
         else Line($"  store {Type(type)} {value}, ptr {address}");
     }
