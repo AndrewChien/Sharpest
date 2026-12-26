@@ -1,0 +1,153 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    private readonly HashSet<NamedTypeSymbol> boundTypeInterfaces = [];
+    private readonly HashSet<NamedTypeSymbol> checkedImplementations = [];
+    private readonly Dictionary<(TypeParameterSymbol Parameter, int Method), FunctionSymbol> constraintMethods = [];
+    private bool bindingInterfaceType;
+    private bool bindingConstraintShape;
+
+    private NamedTypeSymbol? BindInterfaceType(TypeSyntax syntax, string container, string code)
+    {
+        var previous = bindingInterfaceType;
+        bindingInterfaceType = true;
+        TypeSymbol type;
+        try { type = BindType(syntax, false, container); }
+        finally { bindingInterfaceType = previous; }
+        if (type is NamedTypeSymbol { IsInterface: true } contract) return contract;
+        diagnostics.Report(code, "此处需要已声明的用户接口；class 基类和类型参数依赖约束尚未开放。", syntax);
+        return null;
+    }
+
+    private void BindInterfaceConstraints(IReadOnlyList<TypeParameterSymbol> parameters,
+        SyntaxList<TypeParameterConstraintClauseSyntax> clauses, string container)
+    {
+        var previous = bindingConstraintShape;
+        bindingConstraintShape = true;
+        try
+        {
+            foreach (var parameter in parameters)
+            {
+                var contracts = new List<NamedTypeSymbol>();
+                foreach (var clause in clauses.Where(c => c.Name.Identifier.ValueText == parameter.Name))
+                foreach (var constraint in clause.Constraints.OfType<TypeConstraintSyntax>())
+                {
+                    if (constraint.Type is IdentifierNameSyntax name && name.Identifier.Text == "unmanaged") continue;
+                    if (BindInterfaceType(constraint.Type, container, "SHP3038") is not { } contract) continue;
+                    if (contracts.Contains(contract)) diagnostics.Report("SHP3038", "重复的接口约束。", constraint);
+                    else contracts.Add(contract);
+                }
+                parameter.Interfaces = contracts;
+            }
+        }
+        finally { bindingConstraintShape = previous; }
+        if (typeFieldsReady && !bindingConstraintShape)
+            foreach (var contract in parameters.SelectMany(p => p.Interfaces).Where(c => c.TypeArguments.Count != 0))
+                CheckGenericArguments(genericTypes[contract.GenericDefinition ?? contract].Parameters, contract.TypeArguments, contract.FullName, clauses[0]);
+    }
+
+    private NamedTypeSymbol SubstituteInterface(NamedTypeSymbol contract,
+        IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, SyntaxNode site)
+    {
+        // Construct the required nominal identity before checking membership. Rechecking
+        // that identity recursively would loop on I<T> where T : I<T>.
+        var previous = bindingConstraintShape;
+        bindingConstraintShape = true;
+        try { return (NamedTypeSymbol)SubstituteType(contract, map, site); }
+        finally { bindingConstraintShape = previous; }
+    }
+
+    private void EnsureTypeInterfaces(NamedTypeSymbol owner, TypeDeclarationSyntax syntax)
+    {
+        if (syntax.BaseList is null && syntax.ConstraintClauses.Count == 0 || !boundTypeInterfaces.Add(owner)) return;
+        if (owner.GenericDefinition is { } template) EnsureTypeInterfaces(template, syntax);
+        InTypeContext(owner, () =>
+        {
+            if (owner.GenericDefinition is null && owner.TypeArguments.Count != 0)
+                BindInterfaceConstraints(owner.TypeArguments.Cast<TypeParameterSymbol>().ToArray(), syntax.ConstraintClauses, owner.FullName);
+            var contracts = new List<NamedTypeSymbol>();
+            foreach (var entry in syntax.BaseList?.Types ?? default)
+            {
+                if (BindInterfaceType(entry.Type, owner.FullName, "SHP0002") is not { } contract) continue;
+                if (owner.IsStatic) diagnostics.Report("SHP3040", "静态类不能实现接口。", entry);
+                if (contracts.Contains(contract)) diagnostics.Report("SHP3040", "重复的接口实现或继承。", entry);
+                else contracts.Add(contract);
+            }
+            owner.Interfaces = contracts;
+        });
+    }
+
+    private static IReadOnlyList<NamedTypeSymbol> InterfaceClosure(IEnumerable<NamedTypeSymbol> roots)
+    {
+        var result = roots.Distinct().ToList();
+        var seen = result.ToHashSet();
+        for (var index = 0; index < result.Count; index++)
+            foreach (var parent in result[index].Interfaces)
+                if (seen.Add(parent)) result.Add(parent);
+        return result;
+    }
+
+    private bool Implements(TypeSymbol argument, NamedTypeSymbol contract) => argument switch
+    {
+        TypeParameterSymbol parameter => InterfaceClosure(parameter.Interfaces).Contains(contract),
+        NamedTypeSymbol { IsInterface: false } named => InterfaceClosure(named.Interfaces).Contains(contract),
+        _ => false
+    };
+
+    private void CheckInterfaceDeclarations()
+    {
+        foreach (var (type, _) in typeDeclarations)
+        {
+            if (type.IsInterface && InterfaceClosure(type.Interfaces).Contains(type))
+                diagnostics.Report("SHP3040", $"接口 {type} 的继承包含循环。", type.Location);
+            if (!type.IsInterface) CheckInterfaceImplementation(type);
+        }
+    }
+
+    private void CheckInterfaceImplementation(NamedTypeSymbol type)
+    {
+        if (type.IsInterface || type.Interfaces.Count == 0 || !checkedImplementations.Add(type)) return;
+        foreach (var contract in InterfaceClosure(type.Interfaces))
+        foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
+        {
+            var actual = functions.GetValueOrDefault(Join(type.FullName, required.Name));
+            var valid = actual is { Receiver: not null } && actual.TypeArguments.Count == 0 &&
+                actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
+                actual.Parameters.Count == required.Parameters.Count &&
+                actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
+                (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
+                declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword));
+            if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.Name} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
+        }
+    }
+
+    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site)
+    {
+        var members = InterfaceClosure(parameter.Interfaces).Select(contract =>
+            (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, name))))
+            .Where(entry => entry.Method is not null).ToArray();
+        var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
+            InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method!).ToArray();
+        if (candidates.Length == 0) return null;
+        if (candidates.Length != 1)
+        {
+            diagnostics.Report("SHP3042", $"{parameter} 的接口约束中存在多个 {name} 成员；当前调用有歧义。", site);
+            return null;
+        }
+        var method = candidates[0];
+        var key = (parameter, method.Id);
+        if (constraintMethods.TryGetValue(key, out var existing)) return existing;
+        var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);
+        var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
+            new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
+        var symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name, "<constraint>", method.ReturnType,
+            arguments, method.Location, true, method.ReturnMode) { Receiver = receiver };
+        constraintMethods.Add(key, symbol);
+        return symbol;
+    }
+}

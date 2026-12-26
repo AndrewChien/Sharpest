@@ -91,6 +91,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
                 if (!constructors.ContainsKey(symbol))
                     diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
+            CheckInterfaceDeclarations();
             BindRecordDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
@@ -188,7 +189,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
             }
         }
-        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.OfType<NamedTypeSymbol>().Where(t => !ContainsTypeParameter(t)).ToArray());
+        return diagnostics.HasErrors ? null : new(bodies, requireEntryPoint ? entries[0] : null, types.Values.OfType<NamedTypeSymbol>().Where(t => !t.IsInterface && !ContainsTypeParameter(t)).ToArray());
 
         void AddRuntime(string name)
         {
@@ -212,21 +213,20 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case BaseNamespaceDeclarationSyntax ns:
                     CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
                     break;
-                case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax:
-                    if (type.BaseList is not null ||
-                        type.AttributeLists.Count != 0 || type.ParameterList is not null)
+                case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax:
+                    if (type.AttributeLists.Count != 0 || type.ParameterList is not null)
                         Unsupported(type, "基类、类型属性或主构造函数");
                     if (type.TypeParameterList is null && type.ConstraintClauses.Count != 0)
                         diagnostics.Report("SHP3038", "非泛型类型不能声明类型参数约束。", type);
                     var isStruct = type is StructDeclarationSyntax;
-                    CheckModifiers(type.Modifiers, type, isStruct
+                    CheckModifiers(type.Modifiers, type, type is InterfaceDeclarationSyntax ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword] : isStruct
                         ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword, SyntaxKind.RefKeyword]
                         : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
                     var typeParameters = type.TypeParameterList is null ? [] : CollectTypeParameters(type.TypeParameterList, type.ConstraintClauses);
                     var fullName = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "<" + string.Join(",", typeParameters) + ">");
                     var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
                         isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type))
-                        { TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
+                        { IsInterface = type is InterfaceDeclarationSyntax, TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
                           IsRefLike = isStruct && type.Modifiers.Any(SyntaxKind.RefKeyword) };
                     if (symbol.IsRefLike && !symbol.IsReadOnly)
                         diagnostics.Report("SHP3034", "当前借用聚合要求 readonly ref struct。", type);
@@ -257,6 +257,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
     private void CollectFields(NamedTypeSymbol symbol, TypeDeclarationSyntax syntax)
     {
+        if (symbol.IsInterface)
+        {
+            foreach (var member in syntax.Members.Where(m => m is not MethodDeclarationSyntax))
+                Unsupported(member, "接口当前需要无函数体的实例方法；属性、嵌套类型等成员尚未开放");
+            return;
+        }
         if (symbol.IsReadOnlyRecord)
         {
             CollectRecordProperties(symbol, (RecordDeclarationSyntax)syntax);
@@ -302,6 +308,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
     private void CollectMethod(MethodDeclarationSyntax method, NamedTypeSymbol declaringType, GenericBinding? genericBinding = null)
     {
+        if (declaringType.IsInterface && method.TypeParameterList is not null)
+        {
+            Unsupported(method, "接口泛型方法");
+            return;
+        }
         if (method.TypeParameterList is not null && genericBinding is null)
         {
             CollectGenericMethod(method, declaringType);
@@ -316,10 +327,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (explicitReadOnly && (isStatic || !declaringType.IsStruct)) Unsupported(method, "readonly 方法仅用于 struct 实例");
         var readOnly = receiverReadOnly || explicitReadOnly || declaringType.IsReadOnly && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
-        CheckModifiers(method.Modifiers, method, IsRecordToString(method) && declaringType.IsReadOnlyRecord
+        if (declaringType.IsInterface && noInlining) Unsupported(method, "接口签名上的 NoInlining");
+        CheckModifiers(method.Modifiers, method, declaringType.IsInterface ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.NewKeyword] : IsRecordToString(method) && declaringType.IsReadOnlyRecord
             ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
             : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
-        if ((method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
+        if ((declaringType.IsInterface ? method.Body is not null || method.ExpressionBody is not null : method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
         {
             Unsupported(method, "泛型、属性、外部方法或显式接口实现");
             return;
@@ -328,6 +340,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var returnMode = returnReference is null ? ParameterMode.Value :
             returnReference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
         var resultType = BindType(returnReference?.Type ?? method.ReturnType, allowVoid: returnReference is null, container);
+        if (declaringType.IsInterface && (returnReference is not null || resultType.IsBorrowedValue))
+            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", method);
         if (resultType.IsBorrowedValue && returnMode != ParameterMode.Value)
             diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", method);
         var parameters = new List<VariableSymbol>();
@@ -358,7 +372,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else
         {
-            declarations.Add((symbol, method));
+            if (!declaringType.IsInterface) declarations.Add((symbol, method));
             LinkTypeMember(symbol, declaringType);
             if (genericBinding is not null) genericBindings.Add(symbol, genericBinding);
         }
@@ -405,6 +419,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
         if (ResolveType(syntax.ToString(), container, syntax) is { } named)
         {
+            if (named is NamedTypeSymbol { IsInterface: true } && !bindingInterfaceType)
+                diagnostics.Report("SHP3040", "当前接口用于实现和泛型约束；动态接口值、借用与装箱尚未开放。", syntax);
             if (named is NamedTypeSymbol { IsStatic: true }) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
             if (named is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
             return named;
@@ -1710,7 +1726,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
             {
                 instanceReceiver = BindExpression(instance.Expression);
-                if (instanceReceiver.Type is NamedTypeSymbol)
+                if (instanceReceiver.Type is NamedTypeSymbol or TypeParameterSymbol)
                     return BindUserCall(invocation, instanceReceiver);
             }
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;

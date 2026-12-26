@@ -90,7 +90,11 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
+            if (receiver?.Type is TypeParameterSymbol parameterType && invocation.Expression is MemberAccessExpressionSyntax constrained)
+            {
+                target = frontend.ResolveConstraintMethod(parameterType, constrained.Name.Identifier.ValueText, invocation);
+            }
+            else if (receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
             {
                 target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
             }

@@ -34,26 +34,37 @@ internal sealed partial class Frontend
     private IReadOnlyList<TypeParameterSymbol> CollectTypeParameters(TypeParameterListSyntax list,
         SyntaxList<TypeParameterConstraintClauseSyntax> constraints)
     {
-        var parameters=new List<TypeParameterSymbol>();
-        foreach(var parameter in list.Parameters)
+        var parameters = new List<TypeParameterSymbol>();
+        foreach (var parameter in list.Parameters)
         {
-            var clauses=constraints.Where(c=>c.Name.Identifier.ValueText==parameter.Identifier.ValueText).ToArray();
-            var constraint=TypeParameterConstraint.Any;
-            if(clauses.Length==1 && clauses[0].Constraints.Count==1)
-                constraint=clauses[0].Constraints[0] switch
+            var clauses = constraints.Where(c => c.Name.Identifier.ValueText == parameter.Identifier.ValueText).ToArray();
+            var kind = TypeParameterConstraint.Any;
+            if (clauses.Length > 1 || parameter.AttributeLists.Count != 0 || !parameter.VarianceKeyword.IsKind(SyntaxKind.None))
+                diagnostics.Report("SHP3038", "重复的约束子句、参数属性和变型尚未开放。", parameter);
+            if (clauses.Length == 1)
+                for (var index = 0; index < clauses[0].Constraints.Count; index++)
                 {
-                    ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword) && c.QuestionToken.IsKind(SyntaxKind.None)=>TypeParameterConstraint.Class,
-                    ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword)=>TypeParameterConstraint.Struct,
-                    TypeConstraintSyntax {Type:IdentifierNameSyntax name} when name.Identifier.Text=="unmanaged"=>TypeParameterConstraint.Unmanaged,
-                    _=>TypeParameterConstraint.Any
-                };
-            if(clauses.Length!=0 && constraint==TypeParameterConstraint.Any || parameter.AttributeLists.Count!=0 || !parameter.VarianceKeyword.IsKind(SyntaxKind.None))
-                diagnostics.Report("SHP3038","当前泛型仅支持无约束或单一 class、struct、unmanaged 约束。",parameter);
-            if(parameters.Any(p=>p.Name==parameter.Identifier.ValueText)) diagnostics.Report("SHP1003","泛型类型参数名称重复。",parameter);
-            else parameters.Add(new(parameter.Identifier.ValueText,constraint));
+                    var entry = clauses[0].Constraints[index];
+                    var category = entry switch
+                    {
+                        ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword) && c.QuestionToken.IsKind(SyntaxKind.None) => TypeParameterConstraint.Class,
+                        ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) => TypeParameterConstraint.Struct,
+                        TypeConstraintSyntax { Type: IdentifierNameSyntax n } when n.Identifier.Text == "unmanaged" => TypeParameterConstraint.Unmanaged,
+                        _ => TypeParameterConstraint.Any
+                    };
+                    if (category != TypeParameterConstraint.Any)
+                    {
+                        if (index != 0) diagnostics.Report("SHP3038", "class、struct、unmanaged 类别约束只能出现一次且位于首位。", entry);
+                        else kind = category;
+                    }
+                    else if (entry is not TypeConstraintSyntax)
+                        diagnostics.Report("SHP3038", "当前支持类别约束与用户接口约束；new() 等其他约束尚未开放。", entry);
+                }
+            if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "泛型类型参数名称重复。", parameter);
+            else parameters.Add(new(parameter.Identifier.ValueText, kind));
         }
-        foreach(var clause in constraints)
-            if(!parameters.Any(p=>p.Name==clause.Name.Identifier.ValueText)) diagnostics.Report("SHP3038","约束需要引用本声明的类型参数。",clause);
+        foreach (var clause in constraints)
+            if (!parameters.Any(p => p.Name == clause.Name.Identifier.ValueText)) diagnostics.Report("SHP3038", "约束需要引用本声明的类型参数。", clause);
         return parameters;
     }
 
@@ -82,6 +93,7 @@ internal sealed partial class Frontend
     private void EnsureFields(NamedTypeSymbol owner, TypeDeclarationSyntax syntax)
     {
         if(!collectedFields.Add(owner)) return;
+        EnsureTypeInterfaces(owner,syntax);
         InTypeContext(owner,()=>CollectFields(owner,syntax));
     }
 
@@ -96,6 +108,7 @@ internal sealed partial class Frontend
             if(collectedConstructors.Add(owner))
                 foreach(var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor,owner);
         });
+        if(genericMembersReady) CheckInterfaceImplementation(owner);
     }
 
     private NamedTypeSymbol InstantiateType(GenericType definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
@@ -114,7 +127,7 @@ internal sealed partial class Frontend
         if(arguments.Any(ContainsTypeParameter)) fullName+="#"+types.Count;
         var symbol=new NamedTypeSymbol(types.Count,template.Name,fullName,template.IsStruct,template.IsStatic,template.Location)
         {
-            IsReadOnlyStruct=template.IsReadOnlyStruct,IsRefLike=template.IsRefLike,
+            IsInterface=template.IsInterface,IsReadOnlyStruct=template.IsReadOnlyStruct,IsRefLike=template.IsRefLike,
             GenericDefinition=template,TypeArguments=arguments
         };
         genericTypeInstances.Add(key,symbol);types.Add(fullName,symbol);genericTypeOwners.Add(fullName,symbol);
@@ -162,7 +175,7 @@ internal sealed partial class Frontend
 
     private void CheckTypeArguments()
     {
-        foreach(var (key,_) in genericTypeInstances)
+        foreach(var (key,_) in genericTypeInstances.ToArray())
             CheckGenericArguments(key.Definition.Parameters,key.Arguments,key.Definition.Symbol.FullName,key.Definition.Syntax);
     }
 
@@ -170,6 +183,7 @@ internal sealed partial class Frontend
     {
         foreach(var (symbol,_) in typeDeclarations)
         {
+            if(symbol.IsInterface) continue;
             try
             {
                 if(genericTypes.Count!=0) CheckInline(symbol,[]);

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>InterfaceConstraintHost</AssemblyName>
+    <RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../csv-conversions/host/Host.csproj" />
+    <Compile Include="Kernels.sp" />
+    <Compile Include="../../modules/TinyCsvParser/CsvFieldConverters.sp" Link="CsvFieldConverters.sp" />
+  </ItemGroup>
+</Project>

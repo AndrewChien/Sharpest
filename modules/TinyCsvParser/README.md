@@ -32,7 +32,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 
 [CsvFieldValues.sp](CsvFieldValues.sp) 的 `ReadOwned(in CsvBufferReader reader,int index)` 返回 Sharpest.Text.Utf16String，可在 MoveNext/Reset 后保存。普通字段精确复制一次，转义字段直接解码到最终数组；空字段不需实际输出分配。此文件显式依赖 [Utf16String.sp](../../lib/Sharpest.Text/Utf16String.sp)，既有读取器命令依赖不变。[运行示例](../../examples/utf16-string/README.md)与 [RFC 0055](../../docs/rfcs/0055-utf16-owned-text.md)说明该独立字段入口的所有权与迁移边界；直接行适配接口见下节。
 
-默认 Int32 字段可直接交给 `Sharpest.Text.Utf16Parser.TryParseInt32(reader.CurrentField(index,scratch),out value)`，不经 UTF-8 转码或临时拥有文本。它对齐固定原始默认转换器的 InvariantCulture/NumberStyles.Integer，包括空白和尾部 NUL，见 [RFC 0057](../../docs/rfcs/0057-utf16-int32-parsing.md)和 [CSV 整数示例](../../examples/csv-int32/README.md)。可配置区域/格式、转换器类和泛型映射仍未恢复。
+默认 Int32 字段可直接交给 `Sharpest.Text.Utf16Parser.TryParseInt32(reader.CurrentField(index,scratch),out value)`，不经 UTF-8 转码或临时拥有文本。它对齐固定原始默认转换器的 InvariantCulture/NumberStyles.Integer，包括空白和尾部 NUL，见 [RFC 0057](../../docs/rfcs/0057-utf16-int32-parsing.md)和 [CSV 整数示例](../../examples/csv-int32/README.md)。可配置区域/格式、原始转换器类和泛型映射仍未恢复；下面提供独立原生静态接口入口。
 
 完整同步调用的 Rust 成本、跨 Reset 字段保存、实际堆请求及独立进程内存见[基准入口](../../benchmarks/csv-scan/README.md)与[专题记录](../../docs/2026-12-26-同步CSV完整调用成本.md)。非空任务与空调用分别报告，完整包验收仍未完成。
 
@@ -43,5 +43,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/csv-owned-error
 可从 `reader.CurrentText()` 与 `reader.CurrentRanges()` 构造行，由调用者提供相同 options 和位置元数据。行及其借用结果最后使用后才允许推进读取器；拥有文本可跨推进、Reset 和函数返回保存。直接使用该文件需显式加入 Utf16String 源码；既有读取器入口的依赖不变。见 [运行示例](../../examples/csv-row/README.md)与 [RFC 0061](../../docs/rfcs/0061-csv-row-owned-text.md)。GetSpan 增加参数、GetString 改变返回类型且命名空间改变；System.String、stackalloc、隐式托管寿命与完整包没有照搬。实际从读取器构造行、推进和 Reset 后保存字段的用法见 [行读取示例](../../examples/csv-row-reader/README.md)，完整调用的 Rust 主对照与采用成本见 [基准入口](../../benchmarks/csv-row-scan/README.md)。
 
 默认 bool、bool?、int? 字段还可分别交给 `Utf16Parser.TryParseBoolean`、`TryParseNullableBoolean`、`TryParseNullableInt32`。布尔不修剪空白；可空入口将空字段／全 Unicode 空白视为成功的 null，其他输入严格沿用对应默认转换器，失败将输出写为 false／null。输入直接来自 CurrentField，可在最后使用后复用 scratch、MoveNext 或 Reset。见[完整调用示例](../../examples/csv-conversions/README.md)和 [RFC 0065](../../docs/rfcs/0065-default-csv-conversions.md)；原始泛型转换器类、自定义 token／文化和映射实体仍待迁移。
+
+[CsvFieldConverters.sp](CsvFieldConverters.sp) 新增原生 `ICsvFieldConverter<T>` 和 Int32／Boolean／NullableBoolean／NullableInt32 四个 readonly struct 实现，经 `CsvFieldConversion.TryConvert<TConverter,TValue>(in converter,input,out value)` 静态泛型调用。UTF-16 输入保持借用，复用既有默认解析规则，不装箱或创建接口字典。它位于 TinyCsvParser.Native，未恢复上游 ITypeConverter 的 Type TargetType、反射、基类和完整映射 API；见[接口示例](../../examples/interface-constraints/README.md)和 [RFC 0070](../../docs/rfcs/0070-static-interface-constraints.md)。
 
 `OrdinalBoolConverter.sp` 提供两个只读 UTF-16 token 的 `readonly ref struct` 配置，通过 TryConvert／TryConvertNullable 对齐固定原始 BoolConverter／NullableBoolConverter 的 StringComparison.Ordinal 行为。先处理空／Unicode 全空白，再依次比较真／假 token；不忽略大小写，不丢弃 NUL，非空白且相同 token 时真值优先。配置可复制／转发，token 拥有者在最后使用前须保持有效且只读。用法见 [CSV token 示例](../../examples/csv-ordinal-tokens/README.md)，语义及原始泛型API差异见 [RFC 0066](../../docs/rfcs/0066-ordinal-bool-tokens.md)。Unicode忽略大小写／区域比较与完整映射仍未实现。

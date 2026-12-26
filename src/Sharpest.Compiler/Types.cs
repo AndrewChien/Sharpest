@@ -23,6 +23,7 @@ internal enum TypeParameterConstraint { Any, Class, Struct, Unmanaged }
 internal sealed class TypeParameterSymbol(string name, TypeParameterConstraint constraint) : TypeSymbol(name)
 {
     public TypeParameterConstraint Constraint { get; } = constraint;
+    public IReadOnlyList<NamedTypeSymbol> Interfaces { get; set; } = [];
     public override bool IsCopy => Constraint == TypeParameterConstraint.Unmanaged;
     public override bool HasDefaultValue => Constraint == TypeParameterConstraint.Unmanaged;
 }
@@ -35,6 +36,8 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
     internal NamedTypeSymbol? GenericDefinition { get; init; }
     public bool IsStruct { get; } = isStruct;
+    public bool IsInterface { get; init; }
+    public IReadOnlyList<NamedTypeSymbol> Interfaces { get; internal set; } = [];
     public bool IsStatic { get; } = isStatic;
     public bool IsReadOnlyRecord { get; init; }
     public bool IsReadOnlyStruct { get; init; }
@@ -183,6 +186,7 @@ public static class TargetLayout
         if (type == TypeSymbol.Char) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
         if (type is SequenceTypeSymbol or IteratorTypeSymbol or StringTypeSymbol) return new(16, 8, []);
+        if (type is NamedTypeSymbol { IsInterface: true }) throw new ArgumentException("静态接口契约没有值布局。", nameof(type));
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, [], new(0, 8, 0, 1));
         if (type is NamedTypeSymbol { IsStruct: true } named) return Aggregate(named, active);
         throw new ArgumentException($"类型 {type} 没有值布局。", nameof(type));
@@ -190,7 +194,7 @@ public static class TargetLayout
 
     public static TypeLayout GetObjectPayload(NamedTypeSymbol type)
     {
-        if (type.IsStruct || type.IsStatic) throw new ArgumentException("需要非静态 class。", nameof(type));
+        if (type.IsStruct || type.IsStatic || type.IsInterface) throw new ArgumentException("需要非静态 class。", nameof(type));
         return Aggregate(type, []);
     }
 

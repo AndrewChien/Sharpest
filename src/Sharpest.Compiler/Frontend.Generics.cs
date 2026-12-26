@@ -56,7 +56,11 @@ internal sealed partial class Frontend
         var previous = activeTypeArguments;
         activeTypeArguments = previous is null ? [] : new Dictionary<string, TypeSymbol>(previous);
         foreach (var parameter in parameters) ((Dictionary<string, TypeSymbol>)activeTypeArguments)[parameter.Name] = parameter;
-        try { CollectMethod(syntax, owner, new(null, parameters, syntax.Identifier.ValueText, 0)); }
+        try
+        {
+            BindInterfaceConstraints(parameters, syntax.ConstraintClauses, owner.FullName);
+            CollectMethod(syntax, owner, new(null, parameters, syntax.Identifier.ValueText, 0));
+        }
         finally { activeTypeArguments = previous; }
         if (!diagnostics.HasErrors)
         {
@@ -137,7 +141,7 @@ internal sealed partial class Frontend
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
-            var valid = !argument.IsBorrowedValue && argument != TypeSymbol.Void && argument is not NamedTypeSymbol { IsStatic: true };
+            var valid = !argument.IsBorrowedValue && argument != TypeSymbol.Void && argument is not NamedTypeSymbol { IsStatic: true } && argument is not NamedTypeSymbol { IsInterface: true };
             valid &= parameters[i].Constraint switch
             {
                 TypeParameterConstraint.Class => argument is NamedTypeSymbol { IsStruct: false, IsStatic: false } or StringTypeSymbol or ArrayTypeSymbol or ListTypeSymbol ||
@@ -147,10 +151,28 @@ internal sealed partial class Frontend
                 TypeParameterConstraint.Unmanaged => !typeFieldsReady && argument is NamedTypeSymbol || IsUnmanaged(argument),
                 _ => true
             };
+            if (typeFieldsReady && !bindingConstraintShape && parameters[i].Interfaces.Count != 0)
+            {
+                var map = parameters.Zip(arguments).ToDictionary(p => p.First, p => p.Second);
+                foreach (var contract in parameters[i].Interfaces)
+                    valid &= Implements(argument, SubstituteInterface(contract, map, site));
+            }
             if (!valid) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {parameters[i].Name} 的 {parameters[i].Constraint} 约束或不能用作类型实参。", site);
         }
         return !diagnostics.HasErrors;
     }
+
+    private TypeSymbol SubstituteType(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, SyntaxNode site) => type switch
+        {
+            TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
+            NamedTypeSymbol named when named.TypeArguments.Count != 0 => InstantiateType(genericTypes[named.GenericDefinition ?? named], named.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), site),
+            ArrayTypeSymbol array => ArrayOf(SubstituteType(array.ElementType, map, site)),
+            SpanTypeSymbol span => SpanOf(SubstituteType(span.ElementType, map, site), span.ReadOnly),
+            ListTypeSymbol list => ListOf(SubstituteType(list.ElementType, map, site)),
+            IteratorTypeSymbol iterator => IteratorOf(SubstituteType(iterator.ElementType, map, site)),
+            VariantTypeSymbol variant => VariantOf(SubstituteType(variant.ValueType, map, site), variant.ErrorType is { } error ? SubstituteType(error, map, site) : null, variant.IsNullable),
+            _ => type
+        };
 
     private FunctionSymbol? Instantiate(GenericMethod definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
     {
@@ -164,17 +186,7 @@ internal sealed partial class Frontend
             return null;
         }
         var map = definition.Parameters.Zip(arguments).ToDictionary(p => p.First, p => p.Second);
-        TypeSymbol Substitute(TypeSymbol type) => type switch
-        {
-            TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
-            NamedTypeSymbol named when named.TypeArguments.Count != 0 => InstantiateType(genericTypes[named.GenericDefinition ?? named], named.TypeArguments.Select(Substitute).ToArray(), site),
-            ArrayTypeSymbol array => ArrayOf(Substitute(array.ElementType)),
-            SpanTypeSymbol span => SpanOf(Substitute(span.ElementType), span.ReadOnly),
-            ListTypeSymbol list => ListOf(Substitute(list.ElementType)),
-            IteratorTypeSymbol iterator => IteratorOf(Substitute(iterator.ElementType)),
-            VariantTypeSymbol variant => VariantOf(Substitute(variant.ValueType), variant.ErrorType is { } error ? Substitute(error) : null, variant.IsNullable),
-            _ => type
-        };
+        TypeSymbol Substitute(TypeSymbol type) => SubstituteType(type, map, site);
         var template = definition.Symbol;
         var name = template.Name + "<" + string.Join(",", arguments) + ">";
         var parameters = template.Parameters.Select(p => new VariableSymbol(nextVariable++, p.Name, Substitute(p.Type), p.Location, p.Mode)).ToArray();

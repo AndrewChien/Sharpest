@@ -78,6 +78,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV ordinal token 示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-ordinal-tokens.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV ordinal token 示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/interface-constraints/Program.sp modules/TinyCsvParser/CsvFieldConverters.sp lib/Sharpest.Text/Utf16Parser.sp --profile release -o artifacts/verify/interface-constraints.exe
+    if ($LASTEXITCODE -ne 0) { throw '接口约束字段转换示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/interface-constraints.exe')
+    if ($LASTEXITCODE -ne 0) { throw '接口约束字段转换示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }
