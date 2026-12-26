@@ -74,6 +74,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CSV 默认字段转换示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/csv-conversions.exe')
     if ($LASTEXITCODE -ne 0) { throw 'CSV 默认字段转换示例结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/csv-ordinal-tokens/Program.sp lib/Sharpest.Text/Utf16Parser.sp modules/TinyCsvParser/OrdinalBoolConverter.sp modules/TinyCsvParser/CsvMappingError.sp modules/TinyCsvParser/CsvFieldRange.sp modules/TinyCsvParser/CsvOptions.sp modules/TinyCsvParser/CsvTokenizer.sp modules/TinyCsvParser/CsvBufferReader.sp --profile release -o artifacts/verify/csv-ordinal-tokens.exe
+    if ($LASTEXITCODE -ne 0) { throw 'CSV ordinal token 示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/csv-ordinal-tokens.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'CSV ordinal token 示例结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

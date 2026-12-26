@@ -27,3 +27,5 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/ut
 `Sharpest.Text/Utf16String.sp` 提供唯一拥有、不可变的完整 UTF-16 码元文本：Length、整数索引、只读 AsSpan、显式 Clone，以及 FromArray/IntoArray 的数组所有权转交。FromChars 显式复制，空值使用 Empty；未配对代理项保持原值。显式多文件用法见 [UTF-16 示例](../examples/utf16-string/README.md)，所有权、默认值和迁移边界见 [RFC 0055](../docs/rfcs/0055-utf16-owned-text.md)。
 
 `Utf16Parser.TryParseBoolean`、`TryParseNullableBoolean`、`TryParseNullableInt32` 对齐固定 CSV 默认 bool／bool?／int? 转换：布尔为不修剪的大小写不敏感 true／false，可空空字段或全 Unicode 空白成功得到 null；无效输入清除旧输出。均直接借用 UTF-16，无转码或解析分配。它们是显式源码库接口，原始泛型转换器和自定义配置继续实现，见 [RFC 0065](../docs/rfcs/0065-default-csv-conversions.md)和[字段转换示例](../examples/csv-conversions/README.md)。
+
+`Utf16Parser.TryParseBooleanOrdinal`／`TryParseNullableBooleanOrdinal` 接收调用者提供的两个 ReadOnlySpan<char> token，按完整 UTF-16 Ordinal 比较，保留原始 CSV 基类对空／全空白输入的优先处理、真值优先和失败清空。配置复用可使用 [OrdinalBoolConverter 模块](../modules/TinyCsvParser/OrdinalBoolConverter.sp)，它只借用 token，不分配或复制配置。契约见 [RFC 0066](../docs/rfcs/0066-ordinal-bool-tokens.md)。

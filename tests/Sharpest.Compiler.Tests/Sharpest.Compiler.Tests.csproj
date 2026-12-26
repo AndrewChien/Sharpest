@@ -33,6 +33,10 @@
     <Compile Include="../../third_party/tinycsvparser/NullableBoolConverter.cs" Link="Reference/NullableBoolConverter.cs" />
     <Compile Include="../../third_party/tinycsvparser/NullableInt32Converter.cs" Link="Reference/NullableInt32Converter.cs" />
     <Compile Include="../../benchmarks/csv-conversions/Probe.cs" Link="CsvConversionProbe.cs" />
+    <Compile Include="../../benchmarks/csv-ordinal-tokens/Probe.cs" Link="OrdinalConversionProbe.cs" />
+    <Compile Include="../../modules/TinyCsvParser/OrdinalBoolConverter.sp" Link="Reference/OrdinalBoolConverter.sp" />
+    <None Include="../../benchmarks/csv-ordinal-tokens/Kernels.sp" Link="TestInputs/OrdinalConversionKernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/csv-ordinal-tokens/Program.sp" Link="TestInputs/OrdinalConversionProgram.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/csv-conversions/Kernels.sp" Link="TestInputs/CsvConversionKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/csv-conversions/Program.sp" Link="TestInputs/CsvConversionProgram.sp" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../third_party/tinycsvparser/NonNullableConverter.cs" Link="Reference/NonNullableConverter.cs" />

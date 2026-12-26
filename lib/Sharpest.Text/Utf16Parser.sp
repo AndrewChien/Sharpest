@@ -74,6 +74,44 @@ namespace Sharpest.Text
             return true;
         }
 
+        // Configured ordinal tokens preserve every UTF-16 code unit. True wins ties.
+        public static bool TryParseBooleanOrdinal(ReadOnlySpan<char> data,
+            ReadOnlySpan<char> trueValue, ReadOnlySpan<char> falseValue, out bool value)
+        {
+            value=false;
+            return !IsFieldWhiteSpace(data) && TryParseBooleanOrdinalCore(data,trueValue,falseValue,out value);
+        }
+
+        private static bool TryParseBooleanOrdinalCore(ReadOnlySpan<char> data,
+            ReadOnlySpan<char> trueValue, ReadOnlySpan<char> falseValue, out bool value)
+        {
+            value=false;
+            if(EqualsOrdinal(data,trueValue))
+            {
+                value=true;
+                return true;
+            }
+            return EqualsOrdinal(data,falseValue);
+        }
+
+        public static bool TryParseNullableBooleanOrdinal(ReadOnlySpan<char> data,
+            ReadOnlySpan<char> trueValue, ReadOnlySpan<char> falseValue, out bool? value)
+        {
+            value=null;
+            if(IsFieldWhiteSpace(data)) return true;
+            bool parsed;
+            if(!TryParseBooleanOrdinalCore(data,trueValue,falseValue,out parsed)) return false;
+            value=parsed;
+            return true;
+        }
+
+        private static bool EqualsOrdinal(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
+        {
+            if(left.Length!=right.Length) return false;
+            for(int i=0;i<left.Length;i++) if(left[i]!=right[i]) return false;
+            return true;
+        }
+
         private static bool IsFieldWhiteSpace(ReadOnlySpan<char> data)
         {
             for(int i=0;i<data.Length;i++)

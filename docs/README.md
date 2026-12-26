@@ -54,6 +54,8 @@
 | [同步 CSV 完整调用成本](2026-12-26-同步CSV完整调用成本.md) | Rust 完整调用、字段保存、空路径退步、实际堆与独立进程内存 |
 | [默认 bool 与可空字段转换](rfcs/0065-default-csv-conversions.md) | UTF-16 bool／bool?／int?、空白与失败输出、借用和迁移边界 |
 | [默认字段转换验证](2026-12-26-默认CSV字段转换.md) | 固定上游、完整码元位置、Rust 原生对照、实际堆和完整门禁 |
+| [Ordinal token配置](rfcs/0066-ordinal-bool-tokens.md) | UTF-16真假token、空白优先级、借用配置与原始API迁移边界 |
+| [Ordinal配置验证](2026-12-26-Ordinal布尔配置.md) | 固定上游、完整码元位置、寿命／资源、Rust实际代码和成本 |
 | [UTF-16 默认整数转换](rfcs/0057-utf16-int32-parsing.md) | 默认 CSV Int32 文法、尾部 NUL、借用与数值安全 |
 | [UTF-16 整数与 CSV 验证](2026-12-26-UTF16整数与CSV转换.md) | 原始转换器、完整码元域、Rust 与实际资源 |
 | [方法 NoInlining](rfcs/0056-method-noinlining.md) | 受限 C# 属性形式、函数控制及优化边界 |
