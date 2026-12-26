@@ -15,13 +15,11 @@ internal static class ArrayInitialization
                 Single(loop.Initializer) is not HirDeclare { Initializer: HirConstant { Value: 0 } } index ||
                 index.Variable.Type != TypeSymbol.Int || index.Variable.Mode != ParameterMode.Value ||
                 loop.Condition is not HirBinary { Operator: BinaryOperator.Less } condition ||
-                !Variable(condition.Left, index.Variable) || loop.Incrementors.Count != 1 ||
-                loop.Incrementors[0] is not HirIncrement { Delta: 1 } increment ||
-                !Variable(increment.Target, index.Variable) ||
+                !Variable(condition.Left, index.Variable) ||
                 Single(loop.Body) is not HirExpressionStatement { Expression: HirAssign { CompoundOperator: null,
                     Target: HirIndex { FromEnd: false } target } assignment } ||
                 !Variable(target.Receiver, declaration.Variable) || !Variable(target.Index, index.Variable) ||
-                !Pure(assignment.Value)) continue;
+                !AdvancesOnce(loop, assignment.Value, index.Variable)) continue;
 
             // Reading this fresh array's Length is also an exact full-coverage bound.
             if (condition.Right is HirArrayLength length && Variable(length.Receiver, declaration.Variable))
@@ -58,6 +56,15 @@ internal static class ArrayInitialization
             if (complete) yield return (array, target);
         }
     }
+
+    private static bool AdvancesOnce(HirFor loop, HirExpression value, VariableSymbol index) =>
+        loop.Incrementors.Count == 1 && loop.Incrementors[0] is HirIncrement { Delta: 1 } step &&
+        Variable(step.Target, index) && Pure(value) ||
+        // Assignment lowering captures a[i]'s address before evaluating the RHS.
+        // Both ++i and i++ advance once; neither can overflow before i reaches
+        // the nonnegative int bound. No other RHS effect is admitted here.
+        loop.Incrementors.Count == 0 && value is HirIncrement { Delta: 1 } writeStep &&
+        Variable(writeStep.Target, index);
 
     private static HirStatement? Single(HirStatement? statement)
     {

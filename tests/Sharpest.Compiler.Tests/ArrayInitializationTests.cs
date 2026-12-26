@@ -114,7 +114,7 @@ public sealed class ArrayInitializationTests
         Assert.Equal(70,(await ProcessRunner.RunAsync(build.ExecutablePath,[])).ExitCode);
     }
 
-    private static string Poison(string ir)
+    internal static string Poison(string ir)
     {
         // Fill every byte returned by the uninitialized allocator, so a missing
         // write cannot accidentally pass because Windows returned zeroed pages.
