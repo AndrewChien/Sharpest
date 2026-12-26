@@ -168,6 +168,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitVariantDropHelpers(valueTypes.OfType<VariantTypeSymbol>().Where(v => !v.IsCopy));
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
+        emitter.EmitIndexOfAnyHelpers(program);
         emitter.EmitInterpolationRuntime(program);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
         return emitter;
@@ -680,6 +681,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
+            case LirIndexOfAny search: EmitIndexOfAny(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;

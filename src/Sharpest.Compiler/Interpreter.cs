@@ -497,6 +497,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
+            case HirIndexOfAny search:
+                var searchView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
+                var firstNeedle = Evaluate(search.First, frame).Scalar;
+                var secondNeedle = Evaluate(search.Second, frame).Scalar;
+                for (var i = 0; i < searchView.Length; i++)
+                {
+                    var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
+                    if (item == firstNeedle || item == secondNeedle) return new(TypeSymbol.Int, i);
+                }
+                return new(TypeSymbol.Int, -1);
             case HirSequenceEqual equal:
                 var equalLeft = BorrowPlace(equal.Left, frame).Read().RequireInitialized().View!;
                 var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;

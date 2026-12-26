@@ -34,6 +34,15 @@ public sealed class CsvBufferReaderTests
         for(int i=0;i<32;i++)
             yield return ["seeded-"+i,new string(Enumerable.Range(0,random.Next(0,90)).Select(_=>alphabet[random.Next(alphabet.Length)]).ToArray()),
                 i%2==0?'"':'\\',i%3==0,i%5==0?-1:(int)'#',i%6];
+        foreach(int length in new[]{7,8,9,15,16,17,31,32,33,63,64,65,127})
+        {
+            yield return ["line-vector-boundary-"+length,
+                new string('中',length)+";x\r\n"+new string('a',length)+";y\r"+new string('b',length)+";z\n"+new string('q',length)+";e",
+                '"',false,(int)'#',length%3];
+            yield return ["quoted-vector-boundary-"+length,
+                "\""+new string('\ud800',length)+"\r\n"+new string('中',length)+"\";y\n#comment\r\n\""+new string('a',length)+"\r",
+                '"',false,(int)'#',length%3];
+        }
     }
 
     [Theory]

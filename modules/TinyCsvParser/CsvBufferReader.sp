@@ -211,8 +211,9 @@ public struct CsvBufferReader
         while (_position<_input.Length)
         {
             int lineStart=_position;
-            int end=lineStart;
-            while (end<_input.Length&&_input[end]!='\r'&&_input[end]!='\n') end++;
+            ReadOnlySpan<char> remaining=_input.AsSpan(lineStart);
+            int found=remaining.IndexOfAny('\r','\n');
+            int end=found<0?_input.Length:lineStart+found;
             int next=end;
             if (next<_input.Length)
             {

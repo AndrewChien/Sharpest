@@ -1,0 +1,29 @@
+# 双值搜索与 Rust 原生对照
+
+`Kernels.sp` 提供 byte／char 双值 `IndexOfAny` 和普通标量循环，Rust 同时提供常规 iterator 和128位 SSE2 搜索。主对照是 Rust SSE2。整块加载有界、尾部逐元素扫描，不要求 AVX。四个导出使用相同的有效输入域；Sharpest 的外部参数形状检查成本包含在计时中，Rust 的 unsafe 导出由调用方保证参数有效。
+
+```powershell
+py -X utf8 benchmarks/index-of-any/study.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/search-study
+# 停止构建和回归测试后再计时。
+py -X utf8 benchmarks/index-of-any/study.py measure artifacts/search-study
+py -X utf8 benchmarks/index-of-any/study.py verify artifacts/search-study > artifacts/search-report.json
+```
+
+prepare 使用新目录，冻结输入源码、策略、编译器指纹、工具版本与实际产物；O0／O2 逐返回值核对长度0至67、每个匹配位置、两种参数命中、偏移和空指针空视图。原生保护页、全部码元、int／bool、借用与资源回归位于编译器测试。
+
+measure 顺序启动七个纯 Rust 原生宿主进程，检查 CLR 未加载；每个进程按180种形状执行10次预热与12组配对样本，按进程及样本轮换四个实现的测量顺序。v2 按预先已知的首匹配前缀长度（未匹配时为输入长度）确定固定批次数，避免大输入早退只执行极少调用；不按观察到的耗时自适应重采样。所有计时调用逐个核验完整返回值，并检查输入不变。极短调用含计时、外部调用与验证开销；大输入采用有限批次。它用于定位孤立搜索差距，不能作为完整应用达标门槛。
+
+verify 从冻结产物重新执行正确性矩阵，核验所有指纹和样本形状，再报告每进程配对对数比的中位数及七进程几何均值；最小／最大进程比仅是描述性范围，不是置信区间。全部180项保留，不剔除短输入或不利结果。没有自动调门槛或重采样直到通过。
+
+原始测量、IR、汇编、二进制与日志仅保存于忽略目录。普通源码与脚本构建不依赖历史批次；CSV 的完整调用验证应单独执行。
+
+`csv-study.py` 在独立目录从指定 Git 版本导出标量读取器和依赖，构造明确分开的 before／after 源码树；after 只把物理行 CR／LF 搜索改为 IndexOfAny，Rust 同步使用 SSE2 搜索。脚本不修改生产模块；本轮生产读取器已采用通过门槛的 after 版本。它复用既有 CsvRowScan 原始 oracle、逐字段码元折叠、实际堆观察、原生计时宿主和固定统计门槛：
+
+```powershell
+py -X utf8 benchmarks/index-of-any/csv-study.py prepare artifacts/parent-cli/sharpest.dll src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/csv-search-study --before-revision cfe925359e560f9b888b123e9f8cac9d56c93856
+# 等待所有构建／测试结束。
+py -X utf8 benchmarks/index-of-any/csv-study.py measure artifacts/csv-search-study
+py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-search-study > artifacts/csv-search-report.json
+```
+
+prepare 的首个 CLI 应由修改前的干净父版本构建，第二个由当前候选构建。`--before-revision` 默认为 HEAD；生产代码采用后须明确指定含标量读取器的版本，并确保本地可读取该 Git 提交。源码修补点变化时脚本拒绝构造模糊候选。每项及聚合的父版保护上界为1.03，Rust 主对照上界为1.10；保留全部失败。CSV 输出折叠消费每个字段码元，但哈希不具有无碰撞证明；不能据此代替完整语言验收或据小改动直接采用读取器。

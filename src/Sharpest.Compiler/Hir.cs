@@ -92,6 +92,8 @@ public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity,
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
+public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression Second, SourceLocation Location)
+    : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirSequenceEqual(HirExpression Left, HirExpression Right, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirSpanCopy(HirExpression Receiver, HirExpression Target, bool Try, SourceLocation Location)

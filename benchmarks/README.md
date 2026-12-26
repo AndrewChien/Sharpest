@@ -1,5 +1,7 @@
 # 对照工程与结果解释
 
+双值视图搜索见 [IndexOfAny 基准](index-of-any/README.md)：Rust SSE2 主对照、标量控制、完整值与有界读取检查，以及使用独立源码树的完整 CSV 采用实验。数值与剩余差距统一记录在 [专题](../docs/2026-12-27-双值视图搜索.md)。
+
 新增字符串追加修正实验：三个候选均拒绝，生产编译器保持原版。第三候选总体优于 Rust，但固定片段相对 Current 最坏回退 16.1%，完整逐项时序、失败 LLVM 诊断与三批原始证据见 codegen/2026-12-24-bounded-copy.md。现行 eng/measure-bounded-copy.ps1 拒绝用生产源码冒充候选，重建需隔离恢复归档源码。
 
 新增动态长度套件：`eng/measure-append-lengths.ps1` 与 `append-lengths/protocol.md`。Rust 主对照的四十项总体耗时比为 1.025155，相对短复制前生产版有 23 项明确回退；105 个独立原生 EXE 与 252 份原 DLL 堆观察分别报告进程峰值和逻辑请求。完整范围及不利结果见 `codegen/2026-12-24-append-lengths.md`，不能用上轮固定片段收益替代一般动态长度验收。

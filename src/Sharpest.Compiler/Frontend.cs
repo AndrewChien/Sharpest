@@ -576,7 +576,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSequenceEqual and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1704,6 +1704,41 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return null;
         }
 
+        private HirExpression? BindIndexOfAny(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
+        {
+            if (invocation.Expression is not MemberAccessExpressionSyntax { Name.Identifier.ValueText: "IndexOfAny" } member ||
+                !IsValueReceiver(member.Expression)) return null;
+            var receiver = instanceReceiver ?? BindExpression(member.Expression);
+            if (receiver.Type is not SpanTypeSymbol span) return null;
+            var args = invocation.ArgumentList.Arguments;
+            var element = span.ElementType;
+            var valid = member.Name is IdentifierNameSyntax && args.Count == 2 &&
+                (element == TypeSymbol.Int || element == TypeSymbol.Byte || element == TypeSymbol.Char || element == TypeSymbol.Bool);
+            var used = 0;
+            var outOfPosition = false;
+            for (var i = 0; i < args.Count; i++)
+            {
+                var name = args[i].NameColon?.Name.Identifier.ValueText;
+                var position = name switch { null => i, "value0" => 0, "value1" => 1, _ => -1 };
+                if (position is < 0 or > 1 || (used & (1 << position)) != 0 ||
+                    name is null && outOfPosition || !args[i].RefKindKeyword.IsKind(SyntaxKind.None)) valid = false;
+                else used |= 1 << position;
+                if (name is not null && position != i) outOfPosition = true;
+            }
+            if (!valid)
+            {
+                diagnostics.Report("SHP3045", "IndexOfAny 当前需要 int/byte/char/bool 视图和两个按值 value0/value1 元素。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            var source = span.ReadOnly ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, member);
+            // Equality with either needle is symmetric; retain textual evaluation order even for reversed names.
+            var first = BindExpression(args[0].Expression, element);
+            RequireType(first, element, args[0]);
+            var second = BindExpression(args[1].Expression, element);
+            RequireType(second, element, args[1]);
+            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation));
+        }
+
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
             if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SequenceEqual" } equalMember && IsValueReceiver(equalMember.Expression))
@@ -1743,6 +1778,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
+            if (BindIndexOfAny(invocation, instanceReceiver) is { } search) return search;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
             {
                 var bound = frontend.BindVariant(generic, function.Container);

@@ -116,6 +116,11 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
+public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [First, Second];
+}
 public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -749,6 +754,14 @@ internal sealed class Lowering
                 var newIterator = Temporary(iteration.Type, iteration.Location);
                 current.Instructions.Add(new LirIntoIterator(newIterator, iteratedSource, iteration.Location));
                 return Operand.From(newIterator);
+            case HirIndexOfAny search:
+                var searchSource = LowerBorrowPlace(search.Receiver);
+                // The final Place read keeps the source loan live through both needle evaluations.
+                var firstNeedle = LowerExpression(search.First);
+                var secondNeedle = LowerExpression(search.Second);
+                var searchResult = Temporary(TypeSymbol.Int, search.Location);
+                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location));
+                return Operand.From(searchResult);
             case HirSequenceEqual equal:
                 var equalLeft = LowerBorrowPlace(equal.Left);
                 // Both sources remain live through right evaluation and the comparison.
