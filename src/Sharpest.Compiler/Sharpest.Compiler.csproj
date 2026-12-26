@@ -5,6 +5,7 @@
     <EmbeddedResource Include="Runtime/Text.sp" LogicalName="Sharpest.Compiler.Text.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.10" />
     <PackageReference Include="libLLVM.runtime.win-x64" Version="20.1.2" />
   </ItemGroup>
 </Project>

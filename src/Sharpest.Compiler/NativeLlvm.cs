@@ -9,8 +9,11 @@ public static partial class NativeLlvm
     private static readonly Lazy<bool> Initialized = new(Initialize);
 
     public static void EmitObject(string llvmIr, string outputPath, bool optimize,
-        IReadOnlyList<TypeSymbol>? types = null, string? codegenIrPath = null, BuildTimings? timings = null)
+        IReadOnlyList<TypeSymbol>? types = null, string? codegenIrPath = null, BuildTimings? timings = null,
+        NativeObjectCache? cache = null)
     {
+        cache?.Reset();
+        timings?.TrackObjectCache(cache);
         using (timings?.Measure("llvm.initialize")) _ = Initialized.Value;
         var context = LLVMContextCreate();
         nint module = 0;
@@ -29,13 +32,14 @@ public static partial class NativeLlvm
                     throw new InvalidOperationException($"LLVM IR 验证失败：{TakeMessage(error)}");
                 if (error != 0) LLVMDisposeMessage(error);
             }
+            const string triple = "x86_64-pc-windows-msvc";
+            var cpu = Environment.GetEnvironmentVariable("SHARPEST_TARGET_CPU") ?? "x86-64";
+            var features = Environment.GetEnvironmentVariable("SHARPEST_TARGET_FEATURES") ?? "";
+            var requestedPasses = optimize ? Environment.GetEnvironmentVariable("SHARPEST_LLVM_PASSES") : null;
             using (timings?.Measure("llvm.target-layout"))
             {
-                const string triple = "x86_64-pc-windows-msvc";
                 if (LLVMGetTargetFromTriple(triple, out var target, out error) != 0)
                     throw new InvalidOperationException(TakeMessage(error));
-                var cpu = Environment.GetEnvironmentVariable("SHARPEST_TARGET_CPU") ?? "x86-64";
-                var features = Environment.GetEnvironmentVariable("SHARPEST_TARGET_FEATURES") ?? "";
                 // Match the O2 pass pipeline's default machine-code optimization level.
                 machine = LLVMCreateTargetMachine(target, triple, cpu, features, optimize ? 2 : 0, 0, 0);
                 if (machine == 0) throw new InvalidOperationException("LLVM 无法创建 x86-64 目标机器。");
@@ -47,13 +51,17 @@ public static partial class NativeLlvm
                 }
                 finally { LLVMDisposeTargetData(layout); }
             }
+            if (cache is not null)
+            {
+                using var lookupTiming = timings?.Measure("native.cache.lookup");
+                if (cache.TryRestore(llvmIr, optimize, cpu, features, requestedPasses, outputPath, codegenIrPath)) return;
+            }
             if (optimize)
             {
                 using var optimizationTiming = timings?.Measure("llvm.optimize");
                 var options = LLVMCreatePassBuilderOptions();
                 try
                 {
-                    var requestedPasses = Environment.GetEnvironmentVariable("SHARPEST_LLVM_PASSES");
                     var passes = requestedPasses ?? "default<O2>";
                     var passError = LLVMRunPasses(module, passes, machine, options);
                     if (passError != 0)
@@ -86,15 +94,27 @@ public static partial class NativeLlvm
                 finally { LLVMDisposePassBuilderOptions(options); }
             }
             // Snapshot the actual module after the pass pipeline, before instruction selection.
-            if (codegenIrPath is not null)
+            byte[]? snapshot = null;
+            if (codegenIrPath is not null || cache?.CanStore == true)
             {
                 using var snapshotTiming = timings?.Measure("llvm.snapshot");
-                if (LLVMPrintModuleToFile(module, Path.GetFullPath(codegenIrPath), out error) != 0)
-                    throw new InvalidOperationException($"LLVM 代码生成前 IR 保存失败：{TakeMessage(error)}");
+                var path = codegenIrPath ?? Path.Combine(Path.GetTempPath(), "sharpest-" + Guid.NewGuid().ToString("N") + ".ll");
+                try
+                {
+                    if (LLVMPrintModuleToFile(module, Path.GetFullPath(path), out error) != 0)
+                        throw new InvalidOperationException($"LLVM 代码生成前 IR 保存失败：{TakeMessage(error)}");
+                    if (cache?.CanStore == true) snapshot = File.ReadAllBytes(path);
+                }
+                finally { if (codegenIrPath is null) File.Delete(path); }
             }
             using (timings?.Measure("llvm.object"))
                 if (LLVMTargetMachineEmitToFile(machine, module, Path.GetFullPath(outputPath), 1, out error) != 0)
                     throw new InvalidOperationException($"LLVM 对象生成失败：{TakeMessage(error)}");
+            if (snapshot is not null)
+            {
+                using var storeTiming = timings?.Measure("native.cache.store");
+                cache!.Store(outputPath, snapshot);
+            }
         }
         finally
         {

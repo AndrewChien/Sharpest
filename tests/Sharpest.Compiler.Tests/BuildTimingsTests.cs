@@ -57,12 +57,12 @@ public sealed class BuildTimingsTests
         var measured = await RunAsync(command, source, "--timings", report);
         Assert.Equal(plain, measured);
         using var json = JsonDocument.Parse(await File.ReadAllTextAsync(report));
-        Assert.Equal(1, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+        Assert.Equal(2, json.RootElement.GetProperty("SchemaVersion").GetInt32());
         Assert.Equal(command, json.RootElement.GetProperty("Command").GetString());
         Assert.Equal(0, json.RootElement.GetProperty("ExitCode").GetInt32());
         Assert.False(json.RootElement.GetProperty("ProcessStartupIncluded").GetBoolean());
         Assert.False(json.RootElement.GetProperty("Cache").GetProperty("Enabled").GetBoolean());
-        Assert.Contains("not implemented", json.RootElement.GetProperty("Cache").GetProperty("Reason").GetString());
+        Assert.Equal("disabled", json.RootElement.GetProperty("Cache").GetProperty("Reason").GetString());
         var entries = json.RootElement.GetProperty("Entries").Deserialize<BuildTimingEntry[]>()!;
         Assert.Equal("command", entries[0].Phase);
         Assert.Contains(entries, e => e.Phase == "source.read");

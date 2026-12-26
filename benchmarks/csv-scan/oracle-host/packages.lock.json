@@ -62,6 +62,11 @@
         "resolved": "13.0.3",
         "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
       },
+      "System.IO.Hashing": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "eE839zyWZD/UBZYzP2lu9fhHX6RWe63/jz3Jxf+JumzO/db+Vc2s7CMiDwxk9ti2NTUft2tdRx31Rw2OjKbecA=="
+      },
       "xunit": {
         "type": "Transitive",
         "resolved": "2.9.2",
@@ -123,6 +128,7 @@
         "dependencies": {
           "Microsoft.CodeAnalysis.CSharp": "[4.14.0, )",
           "Sharpest.Ownership": "[1.0.0, )",
+          "System.IO.Hashing": "[10.0.10, )",
           "libLLVM.runtime.win-x64": "[20.1.2, )"
         }
       },

@@ -27,6 +27,8 @@ benchmarks/results/
 *.dylib
 *.rlib
 *.rmeta
+*.codegen.ll
+*.entry
 *.trx
 *.binlog
 *.log

@@ -104,7 +104,17 @@ public sealed class VariantTypeSymbol(int id, TypeSymbol valueType, TypeSymbol? 
     public bool IsNullable { get; } = isNullable;
     public bool IsOption => ErrorType is null;
     public bool UsesNullNiche => IsOption && ValueType is NamedTypeSymbol { IsStruct: false, IsStatic: false };
-    public override bool IsCopy => ValueType.IsCopy && (ErrorType?.IsCopy ?? true);
+    public override bool IsCopy
+    {
+        get
+        {
+            // Deeply nested Option constructors already consume binder stack space.
+            // Skip their single payload iteratively before checking the terminal type.
+            TypeSymbol value = ValueType;
+            while (value is VariantTypeSymbol { ErrorType: null } option) value = option.ValueType;
+            return value.IsCopy && (ErrorType?.IsCopy ?? true);
+        }
+    }
     public override bool HasDefaultValue => IsOption;
 }
 

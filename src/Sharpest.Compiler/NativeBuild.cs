@@ -74,8 +74,10 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 public static class NativeBuild
 {
     public static async Task<NativeBuildResult> BuildAsync(Compilation compilation, string outputPath,
-        bool optimize = false, NativeToolchain? toolchain = null)
+        bool optimize = false, NativeToolchain? toolchain = null, NativeObjectCache? cache = null)
     {
+        cache?.Reset();
+        compilation.Timings?.TrackObjectCache(cache);
         if (!compilation.Success) throw new InvalidOperationException("存在编译错误，不能生成原生程序。");
         outputPath = Path.GetFullPath(outputPath);
         if (!Path.GetExtension(outputPath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
@@ -94,7 +96,7 @@ public static class NativeBuild
         using (compilation.Timings?.Measure("native.write-ir")) await File.WriteAllTextAsync(llvmPath, ir);
         using (compilation.Timings?.Measure("native.object"))
             NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
-                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings);
+                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings, cache);
         string? startup;
         using (compilation.Timings?.Measure("native.startup"))
             startup = NativeCpuStartup.Emit(objectPath, library: false, optimize);
@@ -113,8 +115,10 @@ public static class NativeBuild
     }
 
     public static async Task<NativeLibraryBuildResult> BuildLibraryAsync(Compilation compilation, string outputPath,
-        IReadOnlyList<NativeExport> exports, bool optimize = false, NativeToolchain? toolchain = null)
+        IReadOnlyList<NativeExport> exports, bool optimize = false, NativeToolchain? toolchain = null, NativeObjectCache? cache = null)
     {
+        cache?.Reset();
+        compilation.Timings?.TrackObjectCache(cache);
         if (!compilation.Success) throw new InvalidOperationException("存在编译错误，不能生成原生库。");
         outputPath = Path.GetFullPath(outputPath);
         if (!Path.GetExtension(outputPath).Equals(".dll", StringComparison.OrdinalIgnoreCase))
@@ -133,7 +137,7 @@ public static class NativeBuild
         using (compilation.Timings?.Measure("native.write-ir")) await File.WriteAllTextAsync(llvmPath, ir);
         using (compilation.Timings?.Measure("native.object"))
             NativeLlvm.EmitObject(ir, objectPath, optimize, compilation.Lir!.LayoutTypes,
-                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings);
+                Path.ChangeExtension(outputPath, ".codegen.ll"), compilation.Timings, cache);
         string? startup;
         using (compilation.Timings?.Measure("native.startup"))
             startup = NativeCpuStartup.Emit(objectPath, library: true, optimize);

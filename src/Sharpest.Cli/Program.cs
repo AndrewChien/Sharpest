@@ -24,13 +24,13 @@ static async Task<int> RunWithTimingsAsync(string[] args, int index)
         using (timings.Measure("command")) exitCode = await RunCommandAsync(commandArgs, timings);
         var report = new
         {
-            SchemaVersion = 1,
+            SchemaVersion = 2,
             Command = commandArgs.FirstOrDefault(),
             ExitCode = exitCode,
             timings.TimestampFrequency,
             ProcessStartupIncluded = false,
             AllocationScope = "Process-wide managed allocations; nested entries overlap; native allocations excluded.",
-            Cache = new { Enabled = false, Reason = "Incremental compilation cache is not implemented." },
+            timings.Cache,
             timings.Entries
         };
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -60,6 +60,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
               sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
 
             任意命令可附加 --timings path.json，记录分阶段诊断（不含进程启动）。
+            build/build-library/run 可附加 --cache-dir path，复用已验证的原生对象；默认禁用。
 
             目前支持 int/byte/bool、Copy struct、唯一 class、数组/视图/集合、静态函数和基本控制流。
             原生目标：Windows x64。LLVM 20.1.2 随 NuGet 依赖还原；链接需要 MSVC 和 Windows SDK。
@@ -75,6 +76,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         var exports = new List<NativeExport>();
         string? output = null;
         var optimize = false;
+        NativeObjectCache? cache = null;
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i] is "-o" or "--out")
@@ -87,6 +89,13 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 if (++i == args.Length || args[i] is not ("dev" or "release"))
                     throw new ArgumentException("--profile 必须为 dev 或 release。");
                 optimize = args[i] == "release";
+            }
+            else if (args[i] == "--cache-dir")
+            {
+                if (cache is not null || ++i == args.Length || args[i].StartsWith('-'))
+                    throw new ArgumentException("--cache-dir 需要一个目录，且只能指定一次。");
+                cache = new NativeObjectCache(args[i]);
+                timings?.TrackObjectCache(cache);
             }
             else if (args[i] == "--export")
             {
@@ -108,6 +117,8 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         if (sources.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件。");
         if (command != "build-library" && exports.Count != 0)
             throw new ArgumentException("--export 只用于 build-library。");
+        if (cache is not null && command is not ("build" or "build-library" or "run"))
+            throw new ArgumentException("--cache-dir 只用于 build/build-library/run。");
         var stopwatch = Stopwatch.StartNew();
         var compilation = command == "build-library"
             ? Compilation.CreateLibraryWithTimings(timings, sources.ToArray())
@@ -173,13 +184,15 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 if (command == "build-library")
                 {
                     output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".dll");
-                    var library = await NativeBuild.BuildLibraryAsync(compilation, output, exports, optimize);
+                    var library = await NativeBuild.BuildLibraryAsync(compilation, output, exports, optimize, cache: cache);
                     Console.WriteLine($"已生成 {library.LibraryPath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
+                    PrintCacheStatus(cache);
                     return 0;
                 }
                 output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".exe");
-                var result = await NativeBuild.BuildAsync(compilation, output, optimize);
+                var result = await NativeBuild.BuildAsync(compilation, output, optimize, cache: cache);
                 Console.WriteLine($"已生成 {result.ExecutablePath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
+                PrintCacheStatus(cache);
                 if (command == "build") return 0;
                 ProcessResult execution;
                 using (timings?.Measure("program.execute"))
@@ -198,4 +211,11 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         Console.Error.WriteLine($"SHP9001: {exception.Message}");
         return 2;
     }
+}
+
+static void PrintCacheStatus(NativeObjectCache? cache)
+{
+    if (cache is null) return;
+    var report = cache.Report;
+    Console.WriteLine($"native-object-cache: {report.Reason}; hits={report.Hits}; misses={report.Misses}; stored={report.Stored}; store-failure={report.StoreFailure ?? "none"}");
 }

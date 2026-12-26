@@ -14,11 +14,14 @@ public sealed class BuildTimings
     private readonly long origin = Stopwatch.GetTimestamp();
     private readonly List<BuildTimingEntry> entries = [];
     private int? current;
+    private NativeObjectCache? objectCache;
 
     public BuildTimings() => Entries = entries.AsReadOnly();
 
     public IReadOnlyList<BuildTimingEntry> Entries { get; }
     public long TimestampFrequency => Stopwatch.Frequency;
+    public NativeObjectCacheReport Cache => objectCache?.Report ?? NativeObjectCache.Disabled;
+    public void TrackObjectCache(NativeObjectCache? cache) => objectCache = cache;
 
     public IDisposable Measure(string phase)
     {
