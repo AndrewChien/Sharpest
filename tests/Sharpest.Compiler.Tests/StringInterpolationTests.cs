@@ -39,15 +39,15 @@ public static class StringInterpolationCases
         yield return Case("char_e000", "char c=(char)0xe000; return $\"{c}\"==\"\\ue000\"?7:0;",1);
         yield return Case("char_ffff", "char c=(char)65535; return $\"{c}\"==\"\\uffff\"?7:0;",1);
         yield return Case("mixed", "int n=-7; bool b=true; char c='中'; string s=\"😀\"; return $\"<{n},{b},{c},{s}>\"==\"<-7,True,中,😀>\"?7:0;",1);
-        yield return Case("borrow", "string a=\"A\"+\"中\"; string b=$\"[{a}]\"; return a==\"A中\"&&b==\"[A中]\"?7:0;",2);
+        yield return Case("borrow", "string a=\"A\"+\"中\"; string b=$\"[{a}]\"; return a==\"A中\"&&b==\"[A中]\"?7:0;",1);
         yield return Case("same_source", "string a=\"A\"; string b=$\"{a}{a}\"; return b==\"AA\"&&a==\"A\"?7:0;",1);
         yield return Case("empty_runtime", "string a=\"\"; return $\"{a}{a}\"==\"\"?7:0;",0);
-        yield return Case("temporary", "return $\"{(\"A\"+\"B\")}!\"==\"AB!\"?7:0;",2);
+        yield return Case("temporary", "return $\"{(\"A\"+\"B\")}!\"==\"AB!\"?7:0;",0);
         yield return Case("nested", "int n=7; return $\"[{ $\"{n}\" }]\"==\"[7]\"?7:0;",2);
         yield return Case("order", "int order=0; string s=$\"{Mark(ref order,1)}/{Mark(ref order,2)}\"; return order==12&&s==\"1/2\"?7:0;",1);
         yield return Case("text_order", "int order=0; string s=$\"{Text(ref order,1)}{Text(ref order,2)}\"; return order==12&&s==\"A中\"?7:0;",1);
         yield return Case("scalar_snapshot", "int n=7; string s=$\"{n}/{n=8}\"; return s==\"7/8\"&&n==8?7:0;",1);
-        yield return Case("overwrite", "string s=\"A\"+\"B\"; s=$\"{s}!\"; return s==\"AB!\"?7:0;",2);
+        yield return Case("overwrite", "string s=\"A\"+\"B\"; s=$\"{s}!\"; return s==\"AB!\"?7:0;",1);
         yield return Case("borrowed_parameter", "string s=\"A\"; string t=Describe(s,7); return t==\"A:7\"&&s==\"A\"?7:0;",1);
         yield return Case("field", "Pair p=new(){Text=\"A\",Number=7}; return $\"{p.Text}:{p.Number}\"==\"A:7\"?7:0;",1);
         yield return Case("object", "Box b=new(){Text=\"A\"}; return $\"{b.Text}\"==\"A\"?7:0;",2);
@@ -77,8 +77,8 @@ public static class StringInterpolationCases
         yield return (Source("int n=-2147483648; string s=$\"{n}\"; return 7;"),["a1:11","d1"]);
         yield return (Source("bool a=true,b=false; string s=$\"{a}/{b}\"; return 7;"),["a1:10","d1"]);
         yield return (Source("char c='中'; string s=$\"[{c}]\"; return 7;"),["a1:5","d1"]);
-        yield return (Source("string a=\"A\"+\"中\"; string s=$\"{a}{a}\"; return 7;"),["a1:4","a2:8","d2","d1"]);
-        yield return (Source("string a=\"A\"+\"B\"; a=$\"{a}!\"; return 7;"),["a1:2","a2:3","d1","d2"]);
+        yield return (Source("string a=\"A\"+\"中\"; string s=$\"{a}{a}\"; return 7;"),["a1:8","d1"]);
+        yield return (Source("string a=\"A\"+\"B\"; a=$\"{a}!\"; return 7;"),["a1:3","d1"]);
         yield return (Source("int n=7; string s=$\"<{ $\"{n}\" }>\"; return 7;"),["a1:1","a2:3","d1","d2"]);
     }
 }

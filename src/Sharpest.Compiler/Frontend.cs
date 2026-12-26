@@ -1650,7 +1650,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return BindEnumBinary(left, op.Value, right, node, location ?? SourceLocation.At(node));
             }
             if (op == BinaryOperator.Add && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
+            {
+                if (left is HirStringLiteral first && right is HirStringLiteral second)
+                    return new HirStringLiteral([.. first.Utf8, .. second.Utf8], location ?? SourceLocation.At(node));
                 return new HirBinary(left, op.Value, right, TypeSymbol.String, location ?? SourceLocation.At(node));
+            }
             var equality = op is BinaryOperator.Equal or BinaryOperator.NotEqual;
             if (equality && left.Type == TypeSymbol.String && right.Type == TypeSymbol.String)
             {

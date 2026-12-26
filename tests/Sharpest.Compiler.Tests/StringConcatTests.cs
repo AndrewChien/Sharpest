@@ -46,13 +46,13 @@ public static class StringConcatCases
     public static readonly (string Body,string[] Events)[] ResourceTraces =
     [
         ("string a=default; string b=a+\"\"; return Read(b);",[]),
-        ("string a=\"A\"+\"中😀\"; return Read(a);",["a1:8","d1"]),
+        ("string a=\"A\"+\"中😀\"; return Read(a);",[]),
         ("string a=Dynamic(); string b=a+\"B\"; return Read(a)+Read(b);",["a1:8","a2:9","d2","d1"]),
         ("string a=Dynamic(); string b=a+\"\"; return Read(b);",["a1:8","a2:8","d2","d1"]),
         ("string a=Dynamic(); string b=\"\"+a; return Read(b);",["a1:8","a2:8","d2","d1"]),
         ("string a=Dynamic(); a=a+a; return Read(a);",["a1:8","a2:16","d1","d2"]),
         ("return Read(Dynamic()+Dynamic());",["a1:8","a2:8","a3:16","d3","d2","d1"]),
-        ("string a=\"A\"+\"中\"+\"😀\"; return Read(a);",["a1:4","a2:8","d1","d2"]),
+        ("string a=\"A\"+\"中\"+\"😀\"; return Read(a);",[]),
         ("string a=default; for(int i=0;i<3;i++) a=a+\"中\"; return Read(a);",["a1:3","a2:6","d1","a3:9","d2","d3"])
     ];
 }
@@ -129,7 +129,7 @@ public sealed class StringConcatTests
     [InlineData(true,true)]
     public async Task Length_overflow_precedes_allocation_and_allocation_failure_terminates(bool optimize,bool overflow)
     {
-        var compilation=FrontendTests.Compile("static class Program { static int Main() { string s=\"A\"+\"B\"; return s.ByteLength; } }");
+        var compilation=FrontendTests.Compile("static class Program { static int Main() { string a=\"A\",b=\"B\";string s=a+b; return s.ByteLength; } }");
         Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
         var ir=compilation.EmitLlvm();
         const string allocation="%object = call ptr @HeapAlloc(ptr %heap, i32 0, i64 %size)";
