@@ -1,5 +1,22 @@
 # 实际 CsvRow 的完整调用成本
 
+对任意两个明确编译器版本做全新原生复核，可用 `recheck.py`。该入口不读取历史结果目录，需提供实际旧／新CLI：
+
+```powershell
+py -X utf8 benchmarks/csv-row-scan/recheck.py prepare <before-cli.dll> <after-cli.dll> artifacts/csv-row-recheck-new
+py -X utf8 benchmarks/csv-row-scan/recheck.py measure artifacts/csv-row-recheck-new
+py -X utf8 benchmarks/csv-row-scan/recheck.py verify artifacts/csv-row-recheck-new
+py -O -X utf8 benchmarks/csv-row-scan/recheck.py verify artifacts/csv-row-recheck-new
+```
+
+prepare要求全新目录，重新执行固定上游字段oracle和相同`.sp`的C#值参考，Python重算原始字段折叠；生成174组原始输入、348个完整调用配置，构建before／after／Rust的O0／O2库，执行2,088个原生正确性结果，并对28种计时输入逐库做带17 B正校准的实际堆观察。大型65,536记录保存在正确性矩阵中，该复核入口不对它新增进程内存测量。
+
+measure直接复用`csv-scan/host/main.rs`原生宿主，逐进程轮转after/Rust及after/before两种比较，各7个独立进程；每进程10次预热、12组交错样本。before不是Rust，宿主中的Sharpest/Rust是两个历史槽位名，实际模块路径、导出地址和指纹决定其身份。完整保留每个计时返回值、QPC／CPU、实际PID／创建时间和原生地址；不与构建或测试同时计时。
+
+每个比较单独按28项和main24／borrow12／owned12三个聚合的31项家族校正；精确枚举7进程bootstrap。after/before逐项及聚合上界不超过1.03，after/Rust不超过1.10；只有对应上界小于1才报告收益。完整保留`acceptance_failures`，验证命令成功不表示性能门槛全部通过，不重采到通过。prepare生成的流程文件仅用于绑定实际源码和产物，完整工程门禁需要另外执行并验证，不能靠标记文件代替。
+
+verify只读重放所有正确性结果、原始字段折叠、实际资源模型、正校准、输入和DLL身份、14个实际进程及全部计时返回值，重新计算统计；Python`-O`不关闭验证。沿用下文的完整任务定义，输出哈希消费所有码元但不是无碰撞的完整字段编码；字段接口的全值测试另行保留。本复核入口不新增进程总内存、构建成本、GC或完整语言验收。
+
 本套件从真实 CsvBufferReader 构造 CsvRow，分别即时消费 GetSpan 和保存全部 GetString 返回值至 EOF/Reset 后消费。读取器、行接口、Utf16String 和集合均使用项目实际源码；计时包含输入复制、全输入解析、每条行构造、全部字段码元混合、存储及最终释放。没有把 selector 逐码元探针作为调用成本。
 
 Rust 是主对照，使用等价 Reader、Row、Box<[u16]> 和 Vec。两个补充对照为当前编译器构建的旧字段接口，以及冻结的 EOF 优化之前版本。前者衡量新增行接口的采用成本，后者单独跟踪历史回退；二者都不能替代 Rust 目标。原有基准和冻结产物保持原样。

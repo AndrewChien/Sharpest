@@ -1,0 +1,106 @@
+use std::{env,fs,io::{Read,Write},mem,ptr};
+type Kernel=unsafe extern "C" fn(i32,i32)->i32;
+#[link(name="kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryW(path:*const u16)->isize;
+    fn FreeLibrary(module:isize)->i32;
+    fn GetProcAddress(module:isize,name:*const u8)->*mut ();
+    fn GetModuleFileNameW(module:isize,path:*mut u16,count:u32)->u32;
+    fn GetModuleHandleW(name:*const u16)->isize;
+    fn QueryPerformanceCounter(value:*mut i64)->i32;
+    fn QueryPerformanceFrequency(value:*mut i64)->i32;
+    fn GetCurrentProcessId()->u32;
+    fn GetCurrentThreadId()->u32;
+    fn GetCurrentProcessorNumber()->u32;
+    fn GetCurrentProcess()->isize;
+    fn GetCurrentThread()->isize;
+    fn GetProcessTimes(process:isize,creation:*mut u64,exit:*mut u64,kernel:*mut u64,user:*mut u64)->i32;
+    fn GetThreadTimes(thread:isize,creation:*mut u64,exit:*mut u64,kernel:*mut u64,user:*mut u64)->i32;
+}
+fn clock()->i64 {let mut value=0;assert_ne!(unsafe{QueryPerformanceCounter(&mut value)},0);value}
+fn cpu(thread:bool)->(u64,u64) {
+    let (mut creation,mut exit,mut kernel,mut user)=(0,0,0,0);
+    let ok=unsafe{if thread {GetThreadTimes(GetCurrentThread(),&mut creation,&mut exit,&mut kernel,&mut user)}
+                 else {GetProcessTimes(GetCurrentProcess(),&mut creation,&mut exit,&mut kernel,&mut user)}};
+    assert_ne!(ok,0);(kernel+user,creation)
+}
+fn shuffled(count:usize,state:&mut u32)->Vec<usize> {
+    let mut values:Vec<_>=(0..count).collect();
+    for i in (1..count).rev() {
+        *state=state.wrapping_mul(1664525).wrapping_add(1013904223);let j=*state as usize%(i+1);values.swap(i,j);
+    }
+    values
+}
+fn js(text:&str)->String {
+    let mut out=String::from("\"");
+    for c in text.chars(){match c {'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),
+        c if c<' '=>out.push_str(&format!("\\u{:04x}",c as u32)),c=>out.push(c)}}
+    out.push('"');out
+}
+fn module_path(module:isize)->String {
+    let mut path=vec![0u16;32768];let size=unsafe{GetModuleFileNameW(module,path.as_mut_ptr(),path.len() as u32)};
+    assert!(size>0&&(size as usize)<path.len());String::from_utf16(&path[..size as usize]).unwrap()
+}
+fn clr_handles()->[isize;3] {
+ ["coreclr.dll","clr.dll","mscoree.dll"].map(|s| {
+  let name:Vec<_>=s.encode_utf16().chain(Some(0)).collect();unsafe{GetModuleHandleW(name.as_ptr())}
+ })
+}
+
+struct Input {length:i32,seed:i32,export:usize,calls:usize,expected:i32}
+fn read_i32(reader:&mut impl Read)->i32 {
+ let mut b=[0;4];reader.read_exact(&mut b).unwrap();i32::from_le_bytes(b)
+}
+fn read_inputs(path:&str)->Vec<Input> {
+ let bytes=fs::read(path).unwrap();let mut r=&bytes[..];let n=read_i32(&mut r);assert_eq!(n,32);
+ let result=(0..n).map(|_|{let length=read_i32(&mut r);let seed=read_i32(&mut r);assert!(length>=0);
+  let export=usize::try_from(read_i32(&mut r)).unwrap();assert!(export<2);
+  let calls=usize::try_from(read_i32(&mut r)).unwrap();let expected=read_i32(&mut r);
+  Input{length,seed,export,calls,expected}}).collect();assert!(r.is_empty());result
+}
+#[inline(never)]
+unsafe fn batch(kernel:Kernel,c:&Input,values:&mut [i32]) {
+ for value in values {*value=unsafe{kernel(c.length,c.seed)};}
+}
+fn main() {
+ assert!(cfg!(target_os="windows")&&cfg!(target_arch="x86_64")&&cfg!(target_endian="little"));
+ let args:Vec<_>=env::args().collect();assert_eq!(args.len(),8);
+ let inputs=read_inputs(&args[4]);let index:u32=args[5].parse().unwrap();let order:u32=args[6].parse().unwrap();
+ let mut modules=[0isize;3];
+ let permutations=[[0,1,2],[2,1,0],[1,0,2],[2,0,1],[0,2,1],[1,2,0]];
+ for i in permutations[(order%6) as usize] {
+  let path:Vec<_>=args[i+1].encode_utf16().chain(Some(0)).collect();modules[i]=unsafe{LoadLibraryW(path.as_ptr())};assert_ne!(modules[i],0);
+ }
+ let addresses=modules.map(|m|[c"buffer",c"direct_buffer"].map(|name|unsafe{GetProcAddress(m,name.as_ptr().cast())}));assert!(addresses.iter().flatten().all(|p|!p.is_null()));
+ let kernels:[[Kernel;2];3]=addresses.map(|a|a.map(|p|unsafe{mem::transmute(p)}));
+ let mut outputs:Vec<_>=inputs.iter().map(|c|vec![0;c.calls]).collect();
+ for (c,values) in inputs.iter().zip(&mut outputs) {for pair in kernels {for _ in 0..8 {unsafe{batch(pair[c.export],c,values)};assert!(values.iter().all(|&v|v==c.expected));}}}
+ let mut frequency=0;assert_ne!(unsafe{QueryPerformanceFrequency(&mut frequency)},0);let _=cpu(true);let _=cpu(false);
+ let paths=modules.map(module_path);
+ let metadata=format!(concat!("{{\"Carrier\":\"Native\",\"ProcessIndex\":{},\"LoadOrder\":{},\"PID\":{},\"TID\":{},",
+  "\"ProcessCreationFileTime\":{},\"Frequency\":{},\"StartQpc\":{},\"Host\":{},\"HostBase\":{},\"LoopEntry\":{},\"ClrModuleHandles\":{:?},\"Warmups\":8,\"Samples\":12,",
+  "\"Modules\":[{{\"Name\":\"Parent\",\"Base\":{},\"Exports\":[{},{}],\"Path\":{}}},",
+  "{{\"Name\":\"Candidate\",\"Base\":{},\"Exports\":[{},{}],\"Path\":{}}},",
+  "{{\"Name\":\"Rust\",\"Base\":{},\"Exports\":[{},{}],\"Path\":{}}}]}}"),
+  index,order,unsafe{GetCurrentProcessId()},unsafe{GetCurrentThreadId()},cpu(false).1,frequency,clock(),
+  js(&env::current_exe().unwrap().to_string_lossy()),unsafe{GetModuleHandleW(ptr::null())},batch as *const () as usize,clr_handles(),modules[0],addresses[0][0] as usize,addresses[0][1] as usize,js(&paths[0]),
+  modules[1],addresses[1][0] as usize,addresses[1][1] as usize,js(&paths[1]),modules[2],addresses[2][0] as usize,addresses[2][1] as usize,js(&paths[2]));
+ let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[7]).unwrap();
+ file.write_all(b"SPCSV174").unwrap();file.write_all(&(metadata.len() as u32).to_le_bytes()).unwrap();file.write_all(metadata.as_bytes()).unwrap();
+ let mut state=0x5EED7811u32+index;let mut rows=0u32;
+ for sample in 0..12i32 {for c in shuffled(inputs.len(),&mut state) {for side in shuffled(3,&mut state) {
+  let input=&inputs[c];let destination=&mut outputs[c];let kernel=kernels[side][input.export];
+  let process_start=cpu(false).0;let thread_start=cpu(true).0;let cpu_start=unsafe{GetCurrentProcessorNumber()};let start=clock();
+  unsafe{batch(kernel,input,destination)};
+  let end=clock();let cpu_end=unsafe{GetCurrentProcessorNumber()};let thread_cpu=cpu(true).0-thread_start;let process_cpu=cpu(false).0-process_start;
+  assert!(destination.iter().all(|&v|v==input.expected));
+  for v in [c as i32,sample,side as i32,destination.len() as i32] {file.write_all(&v.to_le_bytes()).unwrap();}
+  for v in [start,end,thread_cpu as i64,process_cpu as i64] {file.write_all(&v.to_le_bytes()).unwrap();}
+  for v in [cpu_start,cpu_end] {file.write_all(&v.to_le_bytes()).unwrap();}
+  let bytes=unsafe{std::slice::from_raw_parts(destination.as_ptr().cast::<u8>(),destination.len()*4)};file.write_all(bytes).unwrap();rows+=1;
+ }}}
+ file.write_all(b"SPCSVEND").unwrap();file.write_all(&rows.to_le_bytes()).unwrap();file.write_all(&clock().to_le_bytes()).unwrap();
+ let again=read_inputs(&args[4]);for (a,b) in inputs.iter().zip(&again) {assert_eq!(a.length,b.length);assert_eq!(a.seed,b.seed);assert_eq!(a.export,b.export);assert_eq!(a.calls,b.calls);assert_eq!(a.expected,b.expected);}
+ assert_eq!(clr_handles(),[0;3]);
+ for m in modules {assert_ne!(unsafe{FreeLibrary(m)},0);}
+}
