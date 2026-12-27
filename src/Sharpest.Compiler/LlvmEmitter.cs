@@ -688,6 +688,7 @@ internal sealed partial class LlvmEmitter
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
+            case LirSpanFill fill: EmitSpanFill(fill); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
@@ -1031,6 +1032,32 @@ internal sealed partial class LlvmEmitter
         Line($"  br label %equal_done{id}");
         Line($"equal_done{id}:");
         Store(equal.Target, Register($"phi i1 [ false, %equal_false{id} ], [ true, %equal_empty{id} ], [ {same}, %equal_compare{id} ]"));
+    }
+
+    private void EmitSpanFill(LirSpanFill fill)
+    {
+        var element = ((SpanTypeSymbol)fill.TargetView.Type).ElementType;
+        if (TargetLayout.Get(element).Size == 0) return;
+        var view = Register($"load %sharpest.array, ptr {Address(fill.TargetView)}");
+        var length = Register($"extractvalue %sharpest.array {view}, 1");
+        var count = Register($"zext i32 {length} to i64");
+        var value = Read(fill.Value);
+        var empty = Register($"icmp eq i32 {length}, 0");
+        var id = guard++;
+        Line($"  br i1 {empty}, label %fill_done{id}, label %fill_start{id}");
+        Line($"fill_start{id}:");
+        var data = Register($"extractvalue %sharpest.array {view}, 0");
+        Line($"  br label %fill_loop{id}");
+        Line($"fill_loop{id}:");
+        var index = $"%fill_index{id}";
+        var next = $"%fill_next{id}";
+        Line($"  {index} = phi i64 [ 0, %fill_start{id} ], [ {next}, %fill_loop{id} ]");
+        var address = Register($"getelementptr {Type(element)}, ptr {data}, i64 {index}");
+        Line($"  store {Type(element)} {value}, ptr {address}");
+        Line($"  {next} = add i64 {index}, 1");
+        var done = Register($"icmp eq i64 {next}, {count}");
+        Line($"  br i1 {done}, label %fill_done{id}, label %fill_loop{id}");
+        Line($"fill_done{id}:");
     }
 
     private void EmitSpanCopy(LirSpanCopy copy)

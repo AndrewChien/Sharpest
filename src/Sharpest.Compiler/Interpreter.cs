@@ -518,6 +518,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 for (var i = 0; same && i < equalLeft.Length; i++)
                     same = equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar == equalRight.Storage.ReadField(equalRight.Offset + i).Scalar;
                 return new(TypeSymbol.Bool, same ? 1 : 0);
+            case HirSpanFill fill:
+                var fillView = BorrowPlace(fill.Receiver, frame).Read().RequireInitialized().View!;
+                var filledValue = Evaluate(fill.Value, frame);
+                for (var i = 0; i < fillView.Length; i++)
+                    fillView.Storage.WithField(fillView.Offset + i, filledValue);
+                return new(TypeSymbol.Void);
             case HirSpanCopy copy:
                 var transferSource = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized().View!;
                 var transferTarget = BorrowPlace(copy.Target, frame).Read().RequireInitialized().View!;

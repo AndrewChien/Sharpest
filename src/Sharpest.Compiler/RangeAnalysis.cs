@@ -227,6 +227,9 @@ internal static class RangeAnalysis
                 case LirSpanToArray copy: Write(copy.Target, IntRange.Full); break;
                 case LirIndexOfAny search: Write(search.Target, new(-1, int.MaxValue)); break;
                 case LirSequenceEqual equal: Write(equal.Target, new(0, 1)); break;
+                case LirSpanFill fill:
+                    foreach (var candidate in fill.TargetView.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirSpanCopy copy:
                     foreach (var candidate in copy.TargetView.Sources) Write(candidate.Root, IntRange.Full);
                     if (copy.Result is { } result) Write(result, new(0, 1));

@@ -303,7 +303,7 @@ RFC 0015 已接通数组转换、视图构造、AsSpan、Slice、Length、索引
 
 RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。RFC 0081 将同一独立复制协议扩展到数组范围 `a[start..^end]` 与 List<T>.ToArray 的 Count 有效前缀，并开放数组从末尾元素索引。数组端点遵守 C# 的逐个 Index 非负检查时机；Span 范围仍只建立借用，first-class Index/Range 尚未开放。
 
-RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源只读、目标可写，复制到现有目标前缀；容量不足时不写入，Try 返回 false，CopyTo 沿用 panic。原生复制重叠安全，源码仍须通过原有整段借用规则，不新增拥有存储。
+RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源只读、目标可写，复制到现有目标前缀；容量不足时不写入，Try 返回 false，CopyTo 沿用 panic。原生复制重叠安全，源码仍须通过原有整段借用规则，不新增拥有存储。RFC 0083 接通 Copy 元素可写 Span 的 Fill(value)/Clear()：接收者与值按源码顺序各求值一次，来源在完整写入期间保持有效；Clear 写入元素实际默认值（含非零 niche），空或零大小元素仍保留参数副作用，不新增分配或改变容器长度。
 
 默认保留边界检查。只有证明索引有效时才消除；手写指针访问要求 `unsafe`。同一算法比较性能时，Sharpest 与 Rust 必须采用可比的边界检查策略。
 

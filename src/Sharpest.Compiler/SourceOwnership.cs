@@ -61,6 +61,9 @@ internal static class SourceOwnership
                             operations.AddRange(Access(equal.Left, new ReadOwner(Name(equal.Left.Canonical.Root), site, Path(equal.Left)), site));
                             operations.AddRange(Access(equal.Right, new ReadOwner(Name(equal.Right.Canonical.Root), site, Path(equal.Right)), site));
                             break;
+                        case LirSpanFill fill:
+                            operations.AddRange(Access(fill.TargetView, new WriteOwner(Name(fill.TargetView.Canonical.Root), site, Path(fill.TargetView)), site));
+                            break;
                         case LirSpanCopy copy:
                             operations.AddRange(Access(copy.Source, new ReadOwner(Name(copy.Source.Canonical.Root), site, Path(copy.Source)), site));
                             operations.AddRange(Access(copy.TargetView, new WriteOwner(Name(copy.TargetView.Canonical.Root), site, Path(copy.TargetView)), site));
@@ -205,7 +208,7 @@ internal static class SourceOwnership
             var places = function.Blocks.SelectMany(b => b.Instructions).Select(i => i switch
                 { LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
                     LirStringSnapshot t => t.Source, LirStringAppend t => t.Target,
-                    LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirSpanCopy c => c.Source, LirSequenceEqual e => e.Left, LirIndexOfAny s => s.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListAdd a => a.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirSpanCopy c => c.Source, LirSpanFill f => f.TargetView, LirSequenceEqual e => e.Left, LirIndexOfAny s => s.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSpanCopy>().Select(c => c.TargetView))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSequenceEqual>().Select(e => e.Right))
                 .Concat(function.Blocks.Select(b => b.Terminator).OfType<LirReturn>()
