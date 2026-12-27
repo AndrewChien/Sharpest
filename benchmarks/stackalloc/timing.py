@@ -33,7 +33,7 @@ def save(path,value):
 NAMES=['ints','bytes','chars','pairs','large','heap']
 
 @cache
-def cases():
+def cases(structs=False):
     oracle=load('stack_values',ROOT/'benchmarks/stackalloc/study.py')
     rows=[]
     for export,name in enumerate(NAMES):
@@ -41,21 +41,21 @@ def cases():
             seed=-2147483648 if length==0 else 2147483647
             rows.append(dict(Name=f'{name}={length},{seed}',Export=export,First=length,Seed=seed,Flag=0,
                 Calls=1048576//(32769 if name=='large' else 259),Expected=oracle.expected(name,length,seed),
-                Group='control' if name in ['pairs','heap'] else 'target'))
+                Group='target' if (name=='pairs' if structs else name in ['ints','bytes','chars','large']) else 'control'))
     return rows
 
 
-def bundle():
-    return struct.pack('<i',18)+b''.join(struct.pack('<iiiiii',c['Export'],c['First'],c['Seed'],c['Flag'],c['Calls'],c['Expected']) for c in cases())
+def bundle(structs=False):
+    return struct.pack('<i',18)+b''.join(struct.pack('<iiiiii',c['Export'],c['First'],c['Seed'],c['Flag'],c['Calls'],c['Expected']) for c in cases(structs))
 
-def policy():
+def policy(structs=False):
     return dict(primary='after/Rust',processes=7,samples=12,warmups=8,cases=18,family=21,
         aggregates=['all','target','control'],load_orders=[ORDERS[i%6] for i in range(7)],
         calls='floor(1048576/capacity), capacity=32769 for large else 259',
         statistic='Within-process median of 12 paired log ratios; geometric mean across seven processes. Aggregates equally weight their own cases.',
         uncertainty='Exact 1716 multinomial compositions, weight 7^7; one-sided alpha=0.05/21 separately per comparison, not joint coverage.',
         criteria='Every after/before case and aggregate upper<=1.03; every target after/Rust case and target aggregate upper<=1.10; target after/before aggregate upper<1. Other Rust comparisons remain reported gaps. One batch, no resampling. Full language gate and unchanged explicit heap-control worker required.',
-        scope='Six two-int C ABI buffer tasks, identical capacities and explicit guards, complete initialization/fill/fold/cleanup. Four scalar stack targets; struct stack and heap controls. Actual timed returns losslessly RLE encoded after timing. Excludes startup, loading, warmup, checks, serialization, whole-process memory, GC, compilation speed and full-language claims.')
+        scope='Six two-int C ABI buffer tasks, identical capacities and explicit guards, complete initialization/fill/fold/cleanup. '+('Plain-struct stack target; scalar stack and heap controls.' if structs else 'Four scalar stack targets; struct stack and heap controls.')+' Actual timed returns losslessly RLE encoded after timing. Excludes startup, loading, warmup, checks, serialization, whole-process memory, GC, compilation speed and full-language claims.')
 
 
 def sequence(index):
@@ -68,11 +68,11 @@ def sequence(index):
     return [(case,sample,side) for sample in range(12) for case in shuffled(18) for side in shuffled(3)]
 
 
-def run(before,after,rust,host,output):
+def run(before,after,rust,host,output,structs=False):
     output.mkdir(parents=True,exist_ok=False);inputs=output/'inputs';inputs.mkdir()
     for side,path in zip(SIDES+['host'],[before,after,rust,host]):shutil.copyfile(path,inputs/(side+('.exe' if side=='host' else '.dll')))
-    (inputs/'inputs.bin').write_bytes(bundle())
-    plan=dict(policy=policy(),cases=cases(),recorded_directory=str(output),input_sha256={p.name:sha(p) for p in inputs.iterdir()})
+    (inputs/'inputs.bin').write_bytes(bundle(structs))
+    plan=dict(policy=policy(structs),cases=cases(structs),struct_initialization=structs,recorded_directory=str(output),input_sha256={p.name:sha(p) for p in inputs.iterdir()})
     save(output/'plan.json',plan);launches=[]
     for index in range(7):
         raw=output/f'{index}.bin';args=[inputs/'host.exe',*[inputs/(s+'.dll') for s in SIDES],inputs/'inputs.bin',index,index%6,raw]
@@ -102,10 +102,11 @@ def bounds(logs):
 
 def verify(output):
     plan,launches=read(output/'plan.json'),read(output/'launches.json');recorded=Path(plan['recorded_directory'])
-    require(plan['policy']==policy() and plan['cases']==cases(),'Fixed policy and complete oracle')
+    structs=plan.get('struct_initialization',False);require(type(structs) is bool,'Fixed target mode');matrix=cases(structs)
+    require(plan['policy']==policy(structs) and plan['cases']==matrix,'Fixed policy and complete oracle')
     require(set(plan['input_sha256'])=={'before.dll','after.dll','rust.dll','host.exe','inputs.bin'},'Exact timing inputs')
     for name,digest in plan['input_sha256'].items():require(sha(output/'inputs'/name)==digest,'Actual input SHA '+name)
-    require((output/'inputs/inputs.bin').read_bytes()==bundle(),'Independent binary input reconstruction')
+    require((output/'inputs/inputs.bin').read_bytes()==bundle(structs),'Independent binary input reconstruction')
     require(launches['plan_sha256']==sha(output/'plan.json') and len(launches['launches'])==7,'Fixed actual launch count')
     images={side:PE.image(output/'inputs'/(side+'.dll')) for side in SIDES};host_ranges,_=PE.image(output/'inputs/host.exe')
     pids=set();timed=0;durations=[];all_times=[];metadata=[];previous=None
@@ -130,12 +131,12 @@ def verify(output):
             last=meta['StartQpc'];times={}
             for case,sample,side in sequence(index):
                 ci,si,ki,count,begin,finish,tc,pc,first_cpu,last_cpu=ROW.unpack(stream.read(ROW.size))
-                require((ci,si,ki,count)==(case,sample,side,cases()[case]['Calls']),'Exact sample order and count')
+                require((ci,si,ki,count)==(case,sample,side,matrix[case]['Calls']),'Exact sample order and count')
                 require(last<=begin<finish and tc>=0 and pc>=0 and first_cpu<4096 and last_cpu<4096,'Sample clocks and CPU');last=finish
                 run_count=struct.unpack('<I',stream.read(4))[0]
                 require(0<run_count<=count,'RLE run count')
                 runs=[struct.unpack('<iI',stream.read(8)) for _ in range(run_count)]
-                require(sum(n for _,n in runs)==count and all(n>0 and value==cases()[case]['Expected'] for value,n in runs),'Every losslessly encoded timed output')
+                require(sum(n for _,n in runs)==count and all(n>0 and value==matrix[case]['Expected'] for value,n in runs),'Every losslessly encoded timed output')
                 require(all(a[0]!=b[0] for a,b in zip(runs,runs[1:])),'Canonical lossless runs')
                 timed+=count;times[case,sample,side]=finish-begin;durations.append((finish-begin)/meta['Frequency']*1000)
             require(stream.read(8)==b'OUTRTEND','Native footer');count,finish=struct.unpack('<Iq',stream.read(12))
@@ -143,10 +144,10 @@ def verify(output):
     families={};failures=[]
     for numerator,denominator in [('after','rust'),('after','before'),('before','rust')]:
         a,b=SIDES.index(numerator),SIDES.index(denominator);rows=[]
-        for case,c in enumerate(cases()):
+        for case,c in enumerate(matrix):
             logs=[statistics.median(math.log(times[case,s,a]/times[case,s,b]) for s in range(12)) for times in all_times]
             rows.append(dict(name=c['Name'],group=c['Group'],**bounds(logs)))
-        aggregates={group:bounds([statistics.mean(rows[i]['process_logs'][p] for i,c in enumerate(cases()) if group=='all' or c['Group']==group) for p in range(7)]) for group in policy()['aggregates']}
+        aggregates={group:bounds([statistics.mean(rows[i]['process_logs'][p] for i,c in enumerate(matrix) if group=='all' or c['Group']==group) for p in range(7)]) for group in policy(structs)['aggregates']}
         key=numerator+'/'+denominator;families[key]=dict(cases=rows,aggregates=aggregates)
         if numerator=='after':
             for row in rows:
@@ -158,12 +159,12 @@ def verify(output):
             if denominator=='before' and aggregates['target']['upper']>=1:failures.append(dict(comparison=key,name='target',criterion='upper<1',actual=aggregates['target']['upper']))
     rust_unmet=[dict(name=row['name'],group=row['group'],ratio=row['ratio'],upper=row['upper']) for row in families['after/rust']['cases'] if row['upper']>1.10]
     return dict(timed_outputs=timed,process_ids=sorted(pids),families=families,acceptance_failures=failures,rust_case_gaps=rust_unmet,
-                batch_ms=dict(min=min(durations),median=statistics.median(durations),max=max(durations)),policy=policy(),process_metadata=metadata)
+                batch_ms=dict(min=min(durations),median=statistics.median(durations),max=max(durations)),policy=policy(structs),process_metadata=metadata)
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['run','verify']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['run','verify']);parser.add_argument('paths',nargs='+',type=Path);parser.add_argument('--struct-initialization',action='store_true');args=parser.parse_args()
     if args.action=='run':
-        require(len(args.paths)==5,'run <before.dll> <after.dll> <rust.dll> <host.exe> <new-directory>');run(*(p.resolve() for p in args.paths))
+        require(len(args.paths)==5,'run <before.dll> <after.dll> <rust.dll> <host.exe> <new-directory>');run(*(p.resolve() for p in args.paths),structs=args.struct_initialization)
     else:
         require(len(args.paths)==1,'verify <directory>');print(json.dumps(verify(args.paths[0].resolve()),ensure_ascii=False,indent=2))

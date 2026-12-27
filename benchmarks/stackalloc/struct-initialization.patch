@@ -1,0 +1,23 @@
+diff --git a/src/Sharpest.Compiler/ArrayInitialization.cs b/src/Sharpest.Compiler/ArrayInitialization.cs
+index 1c0dcb5..1fda4bc 100644
+--- a/src/Sharpest.Compiler/ArrayInitialization.cs
++++ b/src/Sharpest.Compiler/ArrayInitialization.cs
+@@ -3 +3 @@ namespace Sharpest.Compiler;
+-// A deliberately closed region: a fresh scalar buffer, one counted write loop,
++// A deliberately closed region: a fresh plain-value buffer, one counted write loop,
+@@ -15 +15 @@ internal static class ArrayInitialization
+-                !Scalar(((SequenceTypeSymbol)allocation.Type).ElementType) || statements[at + 1] is not HirFor loop ||
++                !Plain(((SequenceTypeSymbol)allocation.Type).ElementType) || statements[at + 1] is not HirFor loop ||
+@@ -51 +51 @@ internal static class ArrayInitialization
+-            // the first suffix store panics before any read or escape. Scalar drop
++            // the first suffix store panics before any read or escape. Plain-value drop
+@@ -78,0 +79,3 @@ internal static class ArrayInitialization
++    private static bool Plain(TypeSymbol type) => Scalar(type) || type is EnumTypeSymbol ||
++        type is NamedTypeSymbol { IsStruct: true, IsRefLike: false } named && named.Fields.All(f => Plain(f.Type));
++
+@@ -100 +103,4 @@ internal static class ArrayInitialization
+-        HirVariable variable => Scalar(variable.Type),
++        HirVariable variable => Plain(variable.Type),
++        HirDefault value => Plain(value.Type),
++        HirField field => Plain(field.Type) && Pure(field.Receiver),
++        HirNewStruct { Constructor: null } value => Plain(value.Type) && value.Initializers.All(f => Pure(f.Value)),

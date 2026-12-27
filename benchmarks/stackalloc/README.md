@@ -9,7 +9,7 @@ py -B -X utf8 benchmarks/stackalloc/study.py verify artifacts/stackalloc-study
 py -B -O -X utf8 benchmarks/stackalloc/study.py verify artifacts/stackalloc-study
 ```
 
-prepare 必须使用新的输出目录。它保存源码、实际编译器、工具版本、四个 O0／O2 原生库、COFF／反汇编、完整返回值、实际模块堆请求和 17 B IAT 校准。观察器用 .NET 10.0.10 宿主调用同一 C ABI，Rust 才是被比较实现；宿主启动不计入模块堆请求。verify 用独立整数 oracle 检查全部结果，重新调用全部输入并核对冻结指纹与资源计数。运行不依赖历史归档。
+prepare 必须使用新的输出目录。它保存源码、实际编译器、工具版本、六个 O0／O2 原生库、COFF／反汇编、完整返回值、实际模块堆请求和 17 B IAT 校准。Sharpest 两库、原有 Rust 零值数组再覆盖两库，以及 Rust array::from_fn 两库均完整验证；两个 Rust 版本保留相同显式堆控制。观察器用 .NET 10.0.10 宿主调用同一 C ABI，Rust 才是被比较实现；宿主启动不计入模块堆请求。verify 用独立整数 oracle 检查全部结果，重新调用全部输入并核对冻结指纹与资源计数。运行不依赖历史归档。历史归档使用其中冻结的同版脚本，不用当前六库政策替代旧四库政策。
 
 study.py 不测时序、线程栈峰值、进程总内存或分配器元数据。Sharpest 动态栈分配和 Rust 固定数组的能力差异由语言测试覆盖，此处按相同固定容量比较。栈会受线程保留容量约束，循环中的分配不会隐式改用堆。原始输出在忽略目录，Git 只保留输入、可复用脚本和文档。
 
@@ -35,3 +35,20 @@ py -B -O -X utf8 benchmarks/stackalloc/timing.py verify artifacts/stackalloc-tim
 每进程取配对对数比中位数，跨进程取几何均值；all／target／control 各等权聚合所属项目。精确枚举1716种七进程 multinomial 组成，权重7^7；每比较按18项加3聚合采用单侧 alpha=0.05/21，不宣称跨比较联合覆盖。固定条件：所有 after/before 单项和聚合上界≤1.03；所有 target after/Rust 单项和 target 聚合上界≤1.10；target after/before 聚合上界<1。其他 Rust 差距也必须报告。完整语言门禁和显式堆控制核验另行满足；时序脚本本身不能替代这两项。
 
 优化前冻结实际源码、编译器、输入、宿主、三个DLL与上述政策。每候选只采一批，不重采、删项或采样后放宽条件。它不覆盖线程栈峰值、进程总内存、GC竞争、编译速度或整个语言。第194轮完整结果和边界见[栈缓冲区完整初始化](../../docs/2026-12-27-栈缓冲区完整初始化.md)。
+
+## 结构体初始化与两个 Rust 对照
+
+reference.rs 保留零值数组再逐项覆盖的写法；reference-from-fn.rs 仅将五条栈初始化改为安全的 array::from_fn，容量、输入检查、切片填充、禁止内联的完整消费及显式堆路径保持。六库校验必须同时覆盖这两个 Rust 版本，不能仅选生成代码较慢的一种报告结果。
+
+timing.py 的默认模式仍以四类标量栈任务为 target。run 增加 --struct-initialization 时，将 Pair 的三个长度设为 target，其余十五项为 control；verify 从冻结计划读取该模式，不需要重复传入开关。原生载体和18项输入格式复用，所有单项仍受父版回退保护。下面的两个输出目录必须为新目录，父版和候选应已用上文命令准备并核验。
+
+```powershell
+py -B -X utf8 benchmarks/stackalloc/timing.py run artifacts/stackalloc-before/sharpest-o2.dll artifacts/stackalloc-after/sharpest-o2.dll artifacts/stackalloc-after/rust_o2.dll artifacts/stackalloc-timing-host.exe artifacts/struct-zeroed --struct-initialization
+py -B -X utf8 benchmarks/stackalloc/timing.py verify artifacts/struct-zeroed
+py -B -O -X utf8 benchmarks/stackalloc/timing.py verify artifacts/struct-zeroed
+py -B -X utf8 benchmarks/stackalloc/timing.py run artifacts/stackalloc-before/sharpest-o2.dll artifacts/stackalloc-after/sharpest-o2.dll artifacts/stackalloc-after/rust_from_fn_o2.dll artifacts/stackalloc-timing-host.exe artifacts/struct-from-fn --struct-initialization
+py -B -X utf8 benchmarks/stackalloc/timing.py verify artifacts/struct-from-fn
+py -B -O -X utf8 benchmarks/stackalloc/timing.py verify artifacts/struct-from-fn
+```
+
+结构体初始化候选的固定采用条件要求两个 Rust 对照各一批均满足上述全部时序门槛，同时保持非目标完整IR／有效指令／分支／重定位、实际CSV代码与资源，并通过最终生产完整语言门禁。每比较分别校正，不宣称两批合并的联合覆盖。第195轮未通过 from_fn 对照，生产已恢复；[候选补丁](struct-initialization.patch)仅供后续实验，不参与正常构建。全部失败、原生结果和边界见[双 Rust 初始化对照](../../docs/2026-12-27-双Rust初始化对照.md)。

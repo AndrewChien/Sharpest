@@ -24,7 +24,7 @@ EXPORTS={'ints': 'Int', 'bytes': 'Byte', 'chars': 'Char', 'pairs': 'Pair', 'larg
 RUST=list(EXPORTS)
 
 def policy():
-    return dict(primary='Rust',timed=False,scope='Complete int32 returns; actual module HeapAlloc/HeapFree requests and flags. Excludes whole-process memory, allocator metadata and elapsed performance.')
+    return dict(primary='Rust',rust_initializers=['zeroed-then-loop','array::from_fn'],timed=False,scope='Complete int32 returns; actual module HeapAlloc/HeapFree requests and flags. Excludes whole-process memory, allocator metadata and elapsed performance.')
 
 def matrix():
     return [(n,s) for n in [0,1,2,7,17,255,256,257] for s in [-2**31,-1,0,7,65535,2**31-1]]
@@ -49,7 +49,7 @@ def expected(kernel,n,seed):
 def prepare(cli,folder):
     require(not any(os.environ.get(n) for n in ['SHARPEST_TARGET_CPU','SHARPEST_TARGET_FEATURES','SHARPEST_LLVM_PASSES']),'Default x86-64 O0/O2 required')
     folder.mkdir(parents=True,exist_ok=False);source=folder/'source';source.mkdir()
-    for name in ['Kernels.sp','reference.rs']:shutil.copy2(Path(__file__).parent/name,source/name)
+    for name in ['Kernels.sp','reference.rs','reference-from-fn.rs']:shutil.copy2(Path(__file__).parent/name,source/name)
     shutil.copytree(cli.parent,folder/'compiler')
     cli=folder/'compiler'/cli.name
     save(folder/'plan.json',policy());save(folder/'compiler.json',dict(cli=str(cli),files={p.name:sha(p) for p in cli.parent.iterdir() if p.suffix in ['.dll','.json']}))
@@ -66,8 +66,9 @@ def prepare(cli,folder):
         args=['dotnet',cli,'build-library',source/'Kernels.sp','--profile',profile,'-o',folder/f'sharpest-o{level}.dll']
         for name,method in EXPORTS.items():args+=['--export',name+'=Api.'+method]
         command(folder,args,f'sharpest-o{level}.log')
-        command(folder,['rustc',source/'reference.rs','--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_o{level}','--out-dir',folder],f'rust_o{level}.log')
-        for name in [f'sharpest-o{level}',f'rust_o{level}']:
+        for stem,rust_source in [('rust','reference.rs'),('rust_from_fn','reference-from-fn.rs')]:
+            command(folder,['rustc',source/rust_source,'--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,obj,llvm-ir,asm','--crate-name',f'{stem}_o{level}','--out-dir',folder],f'{stem}_o{level}.log')
+        for name in [f'sharpest-o{level}',f'rust_o{level}',f'rust_from_fn_o{level}']:
             command(folder,[dumpbin,'/nologo','/disasm','/symbols',folder/(name+('.obj' if name.startswith('sharpest') else '.o'))],name+'.object-disasm.txt')
             command(folder,[dumpbin,'/nologo','/disasm',folder/(name+'.dll')],name+'.disasm.txt')
             command(folder,[dumpbin,'/nologo','/headers','/exports','/imports','/pdata',folder/(name+'.dll')],name+'.pe.txt')
@@ -77,11 +78,11 @@ def prepare(cli,folder):
 def verify(folder):
     require(read(folder/'plan.json')==policy(),'Fixed scope')
     for name,digest in read(folder/'prepared.json').items():require(sha(folder/name)==digest,'Frozen bytes '+name)
-    for name in ['Kernels.sp','reference.rs']:
+    for name in ['Kernels.sp','reference.rs','reference-from-fn.rs']:
         require((folder/'source'/name).read_bytes()==(Path(__file__).parent/name).read_bytes(),'Actual benchmark source '+name)
     require((folder/'inputs.bin').read_bytes()==inputs(),'Independent complete inputs')
     reports=[]
-    for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:
+    for name in ['sharpest-o0','rust_o0','rust_from_fn_o0','sharpest-o2','rust_o2','rust_from_fn_o2']:
         sharp=name.startswith('sharpest');names=list(EXPORTS) if sharp else RUST
         report=read(folder/(name+'.json'));cases=matrix()
         require(report['PrimaryBaseline']=='Rust' and report['Runtime']=='10.0.10','Observer runtime')
