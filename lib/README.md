@@ -31,3 +31,5 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/ut
 `Utf16Parser.TryParseBooleanOrdinal`／`TryParseNullableBooleanOrdinal` 接收调用者提供的两个 ReadOnlySpan<char> token，按完整 UTF-16 Ordinal 比较，保留原始 CSV 基类对空／全空白输入的优先处理、真值优先和失败清空。配置复用可使用 [OrdinalBoolConverter 模块](../modules/TinyCsvParser/OrdinalBoolConverter.sp)，它只借用 token，不分配或复制配置。契约见 [RFC 0066](../docs/rfcs/0066-ordinal-bool-tokens.md)。
 
 视图的 int/byte/char/bool 元素可使用 `SequenceEqual` 作完整值相等判断；Ordinal token 转换复用该原语，两侧均只读借用，不新增拥有存储。类型、求值和别名限制见 [RFC 0067](../docs/rfcs/0067-scalar-sequence-equal.md)和[示例](../examples/sequence-equal/README.md)。
+
+`Sharpest.Text/UtfTranscoder.sp` 提供严格 `TryDecodeUtf8(ReadOnlySpan<byte>,out char[],out int)`／`TryEncodeUtf8(ReadOnlySpan<char>,out byte[],out int)`。借用输入、返回独立拥有数组；非法输入失败清空输出，偏移相对原视图。非空成功一次精确输出分配，空／非法输出不分配；BOM、NUL和非字符保持，UTF-16孤立代理项拒绝。显式编译同时传入 Utf8.sp，见 [RFC 0086](../docs/rfcs/0086-strict-utf-transcoding.md)和[示例](../examples/utf-transcode/README.md)。
