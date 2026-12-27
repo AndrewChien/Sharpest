@@ -11,7 +11,7 @@ py -B -X utf8 benchmarks/span-fill/study.py verify artifacts/span-fill-new
 py -B -O -X utf8 benchmarks/span-fill/study.py verify artifacts/span-fill-new
 ```
 
-输出目录必须不存在。脚本保存 O0/O2 源码、编译器与宿主身份、完整返回值、实际 IAT HeapAlloc/HeapFree 观察、校准、IR和反汇编；普通克隆可从输入重新构建，不需要历史结果。340 组输入经独立 Python oracle 核对全部返回，随后重新加载四库复算。每侧 27,200 个记录返回、同数重新调用返回及 27,204 份校准／堆观察。每次只有一个精确大小的缓冲区，检查累计／峰值请求、分配次数与释放平衡；允许实际 flags 0／8 差异，并在结果中保留。
+输出目录必须不存在。脚本保存 O0/O2 源码、编译器与宿主身份、完整返回值、实际 IAT HeapAlloc/HeapFree 观察、校准、IR和反汇编；普通克隆可从输入重新构建，不需要历史结果。340 组输入经独立 Python oracle 核对全部返回，随后重新加载六库复算。每侧 40,800 个记录返回、同数重新调用返回及 40,806 份校准／堆观察。每次只有一个精确大小的缓冲区，检查累计／峰值请求、分配次数与释放平衡；允许实际 flags 0／8 差异，并在结果中保留。
 
 观察范围为目标模块请求的用户缓冲区，不包含分配器元数据或进程总内存。对象符号区间可能含对齐、跳板；应检查实际 worker，不能由字节长度推导性能。早期十二导出批次见 [Span 填充与清空](../../docs/2026-12-27-Span填充与清空.md)，扩展矩阵与候选采用决定见 [小结构体填充](../../docs/2026-12-27-小结构体填充.md)。
 
@@ -40,3 +40,18 @@ target 为 pairs、tiny、padded、nested 的 API，共 28 项；其余 112 项�
 - 最终生产完整语言门禁通过，实际 CSV 的父版／候选 O0/O2 `.text` 和全部 56 对堆观察相同。
 
 `verify` 成功表示证据可重放；是否采用必须读取 `acceptance_failures`。完整保留其他 Rust 差距 `rust_case_gaps`，不以 target 达标声称所有任务或整个语言达到 Rust。不因失败重采、删项或放宽门槛。CSV 此处只核对实际代码与资源，不计时；可用 [verify-prepared](../csv-row-scan/README.md) 独立重放。所有生成文件留在忽略目录，不新增进程总内存、GC 或编译速度结论。
+
+
+## 两个 Rust 堆初始化对照
+
+当前study.py默认构建并完整校验六库：Sharpest、原零值数组再覆盖Rust、以及reference-from-iter.rs的迭代器直接构造Rust，各O0／O2。新写法仅将十处完整初始化换成map／collect到Vec后转boxed slice；布局、输入、Fill／显式循环、禁止内联的完整消费及释放保持。每个实现都须满足完整返回和一次精确缓冲区请求的校验。历史四库批次使用自己的冻结脚本，不能用当前六库政策替代。
+
+上文timing.py分别接收实际Rust DLL；对不同Rust写法使用不同的新输出目录，并在采样前冻结全部必过条件。例如完成新的before／after六库准备与核验后，迭代构造对照使用：
+
+```powershell
+py -B -X utf8 benchmarks/span-fill/timing.py run artifacts/span-fill-before/sharpest-o2.dll artifacts/span-fill-after/sharpest-o2.dll artifacts/span-fill-after/rust_from_iter_o2.dll artifacts/span-fill-host.exe artifacts/span-fill-iter-timing
+py -B -X utf8 benchmarks/span-fill/timing.py verify artifacts/span-fill-iter-timing
+py -B -O -X utf8 benchmarks/span-fill/timing.py verify artifacts/span-fill-iter-timing
+```
+
+该命令复用上文构建的原生计时宿主。两个Rust对照都需保留，不能只报告较慢写法。与栈任务的组合候选、首个Fill候选的失败及最终选择见[结构体缓冲区打包](../../docs/2026-12-27-结构体缓冲区打包.md)。

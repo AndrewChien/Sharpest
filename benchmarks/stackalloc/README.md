@@ -52,3 +52,8 @@ py -B -O -X utf8 benchmarks/stackalloc/timing.py verify artifacts/struct-from-fn
 ```
 
 结构体初始化候选的固定采用条件要求两个 Rust 对照各一批均满足上述全部时序门槛，同时保持非目标完整IR／有效指令／分支／重定位、实际CSV代码与资源，并通过最终生产完整语言门禁。每比较分别校正，不宣称两批合并的联合覆盖。第195轮未通过 from_fn 对照，生产已恢复；[候选补丁](struct-initialization.patch)仅供后续实验，不参与正常构建。全部失败、原生结果和边界见[双 Rust 初始化对照](../../docs/2026-12-27-双Rust初始化对照.md)。
+
+
+## Fill 与完整初始化组合
+
+第196轮分别保留只改Fill的真实候选与加入普通值完整初始化证明的组合候选。组合补丁见[struct-buffer-packing.patch](struct-buffer-packing.patch)，是否采用、全部失败和正确性／原生计时证据以[专题记录](../../docs/2026-12-27-结构体缓冲区打包.md)为准。组合验证要求上文两个栈Rust对照，以及[堆填充套件](../span-fill/README.md)的零值覆盖与迭代构造两个Rust对照都通过各自冻结条件；各源码候选、各Rust写法仅一批，不合并候选选择的置信覆盖。源码快照和原始产物仅在独立忽略归档。
