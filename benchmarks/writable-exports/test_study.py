@@ -2,6 +2,14 @@ import copy,unittest
 import study
 
 class ProtocolTests(unittest.TestCase):
+    def test_explicit_cpu_and_backend_feature_contract(self):
+        text='target triple = "x86_64-pc-windows-msvc"\nattributes #1 = { "target-cpu"="x86-64" "target-features"="'+study.FEATURES+'" }'
+        study.ir_features(text)
+        for bad in [text.replace('+sse3','+avx'),text.replace('x86-64','x86-64-v3'),text.replace('+cx16,',''),text.replace('windows','linux')]:
+            with self.assertRaises(ValueError):study.ir_features(bad)
+        self.assertEqual(study.policy()['backend_features'],study.FEATURES)
+        self.assertEqual(study.policy()['rust_features'],'+cmpxchg16b,+sse,+sse2,+sse3')
+
     def test_strict_oracle_and_capacity_priority(self):
         self.assertEqual(study.oracle(0,bytes.fromhex('41eda080')),(b'',1))
         self.assertEqual(study.oracle(1,bytes.fromhex('410000d8')),(b'',1))

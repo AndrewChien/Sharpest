@@ -31,6 +31,7 @@ class ProtocolTests(unittest.TestCase):
             self.assertLessEqual(c['calls']*(c['stride']+12),64*1024*1024)
             self.assertGreaterEqual(c['calls'],128)
             self.assertLessEqual(c['calls'],1048576)
+            if c['name'].startswith('tiny-'):self.assertEqual(c['calls'],524288)
 
     def test_strict_oracle_offsets_and_embedded_nuls(self):
         self.assertEqual(timing.oracle(0,b'A\xff'),(b'',1))
@@ -39,7 +40,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(timing.oracle(1,'😀\0中'.encode('utf-16-le')),('😀\0中'.encode(),-1))
 
     def test_bundle_contains_every_complete_array_and_element_count(self):
-        data=timing.bundle();self.assertEqual(struct.unpack_from('<ii',data),(0x00890001,50));at=8
+        data=timing.bundle();self.assertEqual(struct.unpack_from('<ii',data),(0x00890002,50));at=8
         for c in timing.cases():
             kind,error,n,m,capacity,calls=struct.unpack_from('<iiiiii',data,at);at+=24
             source=bytes.fromhex(c['source']);output=bytes.fromhex(c['output'])
@@ -101,7 +102,7 @@ class ProtocolTests(unittest.TestCase):
                 ProcessCreationFileTime=int((begin.timestamp()+11644473600)*10000000),AffinityMask=4,PreviousAffinityMask=65535,
                 ClrModuleHandles=[0,0,0],Frequency=1000000,StartQpc=1000,Host=command[0],HostBase=0x40000,LoopEntry=0x40300,
                 Modules=[dict(Name=s,Base=(i+1)*0x10000,Path=str(inputs/(s+'.dll')),Exports=[(i+1)*0x10000+0x100,(i+1)*0x10000+0x200]) for i,s in enumerate(timing.SIDES)])
-            raw=json.dumps(meta).encode();data=bytearray(b'UTFBF207'+struct.pack('<I',len(raw))+raw);offsets=[]
+            raw=json.dumps(meta).encode();data=bytearray(b'UTFBF208'+struct.pack('<I',len(raw))+raw);offsets=[]
             for i,(case,sample,side) in enumerate(timing.sequence(0,True)):
                 c=timing.cases()[case];offsets.append(len(data))
                 data+=timing.ROW.pack(case,sample,side,5,1001+2*i,1002+2*i,0,0,2,2)

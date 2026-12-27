@@ -3,10 +3,14 @@
 Full returned states, source/target bytes, guards, tails and ordered aliased copyout.
 This is a behavior experiment, with no timing or memory-usage acceptance claims.
 """
-import argparse,ctypes,hashlib,json,os,random,shutil,struct,subprocess,sys
+import argparse,ctypes,datetime,hashlib,json,os,random,re,shutil,struct,subprocess,sys
 from pathlib import Path
 sys.dont_write_bytecode=True
 ROOT=Path(__file__).resolve().parents[2]
+FEATURES='+cx16,+sse,+sse2,+sse3,+sahf'
+# sahf is already in this fixed Rust MSVC target's baseline. Its explicit
+# frontend switch is unstable; verify the complete effective backend set instead.
+RUST_FEATURES='+cmpxchg16b,+sse,+sse2,+sse3'
 
 def require(value,message):
     if not value:raise ValueError(message)
@@ -14,7 +18,8 @@ def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
 def save(path,value):path.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
 def read(path):return json.loads(path.read_text(encoding='utf-8-sig'))
 def policy():
-    return dict(primary='Rust',timed=False,scope='External initialized caller buffers; complete values and ordered scalar copyout. No fixed/dynamic stack buffer bridge, heap observation, stack-size, RSS, GC or build-time acceptance.')
+    return dict(primary='Rust',timed=False,revision=2,target='x86_64-pc-windows-msvc',cpu='x86-64',backend_features=FEATURES,rust_features=RUST_FEATURES,
+        scope='External initialized caller buffers; explicit common compilation-unit features and same-build Rust pre/post LLVM bitcode. Prebuilt Rust std remains separate. No heap, stack-size, RSS, GC or build-time acceptance.')
 def oracle(kind,source):
     try:
         text=source.decode('utf-8' if kind==0 else 'utf-16-le',errors='strict')
@@ -77,22 +82,52 @@ def run_library(path,inputs):
     for f in functions:f.argtypes=[ctypes.c_void_p,ctypes.c_int32,ctypes.c_void_p,ctypes.c_int32,ctypes.c_void_p,ctypes.c_void_p];f.restype=ctypes.c_int32
     try:return [observe(functions[c['kind']],c) for c in inputs]
     finally:require(ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(dll._handle))!=0,'Release native module')
-def command(folder,args,name):
-    result=subprocess.run([str(x) for x in args],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-    (folder/name).write_bytes(result.stdout);require(result.returncode==0,'Command failed: '+name)
+def command(folder,args,name,overrides=None):
+    args=list(map(str,args));overrides=overrides or {};started=datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with (folder/name).open('xb') as log:
+        process=subprocess.Popen(args,cwd=ROOT,env=dict(os.environ,**overrides),stdout=log,stderr=subprocess.STDOUT);code=process.wait()
+    save(folder/(name+'.command.json'),dict(command=args,overrides=overrides,pid=process.pid,exit_code=code,started_utc=started,
+        completed_utc=datetime.datetime.now(datetime.timezone.utc).isoformat()))
+    require(code==0,'Command failed: '+name)
+
+def ir_features(text):
+    values=re.findall(r'"target-features"="([^"]+)"',text)
+    require(values and all(set(value.split(','))==set(FEATURES.split(',')) for value in values),'Exact Rust compilation-unit backend features')
+    require(set(re.findall(r'"target-cpu"="([^"]+)"',text))=={'x86-64'},'Exact Rust compilation-unit CPU')
+    require('target triple = "x86_64-pc-windows-msvc"' in text,'Exact Rust compilation-unit triple')
+
+def verify_build(folder):
+    versions=read(folder/'versions.json');recorded=Path(versions['recorded_directory']);reports=[]
+    for level,profile in [(0,'dev'),(2,'release')]:
+        sharp=read(folder/f'sharpest-o{level}.log.command.json');rust=read(folder/f'rust_o{level}.log.command.json')
+        common=[recorded/'source'/n for n in ['Api.sp','Utf8.sp','UtfTranscoder.sp']]
+        expected=['dotnet',versions['cli'],'build-library',*map(str,common),'--export','decode=Sharpest.Text.Native.Api.Decode','--export','encode=Sharpest.Text.Native.Api.Encode','--profile',profile,'-o',str(recorded/f'sharpest-o{level}.dll')]
+        require(sharp['command']==expected and sharp['overrides']=={'SHARPEST_TARGET_CPU':'x86-64','SHARPEST_TARGET_FEATURES':FEATURES},'Actual Sharpest target build command')
+        expected=['rustc',str(recorded/'source/reference.rs'),'--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','-C','target-feature='+RUST_FEATURES,'-C','save-temps','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_o{level}','--out-dir',str(recorded)]
+        require(rust['command']==expected and rust['overrides']=={},'Actual Rust target and save-temps build command')
+        for build in [sharp,rust]:require(build['pid']>0 and build['exit_code']==0 and build['started_utc']<build['completed_utc'],'Actual completed build')
+        before=list(folder.glob(f'rust_o{level}.*-cgu.0.rcgu.no-opt.bc'));require(len(before)==1,'Single same-build Rust preoptimization CGU')
+        prefix=before[0].name.removesuffix('.no-opt.bc');after=folder/(prefix+'.bc')
+        for path in [before[0],after]:require(path.read_bytes().startswith(b'BC\xc0\xde') and path.stat().st_size>100,'Actual LLVM bitcode '+path.name)
+        ir=(folder/f'rust_o{level}.ll').read_text(encoding='utf-8');ir_features(ir)
+        for suffix,public in [('.ll','.ll'),('.o','.o'),('.s','.s')]:
+            require((folder/(prefix+suffix)).read_bytes()==(folder/f'rust_o{level}{public}').read_bytes(),'Same CGU optimized output '+suffix)
+        reports.append(dict(level=level,preoptimization=before[0].name,pre_sha256=sha(before[0]),optimized=after.name,optimized_sha256=sha(after),llvm_ir_sha256=sha(folder/f'rust_o{level}.ll')))
+    return dict(policy=policy(),rust_cgu=reports,backend_source_sha256=sha(folder/'source/NativeLlvm.cs'))
 
 def prepare(cli,folder):
     require(os.name=='nt' and struct.calcsize('P')==8,'Windows x64')
-    require(not any(os.environ.get(n) for n in ['SHARPEST_TARGET_CPU','SHARPEST_TARGET_FEATURES','SHARPEST_LLVM_PASSES']),'Default x86-64 O0/O2')
+    require(not any(os.environ.get(n) for n in ['SHARPEST_TARGET_CPU','SHARPEST_TARGET_FEATURES','SHARPEST_LLVM_PASSES']),'No external target/pass overrides')
     folder.mkdir(parents=True,exist_ok=False);source=folder/'source';source.mkdir()
-    files={'Api.sp':ROOT/'examples/utf-transcode-buffer/Api.sp','Utf8.sp':ROOT/'lib/Sharpest.Text/Utf8.sp','UtfTranscoder.sp':ROOT/'lib/Sharpest.Text/UtfTranscoder.sp','reference.rs':Path(__file__).with_name('reference.rs'),'study.py':Path(__file__)}
+    files={'Api.sp':ROOT/'examples/utf-transcode-buffer/Api.sp','Utf8.sp':ROOT/'lib/Sharpest.Text/Utf8.sp','UtfTranscoder.sp':ROOT/'lib/Sharpest.Text/UtfTranscoder.sp','NativeLlvm.cs':ROOT/'src/Sharpest.Compiler/NativeLlvm.cs','reference.rs':Path(__file__).with_name('reference.rs'),'study.py':Path(__file__)}
     for name,path in files.items():shutil.copy2(path,source/name)
     save(folder/'policy.json',policy());save(folder/'cases.json',cases())
-    save(folder/'versions.json',dict(rust=subprocess.check_output(['rustc','-vV'],text=True),dotnet=subprocess.check_output(['dotnet','--info'],text=True),compiler_sha256=sha(cli.parent/'Sharpest.Compiler.dll'),driver_sha256=sha(cli)))
+    save(folder/'versions.json',dict(rust=subprocess.check_output(['rustc','-vV'],text=True),dotnet=subprocess.check_output(['dotnet','--info'],text=True),compiler_sha256=sha(cli.parent/'Sharpest.Compiler.dll'),driver_sha256=sha(cli),cli=str(cli),recorded_directory=str(folder)))
     for level,profile in [(0,'dev'),(2,'release')]:
         name=f'sharpest-o{level}'
-        command(folder,['dotnet',cli,'build-library',*[source/n for n in ['Api.sp','Utf8.sp','UtfTranscoder.sp']],'--export','decode=Sharpest.Text.Native.Api.Decode','--export','encode=Sharpest.Text.Native.Api.Encode','--profile',profile,'-o',folder/(name+'.dll')],name+'.log')
-        command(folder,['rustc',source/'reference.rs','--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_o{level}','--out-dir',folder],f'rust_o{level}.log')
+        command(folder,['dotnet',cli,'build-library',*[source/n for n in ['Api.sp','Utf8.sp','UtfTranscoder.sp']],'--export','decode=Sharpest.Text.Native.Api.Decode','--export','encode=Sharpest.Text.Native.Api.Encode','--profile',profile,'-o',folder/(name+'.dll')],name+'.log',{'SHARPEST_TARGET_CPU':'x86-64','SHARPEST_TARGET_FEATURES':FEATURES})
+        command(folder,['rustc',source/'reference.rs','--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','-C','target-feature='+RUST_FEATURES,'-C','save-temps','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_o{level}','--out-dir',folder],f'rust_o{level}.log')
+    save(folder/'build-contract.json',verify_build(folder))
     for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:
         rows=run_library(folder/(name+'.dll'),cases());save(folder/(name+'.json'),rows);compare(rows,[expected(c) for c in cases()])
     save(folder/'manifest.json',{p.relative_to(folder).as_posix():sha(p) for p in sorted(folder.rglob('*')) if p.is_file()})
@@ -104,11 +139,12 @@ def verify(folder):
     for name,digest in inventory.items():require(sha(folder/name)==digest,'Frozen bytes '+name)
     require(sha(Path(__file__))==sha(folder/'source/study.py'),'Exact oracle script')
     require(read(folder/'policy.json')==policy() and read(folder/'cases.json')==cases(),'Fixed policy and complete inputs')
+    require(read(folder/'build-contract.json')==verify_build(folder),'Same-build IR and explicit target contract')
     wanted=[expected(c) for c in cases()];reports=[]
     for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:
         compare(read(folder/(name+'.json')),wanted);compare(run_library(folder/(name+'.dll'),cases()),wanted)
         reports.append(dict(name=name,sha256=sha(folder/(name+'.dll')),recorded_full_states=len(wanted),fresh_full_states=len(wanted)))
-    return dict(**policy(),cases=len(wanted),reports=reports)
+    return dict(**policy(),cases=len(wanted),reports=reports,build_contract=read(folder/'build-contract.json'))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['prepare','verify']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args();paths=[p.resolve() for p in args.paths]

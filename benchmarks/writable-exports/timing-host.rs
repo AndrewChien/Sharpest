@@ -67,7 +67,7 @@ impl Input {
 }
 fn integer(reader:&mut impl Read)->i32 {let mut value=[0;4];reader.read_exact(&mut value).unwrap();i32::from_le_bytes(value)}
 fn inputs(path:&str)->Vec<Input> {
-    let content=fs::read(path).unwrap();let mut r=&content[..];assert_eq!(integer(&mut r),0x00890001);assert_eq!(integer(&mut r),50);
+    let content=fs::read(path).unwrap();let mut r=&content[..];assert_eq!(integer(&mut r),0x00890002);assert_eq!(integer(&mut r),50);
     let rows=(0..50).map(|_|{
         let kind=usize::try_from(integer(&mut r)).unwrap();assert!(kind<2);let error=integer(&mut r);
         let n=usize::try_from(integer(&mut r)).unwrap();let m=usize::try_from(integer(&mut r)).unwrap();let capacity=integer(&mut r);
@@ -115,9 +115,9 @@ fn main() {
         "\"ClrModuleHandles\":{:?},\"Warmups\":{},\"Samples\":{},\"AffinityMask\":4,\"PreviousAffinityMask\":{},\"Modules\":[{}]}}"),
         js(&args[6]),index,order,unsafe{GetCurrentProcessId()},unsafe{GetCurrentThreadId()},cpu(false).1,frequency,clock(),js(&module_path(host)),host,
         batch as *const () as usize,clr(),warmups,samples,previous,entries);
-    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[7]).unwrap();file.write_all(b"UTFBF207").unwrap();
+    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[7]).unwrap();file.write_all(b"UTFBF208").unwrap();
     file.write_all(&(metadata.len() as u32).to_le_bytes()).unwrap();file.write_all(metadata.as_bytes()).unwrap();
-    let mut random=0x5EED8901u32+index;let mut rows=0u32;
+    let mut random=0x5EED8902u32+index;let mut rows=0u32;
     for pair in 0..if testing{1}else{6}{for case in shuffled(cases.len(),&mut random){
         let c=&cases[case];let calls=if testing{5}else{c.calls};let mut pool=Pool::new(c,calls);
         if pair==0 {for functions in kernels{for _ in 0..warmups{pool.reset();unsafe{batch(functions[c.kind],c,&mut pool)};assert!(checked(c,&pool).iter().all(|r|r.0.check==0));}}}

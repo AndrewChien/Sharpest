@@ -1,4 +1,4 @@
-"""Negative controls: native <protocol> <new-directory>; records <batch> <new-directory>.
+"""Negative controls: native <protocol>, records <batch>, build <study>; then <new-directory>.
 
 Never edits the supplied frozen protocol/batch. Native checks intentionally supply
 wrong complete expected arrays. Record controls refresh hashes before rejection.
@@ -6,6 +6,7 @@ wrong complete expected arrays. Record controls refresh hashes before rejection.
 import argparse,copy,gzip,json,shutil,struct,subprocess,sys
 from pathlib import Path
 import timing
+import study
 
 
 def native(protocol,output):
@@ -22,7 +23,7 @@ def native(protocol,output):
             if change=='length':data+=b'\0'*(2 if c['kind']==0 else 1)
             else:data[{'first':0,'middle':len(data)//2,'last':len(data)-1}[change]]^=1
             c['output']=data.hex()
-        raw=struct.pack('<ii',0x00890001,50)
+        raw=struct.pack('<ii',timing.INPUT_MAGIC,50)
         for row in rows:
             source=bytes.fromhex(row['source']);converted=bytes.fromhex(row['output'])
             raw+=struct.pack('<iiiiii',row['kind'],row['error'],len(source)//(1 if row['kind']==0 else 2),len(converted)//(2 if row['kind']==0 else 1),row['capacity'],row['calls'])+source+converted
@@ -69,6 +70,39 @@ def records(batch,output):
     timing.check_inventory(target);timing.save(output/'report.json',reports);return reports
 
 
+def build(prepared,output):
+    timing.check_inventory(prepared);output.mkdir(parents=True,exist_ok=False);target=output/'copy';shutil.copytree(prepared,target)
+    original=timing.read(target/'build-contract.json');cgu=original['rust_cgu'][1];prefix=cgu['preoptimization'].removesuffix('.no-opt.bc')
+    baseline={p.relative_to(target):p.read_bytes() for p in target.rglob('*') if p.is_file()};reports=[]
+    mutations=[('pre-magic','Actual LLVM bitcode'),('pre-missing','Single same-build Rust preoptimization'),
+        ('pre-payload','Same-build contract comparison'),('post-payload','Same-build contract comparison'),
+        ('features','Exact Rust compilation-unit backend features'),('save-temps','Actual Rust target'),
+        ('sharpest-target','Actual Sharpest target'),('cgu-object','Same CGU optimized output')]
+    for name,reason in mutations:
+        for relative,data in baseline.items():(target/relative).write_bytes(data)
+        if name in ['pre-magic','pre-missing','pre-payload','post-payload','cgu-object']:
+            path=target/(cgu['optimized'] if name=='post-payload' else prefix+'.o' if name=='cgu-object' else cgu['preoptimization'])
+            if name=='pre-missing':path.unlink()
+            else:
+                data=bytearray(path.read_bytes());data[0 if name=='pre-magic' else len(data)//2]^=1;path.write_bytes(data)
+        elif name=='features':
+            path=target/'rust_o2.ll';path.write_text(path.read_text(encoding='utf-8').replace('+sse3','+avx'),encoding='utf-8')
+        else:
+            path=target/('sharpest-o2.log.command.json' if name=='sharpest-target' else 'rust_o2.log.command.json');data=timing.read(path)
+            if name=='sharpest-target':data['overrides']['SHARPEST_TARGET_FEATURES']='+avx'
+            else:data['command'][data['command'].index('save-temps')]='embed-bitcode=no'
+            path.write_text(json.dumps(data),encoding='utf-8')
+        # Refresh the outer hashes; failures must come from the build contract.
+        (target/'manifest.json').write_text(json.dumps(timing.inventory(target)),encoding='utf-8');timing.check_inventory(target)
+        try:timing.require(study.verify_build(target)==original,'Same-build contract comparison')
+        except ValueError as error:
+            timing.require(reason in str(error),'Expected semantic build rejection '+name)
+            reports.append(dict(name=name,rejected=True,reason=str(error)))
+        else:raise ValueError('Build damage accepted '+name)
+    for relative,data in baseline.items():(target/relative).write_bytes(data)
+    timing.check_inventory(target);timing.save(output/'report.json',reports);return reports
+
+
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['native','records']);parser.add_argument('input',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
-    print(json.dumps((native if args.action=='native' else records)(args.input.resolve(),args.output.resolve()),indent=2))
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['native','records','build']);parser.add_argument('input',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
+    print(json.dumps({'native':native,'records':records,'build':build}[args.action](args.input.resolve(),args.output.resolve()),indent=2))

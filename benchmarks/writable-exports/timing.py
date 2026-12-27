@@ -3,15 +3,13 @@
 prepare <fresh-study> <new-protocol>; run <protocol> <new-batch>; verify <batch>.
 All outputs are distinct within a window and completely checked after timing.
 """
-import argparse,datetime,gzip,hashlib,json,math,platform,shutil,statistics,struct,subprocess,sys,time
+import argparse,datetime,gzip,hashlib,importlib.util,json,math,platform,shutil,statistics,struct,subprocess,sys,time
 from functools import cache
 from pathlib import Path
 sys.dont_write_bytecode=True
 SIDES=['a','b','rust'];ORDERS=[[0,1,2],[2,1,0],[1,0,2],[2,0,1],[0,2,1],[1,2,0]]
 ROW=struct.Struct('<iiiiqqqqII');RUN=struct.Struct('<iiiiI');LIMIT=64*1024*1024
-# The first frozen batch recorded host.pdb, but its post-run verifier omitted
-# that optional symbol file from the input allowlist. Timing/policy are unchanged.
-PDB_INVENTORY_PREDECESSOR='3c991df91b5cc23b0022a4e7183dc56e160fd7a7494b2357b7540d9e34f484eb'
+INPUT_MAGIC=0x00890002
 ENVIRONMENT=r'''
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -51,7 +49,7 @@ def cases():
         n=len(source)
         if not n or error==0:budget=1048576
         elif error>0:budget=1048576 if error<=32 else 16384
-        elif n<128:budget=131072
+        elif n<128:budget=524288
         elif n<4096:budget=32768
         else:budget=max(128,1048576//n)
         calls=min(budget,LIMIT//(stride+12));require(128<=calls<=1048576,'Fixed bounded call budget')
@@ -73,9 +71,11 @@ def cases():
             for kind in [0,1]:add(f'shortage-{name}-{n}-'+['decode','encode'][kind],kind,(pattern*n).encode('utf-8' if kind==0 else 'utf-16-le'),True)
     require(len(rows)==50 and len({c['name'] for c in rows})==50,'Complete fixed inventory');return rows
 def bundle():
-    return struct.pack('<ii',0x00890001,50)+b''.join(struct.pack('<iiiiii',c['kind'],c['error'],len(bytes.fromhex(c['source']))//(1 if c['kind']==0 else 2),len(bytes.fromhex(c['output']))//(2 if c['kind']==0 else 1),c['capacity'],c['calls'])+bytes.fromhex(c['source'])+bytes.fromhex(c['output']) for c in cases())
+    return struct.pack('<ii',INPUT_MAGIC,50)+b''.join(struct.pack('<iiiiii',c['kind'],c['error'],len(bytes.fromhex(c['source']))//(1 if c['kind']==0 else 2),len(bytes.fromhex(c['output']))//(2 if c['kind']==0 else 1),c['capacity'],c['calls'])+bytes.fromhex(c['source'])+bytes.fromhex(c['output']) for c in cases())
 def policy():
-    return dict(primary='b/rust',cases=50,family=55,processes=7,samples=12,warmups=8,seed=0x5EED8901,affinity_mask=4,
+    return dict(primary='b/rust',revision=2,cases=50,family=55,processes=7,samples=12,warmups=8,seed=0x5EED8902,affinity_mask=4,
+        target=dict(target='x86_64-pc-windows-msvc',cpu='x86-64',backend_features='+cx16,+sse,+sse2,+sse3,+sahf',rust_features='+cmpxchg16b,+sse,+sse2,+sse3'),
+        budget='Valid nonempty inputs below128bytes use524288calls (four times revision1), still bounded by64MiB pool+states. Other budgets unchanged. No adaptive calibration or resampling.',
         aggregates=['all','success','failure','decode','encode'],minimum_window_ms=1,maximum_output_and_state_bytes=LIMIT,
         statistic='Median of six mirrored paired log ratios per process; geometric mean across seven processes; equal case weights in each aggregate.',
         uncertainty='Exact 1716 multinomial compositions, total weight 7^7; each tail alpha=.05/55 separately per comparison, without joint-tail or cross-comparison coverage.',
@@ -170,7 +170,7 @@ def parse_process(path,launch,recorded_inputs,index,checking=False):
     open_stream=gzip.open if path.suffix=='.gz' else Path.open
     times={};durations=[];total=0;short=[]
     with open_stream(path,'rb') as stream:
-        require(stream.read(8)==b'UTFBF207','Native binary magic');size=struct.unpack('<I',stream.read(4))[0];require(0<size<100000,'Metadata length');meta=json.loads(stream.read(size))
+        require(stream.read(8)==b'UTFBF208','Native binary magic');size=struct.unpack('<I',stream.read(4))[0];require(0<size<100000,'Metadata length');meta=json.loads(stream.read(size))
         require((meta['Carrier'],meta['Mode'],meta['ProcessIndex'],meta['LoadOrder'],meta['Warmups'],meta['Samples'])==('Native',mode,index,ORDERS[index%6],0 if checking else 8,1 if checking else 12),'Native process policy')
         require(meta['PID']==launch['pid'] and meta['TID']>0,'Actual process identity')
         created=meta['ProcessCreationFileTime']/10000000-11644473600;require(begin.timestamp()-.2<=created<=end.timestamp(),'Actual process creation')
@@ -193,7 +193,7 @@ def parse_process(path,launch,recorded_inputs,index,checking=False):
     return dict(meta=meta,times=times,total=total,durations=durations,short=short)
 def prepare(study,output):
     output.mkdir(parents=True,exist_ok=False);source=output/'source';source.mkdir();shutil.copytree(study,output/'prepared')
-    for name in ['timing.py','timing-host.rs','test_timing.py','controls.py']:shutil.copy2(Path(__file__).with_name(name),source/name)
+    for name in ['timing.py','timing-host.rs','test_timing.py','controls.py','study.py','test_study.py']:shutil.copy2(Path(__file__).with_name(name),source/name)
     command(output,[sys.executable,'-B','-X','utf8',output/'prepared/source/study.py','verify',output/'prepared'],'correctness')
     save(output/'versions.json',dict(rust=subprocess.check_output(['rustc','-vV'],text=True),python=sys.version,machine=platform.uname()._asdict()))
     command(output,['rustc',source/'timing-host.rs','--edition=2024','--test','-C','opt-level=3','-C','target-cpu=x86-64','-o',output/'unit-tests.exe'],'unit-build')
@@ -207,8 +207,12 @@ def prepare(study,output):
     save(output/'manifest.json',inventory(output))
 def verify_protocol(output):
     check_inventory(output)
-    require(sha(output/'source/timing.py') in [sha(Path(__file__)),PDB_INVENTORY_PREDECESSOR],'Exact verifier or documented PDB inventory predecessor')
+    require(sha(output/'source/timing.py')==sha(Path(__file__)),'Exact revision2 verifier; older batches use their frozen scripts')
     require(sha(Path(__file__).with_name('timing-host.rs'))==sha(output/'source/timing-host.rs'),'Unchanged frozen native host source')
+    require(sha(output/'source/study.py')==sha(output/'prepared/source/study.py'),'Exact independent build verifier')
+    spec=importlib.util.spec_from_file_location('caller_buffer_build',output/'source/study.py');build=importlib.util.module_from_spec(spec);spec.loader.exec_module(build)
+    contract=build.verify_build(output/'prepared');require(contract==read(output/'prepared/build-contract.json'),'Same-build pre/post IR provenance')
+    require(all(contract['policy'][key]==value for key,value in policy()['target'].items()),'Explicit common compilation-unit target')
     plan=read(output/'plan.json');require(plan['policy']==policy() and plan['cases']==cases(),'Fixed policy and complete independent oracle')
     inputs=output/'inputs';require((inputs/'inputs.bin').read_bytes()==bundle(),'All independent complete inputs and expected arrays')
     require((inputs/'a.dll').read_bytes()==(inputs/'b.dll').read_bytes()==(output/'prepared/sharpest-o2.dll').read_bytes(),'Same complete Sharpest DLL bytes in A/A roles')
@@ -268,8 +272,7 @@ def verify(output):
         rust_case_gaps=[r['name'] for r in families['b/rust']['cases'] if r['upper']>1.25],families=families,
         timed_full_output_comparisons=sum(r['total'] for r in results),timed_windows=len(durations),process_metadata=[r['meta'] for r in results],
         environment=dict(before=before,after=after),manifest_sha256=sha(output/'manifest.json'),
-        verification=dict(recorded_source_sha256=sha(output/'protocol/source/timing.py'),active_source_sha256=sha(Path(__file__)),
-            pdb_inventory_amendment=sha(output/'protocol/source/timing.py')==PDB_INVENTORY_PREDECESSOR),
+        verification=dict(recorded_source_sha256=sha(output/'protocol/source/timing.py'),active_source_sha256=sha(Path(__file__)),revision=2),
         batch_ms=dict(min=min(durations),median=statistics.median(durations),max=max(durations)))
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['prepare','run','verify','verify-protocol']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args();paths=[p.resolve() for p in args.paths]

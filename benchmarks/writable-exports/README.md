@@ -15,6 +15,10 @@ py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_study.
 
 prepare 保存冻结的 Api.sp／Utf8.sp／UtfTranscoder.sp／Rust 参考／独立脚本，生成 O0/O2 四库、IR／对象等构建产物、工具版本、全部输入及完整返回状态。verify 校验确切库存与每项指纹，独立重新生成严格预期并逐项检查记录，再实际加载四库重新调用。所有判断使用显式检查，`python -O` 不会移除；模型测试覆盖错误偏移、容量优先级、顺序别名、完整状态与首／中／尾字节损坏拒绝。
 
+当前为修订 2：Sharpest 编译子进程显式使用 `x86-64` 和 LLVM 特性 `+cx16,+sse,+sse2,+sse3,+sahf`；Rust 使用 `x86-64` 和稳定前端特性 `+cmpxchg16b,+sse,+sse2,+sse3`，其固定 MSVC 目标默认的 `sahf` 通过最终 IR 一并严格核对。保存真实构建命令、子进程信息及 Sharpest 后端源码身份，明确本次编译单元的配置。Rust 预编译标准库仍由固定工具链提供，不声称重编了标准库，也不把本实验配置视为 Sharpest 默认部署要求。
+
+同一次 rustc 命令加 `save-temps`，保存每个 O0/O2 主 CGU 的 `.no-opt.bc` 和优化后 `.bc`，以及 `.ll`／`.s`／`.o` 与公开输出的逐字节对应。校验器检查 bitcode 头、完整指纹、真实命令和最终 IR 的有效 CPU／特性；没有用另一份 O0 产物冒充 O2 的优化前 IR。原始 bitcode 保留为二进制 LLVM IR，本入口不依赖系统安装 LLVM22 的文本反汇编工具。
+
 冻结后可在 Windows x64 上从归档脚本独立复核，无需仓库或重新编译：
 
 ```powershell
@@ -29,14 +33,18 @@ Rust 先验证原始描述符再建立借用，结果复制发生在切片借用
 
 保留原 42 项完整输入，增加 8 项少一个输出元素的容量失败，共 50 项、34 成功／16 失败。固定调用预算受输出池加状态数组 64 MiB 限制；该上限不是宿主或进程总内存。两份完整字节相同的 Sharpest O2 DLL 分别作为 a/b，Rust O2 为第三角色，主比较固定 b/Rust，不按结果挑选角色。
 
+修订 2 保留全部 50 项完整输入与预期，将有效非空且小于 128 字节的调用预算统一从 131,072 提高到 524,288，本套件实际影响 16 项 tiny 案例，其余预算不变。输入 magic `0x00890002`、结果 magic `UTFBF208`、种子 `0x5EED8902` 将新协议与前版分开；1 ms／3% 资格门槛及统计保持。必须重新准备 study 和 protocol，不能把前版产物或样本混入修订 2。单批采样结果与限制见[特性对齐与窗口预算](../../docs/2026-12-28-外部缓冲区特性对齐与计时.md)。
+
 每批固定 7 个原生进程、每进程 6 个镜像对、每案例／角色 8 次完整批次预热，CPU2／mask4。所有 50 单项及 all／success／failure／decode／encode 五项聚合的 b/a 区间都必须落入 `[1/1.03,1.03]`，且所有窗口至少 1 ms，才具备 A/A 资格。进程级精确加权重采样共 1,716 个计数组合，权重合计 `7^7`；每侧尾概率 `.05/55`，三组比较分别报告，不声称合并覆盖。A/A 失败时 Rust 比率仅作诊断；只有取得资格且固定 b/Rust 的 all 上界不超过 1.10，才通过这一批的探索门槛。所有单项上界大于 1.25 的差距保留。没有候选采用入口，不重采来争取通过。
 
 先完成新 study 准备，再冻结协议、模型及原生负控制，最后运行一批。采样期间不要同时构建、测试或作堆观察；输出目录均须尚不存在，正式批次失败也保留：
 
 ```powershell
 py -B -X utf8 benchmarks/writable-exports/timing.py prepare benchmarks/results/writable-exports-new benchmarks/results/writable-utf-protocol-new
-py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_timing.py
-py -B -O -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_timing.py
+py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p 'test_*.py'
+py -B -O -X utf8 -m unittest discover -s benchmarks/writable-exports -p 'test_*.py'
+py -B -X utf8 benchmarks/writable-exports/controls.py build benchmarks/results/writable-exports-new artifacts/writable-utf-build-controls-new
+py -B -O -X utf8 benchmarks/writable-exports/controls.py build benchmarks/results/writable-exports-new artifacts/writable-utf-build-controls-optimized-new
 py -B -X utf8 benchmarks/writable-exports/controls.py native benchmarks/results/writable-utf-protocol-new artifacts/writable-utf-native-controls-new
 py -B -X utf8 benchmarks/writable-exports/timing.py run benchmarks/results/writable-utf-protocol-new benchmarks/results/writable-utf-timing-new
 py -B -X utf8 benchmarks/writable-exports/timing.py verify benchmarks/results/writable-utf-timing-new
@@ -48,4 +56,4 @@ prepare 实际重放四库全部行为，编译并执行三个原生宿主测试
 
 归档后可用批次内 `protocol/source/timing.py verify <批次>` 独立复核；无需重新编译或恢复历史父版。完整行为的重新原生调用入口仍为批次内 `protocol/prepared/source/study.py verify <批次>/protocol/prepared`。复核输出写归档之外，不修改冻结库存。实际参与计时 DLL 的 PE／导出／反汇编和同次构建 IR 还应单独关联保留；调用者池预算和生成代码大小均不能代替实际内存验收。
 
-verify 成功表示证据结构与内容通过复核，性能资格另看报告中的 `calibrated` 和 `exploratory_rust_gate_passed`。首批冻结校验器漏列 Rust 自动生成的 `host.pdb`，尽管采样计划已完整记录其指纹；修正版允许这一项可选符号文件，仍逐字节核对全部输入及库存，并以精确源码 SHA256 识别该前版协议、核对原生宿主源码不变。首批原脚本及失败日志保持；该批须使用独立修正归档的 `source/timing.py`，不能改写原归档。门槛、案例、计时、统计及失败判定均未修改，详见[外部缓冲区 UTF 计时](../../docs/2026-12-28-外部缓冲区UTF计时.md)。
+verify 成功表示证据结构与内容通过复核，性能资格另看报告中的 `calibrated` 和 `exploratory_rust_gate_passed`。第 207 轮首批冻结校验器漏列已记录指纹的 `host.pdb`，其独立修正版仅修正可选符号库存接受，以精确源码 SHA256 识别前版协议并核对宿主源码不变；该批仍须使用它自己的修正归档，详见[前版计时记录](../../docs/2026-12-28-外部缓冲区UTF计时.md)。当前修订 2 使用严格的当前源码身份检查，不接受旧协议；所有历史冻结归档保持。
