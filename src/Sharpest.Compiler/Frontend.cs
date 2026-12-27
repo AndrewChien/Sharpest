@@ -1901,9 +1901,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var receiver = instanceReceiver ?? BindExpression(reverse.Expression);
                 if (receiver.Type is SpanTypeSymbol span)
                 {
-                    if (!span.ElementType.IsCopy || invocation.ArgumentList.Arguments.Count != 0)
+                    if (invocation.ArgumentList.Arguments.Count != 0)
                     {
-                        diagnostics.Report("SHP3048", "Span.Reverse 仅支持 Copy 元素且不接受实参。", invocation);
+                        diagnostics.Report("SHP3048", "Span.Reverse 不接受实参。", invocation);
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
                     }
                     if (span.ReadOnly || IsReadOnlyPlace(receiver))

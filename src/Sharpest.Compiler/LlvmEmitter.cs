@@ -1077,7 +1077,8 @@ internal sealed partial class LlvmEmitter
         var opposite = Register($"sub i64 {last}, {index}");
         var left = Register($"getelementptr {Type(element)}, ptr {data}, i64 {index}");
         var right = Register($"getelementptr {Type(element)}, ptr {data}, i64 {opposite}");
-        // Read both values before either write; Copy values have no drop effects.
+        // Read both complete values before either write. This exclusive permutation
+        // transfers owned payloads without cloning, dropping, or exposing an empty slot.
         var first = Register($"load {Type(element)}, ptr {left}");
         var second = Register($"load {Type(element)}, ptr {right}");
         StoreAt(element, left, second);
