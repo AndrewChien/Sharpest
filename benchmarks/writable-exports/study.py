@@ -97,17 +97,19 @@ def ir_features(text):
     require('target triple = "x86_64-pc-windows-msvc"' in text,'Exact Rust compilation-unit triple')
 
 def candidate_api(text):
-    original='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into'
-    require(text.count(original)==1,'Single explicit decoder route')
-    return text.replace(original,'Sharpest.Text.UtfTranscoderAsciiCandidate.TryDecodeUtf8Into')
+    for method in ['TryDecodeUtf8Into','TryEncodeUtf8Into']:
+        original='Sharpest.Text.UtfTranscoder.'+method
+        require(text.count(original)==1,'Single explicit transcoder route '+method)
+        text=text.replace(original,'Sharpest.Text.UtfTranscoderAsciiCandidate.'+method)
+    return text
 
 def sharpest_sources(folder):
     variant=read(folder/'versions.json').get('variant','baseline')
-    require(variant in ['baseline','ascii-prefix'],'Known decoder variant')
+    require(variant in ['baseline','ascii-prefix'],'Known transcoder variant')
     source=folder/'source';candidate=variant=='ascii-prefix'
     require(all((source/name).is_file()==candidate for name in ['CandidateApi.sp','AsciiPrefixCandidate.sp']),'Exact optional candidate sources')
     if candidate:
-        require((source/'CandidateApi.sp').read_text(encoding='utf-8')==candidate_api((source/'Api.sp').read_text(encoding='utf-8')),'Only decode routing changes in candidate API')
+        require((source/'CandidateApi.sp').read_text(encoding='utf-8')==candidate_api((source/'Api.sp').read_text(encoding='utf-8')),'Only transcoder routing changes in candidate API')
     names=['CandidateApi.sp' if candidate else 'Api.sp','Utf8.sp','UtfTranscoder.sp']
     if candidate:names.append('AsciiPrefixCandidate.sp')
     return [source/name for name in names]
@@ -132,7 +134,7 @@ def verify_build(folder):
     return dict(policy=policy(),variant=versions.get('variant','baseline'),rust_cgu=reports,backend_source_sha256=sha(folder/'source/NativeLlvm.cs'))
 
 def prepare(cli,folder,variant='baseline'):
-    require(variant in ['baseline','ascii-prefix'],'Known decoder variant')
+    require(variant in ['baseline','ascii-prefix'],'Known transcoder variant')
     require(os.name=='nt' and struct.calcsize('P')==8,'Windows x64')
     require(not any(os.environ.get(n) for n in ['SHARPEST_TARGET_CPU','SHARPEST_TARGET_FEATURES','SHARPEST_LLVM_PASSES']),'No external target/pass overrides')
     folder.mkdir(parents=True,exist_ok=False);source=folder/'source';source.mkdir()

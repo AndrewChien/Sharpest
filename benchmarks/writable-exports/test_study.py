@@ -3,18 +3,19 @@ from pathlib import Path
 import study
 
 class ProtocolTests(unittest.TestCase):
-    def test_candidate_api_changes_only_the_decode_route(self):
+    def test_candidate_api_changes_only_the_two_transcoder_routes(self):
         text='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into(s,d,out w,out e);Sharpest.Text.UtfTranscoder.TryEncodeUtf8Into(s,d,out w,out e);'
         changed=study.candidate_api(text)
         self.assertIn('UtfTranscoderAsciiCandidate.TryDecodeUtf8Into',changed)
-        self.assertIn('UtfTranscoder.TryEncodeUtf8Into',changed)
-        for bad in ['',text+text]:
+        self.assertIn('UtfTranscoderAsciiCandidate.TryEncodeUtf8Into',changed)
+        self.assertEqual(changed,text.replace('UtfTranscoder.','UtfTranscoderAsciiCandidate.'))
+        for bad in ['',text+text,text.split(';')[0],text.replace('TryEncodeUtf8Into','Other')]:
             with self.assertRaises(ValueError):study.candidate_api(bad)
 
     def test_candidate_build_contract_requires_explicit_complete_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory);source=folder/'source';source.mkdir()
-            original='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into(s,d,out w,out e);'
+            original='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into(s,d,out w,out e);Sharpest.Text.UtfTranscoder.TryEncodeUtf8Into(s,d,out w,out e);'
             (source/'Api.sp').write_text(original,encoding='utf-8')
             study.save(folder/'versions.json',dict(variant='baseline'))
             self.assertEqual([p.name for p in study.sharpest_sources(folder)],['Api.sp','Utf8.sp','UtfTranscoder.sp'])

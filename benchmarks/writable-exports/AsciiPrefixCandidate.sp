@@ -2,7 +2,7 @@ using System;
 
 namespace Sharpest.Text
 {
-    // Experimental validated decoder (revision 2). Adoption requires timing qualification.
+    // Experimental validated transcoder (revision 3). Adoption requires timing qualification.
     public static class UtfTranscoderAsciiCandidate
     {
         public static bool TryDecodeUtf8Into(ReadOnlySpan<byte> source, Span<char> destination, out int charsWritten, out int errorOffset)
@@ -109,6 +109,87 @@ namespace Sharpest.Text
                 }
             }
             charsWritten=count;
+            return true;
+        }
+
+        public static bool TryEncodeUtf8Into(ReadOnlySpan<char> source, Span<byte> destination, out int bytesWritten, out int errorOffset)
+        {
+            bytesWritten=0;
+            errorOffset=-1;
+            int offset=0;
+            // Eight UTF-16 units fit one 128-bit load; safe views bound every read.
+            while(source.Length-offset>=8)
+            {
+                var block=source.Slice(offset,8);
+                int bits=block[0]|block[1]|block[2]|block[3]|block[4]|block[5]|block[6]|block[7];
+                if((bits&-128)!=0) break;
+                offset+=8;
+            }
+            while(offset<source.Length && source[offset]<128) offset++;
+            int ascii=offset, count=ascii;
+            // Validate surrogate pairs and count bytes without decoding each scalar.
+            while(offset<source.Length)
+            {
+                int first=source[offset];
+                int width=first<128?1:first<2048?2:3;
+                int units=1;
+                if(first>=55296 && first<=57343)
+                {
+                    if(first>56319 || source.Length-offset<2)
+                    {
+                        errorOffset=offset;
+                        return false;
+                    }
+                    var pair=source.Slice(offset,2);
+                    if(pair[1]<56320 || pair[1]>57343)
+                    {
+                        errorOffset=offset;
+                        return false;
+                    }
+                    width=4;
+                    units=2;
+                }
+                if(count>2147483647-width)
+                {
+                    errorOffset=offset;
+                    return false;
+                }
+                count+=width;
+                offset+=units;
+            }
+            // Invalid input wins over insufficient capacity, with no partial writes.
+            if(count>destination.Length) return false;
+            var prefix=source.Slice(0,ascii);
+            var target=destination.Slice(0,ascii);
+            for(int i=0;i<prefix.Length;i++) target[i]=(byte)prefix[i];
+            offset=ascii;
+            int at=ascii;
+            // The synchronous borrow keeps the validated source unchanged.
+            while(offset<source.Length)
+            {
+                int scalar=source[offset++];
+                if(scalar<128) destination[at++]=(byte)scalar;
+                else if(scalar<2048)
+                {
+                    destination[at++]=(byte)(192|(scalar>>6));
+                    destination[at++]=(byte)(128|(scalar&63));
+                }
+                else if(scalar<55296 || scalar>57343)
+                {
+                    destination[at++]=(byte)(224|(scalar>>12));
+                    destination[at++]=(byte)(128|((scalar>>6)&63));
+                    destination[at++]=(byte)(128|(scalar&63));
+                }
+                else
+                {
+                    scalar=65536+((scalar-55296)<<10)+(source[offset++]-56320);
+                    destination[at++]=(byte)(240|(scalar>>18));
+                    destination[at++]=(byte)(128|((scalar>>12)&63));
+                    destination[at++]=(byte)(128|((scalar>>6)&63));
+                    destination[at++]=(byte)(128|(scalar&63));
+                }
+            }
+            bytesWritten=count;
             return true;
         }
     }

@@ -61,7 +61,7 @@ verify 成功表示证据结构与内容通过复核，性能资格另看报告�
 
 ## ASCII 前缀解码候选
 
-`AsciiPrefixCandidate.sp` 是尚未采用的独立实验实现，只替换调用者缓冲区的解码。当前 revision 2 提前拒绝非法首字节，以安全 16 字节视图扫描 ASCII 前缀，按宽度完整验证余部并计数；检查容量后才拓宽前缀、转换已验证的非 ASCII 序列。正确性与生成代码细节见[非 ASCII 解码候选记录](../../docs/2026-12-28-外部缓冲区非ASCII解码候选.md)。正式库、编码和原数组接口保持。候选的正确性／资源和机器码观察见[ASCII 解码候选记录](../../docs/2026-12-28-外部缓冲区ASCII解码候选.md)；机器码向量化本身不证明运行速度达标。
+`AsciiPrefixCandidate.sp` 是尚未采用的独立编解码实验实现。当前 revision 3 保留 v2 解码体，并增加安全 8 单元 UTF-16 ASCII 扫描、严格代理验证/字节计数及验证后转换的编码路径；完整验证先于容量检查和写入。正式库和原数组接口保持。编码正确性、资源、生成代码及版本边界见[UTF 编码候选记录](../../docs/2026-12-28-外部缓冲区UTF编码候选.md)，解码细节见[非 ASCII 解码候选记录](../../docs/2026-12-28-外部缓冲区非ASCII解码候选.md)。候选的正确性／资源和机器码观察见[ASCII 解码候选记录](../../docs/2026-12-28-外部缓冲区ASCII解码候选.md)；机器码向量化本身不证明运行速度达标。
 
 在 Windows x64 上从新目录准备候选／Rust O0/O2 四库，并完整比较原有 717 项行为组合：
 
@@ -71,7 +71,7 @@ py -B -X utf8 benchmarks/writable-exports/study.py verify benchmarks/results/asc
 py -B -O -X utf8 benchmarks/writable-exports/study.py verify benchmarks/results/ascii-candidate-new
 ```
 
-`prepare` 仍使用正式库。`prepare-candidate` 额外冻结 `AsciiPrefixCandidate.sp` 与只修改解码路由的 `CandidateApi.sp`，实际构建命令包含两者；版本、构建契约及报告明确标记 `ascii-prefix`。复核检查显式变体及精确 API／源码集合，防止缺失或多余候选文件造成混淆。两种准备共用原输入、容量、别名、严格 oracle 和有效 CPU／特性约束。各历史批次仍使用自己的冻结脚本。
+`prepare` 仍使用正式库。`prepare-candidate` 额外冻结 `AsciiPrefixCandidate.sp` 与明确修改解码和编码两条路由的 `CandidateApi.sp`，实际构建命令包含两者；版本、构建契约及报告明确标记 `ascii-prefix`。复核检查显式变体及精确 API／源码集合，防止缺失或多余候选文件造成混淆。两种准备共用原输入、容量、别名、严格 oracle 和有效 CPU／特性约束。各历史批次仍使用自己的冻结脚本。
 
 这一入口仅提供完整行为和构建证据，不是候选采用入口。本轮没有新的计时或性能结论；已有流式 A/A 未取得资格，不能据此采用候选。将候选同时置于 A/A 两侧也只能检查候选自身的测量资格，不能替代与正式库及 Rust 的独立比较。
 
