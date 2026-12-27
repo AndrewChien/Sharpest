@@ -31,10 +31,17 @@ fn run(f:Search,data:*const u8,n:i32,a:i32,b:i32,expected:i32,calls:usize)->u128
 }
 fn main() {
     let args:Vec<_>=env::args().collect();assert!(args.len()==6||args.len()==7);
-    let sharp=load(&args[1]);let rust=load(&args[2]);let process:usize=args[3].parse().unwrap();
-    let parent=if args.len()==7 {Some(load(&args[6]))}else{None};
+    let process:usize=args[3].parse().unwrap();
+    let paths=if args.len()==7 {vec![&args[1],&args[2],&args[6]]}else{vec![&args[1],&args[2]]};
+    let mut modules=vec![0isize;paths.len()];let mut load_order=vec![];
+    for step in 0..paths.len() {
+        let index=if paths.len()==3 {(step+process)%3}else{step};
+        modules[index]=load(paths[index]);load_order.push(index);
+    }
+    let sharp=modules[0];let rust=modules[1];let parent=if modules.len()==3 {Some(modules[2])}else{None};
     clr_absent();
     let mut out=format!("{{\"pid\":{},\"process\":{},\"clr_absent\":true,\"rows\":[",unsafe{GetCurrentProcessId()},process);
+    out=out.replace("\"rows\":[",&format!("\"load_order\":{:?},\"rows\":[",load_order));
     let mut first_row=true;
     for (width,name,scalar) in [(2,"chars","scalar_chars"),(1,"bytes","scalar_bytes")] {
         let functions=if let Some(module)=parent {vec![symbol(sharp,name),symbol(rust,name),symbol(module,name)]}
@@ -71,8 +78,8 @@ fn main() {
         }
     }
     clr_absent();out.push_str("]}");fs::write(&args[4],out).unwrap();
-    // The final argument binds the invocation to the frozen protocol version.
-    assert_eq!(args[5],if parent.is_some(){"index-of-any-v3"}else{"index-of-any-v2"});
+    // Bind the invocation to the frozen protocol version.
+    assert_eq!(args[5],if parent.is_some(){"index-of-any-v4"}else{"index-of-any-v2"});
     if let Some(module)=parent {assert_ne!(unsafe{FreeLibrary(module)},0);}
     assert_ne!(unsafe{FreeLibrary(sharp)},0);assert_ne!(unsafe{FreeLibrary(rust)},0);
 }

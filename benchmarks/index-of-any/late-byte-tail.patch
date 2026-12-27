@@ -1,0 +1,75 @@
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.Search.cs b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+index 840856d..d7215ea 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.Search.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+@@ -78,7 +78,18 @@ internal sealed partial class LlvmEmitter
+             Line($"  %next = add i64 %index, {lanes}");
+             Line("  br label %chunks");
+             Line("tail:");
+-            Line("  %cursor = phi i64 [ %index, %chunks ], [ %following, %tail_next ]");
++            if (width == 8)
++            {
++                // Optimize the scalar loop apart from the vector needle seeds, then inline it late.
++                Line("  %result = call i32 @sharpest_index_of_any_i8_tail(ptr %data, i64 %size, i64 %index, i8 %first, i8 %second)");
++                Line("  ret i32 %result");
++                Line("}");
++                Line("define internal i32 @sharpest_index_of_any_i8_tail(ptr nocapture readonly %data, i64 %size, i64 %begin, i8 %first, i8 %second) noinline nounwind willreturn memory(argmem: read) {");
++                Line("entry:");
++                Line("  br label %tail");
++                Line("tail:");
++            }
++            Line($"  %cursor = phi i64 [ {(width == 8 ? "%begin, %entry" : "%index, %chunks")} ], [ %following, %tail_next ]");
+             Line("  %more = icmp ult i64 %cursor, %size");
+             Line("  br i1 %more, label %tail_compare, label %missing");
+             Line("tail_compare:");
+diff --git a/src/Sharpest.Compiler/NativeLlvm.cs b/src/Sharpest.Compiler/NativeLlvm.cs
+index 889d7e3..11cb93c 100644
+--- a/src/Sharpest.Compiler/NativeLlvm.cs
++++ b/src/Sharpest.Compiler/NativeLlvm.cs
+@@ -89,7 +89,7 @@ public static partial class NativeLlvm
+                             throw new InvalidOperationException($"LLVM append optimization verification failed: {TakeMessage(error)}");
+                         if (error != 0) LLVMDisposeMessage(error);
+                     }
+-                    if (requestedPasses is null) InlineNullableDropChecks(context, module, machine, options);
++                    if (requestedPasses is null) InlineLateHelpers(context, module, machine, options);
+                 }
+                 finally { LLVMDisposePassBuilderOptions(options); }
+             }
+@@ -124,23 +124,31 @@ public static partial class NativeLlvm
+         }
+     }
+
+-    private static void InlineNullableDropChecks(nint context, nint module, nint machine, nint options)
++    private static void InlineLateHelpers(nint context, nint module, nint machine, nint options)
+     {
+         var release = LLVMGetNamedFunction(module, "sharpest_drop");
+         var allocKind = LLVMGetEnumAttributeKindForName("allockind", 9);
+-        if (release == 0 || LLVMCountBasicBlocks(release) == 0 ||
+-            LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) == 0) return;
++        var helpers = new List<nint>();
++        if (release != 0 && LLVMCountBasicBlocks(release) != 0 &&
++            LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) != 0) helpers.Add(release);
++        var byteTail = LLVMGetNamedFunction(module, "sharpest_index_of_any_i8_tail");
++        if (byteTail != 0 && LLVMCountBasicBlocks(byteTail) != 0) helpers.Add(byteTail);
++        if (helpers.Count == 0) return;
+         // Preserve matching allocator/free calls through allocation elimination and
+         // storage reuse, then expose the null guard. The non-null release stays shared.
+         var noInlineKind = LLVMGetEnumAttributeKindForName("noinline", 8);
+         var alwaysInlineKind = LLVMGetEnumAttributeKindForName("alwaysinline", 12);
+-        LLVMRemoveEnumAttributeAtIndex(release, uint.MaxValue, noInlineKind);
+-        LLVMAddAttributeAtIndex(release, uint.MaxValue, LLVMCreateEnumAttribute(context, alwaysInlineKind, 0));
++        // Keep byte tails scalar during SLP, then remove the helper call without rerunning SLP.
++        foreach (var helper in helpers)
++        {
++            LLVMRemoveEnumAttributeAtIndex(helper, uint.MaxValue, noInlineKind);
++            LLVMAddAttributeAtIndex(helper, uint.MaxValue, LLVMCreateEnumAttribute(context, alwaysInlineKind, 0));
++        }
+         var error = LLVMRunPasses(module, "always-inline", machine, options);
+         if (error == 0) return;
+         var message = LLVMGetErrorMessage(error);
+-        try { throw new InvalidOperationException($"LLVM drop guard inlining failed: {Marshal.PtrToStringUTF8(message)}"); }
++        try { throw new InvalidOperationException($"LLVM late helper inlining failed: {Marshal.PtrToStringUTF8(message)}"); }
+         finally { LLVMDisposeErrorMessage(message); }
+     }
+
+     private static bool OptimizeDynamicAppendLoops(nint context, nint module, nint machine, nint options)

@@ -16,9 +16,9 @@ require,read,save,sha=BASE.require,BASE.read,BASE.save,BASE.sha
 
 
 def policy():
-    return dict(version=3,primary='after/Rust SSE2',protection='after/before',
+    return dict(version=4,primary='after/Rust SSE2',protection='after/before',
         widths=[2,1],lengths=BASE.LENGTHS,shapes=BASE.SHAPES,processes=7,samples=12,warmups=10,
-        calls=BASE.policy()['calls'],order='Rotate [after,Rust,before] by process+sample',
+        calls=BASE.policy()['calls'],order='Rotate [after,Rust,before] by process+sample; rotate DLL load order by process',
         statistic=BASE.policy()['statistic'],scope=BASE.policy()['scope'])
 
 
@@ -53,7 +53,7 @@ def measure(folder):
     save(folder/'launches.json',dict(recorded_directory=str(folder),plan_sha256=sha(folder/'plan.json')))
     for index in range(7):
         BASE.command(folder,[folder/'after/host.exe',folder/'after/release/sharpest.dll',
-            folder/'after/release/rust.dll',index,folder/(str(index)+'.json'),'index-of-any-v3',
+            folder/'after/release/rust.dll',index,folder/(str(index)+'.json'),'index-of-any-v4',
             folder/'before/release/sharpest.dll'],str(index)+'.log')
 
 
@@ -76,10 +76,11 @@ def verify(folder):
         for index,worker in enumerate(workers):
             launch=read(folder/(str(index)+'.log.json'))
             expected_args=list(map(str,[recorded/'after/host.exe',recorded/'after/release/sharpest.dll',
-                recorded/'after/release/rust.dll',index,recorded/(str(index)+'.json'),'index-of-any-v3',
+                recorded/'after/release/rust.dll',index,recorded/(str(index)+'.json'),'index-of-any-v4',
                 recorded/'before/release/sharpest.dll']))
             require(launch['command']==expected_args and launch['exit_code']==0 and
                 launch['pid']==worker['pid'] and worker['process']==index and worker['clr_absent'],'Actual invocation')
+            require(worker['load_order']==[(index+step)%3 for step in range(3)],'Rotating actual load order')
             require(len(worker['rows'])==180,'Full matrix')
             row=worker['rows'][ci]
             require((row['width'],row['length'],row['shape'],row['expected'],row['calls'])==

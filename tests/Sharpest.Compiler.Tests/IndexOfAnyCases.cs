@@ -14,6 +14,8 @@ public static class IndexOfAnyCases
         yield return Case("char","char[] a={(char)1,(char)257,(char)55296,(char)65535};return a.AsSpan().IndexOfAny((char)65535,(char)55296);",2,1);
         yield return Case("char-nul","char[] a={'x',(char)0,'y'};return a.AsSpan().IndexOfAny((char)0,'y');",1,1);
         yield return Case("bool","bool[] a={false,false,true,false};return a.AsSpan().IndexOfAny(true,true);",2,1);
+        yield return Case("byte-shared-tail-offsets","byte[] a=new byte[35];for(int i=0;i<a.Length;i++)a[i]=129;a[31]=255;a[34]=0;ReadOnlySpan<byte> s=a;return s.IndexOfAny((byte)0,(byte)255)+s[32..].IndexOfAny((byte)0,(byte)255)*10+s[16..34].IndexOfAny((byte)255,(byte)255);",66,1);
+        yield return Case("bool-shared-tail-offsets","bool[] a=new bool[35];a[34]=true;ReadOnlySpan<bool> s=a;return s.IndexOfAny(true,true)+s[32..].IndexOfAny(true,true)*10+s.IndexOfAny(true,false);",54,1);
         yield return Case("empty-static","return ReadOnlySpan<int>.Empty.IndexOfAny(3,5)+1;",0,0);
         yield return Case("empty-at-end","int[] a={3,5};return a.AsSpan(2).IndexOfAny(3,5)+1;",0,1);
         yield return Case("offset","int[] a={3,9,5,3};ReadOnlySpan<int> s=a;return s[1..^1].IndexOfAny(3,5);",1,1);
@@ -76,5 +78,7 @@ public static class IndexOfAnyCases
         yield return (Source("return ReadOnlySpan<int>.Empty.IndexOfAny(3,5)+1;"),[]);
         yield return (Source("return Make().AsSpan().IndexOfAny(3,5);"),["a1:8","d1"]);
         yield return (Source("int[] a={9,3};return a.AsSpan().IndexOfAny(3,5);"),["a1:8","d1"]);
+        yield return (Source("byte[] a=new byte[17];a[16]=255;return a.AsSpan().IndexOfAny((byte)255,(byte)255);"),["a1:17","d1"]);
+        yield return (Source("bool[] a=new bool[17];a[16]=true;return a.AsSpan().IndexOfAny(true,true);"),["a1:17","d1"]);
     }
 }

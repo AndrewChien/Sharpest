@@ -28,7 +28,7 @@ py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-search-stud
 
 prepare 的首个 CLI 应由修改前的干净父版本构建，第二个由当前候选构建。`--before-revision` 默认为 HEAD；生产代码采用后须明确指定含标量读取器的版本，并确保本地可读取该 Git 提交。源码修补点变化时脚本拒绝构造模糊候选。每项及聚合的父版保护上界为1.03，Rust 主对照上界为1.10；保留全部失败。CSV 输出折叠消费每个字段码元，但哈希不具有无碰撞证明；不能据此代替完整语言验收或据小改动直接采用读取器。
 
-`compare.py` 用于后续编译器迭代：同一原生进程载入父版、候选和 Rust SSE2，轮换三个实现，保留相同的180项、预热、采样与前缀批次数；不把两个独立批次冒充父版配对测量。父版和候选各自的 O0／O2 正确性矩阵都重新执行，计时 Rust 主对照的 `.text` 与宿主代码逐字节核对。PE 时间戳、调试身份和 O0 中的源码路径可能不同，因此不以整个 Rust 镜像的字节相等作为代码相等的条件。完整指纹仍各自冻结。
+`compare.py` 用于后续编译器迭代：同一原生进程载入父版、候选和 Rust SSE2，按进程轮换三个 DLL 的加载顺序、按进程和样本轮换三个实现，保留相同的180项、预热、采样与前缀批次数；不把两个独立批次冒充父版配对测量。父版和候选各自的 O0／O2 正确性矩阵都重新执行，计时 Rust 主对照的 `.text` 与宿主代码逐字节核对。PE 时间戳、调试身份和 O0 中的源码路径可能不同，因此不以整个 Rust 镜像的字节相等作为代码相等的条件。完整指纹仍各自冻结。
 
 ```powershell
 py -X utf8 benchmarks/index-of-any/compare.py prepare artifacts/parent-cli/sharpest.dll src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/search-compare
@@ -41,3 +41,9 @@ py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-compiler-co
 ```
 
 `--same-reader` 让 CSV 两侧从同一 Git 版本取得完全相同的已接入读取器，仅更换编译器；Rust 仍使用 SSE2 搜索，统计门槛不变。此模式默认 HEAD，也可显式指定 `--before-revision`。未提供该选项时仍是原有的标量／接入采用实验。
+
+后续原生搜索候选可在原有描述性协议外使用 `protect.py`：先完成 `compare.py prepare`，再依次执行 `protect.py prepare <目录>`、等待所有构建／测试结束、`protect.py measure <目录>`、`protect.py verify <目录>`。prepare 必须早于任何采样，另行冻结保护策略与配对准备指纹，不改变旧 compare.py 的180项、批次数或采样顺序。
+
+保护家族为180个案例及all180／char90／byte90三个聚合，每个比较家族各183项、每项单侧alpha=0.05/183。七进程配对对数比使用精确1,716种加权bootstrap组成；父版逐项及聚合上界≤1.03，Rust各聚合上界≤1.10。Rust单项上界>1.25单独保留待解释，不能从结果中删掉；该局部搜索保护不替代完整CSV、语言与内存门槛，也不声称两个比较家族或上下界合并的总体置信水平。
+
+`late-byte-tail.patch` 保存一次未采用的 byte／bool 尾部候选，仅供在独立源码副本应用并构建独立 CLI；生产源码没有启用它。候选虽缩短 byte 函数并改善父版聚合，仍未通过预先冻结的 Rust 和父版保护，没有重新采样或放宽条件。复现时保留干净父版 CLI，使用独立候选 CLI 执行上述 prepare／measure／verify；完整结果与七项失败见 [byte 标量尾部记录](../../docs/2026-12-27-byte标量尾部.md)。
