@@ -47,7 +47,9 @@ LIR 沿用借用实参与调用，ParameterMode 增加 Out。DA 对 out 参数�
 
 Ownership IR 的 Borrow.Output 表示可接收未初始化值的两阶段独占位置，不能混作共享或纯地址保留。激活仍检查冲突；调用效果通过该 loan 的 InitializeField 完成，并由函数体的独立有效性检查支持。普通 ref/in 的入口条件和效果不变。
 
-LLVM 内部签名传位置指针，沿用已验证独占参数的 noalias/nocapture；不凭 out 拼写添加 writeonly 或声称 callee 从不读其已经写入的输出。拥有位置在调用前执行既有递归 drop 和清空，Copy 位置不额外清零；不增加运行时借用表或堆分配。HIR 解释器独立求实参位置、清理旧值并把同一 RuntimePlace 交给被调用帧。
+LLVM 内部通常传位置指针，沿用已验证独占参数的 noalias/nocapture；不凭 out 拼写添加 writeonly 或声称 callee 从不读其已经写入的输出。源码返回 void、恰有一个 out 且该输出非 Copy、非借用句柄时，后端可将它降为局部初始化槽及原生值返回；大于8 B的 variant 保留间接约定。多输出（含 Copy 输出）、有源码返回值和 Copy 输出保留位置指针。调用者仍求值全部原始实参、在原时点递归 drop／清空旧拥有值，并在正常调用返回后安装结果；callee 的再次写入、正常退出的所有权转交与前端检查不变。
+
+该内部约定依赖输出独占且不能通过结果逃逸；当前不可观察输出槽地址，panic/OOM 终止且无用户析构／栈展开。将来改变这些条件时须重审。外国 ABI 继续按 RFC0042 的 out int 契约。不增加运行时借用表或堆分配。HIR 解释器独立求实参位置、清理旧值并把同一 RuntimePlace 交给被调用帧。
 
 ## 验证范围
 

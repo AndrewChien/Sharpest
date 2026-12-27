@@ -576,8 +576,10 @@ internal sealed partial class LlvmEmitter
         guard = 0;
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
         var symbol = function.Symbol;
+        var outputIndex = ReturnedOutput(symbol);
+        var returnedOutput = outputIndex < 0 ? null : function.Slots.Where(s => s.IsParameter).ElementAt(outputIndex);
         // Every candidate return source can escape through the result. Writable inputs remain disjoint.
-        var args = symbol.Parameters.SelectMany((p, i) => symbol.PassesListParts(i)
+        var args = symbol.Parameters.SelectMany((p, i) => i == outputIndex ? Array.Empty<string>() : symbol.PassesListParts(i)
             ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length", $"i32 %a{i}_capacity" }
             : symbol.PassesArrayParts(i) ? new[] { $"ptr nocapture readonly %a{i}_data", $"i32 %a{i}_length" }
             : new[] { $"{(p.Mode switch
@@ -593,16 +595,17 @@ internal sealed partial class LlvmEmitter
         Line("entry:");
         var parameters = function.Slots.Where(s => s.IsParameter).ToArray();
         payloadParameters = parameters.Where((s, i) => (symbol.PassesObjectPayload(i) || symbol.PassesArrayParts(i) || symbol.PassesListParts(i))).Select(s => s.Id).ToHashSet();
-        foreach (var slot in function.Slots.Where(s => !s.IsStaticBorrowRoot && (!s.IsBorrowed || !s.IsParameter || payloadParameters.Contains(s.Id))))
+        foreach (var slot in function.Slots.Where(s => !s.IsStaticBorrowRoot && (!s.IsBorrowed || !s.IsParameter || payloadParameters.Contains(s.Id) || s == returnedOutput)))
             Line($"  %v{slot.Id} = alloca {Type(slot.Type)}");
         foreach (var conversion in function.Blocks.SelectMany(b => b.Instructions).OfType<LirStringFromUtf8>())
         {
             Line($"  %text_count{conversion.Target.Id} = alloca i32");
             Line($"  %text_error_slot{conversion.Target.Id} = alloca i32");
         }
-        foreach (var slot in function.Slots.Where(s => s.OwnsValue)) Clear(slot);
+        foreach (var slot in function.Slots.Where(s => s.OwnsValue || s == returnedOutput)) Clear(slot);
         for (var i = 0; i < parameters.Length; i++)
         {
+            if (i == outputIndex) continue;
             if (parameters[i].IsBorrowed)
             {
                 // An in object freezes both the handle and payload for the call. Passing its
@@ -643,7 +646,9 @@ internal sealed partial class LlvmEmitter
                     }
                     else Line($"  ret {Type(value.Type)} {Read(value)}");
                     break;
-                case LirReturn: Line("  ret void"); break;
+                case LirReturn:
+                    Line(returnedOutput is null ? "  ret void" : $"  ret {Type(returnedOutput.Type)} {Read(Operand.From(returnedOutput))}");
+                    break;
                 case LirMissingReturn or LirSwitchFallthrough: Line("  unreachable"); break;
                 default: throw new InvalidOperationException("Unterminated LIR block.");
             }
@@ -846,7 +851,8 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirBinary binary: EmitBinary(binary); break;
             case LirCall call:
-                var arguments = call.Arguments.SelectMany((a, i) => call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
+                var outputIndex = ReturnedOutput(call.Function);
+                var arguments = call.Arguments.SelectMany((a, i) => i == outputIndex ? Array.Empty<string>() : call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
                     ? ArrayParts(a.Reference!) : new[] { a.Reference is { } reference
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
@@ -869,7 +875,12 @@ internal sealed partial class LlvmEmitter
                     arguments = arguments.Prepend($"ptr sret({Type(call.Function.ReturnType)}) %v{call.Target!.Id}").ToArray();
                 var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
                 if (UsesIndirectVariantReturn(call.Function)) { Line($"  {invocation}"); break; }
-                if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
+                if (outputIndex >= 0)
+                {
+                    var output = call.Arguments[outputIndex].Reference!;
+                    StoreAt(output.Type, Address(output), Register(invocation));
+                }
+                else if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
                 else if (call.Target is { } target) Store(target, Register(invocation));
                 else Line($"  {invocation}");
                 break;
@@ -893,7 +904,8 @@ internal sealed partial class LlvmEmitter
         TargetLayout.Get(function.ReturnType).Size > 8;
 
     private static string ReturnType(FunctionSymbol function) => function.ReturnMode != ParameterMode.Value ? "ptr" :
-        UsesIndirectVariantReturn(function) ? "void" : Type(function.ReturnType);
+        UsesIndirectVariantReturn(function) ? "void" : Type(ReturnedOutput(function) is var output && output >= 0
+            ? function.Parameters[output].Type : function.ReturnType);
 
     private void Drop(Slot slot)
     {
