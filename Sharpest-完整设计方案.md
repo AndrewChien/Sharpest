@@ -597,7 +597,7 @@ C# 的 `string` API 以 UTF-16 码元模型为基础；Rust 的标准 `String` �
 | 内容相等 | 有效 UTF-8 内容相等，不隐式做 Unicode 规范化 | 特殊规范化由显式库操作完成 |
 | 排序、忽略大小写、文化比较 | 显式选择比较器 | 不隐式假装与所有 .NET 文化规则一致 |
 
-当前 char[]、List<char> 和 ReadOnlySpan<char> 可显式保留 UTF-16 码元语义，并支持同步只读 C 导出；原生 UTF-8 string 的整数索引仍给出迁移诊断。[Utf16String 源码库](lib/Sharpest.Text/Utf16String.sp) 提供显式唯一拥有文本、Length/整数索引、只读视图、Clone 和数组所有权转交，契约见 [RFC 0055](docs/rfcs/0055-utf16-owned-text.md)；[RFC 0086](docs/rfcs/0086-strict-utf-transcoding.md) 的显式源码库提供借用输入到独立拥有数组的严格 UTF-8／UTF-16 双向转换，失败清空输出并返回原始偏移；BOM 作为字符保留，不替换非法序列。更多编码、替换策略与完整字符串 API 仍待实现。对需要反转义的借用文本接口，应让调用者提供输出缓冲区，或返回显式拥有文本，不能把临时拥有者隐藏在可逃逸 Span 后；实际 CsvRow 的两类接口及源码差异见 [RFC 0061](docs/rfcs/0061-csv-row-owned-text.md)。
+当前 char[]、List<char> 和 ReadOnlySpan<char> 可显式保留 UTF-16 码元语义，并支持同步只读 C 导出；原生 UTF-8 string 的整数索引仍给出迁移诊断。[Utf16String 源码库](lib/Sharpest.Text/Utf16String.sp) 提供显式唯一拥有文本、Length/整数索引、只读视图、Clone 和数组所有权转交，契约见 [RFC 0055](docs/rfcs/0055-utf16-owned-text.md)；[RFC 0086](docs/rfcs/0086-strict-utf-transcoding.md) 的显式源码库提供借用输入到独立拥有数组的严格 UTF-8／UTF-16 双向转换，失败清空输出并返回原始偏移；BOM 作为字符保留，不替换非法序列。[RFC 0087](docs/rfcs/0087-caller-buffer-utf-transcoding.md) 提供 TryDecodeUtf8Into／TryEncodeUtf8Into 的调用者 Span 输出，先验证再检查容量，所有失败保持目标，成功只写有效前缀，不申请转换输出数组。更多编码、替换策略与完整字符串 API 仍待实现。对需要反转义的借用文本接口，应让调用者提供输出缓冲区，或返回显式拥有文本，不能把临时拥有者隐藏在可逃逸 Span 后；实际 CsvRow 的两类接口及源码差异见 [RFC 0061](docs/rfcs/0061-csv-row-owned-text.md)。
 
 UTF-8 并非对所有文本更省空间：很多中日韩字符每个标量需要 3 字节，而 UTF-16 常需 2 字节。报告文本内存时必须注明字符集与编码；不能选择英语样本后宣称普遍节省。
 

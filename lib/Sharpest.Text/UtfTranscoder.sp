@@ -90,6 +90,91 @@ public static class UtfTranscoder
         return true;
     }
 
+    public static bool TryDecodeUtf8Into(ReadOnlySpan<byte> source, Span<char> destination, out int charsWritten, out int errorOffset)
+    {
+        charsWritten=0;
+        errorOffset=-1;
+        int offset=0, count=0, scalar;
+        while(offset<source.Length)
+        {
+            int start=offset;
+            if(!Sharpest.Text.Utf8.TryDecodeNext(source,ref offset,out scalar))
+            {
+                errorOffset=start;
+                return false;
+            }
+            // UTF-16 output units cannot outnumber the UTF-8 input bytes.
+            count+=scalar<=65535?1:2;
+        }
+        if(count>destination.Length) return false;
+        offset=0;
+        int at=0;
+        while(offset<source.Length)
+        {
+            Sharpest.Text.Utf8.TryDecodeNext(source,ref offset,out scalar);
+            if(scalar<=65535) destination[at++]=(char)scalar;
+            else
+            {
+                int value=scalar-65536;
+                destination[at++]=(char)(55296+(value>>10));
+                destination[at++]=(char)(56320+(value&1023));
+            }
+        }
+        charsWritten=count;
+        return true;
+    }
+
+    public static bool TryEncodeUtf8Into(ReadOnlySpan<char> source, Span<byte> destination, out int bytesWritten, out int errorOffset)
+    {
+        bytesWritten=0;
+        errorOffset=-1;
+        int offset=0, count=0, scalar;
+        while(offset<source.Length)
+        {
+            int start=offset;
+            if(!TryDecodeUtf16(source,ref offset,out scalar))
+            {
+                errorOffset=start;
+                return false;
+            }
+            int width=scalar<128?1:scalar<2048?2:scalar<65536?3:4;
+            if(count>2147483647-width)
+            {
+                errorOffset=start;
+                return false;
+            }
+            count+=width;
+        }
+        if(count>destination.Length) return false;
+        offset=0;
+        int at=0;
+        while(offset<source.Length)
+        {
+            TryDecodeUtf16(source,ref offset,out scalar);
+            if(scalar<128) destination[at++]=(byte)scalar;
+            else if(scalar<2048)
+            {
+                destination[at++]=(byte)(192|(scalar>>6));
+                destination[at++]=(byte)(128|(scalar&63));
+            }
+            else if(scalar<65536)
+            {
+                destination[at++]=(byte)(224|(scalar>>12));
+                destination[at++]=(byte)(128|((scalar>>6)&63));
+                destination[at++]=(byte)(128|(scalar&63));
+            }
+            else
+            {
+                destination[at++]=(byte)(240|(scalar>>18));
+                destination[at++]=(byte)(128|((scalar>>12)&63));
+                destination[at++]=(byte)(128|((scalar>>6)&63));
+                destination[at++]=(byte)(128|(scalar&63));
+            }
+        }
+        bytesWritten=count;
+        return true;
+    }
+
     private static bool TryDecodeUtf16(ReadOnlySpan<char> source, ref int offset, out int scalar)
     {
         scalar=0;

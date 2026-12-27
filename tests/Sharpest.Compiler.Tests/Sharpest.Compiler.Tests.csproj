@@ -23,6 +23,7 @@
     <None Include="../../benchmarks/csv-row-scan/Kernels.sp" Link="TestInputs/CsvRowScanKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/UtfTranscoder.sp" Link="TestInputs/UtfTranscoder.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/utf-transcode/Kernels.sp" Link="TestInputs/UtfTranscodeKernels.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../benchmarks/utf-transcode-buffer/Kernels.sp" Link="TestInputs/UtfTranscodeBufferKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf8.sp" Link="TestInputs/Utf8.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/csv-int32/Program.sp" Link="TestInputs/CsvInt32Program.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf16Parser.sp" Link="TestInputs/Utf16Parser.sp" CopyToOutputDirectory="PreserveNewest" />
