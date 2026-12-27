@@ -102,6 +102,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '调用者缓冲区转码示例编译失败。' }
     & (Join-Path (Get-Location) 'artifacts/verify/utf-transcode-buffer.exe')
     if ($LASTEXITCODE -ne 0) { throw '调用者缓冲区转码示例结果错误。' }
+    dotnet restore examples/utf-transcode-buffer/host/Host.csproj --locked-mode
+    if ($LASTEXITCODE -ne 0) { throw '外部缓冲区转码宿主还原失败。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build-library examples/utf-transcode-buffer/Api.sp lib/Sharpest.Text/UtfTranscoder.sp lib/Sharpest.Text/Utf8.sp --export decode=Sharpest.Text.Native.Api.Decode --export encode=Sharpest.Text.Native.Api.Encode --profile release -o artifacts/verify/utf-transcode-buffer.dll
+    if ($LASTEXITCODE -ne 0) { throw '外部缓冲区转码 DLL 编译失败。' }
+    dotnet run --project examples/utf-transcode-buffer/host -c $Configuration --no-restore -- artifacts/verify/utf-transcode-buffer.dll
+    if ($LASTEXITCODE -ne 0) { throw '外部缓冲区转码宿主结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

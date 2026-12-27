@@ -79,6 +79,8 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, {shape}");
                 invalid = invalid is null ? shape : $"%a{index}_anyinvalid";
             }
+            if (function.Parameters.Any(p => p.Type is SpanTypeSymbol { ReadOnly: false }))
+                emitter.EmitWritableExportChecks(function, ref invalid);
             if (invalid is not null)
             {
                 emitter.Line($"  br i1 {invalid}, label %invalid, label %valid");
@@ -104,6 +106,39 @@ internal sealed partial class LlvmEmitter
             emitter.Line("}");
         }
         return emitter.text.ToString();
+    }
+
+    private void EmitWritableExportChecks(FunctionSymbol function, ref string? invalid)
+    {
+        var spans = function.Parameters.Select((p, index) => (p.Type, Index: index))
+            .Where(p => p.Type is SpanTypeSymbol).ToArray();
+        foreach (var (type, index) in spans)
+        {
+            // Integer ranges avoid dereferencing foreign memory or assuming inbounds pointers.
+            Line($"  %a{index}_range_start = ptrtoint ptr %a{index}_data to i64");
+            Line($"  %a{index}_range_length = zext i32 %a{index}_length to i64");
+            Line($"  %a{index}_range_bytes = mul i64 %a{index}_range_length, {TargetLayout.Get(((SpanTypeSymbol)type).ElementType).Size}");
+            Line($"  %a{index}_range_end = add i64 %a{index}_range_start, %a{index}_range_bytes");
+            Line($"  %a{index}_range_wraps = icmp ult i64 %a{index}_range_end, %a{index}_range_start");
+            Line($"  %a{index}_range_invalid = or i1 {invalid}, %a{index}_range_wraps");
+            invalid = $"%a{index}_range_invalid";
+        }
+        for (var left = 0; left < spans.Length; left++)
+        for (var right = left + 1; right < spans.Length; right++)
+        {
+            var a = spans[left];
+            var b = spans[right];
+            if (((SpanTypeSymbol)a.Type).ReadOnly && ((SpanTypeSymbol)b.Type).ReadOnly) continue;
+            var name = $"%a{a.Index}_a{b.Index}";
+            Line($"  {name}_left = icmp ult i64 %a{a.Index}_range_start, %a{b.Index}_range_end");
+            Line($"  {name}_right = icmp ult i64 %a{b.Index}_range_start, %a{a.Index}_range_end");
+            Line($"  {name}_intersects = and i1 {name}_left, {name}_right");
+            Line($"  {name}_nonempty = and i1 %a{a.Index}_nonempty, %a{b.Index}_nonempty");
+            Line($"  {name}_overlap = and i1 {name}_intersects, {name}_nonempty");
+            Line($"  {name}_invalid = or i1 {invalid}, {name}_overlap");
+            invalid = $"{name}_invalid";
+        }
+        // out int uses private slots during the call, so its external copyback may still alias.
     }
 
     private static LlvmEmitter EmitModule(LirProgram program)

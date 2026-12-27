@@ -18,6 +18,8 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 当前已支持静态函数、受限静态／实例泛型方法、用户泛型 class／struct、接口方法／getter 约束下的静态分派（含显式借用来源契约）、直接实例方法与控制流、out 初始化（含内联声明与丢弃）、Copy / 拥有型 struct 及显式构造/只读成员、静态只读属性、只读位置记录（含泛型、拥有成员与默认参数）、显式可空值、唯一 class、一维数组（含 Copy 元素范围复制与从末尾索引）、借用视图（含安全 stackalloc 栈缓冲区、独立空值、Span 范围访问和 Copy 元素 ToArray/CopyTo/TryCopyTo、可写视图 Fill/Clear 与支持拥有元素的 Reverse、标量 SequenceEqual/IndexOfAny）与受限 readonly ref struct、内建集合（含 Copy 元素 ToArray）、Option / Result、模式匹配、UTF-16 char 码元/只读输入和 UTF-8 字符串、基础插值及显式严格 UTF-8／UTF-16 转换（独立拥有数组或调用者 Span 输出）等受限子集。完整 C# / BCL 兼容、通用泛型、异常、异步、多平台和完整安全评审仍待完成；详见[当前语言范围与迁移差异](docs/使用指南.md#当前语言范围与迁移差异)。
 
+原生 DLL 可接收宿主提供的只读与可写 byte／char 缓冲区，以及复制输出的 out int。可写区域在调用前检查形状、范围与重叠；示例和契约见[外部缓冲区转码](examples/utf-transcode-buffer/README.md)。
+
 **完整性能、内存和编译速度目标尚未验收。** Rust 始终是运行性能、内存占用和生成代码质量的主对照，.NET JIT / NativeAOT 仅作补充比较。当前主线使用所有权与确定性释放，GC 或混合策略可经设计评审和实测后引入。
 
 ## 设计目标

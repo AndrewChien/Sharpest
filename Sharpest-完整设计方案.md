@@ -967,7 +967,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 适合迁移计算内核、解析器和批量处理模块。边界以批量缓冲区而非逐元素调用设计，并实测 marshaling、pinning、转码和所有权交接成本。零拷贝必须证明两侧寿命和移动约束，不能只因有指针就宣称成立。
 
-当前窄导出契约接受按值 int、ReadOnlySpan<byte/char> 及复制输出的 out int，返回 int/void。只读视图展开为指针/有符号 32 位长度，byte 按字节、char 按 UTF-16 码元计量；char 非空指针即使零长度也要求 2 B 对齐，全部输入/输出形状先于任何外部输入读取统一检查；out int 指针必须非空且 4 B 对齐，函数使用独立输出槽，正常返回后按参数顺序复制到外部地址。允许外部输出同址或覆盖输入，但源码函数内仍遵守独占 out 规则，外部参数不获得 noalias 假设。调用者负责区域有效性、写权限与固定；形状错误在函数体前以 panic 70 终止。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md) 、[RFC 0042](docs/rfcs/0042-copyout-int-exports.md) 与 [RFC 0043](docs/rfcs/0043-char-utf16-exports.md)，不代表完整 FFI 已完成。
+当前窄导出契约接受按值 int、ReadOnlySpan<byte/char>、Span<byte/char> 及复制输出的 out int，返回 int/void。视图展开为指针/有符号 32 位长度，byte 按字节、char 按 UTF-16 码元计量；char 非空指针即使零长度也要求 2 B 对齐，全部输入/输出形状先于任何外部存储访问统一检查。含可写视图的导出另检查全部视图字节范围不回绕；非空可写范围必须与其他视图不重叠，允许相邻区域、空视图及只读视图间重叠。宿主提供已初始化的有效存储，保持同步借用期间地址和访问权限；Span 直接修改存储，任意函数失败不自动回滚。out int 指针必须非空且 4 B 对齐，函数使用独立输出槽，正常返回后按参数顺序复制；这些外部输出仍可同址或覆盖输入／可写视图。源码函数内继续遵守独占规则，外部参数不获得 noalias 假设。调用者负责区域有效性、权限与固定；描述符违规在函数体前以 panic 70 终止。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md)、[RFC 0042](docs/rfcs/0042-copyout-int-exports.md)、[RFC 0043](docs/rfcs/0043-char-utf16-exports.md) 与 [RFC 0088](docs/rfcs/0088-writable-buffer-exports.md)，不代表完整 FFI 已完成。
 
 ### 14.4 Sharpest 调用 .NET
 

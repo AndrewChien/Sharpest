@@ -47,7 +47,7 @@ int32_t distance(
 
 调用者保证完整 `2 × code_units` 字节区域在同步调用期间可读、地址稳定且无并发修改；多个只读输入可以完全或部分重叠。包装器不为外部输入增加 noalias。CLR 宿主显式固定 char[] 或 string 存储，并在最后一次同步调用返回后才解除固定；指针本身不是 GC 根。
 
-本扩展没有开放 char 标量参数/返回、out char、可写 Span、拥有 char[]、ref/in 视图、借用返回或一般 UTF-16 对象 ABI。
+本扩展没有开放 char 标量参数/返回、out char、拥有 char[]、ref/in 视图、借用返回或一般 UTF-16 对象 ABI。可写 Span<byte/char> 由后续 [RFC 0088](0088-writable-buffer-exports.md) 定义。
 
 ## 字符串边界与真实模块
 

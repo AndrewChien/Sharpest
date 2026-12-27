@@ -23,10 +23,10 @@ public sealed class ReadOnlyBufferExportTests
         """;
 
     [Theory]
-    [InlineData("Span<byte>")]
+    [InlineData("Span<int>")]
     [InlineData("ReadOnlySpan<int>")]
     [InlineData("byte[]")]
-    public void Only_value_readonly_byte_views_are_exportable(string type)
+    public void Unsupported_buffer_element_and_owner_forms_remain_rejected(string type)
     {
         var compilation=Compilation.CreateLibrary(new SourceFile("invalid.sp",$"using System; static class Api {{ public static int Run({type} data)=>0; }}"));
         Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

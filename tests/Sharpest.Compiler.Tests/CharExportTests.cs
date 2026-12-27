@@ -7,7 +7,7 @@ public sealed class CharExportTests
     [Theory]
     [InlineData("char","public static int Run(char value)=>value;")]
     [InlineData("out char","public static int Run(out char value) { value='A'; return 0; }")]
-    [InlineData("Span<char>","public static int Run(Span<char> value)=>value.Length;")]
+    [InlineData("Span<bool>","public static int Run(Span<bool> value)=>value.Length;")]
     [InlineData("char[]","public static int Run(char[] value)=>value.Length;")]
     [InlineData("char return","public static char Run()=> 'A';")]
     public void Unsupported_foreign_char_forms_remain_rejected(string name,string source)

@@ -8,7 +8,7 @@
 
 ## 目标与签名
 
-在 RFC 0041 同步只读字节输入基础上，允许导出函数使用现有 C# `out int` 拼写，一次调用返回多个标量结果。其他已有按值 int、ReadOnlySpan<byte> 与 int/void 返回约束保持不变；ref/in int、out byte/bool/struct/拥有类型、可写视图、借用或聚合返回仍未开放。
+在 RFC 0041 同步只读字节输入基础上，允许导出函数使用现有 C# `out int` 拼写，一次调用返回多个标量结果。其他已有按值 int、ReadOnlySpan<byte> 与 int/void 返回约束保持不变；ref/in int、out byte/bool/struct/拥有类型、借用或聚合返回仍未开放。可写 byte／char 视图由后续 [RFC 0088](0088-writable-buffer-exports.md) 定义，沿用本 RFC 的独立槽与顺序复制协议。
 
 ```csharp
 public static int SummarizeOnce(ReadOnlySpan<byte> data,
