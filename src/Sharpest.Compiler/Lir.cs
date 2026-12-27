@@ -978,6 +978,8 @@ internal sealed class Lowering
             }
             // Exhaustiveness makes the final pure tag/payload test redundant.
             scopes.Add([]);
+            foreach (var local in arm.OutputLocals)
+                current.Instructions.Add(new LirStorageLive(AddVariable(local), local.Location));
             foreach (var binding in arm.Bindings)
             {
                 var variable = binding.GuardVariable ?? binding.Variable;
@@ -1036,6 +1038,8 @@ internal sealed class Lowering
                 current = matched;
             }
             scopes.Add([]);
+            foreach (var local in arm.OutputLocals)
+                current.Instructions.Add(new LirStorageLive(AddVariable(local), local.Location));
             foreach (var binding in arm.Bindings)
             {
                 var capture = AddVariable(binding);
@@ -1408,8 +1412,16 @@ internal sealed class Lowering
         return source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count };
     }
 
+    private Place DiscardPlace(HirVariable variable)
+    {
+        var slot = Temporary(variable.Type, variable.Location);
+        current.Instructions.Add(new LirStorageLive(slot, variable.Location));
+        return new(slot, []);
+    }
+
     private Place LowerPlace(HirExpression expression) => expression switch
     {
+        HirVariable { Variable.IsDiscard: true } variable => DiscardPlace(variable),
         HirVariable { Type: NamedTypeSymbol { IsRefLike: true } } variable => new(LowerView(variable).Value, []),
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),

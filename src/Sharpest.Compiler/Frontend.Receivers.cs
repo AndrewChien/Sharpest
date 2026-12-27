@@ -50,6 +50,7 @@ internal sealed partial class Frontend
 
         private HirExpression BindIdentifier(IdentifierNameSyntax identifier)
         {
+            if (scope.Lookup(identifier.Identifier.ValueText) is null) scope.NonlocalUses.Add(identifier.Identifier.ValueText);
             var location = SourceLocation.At(identifier);
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable) return new HirVariable(variable, location);
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
@@ -83,6 +84,8 @@ internal sealed partial class Frontend
         private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null)
         {
             FunctionSymbol? target = null;
+            if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
+                scope.NonlocalUses.Add(calledName.Identifier.ValueText);
             var explicitName = invocation.Expression as GenericNameSyntax ??
                 (invocation.Expression as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax;
             if (receiver is null && invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax typeName } &&
@@ -156,7 +159,9 @@ internal sealed partial class Frontend
                 var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
                 var expected = explicitReference ? null : parameter?.Type;
                 var value = inferredValues is not null && inferredValues.TryGetValue(index, out var inferred)
-                    ? ConvertExpression(inferred, argument.Expression, expected) : BindExpression(argument.Expression, expected);
+                    ? ConvertExpression(inferred, argument.Expression, expected)
+                    : mode == ParameterMode.Out && modifier == SyntaxKind.OutKeyword
+                        ? BindOutputArgument(argument, parameter) : BindExpression(argument.Expression, expected);
                 if (explicitReference && !IsBorrowPlace(value))
                     diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
                 if (mode is ParameterMode.Ref or ParameterMode.Out &&

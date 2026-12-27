@@ -10,7 +10,7 @@ public enum BinaryOperator
 
 public enum ParameterMode { Value, In, Ref, Out }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
-    ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false);
+    ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false, bool IsDiscard = false);
 
 public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields, bool IsWholeSource = false)
 {
@@ -139,14 +139,20 @@ public sealed record HirConditionalReference(HirExpression Condition, HirExpress
     SourceLocation Location, bool ReadOnly = false) : HirExpression(WhenTrue.Type, Location);
 public readonly record struct ScalarPatternRange(int Min, int Max);
 public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings,
-    HirExpression? Guard, HirExpression Value);
+    HirExpression? Guard, HirExpression Value)
+{
+    public IReadOnlyList<VariableSymbol> OutputLocals { get; init; } = [];
+}
 public sealed record HirSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirSwitchArm> Arms,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 
 public sealed record VariantPatternCase(int Tag, IReadOnlyList<ScalarPatternRange> Matches);
 public sealed record VariantPatternBinding(VariableSymbol Variable, VariableSymbol? GuardVariable, int Tag);
 public sealed record HirVariantSwitchArm(IReadOnlyList<VariantPatternCase> Cases, IReadOnlyList<VariantPatternBinding> Bindings,
-    HirExpression? Guard, HirExpression Value);
+    HirExpression? Guard, HirExpression Value)
+{
+    public IReadOnlyList<VariableSymbol> OutputLocals { get; init; } = [];
+}
 public sealed record HirVariantSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirVariantSwitchArm> Arms,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 

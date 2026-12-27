@@ -231,6 +231,13 @@ internal sealed partial class Frontend
             for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
             {
                 var syntax = supplied[index].Expression;
+                if (syntax is DeclarationExpressionSyntax output)
+                {
+                    if (!output.Type.IsVar) Infer(target.Parameters[index + offset].Type, frontend.BindType(output.Type, false, function.Container));
+                    continue;
+                }
+                if (supplied[index].RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && syntax is IdentifierNameSyntax id &&
+                    id.Identifier.ValueText == "_" && scope.Lookup("_") is null && ImplicitField("_") is null) continue;
                 if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax.IsKind(SyntaxKind.NullLiteralExpression) || syntax is ImplicitObjectCreationExpressionSyntax)
                     continue;
                 var value = BindExpression(syntax);

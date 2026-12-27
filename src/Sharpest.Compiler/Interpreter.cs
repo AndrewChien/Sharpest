@@ -674,6 +674,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 frame.Scopes.Add([]);
                 try
                 {
+                    foreach (var local in arm.OutputLocals) Execute(new HirDeclare(local, null, local.Location), frame);
                     foreach (var binding in arm.Bindings)
                     {
                         var variable = binding.GuardVariable ?? binding.Variable;
@@ -706,6 +707,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             frame.Scopes.Add([]);
             try
             {
+                foreach (var local in arm.OutputLocals) Execute(new HirDeclare(local, null, local.Location), frame);
                 foreach (var binding in arm.Bindings)
                 {
                     frame[binding.Id] = input;
@@ -727,11 +729,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         for (var i = 0; i < arguments.Length; i++)
             if (call.Function.Parameters[i].Mode == ParameterMode.Out)
                 Assign(arguments[i].Reference!, RuntimeValue.Uninitialized(call.Function.Parameters[i].Type));
-        return Call(call.Function, arguments);
+        var result = Call(call.Function, arguments);
+        for (var i = 0; i < arguments.Length; i++)
+            if (call.Arguments[i] is HirBorrowArgument { Value: HirVariable { Variable.IsDiscard: true } } && !call.Arguments[i].Type.IsCopy)
+                expressionRoots.Peek().Add(arguments[i].Reference!.Read());
+        return result;
     }
 
     private RuntimePlace BorrowPlace(HirExpression expression, Frame frame) => expression switch
     {
+        HirVariable { Variable.IsDiscard: true } variable => new(new Cell(RuntimeValue.Uninitialized(variable.Type)), []),
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
         HirIndex index => ArrayElement(index, frame),

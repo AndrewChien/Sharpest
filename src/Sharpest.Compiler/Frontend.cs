@@ -529,6 +529,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         public Scope? Parent { get; } = parent;
         public Dictionary<string, VariableSymbol> Locals { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Descendants { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> NonlocalUses { get; } = new(StringComparer.Ordinal);
         public VariableSymbol? Lookup(string name) => Locals.GetValueOrDefault(name) ?? Parent?.Lookup(name);
     }
 
@@ -556,7 +557,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return result;
         }
 
-        public HirBlock BindExpressionBody(ExpressionSyntax expression)
+        public HirBlock BindExpressionBody(ExpressionSyntax expression) =>
+            (HirBlock)BindOutputStatement(() => BindExpressionBodyCore(expression));
+
+        private HirBlock BindExpressionBodyCore(ExpressionSyntax expression)
         {
             if (function.ReturnMode != ParameterMode.Value)
                 return new([BindReturn(expression, expression)], SourceLocation.At(expression));
@@ -567,7 +571,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new([statement], value.Location);
         }
 
-        private HirStatement BindStatement(StatementSyntax statement)
+        private HirStatement BindStatement(StatementSyntax statement) =>
+            BindOutputStatement(() => BindStatementCore(statement));
+
+        private HirStatement BindStatementCore(StatementSyntax statement)
         {
             var location = SourceLocation.At(statement);
             switch (statement)
@@ -588,12 +595,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case IfStatementSyntax branch:
                     return new HirIf(BindCondition(branch.Condition), BindEmbedded(branch.Statement),
                         branch.Else is null ? null : BindEmbedded(branch.Else.Statement), location);
-                case WhileStatementSyntax loop:
-                    var condition = BindCondition(loop.Condition);
-                    loopDepth++;
-                    var body = BindEmbedded(loop.Statement);
-                    loopDepth--;
-                    return new HirWhile(condition, body, location);
+                case WhileStatementSyntax loop: return BindWhile(loop);
                 case SwitchStatementSyntax selection: return BindSwitchStatement(selection);
                 case ForStatementSyntax loop: return BindFor(loop);
                 case ForEachStatementSyntax loop: return BindForEach(loop);
@@ -617,7 +619,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (syntax is LocalDeclarationStatementSyntax)
                 diagnostics.Report("SHP1004", "嵌入语句不能直接声明局部变量，请使用大括号。", syntax);
             scope = new(scope);
-            var result = BindStatement(syntax);
+            var result = BindOutputStatement(() => BindStatementCore(syntax), createsScope: true);
             PopScope();
             return result;
         }
@@ -662,7 +664,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var type = inferred ? TypeSymbol.Int : frontend.BindType(declaration.Type, allowVoid: false, function.Container);
                 if (inferred && (declaration.Variables.Count != 1 || item.Initializer is null))
                     diagnostics.Report("SHP1004", "var 需要单个带初始值的变量。", item);
-                var initializer = item.Initializer is null ? null : BindExpression(item.Initializer.Value, inferred ? null : type);
+                var initializer = BindOutputLocals(() => item.Initializer is null ? null : BindExpression(item.Initializer.Value, inferred ? null : type), out var outputs);
+                statements.AddRange(outputs.Select(OutputDeclaration));
                 if (inferred && initializer is not null) type = initializer.Type;
                 if (type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
@@ -670,6 +673,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (type.IsBorrowedValue && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
+                if (name == "_" && scope.NonlocalUses.Contains(name))
+                    diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
                 scope.Locals.TryAdd(name, variable);
                 statements.Add(new HirDeclare(variable, initializer, SourceLocation.At(item)));
@@ -702,6 +707,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 RequireType(source, type, initializer);
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
+                if (name == "_" && scope.NonlocalUses.Contains(name))
+                    diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item), mode);
                 scope.Locals.TryAdd(name, variable);
                 statements.Add(new HirDeclare(variable, new HirBorrowArgument(source, mode, SourceLocation.At(initializer)), SourceLocation.At(item)));
@@ -715,10 +722,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             HirStatement? initializer = loop.Declaration is not null ? BindDeclaration(loop.Declaration) : null;
             if (loop.Initializers.Count != 0)
                 initializer = new HirBlock(loop.Initializers.Select(e =>
-                    (HirStatement)new HirExpressionStatement(BindExpression(e), SourceLocation.At(e))).ToArray(),
+                    BindOutputStatement(() => new HirExpressionStatement(BindExpression(e), SourceLocation.At(e)))).ToArray(),
                     SourceLocation.At(loop), CreatesScope: false);
-            var condition = loop.Condition is null ? null : BindCondition(loop.Condition);
-            var incrementors = loop.Incrementors.Select(BindExpression).ToArray();
+            var condition = BindOutputLocals(() => loop.Condition is null ? null : BindCondition(loop.Condition), out var conditionOutputs);
+            var incrementors = BindOutputLocals(() => loop.Incrementors.Select(BindExpression).ToArray(), out var incrementOutputs);
+            if (conditionOutputs.Count != 0 || incrementOutputs.Count != 0)
+                initializer = new HirBlock([..initializer is null ? Array.Empty<HirStatement>() : new[] { initializer },
+                    ..conditionOutputs.Concat(incrementOutputs).Select(OutputDeclaration)], SourceLocation.At(loop), CreatesScope: false);
             loopDepth++;
             var body = BindEmbedded(loop.Statement);
             loopDepth--;
@@ -726,7 +736,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new HirFor(initializer, condition, incrementors, body, SourceLocation.At(loop));
         }
 
-        private HirStatement BindForEach(ForEachStatementSyntax loop)
+        private HirStatement BindForEachCore(ForEachStatementSyntax loop)
         {
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
             var source = BindExpression(loop.Expression);
@@ -775,6 +785,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             scope = child.Parent!;
             scope.Descendants.UnionWith(child.Locals.Keys);
             scope.Descendants.UnionWith(child.Descendants);
+            scope.NonlocalUses.UnionWith(child.NonlocalUses);
         }
 
         private HirExpression BindCondition(ExpressionSyntax expression)
@@ -1034,6 +1045,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var matches = BindScalarPattern(arm.Pattern, input.Type, bindings, allowBinding: true);
                 if (ScalarPatterns.Except(matches, covered).Count == 0)
                     diagnostics.Report("SHP3022", "switch 分支不可达，模式没有剩余可匹配的选择值。", arm.Pattern);
+                var previousOutputs = outputLocals; outputLocals = [];
                 var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
                 if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
@@ -1045,7 +1057,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
                 if (value.Type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
-                arms.Add(new(matches, bindings, guard, value));
+                arms.Add(new(matches, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
+                outputLocals = previousOutputs;
                 PopScope();
             }
             if (ScalarPatterns.Except(domain, covered).Count != 0)
@@ -1074,6 +1087,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 // Owned bindings are immutable observations until the guard accepts.
                 foreach (var binding in bindings.Where(b => b.GuardVariable is not null))
                     scope.Locals[binding.Variable.Name] = binding.GuardVariable!;
+                var previousOutputs = outputLocals; outputLocals = [];
                 var guard = arm.WhenClause is null ? null : BindCondition(arm.WhenClause.Condition);
                 if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
@@ -1085,7 +1099,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 RequireType(value, resultType, arm.Expression);
                 if (value.Type.IsBorrowedValue) diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
                 if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
-                arms.Add(new(cases, bindings, guard, value));
+                arms.Add(new(cases, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
+                outputLocals = previousOutputs;
                 PopScope();
             }
             if (tags.Any(tag => ScalarPatterns.Except(Domain(tag), covered[tag]).Count != 0))
