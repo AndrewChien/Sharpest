@@ -74,3 +74,25 @@ py -B -O -X utf8 benchmarks/writable-exports/study.py verify benchmarks/results/
 `prepare` 仍使用正式库。`prepare-candidate` 额外冻结 `AsciiPrefixCandidate.sp` 与只修改解码路由的 `CandidateApi.sp`，实际构建命令包含两者；版本、构建契约及报告明确标记 `ascii-prefix`。复核检查显式变体及精确 API／源码集合，防止缺失或多余候选文件造成混淆。两种准备共用原输入、容量、别名、严格 oracle 和有效 CPU／特性约束。各历史批次仍使用自己的冻结脚本。
 
 这一入口仅提供完整行为和构建证据，不是候选采用入口。本轮没有新的计时或性能结论；已有流式 A/A 未取得资格，不能据此采用候选。将候选同时置于 A/A 两侧也只能检查候选自身的测量资格，不能替代与正式库及 Rust 的独立比较。
+
+
+## 复用输出四角色计时
+
+`hot_timing.py`／`hot_host.rs` 单独实现 64 槽复用负载，同时比较正式版相同 DLL 的 A/A、候选和 Rust，保留原 50 项完整输入与容量。每调用保存并在窗口后检查全部三个标量；窗口后只检查全部槽的最终输出、完整来源和保护，**中间被覆盖的输出不逐份验证**。宿主测试显式演示了这一观察边界；这项负载不替代前述流式独立输出计时。
+
+固定 7 进程、6 镜像对、每角色每案例 2 次完整批次预热和新调用预算，CPU2／mask4；输入／输出 magic 和种子与流式协议分开。全部 A/A 区间必须在 3% 带内、窗口至少 1 ms；采用还要求候选／正式版整体上界≤0.98、解码≤0.95、全部单项≤1.05，以及候选／Rust 整体≤1.10。单批失败保留，不放宽门槛或重采。全部统计、限制、实际失败及复现见[复用性能验证](../../docs/2026-12-28-外部缓冲区复用性能验证.md)。
+
+先用 `study.py prepare`／`prepare-candidate` 准备两个全新行为对照，再执行：
+
+```powershell
+py -B -X utf8 benchmarks/writable-exports/hot_timing.py prepare benchmarks/results/reuse-baseline-new benchmarks/results/reuse-candidate-new benchmarks/results/reuse-protocol-new
+py -B -X utf8 benchmarks/writable-exports/hot_controls.py native benchmarks/results/reuse-protocol-new artifacts/reuse-native-controls-new
+py -B -X utf8 benchmarks/writable-exports/hot_controls.py roles benchmarks/results/reuse-protocol-new artifacts/reuse-role-controls-new
+py -B -X utf8 benchmarks/writable-exports/hot_controls.py protocol benchmarks/results/reuse-protocol-new artifacts/reuse-protocol-controls-new
+py -B -X utf8 benchmarks/writable-exports/hot_timing.py run benchmarks/results/reuse-protocol-new benchmarks/results/reuse-batch-new
+py -B -X utf8 benchmarks/writable-exports/hot_timing.py verify benchmarks/results/reuse-batch-new
+py -B -O -X utf8 benchmarks/writable-exports/hot_timing.py verify benchmarks/results/reuse-batch-new
+py -B -X utf8 benchmarks/writable-exports/hot_controls.py records benchmarks/results/reuse-batch-new artifacts/reuse-record-controls-new
+```
+
+正式计时期间不要并行构建、测试或堆观察。冻结后用批次自己的 `protocol/source/hot_timing.py verify <批次>` 独立复核，无需仓库或重新编译，输出写归档之外。verify 成功仅表示证据通过，是否取得资格和采用分别看 `calibrated`／`adoption_passed`；本轮两者均为 false，候选保持实验状态。
