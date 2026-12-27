@@ -109,6 +109,11 @@ internal sealed partial class Frontend
                 foreach(var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor,owner);
         });
         if(genericMembersReady) CheckInterfaceImplementation(owner);
+        if(recordMembersReady && owner.IsReadOnlyRecord)
+        {
+            BindRecordDefaults(owner,(RecordDeclarationSyntax)syntax);
+            DeclareRecordMembers(owner);
+        }
     }
 
     private NamedTypeSymbol InstantiateType(GenericType definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
@@ -128,6 +133,7 @@ internal sealed partial class Frontend
         var symbol=new NamedTypeSymbol(types.Count,template.Name,fullName,template.IsStruct,template.IsStatic,template.Location)
         {
             IsInterface=template.IsInterface,IsReadOnlyStruct=template.IsReadOnlyStruct,IsRefLike=template.IsRefLike,
+            IsReadOnlyRecord=template.IsReadOnlyRecord,
             GenericDefinition=template,TypeArguments=arguments
         };
         genericTypeInstances.Add(key,symbol);types.Add(fullName,symbol);genericTypeOwners.Add(fullName,symbol);

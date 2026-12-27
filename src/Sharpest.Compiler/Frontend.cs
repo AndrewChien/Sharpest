@@ -109,7 +109,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var bodies = new List<HirFunction>();
         var bound = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
         BindPending(concrete: false);
-        bodies.AddRange(recordFunctions);
         if (!diagnostics.HasErrors && (genericMethods.Count != 0 || genericTypes.Count != 0))
         {
             using (timings?.Measure("frontend.generic-template-analysis"))
@@ -166,6 +165,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var (symbol, syntax) = constructorDeclarations[index];
                     if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
                         bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindConstructor(syntax))));
+                }
+                for (var index = 0; index < recordFunctions.Count; index++)
+                {
+                    var body = recordFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
             } while (!diagnostics.HasErrors && before != bound.Count);
 

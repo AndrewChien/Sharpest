@@ -6,6 +6,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
+    private readonly HashSet<NamedTypeSymbol> boundRecordDefaults = [];
     private readonly Dictionary<string, FunctionSymbol> staticProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> indexers = [];
@@ -89,15 +90,22 @@ internal sealed partial class Frontend
 
     private void BindRecordDefaults()
     {
-        foreach (var (type, syntax) in typeDeclarations.Where(t => t.Symbol.IsReadOnlyRecord))
+        foreach (var (type, syntax) in typeDeclarations.Where(t => t.Symbol.IsReadOnlyRecord).ToArray())
+            BindRecordDefaults(type, (RecordDeclarationSyntax)syntax);
+    }
+
+    private void BindRecordDefaults(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
+    {
+        if (!boundRecordDefaults.Add(type)) return;
+        InTypeContext(type, () =>
         {
-            var parameters = ((RecordDeclarationSyntax)syntax).ParameterList?.Parameters ?? default;
+            var parameters = syntax.ParameterList?.Parameters ?? default;
             var context = new FunctionSymbol(-1, "<defaults>", type.FullName, TypeSymbol.Void, [], type.Location);
             var binder = new BodyBinder(this, diagnostics, context);
             for (int i = 0; i < parameters.Count; i++)
                 if (parameters[i].Default is { } fallback)
                     recordDefaults.Add(type.Fields[i], binder.BindRecordDefault(type.Fields[i].Type, fallback.Value));
-        }
+        });
     }
 
     private sealed partial class BodyBinder

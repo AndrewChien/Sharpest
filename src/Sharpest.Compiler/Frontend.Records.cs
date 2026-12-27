@@ -9,6 +9,8 @@ internal sealed partial class Frontend
     private readonly List<HirFunction> recordFunctions = [];
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> recordEquality = [];
     private readonly Dictionary<FieldSymbol, HirExpression> recordDefaults = [];
+    private readonly HashSet<NamedTypeSymbol> declaredRecords = [];
+    private bool recordMembersReady;
     private static readonly HashSet<string> RecordReservedNames = ["Equals", "GetHashCode", "Deconstruct", "ToString", "PrintMembers"];
 
     private void CollectRecord(RecordDeclarationSyntax syntax, string prefix)
@@ -19,14 +21,29 @@ internal sealed partial class Frontend
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
-        if (syntax.TypeParameterList is not null || syntax.AttributeLists.Count != 0)
-            Unsupported(syntax, "记录泛型或类型属性");
+        if (syntax.AttributeLists.Count != 0) Unsupported(syntax, "记录类型属性");
+        if (syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0)
+            diagnostics.Report("SHP3038", "非泛型记录不能声明类型参数约束。", syntax);
         if (syntax.BaseList?.Types.Any(t => t is not SimpleBaseTypeSyntax) == true)
             Unsupported(syntax.BaseList, "记录接口基表不能包含构造实参");
         var name = syntax.Identifier.ValueText;
-        var type = new NamedTypeSymbol(types.Count, name, Join(prefix, name), true, false, SourceLocation.At(syntax)) { IsReadOnlyRecord = true };
-        if (!types.TryAdd(type.FullName, type)) diagnostics.Report("SHP1003", $"重复的类型 {type.FullName}。", syntax);
-        else typeDeclarations.Add((type, syntax));
+        var parameters = syntax.TypeParameterList is null ? [] : CollectTypeParameters(syntax.TypeParameterList, syntax.ConstraintClauses);
+        var fullName = Join(prefix, name) + (parameters.Count == 0 ? "" : "<" + string.Join(",", parameters) + ">");
+        var type = new NamedTypeSymbol(types.Count, name, fullName, true, false, SourceLocation.At(syntax))
+            { IsReadOnlyRecord = true, TypeArguments = parameters };
+        var key = Join(prefix, name) + (parameters.Count == 0 ? "" : "`" + parameters.Count);
+        if (!types.TryAdd(key, type)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", syntax);
+        else
+        {
+            typeDeclarations.Add((type, syntax));
+            if (parameters.Count != 0)
+            {
+                var definition = new GenericType(type, syntax, parameters);
+                genericTypes.Add(type, definition); genericTypeOwners.Add(fullName, type);
+                genericTypeInstances.Add(new(definition, parameters), type);
+                if (syntax.Members.OfType<EnumDeclarationSyntax>().Any()) Unsupported(syntax, "泛型记录内的嵌套枚举");
+            }
+        }
         foreach (var nested in syntax.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, type.FullName, nested: true);
     }
 
@@ -35,8 +52,9 @@ internal sealed partial class Frontend
         method.ParameterList.Parameters.Count == 0 && method.TypeParameterList is null && method.ExplicitInterfaceSpecifier is null &&
         method.Modifiers.Count == 2 && method.Modifiers.Any(SyntaxKind.PublicKeyword) && method.Modifiers.Any(SyntaxKind.OverrideKeyword);
 
-    private static bool CanCompareRecord(TypeSymbol type) => type == TypeSymbol.String || type.IsCopy ||
-        type is NamedTypeSymbol { IsStruct: true } named && named.Fields.All(field => CanCompareRecord(field.Type));
+    private static bool CanCompareRecord(TypeSymbol type) => !ContainsTypeParameter(type) &&
+        (type == TypeSymbol.String || type.IsCopy ||
+        type is NamedTypeSymbol { IsStruct: true } named && named.Fields.All(field => CanCompareRecord(field.Type)));
 
     private void CollectRecordProperties(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
     {
@@ -82,11 +100,24 @@ internal sealed partial class Frontend
 
     private void DeclareRecordMembers()
     {
-        foreach (var type in typeDeclarations.Select(t => t.Symbol).Where(t => t.IsReadOnlyRecord))
+        recordMembersReady = true;
+        for (var index = 0; index < typeDeclarations.Count; index++)
         {
-            var location = type.Location;
-            var receiver = RecordParameter("this", type, location, ParameterMode.In);
-            if (!CanCompareRecord(type)) continue;
+            var (type, syntax) = typeDeclarations[index];
+            if (!type.IsReadOnlyRecord) continue;
+            BindRecordDefaults(type, (RecordDeclarationSyntax)syntax);
+            DeclareRecordMembers(type);
+        }
+    }
+
+    private void DeclareRecordMembers(NamedTypeSymbol type)
+    {
+        if (!declaredRecords.Add(type)) return;
+        var location = type.Location;
+        var receiver = RecordParameter("this", type, location, ParameterMode.In);
+        // unmanaged proves Copy, not structural equality or hashing for an opaque T.
+        if (CanCompareRecord(type))
+        {
             var mode = type.IsCopy ? ParameterMode.Value : ParameterMode.In;
             var left = RecordParameter("left", type, location, mode);
             var right = RecordParameter("right", type, location, mode);
@@ -101,13 +132,13 @@ internal sealed partial class Frontend
             recordFunctions.Add(new(equals, new([new HirReturn(new HirCall(implementation, inputs, location), location)], location)));
             var hash = RecordFunction(type, "GetHashCode", TypeSymbol.Int, [receiver], receiver);
             recordFunctions.Add(new(hash, new([new HirReturn(RecordHash(Value(receiver)), location)], location)));
-            if (!type.IsCopy || type.Fields.Count == 0) continue;
-            var outputs = type.Fields.Select(f => RecordParameter(f.Name, f.Type, f.Location, ParameterMode.Out)).ToArray();
-            var deconstruct = RecordFunction(type, "Deconstruct", TypeSymbol.Void, [receiver, .. outputs], receiver);
-            var statements = type.Fields.Select((field, index) => (HirStatement)new HirExpressionStatement(
-                new HirAssign(Value(outputs[index]), new HirField(Value(receiver), field, location), location), location)).ToArray();
-            recordFunctions.Add(new(deconstruct, new(statements, location)));
         }
+        if (!type.IsCopy || type.Fields.Count == 0) return;
+        var outputs = type.Fields.Select(f => RecordParameter(f.Name, f.Type, f.Location, ParameterMode.Out)).ToArray();
+        var deconstruct = RecordFunction(type, "Deconstruct", TypeSymbol.Void, [receiver, .. outputs], receiver);
+        var statements = type.Fields.Select((field, index) => (HirStatement)new HirExpressionStatement(
+            new HirAssign(Value(outputs[index]), new HirField(Value(receiver), field, location), location), location)).ToArray();
+        recordFunctions.Add(new(deconstruct, new(statements, location)));
         static HirVariable Value(VariableSymbol variable) => new(variable, variable.Location);
     }
 
