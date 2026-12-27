@@ -1,0 +1,59 @@
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -14,0 +15 @@
++    private readonly Dictionary<TypeSymbol, int> reverseHelpers = [];
+@@ -170,0 +172 @@
++        emitter.EmitReverseHelpers(program);
+@@ -1057,0 +1060,31 @@
++    private void EmitReverseHelpers(LirProgram program)
++    {
++        foreach (var element in program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
++            .OfType<LirSpanReverse>().Select(r => ((SpanTypeSymbol)r.TargetView.Type).ElementType).Distinct())
++        {
++            if (TargetLayout.Get(element).Size == 0) continue;
++            var id = reverseHelpers.Count;
++            reverseHelpers.Add(element, id);
++            // Each invocation accesses only [0,half) and [length-half,length).
++            // The odd middle element is excluded, so the two based-on ranges are disjoint.
++            Line($"define internal void @sharpest_reverse{id}(ptr noalias %left, ptr noalias %end, i64 %half) alwaysinline {{");
++            Line("entry:");
++            Line("  br label %loop");
++            Line("loop:");
++            Line("  %index = phi i64 [ 0, %entry ], [ %next, %loop ]");
++            Line("  %opposite = xor i64 %index, -1");
++            Line($"  %first = getelementptr {Type(element)}, ptr %left, i64 %index");
++            Line($"  %last = getelementptr {Type(element)}, ptr %end, i64 %opposite");
++            var first = Register($"load {Type(element)}, ptr %first");
++            var last = Register($"load {Type(element)}, ptr %last");
++            StoreAt(element, "%first", last);
++            StoreAt(element, "%last", first);
++            Line("  %next = add nuw i64 %index, 1");
++            Line("  %done = icmp eq i64 %next, %half");
++            Line("  br i1 %done, label %exit, label %loop");
++            Line("exit:");
++            Line("  ret void");
++            Line("}");
++        }
++    }
++
+@@ -1071,17 +1104,3 @@
+-        var last = Register($"sub i64 {count}, 1");
+-        Line($"  br label %reverse_loop{id}");
+-        Line($"reverse_loop{id}:");
+-        var index = $"%reverse_index{id}";
+-        var next = $"%reverse_next{id}";
+-        Line($"  {index} = phi i64 [ 0, %reverse_start{id} ], [ {next}, %reverse_loop{id} ]");
+-        var opposite = Register($"sub i64 {last}, {index}");
+-        var left = Register($"getelementptr {Type(element)}, ptr {data}, i64 {index}");
+-        var right = Register($"getelementptr {Type(element)}, ptr {data}, i64 {opposite}");
+-        // Read both values before either write; Copy values have no drop effects.
+-        var first = Register($"load {Type(element)}, ptr {left}");
+-        var second = Register($"load {Type(element)}, ptr {right}");
+-        StoreAt(element, left, second);
+-        StoreAt(element, right, first);
+-        Line($"  {next} = add i64 {index}, 1");
+-        var done = Register($"icmp eq i64 {next}, {half}");
+-        Line($"  br i1 {done}, label %reverse_done{id}, label %reverse_loop{id}");
++        var end = Register($"getelementptr {Type(element)}, ptr {data}, i64 {count}");
++        Line($"  call void @sharpest_reverse{reverseHelpers[element]}(ptr {data}, ptr {end}, i64 {half})");
++        Line($"  br label %reverse_done{id}");

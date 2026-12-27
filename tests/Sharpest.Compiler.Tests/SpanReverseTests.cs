@@ -123,46 +123,9 @@ public sealed class SpanReverseTests
     [InlineData(true)]
     public async Task Native_primitive_matches_every_byte_and_preserves_sentinels(bool optimize)
     {
-        // A test-only adapter observes raw storage, including untouched nullable and aggregate bytes.
-        // It does not extend the supported public ABI or grant source-language alias permissions.
-        var compilation=FrontendTests.Compile("""
-            using System;
-            public struct Pair {public byte Tag;public bool Flag;public int X;}
-            public static class Program {
-                public static void Bytes(Span<byte> values)=>values.Reverse();
-                public static void Chars(Span<char> values)=>values.Reverse();
-                public static void Bools(Span<bool> values)=>values.Reverse();
-                public static void Nullable(Span<bool?> values)=>values.Reverse();
-                public static void Pairs(Span<Pair> values)=>values.Reverse();
-                public static int Main()=>0;
-            }
-            """);
-        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
-        var ir=compilation.EmitLlvm();
-        string[] names=["Bytes","Chars","Bools","Nullable","Pairs"];
-        foreach(var name in names)
-        {
-            int id=compilation.Lir!.Functions.Single(f=>f.Symbol.FullName=="Program."+name).Symbol.Id;
-            ir+=$$"""
-
-                define void @test_{{name}}(ptr %data, i32 %length) {
-                  %a = insertvalue %sharpest.array poison, ptr %data, 0
-                  %view = insertvalue %sharpest.array %a, i32 %length, 1
-                  call void @s{{id}}(%sharpest.array %view)
-                  ret void
-                }
-                """;
-        }
         using var directory=new TestDirectory();
-        var toolchain=NativeToolchain.Discover();
-        var obj=Path.Combine(directory.Path,"reverse.obj");
-        var dll=Path.Combine(directory.Path,"reverse.dll");
-        NativeLlvm.EmitObject(ir,obj,optimize,compilation.Lir!.LayoutTypes);
-        string[] linkArgs=["/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{dll}",obj,
-            toolchain.Kernel32Path,toolchain.RuntimeLibraryPath!,Path.Combine(Path.GetDirectoryName(toolchain.RuntimeLibraryPath)!,"libvcruntime.lib"),
-            ..names.Select(n=>$"/export:{n}=test_{n}")];
-        var linked=await ProcessRunner.RunAsync(toolchain.LinkerPath,linkArgs);
-        Assert.True(linked.ExitCode==0,linked.StandardOutput+linked.StandardError);
+        var dll=await BuildPrimitiveAsync(optimize,directory);
+        var names=PrimitiveNames;
         var module=NativeLibrary.Load(dll);
         try
         {
@@ -212,6 +175,113 @@ public sealed class SpanReverseTests
         }
         finally{NativeLibrary.Free(module);}
     }
+
+    private static readonly string[] PrimitiveNames=["Bytes","Chars","Bools","Nullable","Pairs"];
+
+    private static async Task<string> BuildPrimitiveAsync(bool optimize,TestDirectory directory)
+    {
+        var compilation=FrontendTests.Compile("""
+            using System;
+            public struct Pair {public byte Tag;public bool Flag;public int X;}
+            public static class Program {
+                public static void Bytes(Span<byte> values)=>values.Reverse();
+                public static void Chars(Span<char> values)=>values.Reverse();
+                public static void Bools(Span<bool> values)=>values.Reverse();
+                public static void Nullable(Span<bool?> values)=>values.Reverse();
+                public static void Pairs(Span<Pair> values)=>values.Reverse();
+                public static int Main()=>0;
+            }
+            """);
+        Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
+        var ir=compilation.EmitLlvm();
+        var names=PrimitiveNames;
+        foreach(var name in names)
+        {
+            int id=compilation.Lir!.Functions.Single(f=>f.Symbol.FullName=="Program."+name).Symbol.Id;
+            ir+=$$"""
+
+                define void @test_{{name}}(ptr %data, i32 %length) {
+                  %a = insertvalue %sharpest.array poison, ptr %data, 0
+                  %view = insertvalue %sharpest.array %a, i32 %length, 1
+                  call void @s{{id}}(%sharpest.array %view)
+                  ret void
+                }
+                """;
+        }
+        var toolchain=NativeToolchain.Discover();
+        var obj=Path.Combine(directory.Path,"reverse.obj");
+        var dll=Path.Combine(directory.Path,"reverse.dll");
+        NativeLlvm.EmitObject(ir,obj,optimize,compilation.Lir!.LayoutTypes);
+        string[] linkArgs=["/nologo","/machine:x64","/dll","/noentry","/nodefaultlib",$"/out:{dll}",obj,
+            toolchain.Kernel32Path,toolchain.RuntimeLibraryPath!,Path.Combine(Path.GetDirectoryName(toolchain.RuntimeLibraryPath)!,"libvcruntime.lib"),
+            ..names.Select(n=>$"/export:{n}=test_{n}")];
+        var linked=await ProcessRunner.RunAsync(toolchain.LinkerPath,linkArgs);
+        Assert.True(linked.ExitCode==0,linked.StandardOutput+linked.StandardError);
+        return dll;
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reverse_never_accesses_guard_pages_at_either_view_boundary(bool optimize)
+    {
+        using var directory=new TestDirectory();
+        var dll=await BuildPrimitiveAsync(optimize,directory);
+        var module=NativeLibrary.Load(dll);
+        var page=Environment.SystemPageSize;
+        var memory=VirtualAlloc(0,(nuint)(3*page),0x3000,0x01);
+        Assert.NotEqual(0,memory);
+        try
+        {
+            var middle=memory+page;
+            Assert.True(VirtualProtect(middle,(nuint)page,0x04,out _));
+            foreach(var name in PrimitiveNames)
+            {
+                var reverse=Marshal.GetDelegateForFunctionPointer<Reverse>(NativeLibrary.GetExport(module,name));
+                int size=name=="Pairs"?8:name=="Chars"?2:1;
+                // Empty and singleton operations must not dereference even an inaccessible page.
+                reverse(memory,0);
+                reverse(memory,1);
+                foreach(int length in Enumerable.Range(0,68).Concat(new[]{127,128,129,255,256,257,page/size}))
+                foreach(bool atEnd in new[]{false,true})
+                {
+                    byte[] original=new byte[page];
+                    for(int i=0;i<page;i++)original[i]=(byte)(i*31+17);
+                    if(name=="Bools")for(int i=0;i<page;i++)original[i]&=1;
+                    if(name=="Nullable")for(int i=0;i<page;i++)original[i]=(byte)(i%3);
+                    if(name=="Pairs")for(int i=1;i<page;i+=size)original[i]&=1;
+                    int offset=atEnd?page-length*size:0;
+                    byte[] expected=(byte[])original.Clone();
+                    for(int i=0;i<length;i++)Array.Copy(original,offset+(length-1-i)*size,expected,offset+i*size,size);
+                    Marshal.Copy(original,0,middle,page);
+                    reverse(middle+offset,length);
+                    byte[] actual=new byte[page];Marshal.Copy(middle,actual,0,page);
+                    if(name=="Pairs")
+                        for(int i=offset;i<offset+length*size;i++)if(i%size is 2 or 3)expected[i]=actual[i];
+                    Assert.Equal(expected,actual);
+                    reverse(middle+offset,length);
+                    Marshal.Copy(middle,actual,0,page);
+                    if(name=="Pairs")
+                        for(int i=offset;i<offset+length*size;i++)if(i%size is 2 or 3)original[i]=actual[i];
+                    Assert.Equal(original,actual);
+                }
+            }
+        }
+        finally
+        {
+            Assert.True(VirtualFree(memory,0,0x8000));
+            NativeLibrary.Free(module);
+        }
+    }
+
+    [DllImport("kernel32",SetLastError=true)]
+    private static extern nint VirtualAlloc(nint address,nuint size,uint allocationType,uint protection);
+    [DllImport("kernel32",SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool VirtualProtect(nint address,nuint size,uint protection,out uint previous);
+    [DllImport("kernel32",SetLastError=true)]
+    [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool VirtualFree(nint address,nuint size,uint freeType);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void Reverse(nint data,int length);
