@@ -79,7 +79,8 @@ public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Loc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
 }
-public sealed record LirStackAlloc(Slot Target, Operand Length, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirStackAlloc(Slot Target, Operand Length, SourceLocation Location,
+    bool InitializationOverwritten = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
@@ -339,6 +340,7 @@ internal sealed class Lowering
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
     private readonly HashSet<HirNewArray> overwrittenArrays = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<HirStackAlloc> overwrittenStacks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<HirIndex> boundsProvenIndexes = new(ReferenceEqualityComparer.Instance);
     private int loan;
     private int reference;
@@ -453,7 +455,8 @@ internal sealed class Lowering
             case HirBlock block:
                 foreach (var proof in ArrayInitialization.Prove(block))
                 {
-                    overwrittenArrays.Add(proof.Array);
+                    if (proof.Allocation is HirNewArray array) overwrittenArrays.Add(array);
+                    else overwrittenStacks.Add((HirStackAlloc)proof.Allocation);
                     boundsProvenIndexes.Add(proof.LoopIndex);
                 }
                 if (block.CreatesScope) scopes.Add([]);
@@ -1208,7 +1211,8 @@ internal sealed class Lowering
                     stack.Location, IsStackBuffer: true);
                 slots.Add(stackRoot);
                 scopes[0].Add(stackRoot);
-                current.Instructions.Add(new LirStackAlloc(stackRoot, stackLength, stack.Location));
+                current.Instructions.Add(new LirStackAlloc(stackRoot, stackLength, stack.Location,
+                    stack.Initializers.Count != 0 || overwrittenStacks.Contains(stack)));
                 for (var i = 0; i < stack.Initializers.Count; i++)
                 {
                     var value = LowerExpression(stack.Initializers[i]);

@@ -975,7 +975,8 @@ internal sealed partial class LlvmEmitter
             var wide = Register($"zext i32 {length} to i64");
             data = Register($"alloca {Type(element)}, i64 {wide}, align {layout.Alignment}");
             var bytes = Register($"mul i64 {wide}, {layout.Size}");
-            Line($"  call void @llvm.memset.p0.i64(ptr align {layout.Alignment} {data}, i8 0, i64 {bytes}, i1 false)");
+            if (!stack.InitializationOverwritten)
+                Line($"  call void @llvm.memset.p0.i64(ptr align {layout.Alignment} {data}, i8 0, i64 {bytes}, i1 false)");
         }
         var header = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
         Store(stack.Target, Register($"insertvalue %sharpest.array {header}, i32 {length}, 1"));

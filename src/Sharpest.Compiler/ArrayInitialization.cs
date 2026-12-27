@@ -1,17 +1,18 @@
 namespace Sharpest.Compiler;
 
-// A deliberately closed region: a fresh scalar array, one counted write loop,
+// A deliberately closed region: a fresh scalar buffer, one counted write loop,
 // and an optional constant-size suffix. Nothing can observe the default values.
 internal static class ArrayInitialization
 {
-    public static IEnumerable<(HirNewArray Array, HirIndex LoopIndex)> Prove(HirBlock block)
+    public static IEnumerable<(HirExpression Allocation, HirIndex LoopIndex)> Prove(HirBlock block)
     {
         var statements = block.Statements;
         for (var at = 0; at + 1 < statements.Count; at++)
         {
             if (Single(statements[at]) is not HirDeclare { Variable.Mode: ParameterMode.Value,
-                    Initializer: HirNewArray { Initializers.Count: 0 } array } declaration ||
-                !Scalar(array.ArrayType.ElementType) || statements[at + 1] is not HirFor loop ||
+                    Initializer: { } allocation } declaration ||
+                allocation is not (HirNewArray { Initializers.Count: 0 } or HirStackAlloc { Initializers.Count: 0 }) ||
+                !Scalar(((SequenceTypeSymbol)allocation.Type).ElementType) || statements[at + 1] is not HirFor loop ||
                 Single(loop.Initializer) is not HirDeclare { Initializer: HirConstant { Value: 0 } } index ||
                 index.Variable.Type != TypeSymbol.Int || index.Variable.Mode != ParameterMode.Value ||
                 loop.Condition is not HirBinary { Operator: BinaryOperator.Less } condition ||
@@ -24,10 +25,10 @@ internal static class ArrayInitialization
             // Reading this fresh array's Length is also an exact full-coverage bound.
             if (condition.Right is HirArrayLength length && Variable(length.Receiver, declaration.Variable))
             {
-                yield return (array, target);
+                yield return (allocation, target);
                 continue;
             }
-            var bound = array.Length;
+            var bound = allocation is HirNewArray array ? array.Length : ((HirStackAlloc)allocation).Length;
             var suffix = 0;
             if (bound is HirBinary { Operator: BinaryOperator.Add, Right: HirConstant { Value: > 0 } extra } add)
             {
@@ -53,7 +54,7 @@ internal static class ArrayInitialization
             // wrap to another nonnegative int for positive k, so i<n implies
             // 0<=i<n<=length. If n<0 the loop is never entered. Only this
             // exact loop target is proven; suffix stores keep their guards.
-            if (complete) yield return (array, target);
+            if (complete) yield return (allocation, target);
         }
     }
 
