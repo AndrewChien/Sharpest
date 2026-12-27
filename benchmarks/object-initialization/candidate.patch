@@ -1,0 +1,166 @@
+diff --git a/benchmarks/generic-records/study.py b/benchmarks/generic-records/study.py
+index ec5ca7d..f8e9c2d 100644
+--- a/benchmarks/generic-records/study.py
++++ b/benchmarks/generic-records/study.py
+@@ -72,7 +72,7 @@ def verify(folder):
+         for row,(i,k) in zip(report['Observations'],rows):
+             require((row['Index'],row['Kernel'])==(i,k),'Heap observation identity')
+             owned=k=='owned';output=BASE.scalar_expected(*values[i])[['choose','swapped','pack','owned'].index(k)]
+-            BASE.heap_check(row['Heap'],output,2 if owned else 0,8 if owned else 0,8 if owned else 0,{('4/8' if sharp else '4/0'):2} if owned else {})
++            BASE.heap_check(row['Heap'],output,2 if owned else 0,8 if owned else 0,8 if owned else 0,{'4/0':2} if owned else {})
+         rows=[(i,k) for i in range(len(buffers)) for k in ['buffer','direct']]
+         require(len(report['Buffers'])==len(rows),'All buffer heap observations')
+         for row,(i,k) in zip(report['Buffers'],rows):
+diff --git a/benchmarks/instance-generic-methods/verify.py b/benchmarks/instance-generic-methods/verify.py
+index 260e4ce..eca8477 100644
+--- a/benchmarks/instance-generic-methods/verify.py
++++ b/benchmarks/instance-generic-methods/verify.py
+@@ -106,7 +106,7 @@ def verify(directory):
+             require((row['Index'], row['Kernel']) == (index, kernel), name+' observation identity')
+             output = scalar_expected(*values[index])[['choose', 'swapped', 'pack', 'owned'].index(kernel)]
+             owned = kernel == 'owned'
+-            heap_check(row['Heap'], output, 2 if owned else 0, 8 if owned else 0, 8 if owned else 0, {('4/8' if name.startswith('sharpest') else '4/0'): 2} if owned else {})
++            heap_check(row['Heap'], output, 2 if owned else 0, 8 if owned else 0, 8 if owned else 0, {'4/0': 2} if owned else {})
+         require(len(report['Buffers']) == len(buffers)*2, name+' buffer count')
+         for row, (index, kernel) in zip(report['Buffers'], [(i, k) for i in range(len(buffers)) for k in ['buffer', 'direct']]):
+             n, seed = buffers[index]
+diff --git a/benchmarks/output-declarations/study.py b/benchmarks/output-declarations/study.py
+index 78ac894..4fbb861 100644
+--- a/benchmarks/output-declarations/study.py
++++ b/benchmarks/output-declarations/study.py
+@@ -93,7 +93,7 @@ def prepare(cli,folder):
+     for n,d in read(folder/'compiler.json')['files'].items():require(sha(cli.parent/n)==d,'Compiler stayed fixed '+n)
+     save(folder/'prepared.json',{p.relative_to(folder).as_posix():sha(p) for p in sorted(folder.rglob('*')) if p.is_file()})
+
+-def verify(folder):
++def verify(folder, class_flags=0):
+     require(read(folder/'plan.json')==policy(),'Fixed policy')
+     prepared=read(folder/'prepared.json')
+     require({p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()}==set(prepared)|{'prepared.json'},'Complete prepared inventory')
+@@ -114,7 +114,7 @@ def verify(folder):
+         for observed,(i,k) in zip(report['Observations'],rows):
+             require((observed['Index'],observed['Kernel'])==(i,k),'Heap identity')
+             base=k.removesuffix('_control');own=base.startswith('owned');value=expected(*values[i])[NAMES.index(base)]
+-            BASE.heap_check(observed['Heap'],value,int(own),4 if own else 0,4 if own else 0,{('4/8' if sharp else '4/0'):1} if own else {})
++            BASE.heap_check(observed['Heap'],value,int(own),4 if own else 0,4 if own else 0,{('4/'+str(class_flags) if sharp else '4/0'):1} if own else {})
+         library=ctypes.CDLL(str(folder/(name+'.dll')));functions=[getattr(library,k) for k in names]
+         for f in functions:f.argtypes=[ctypes.c_int]*3;f.restype=ctypes.c_int
+         for row in values:require([f(*row) for f in functions]==expected(*row)*(2 if sharp else 1),'Fresh full return '+name)
+@@ -127,10 +127,10 @@ def verify(folder):
+     require(all(c['instructions_identical'] and c['relocations_identical'] for c in controls.values()),'Inline and explicit-local O2 instructions/targets')
+     codegen={n:dict(sharpest_extent=len(sharp['sharpest_export_'+n]),rust_extent=len(rust[n]),
+         rust_prefix_identical=sharp['sharpest_export_'+n][:len(rust[n])]==rust[n]) for n in NAMES}
+-    return dict(**policy(),reports=reports,explicit_local_controls=controls,codegen=codegen,
++    return dict(**policy(),expected_class_flags=class_flags,reports=reports,explicit_local_controls=controls,codegen=codegen,
+         codegen_scope='COFF extents include alignment and unresolved relocations; inspect retained disassembly. Equality is a scoped codegen check, not timing evidence.')
+
+ if __name__=='__main__':
+-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['prepare','verify']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args();paths=[p.resolve() for p in args.paths]
++    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['prepare','verify']);parser.add_argument('--class-flags',type=int,choices=[0,8],default=0,help='Expected fully initialized Sharpest class flags; use 8 for a pre-optimization compiler.');parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args();paths=[p.resolve() for p in args.paths]
+     if args.mode=='prepare':require(len(paths)==2,'prepare <cli> <new-directory>');prepare(*paths)
+-    else:require(len(paths)==1,'verify <directory>');print(json.dumps(verify(paths[0]),indent=2))
++    else:require(len(paths)==1,'verify <directory>');print(json.dumps(verify(paths[0],args.class_flags),indent=2))
+diff --git a/src/Sharpest.Compiler/Lir.cs b/src/Sharpest.Compiler/Lir.cs
+index 3e9e187..3f3b708 100644
+--- a/src/Sharpest.Compiler/Lir.cs
++++ b/src/Sharpest.Compiler/Lir.cs
+@@ -68,7 +68,8 @@ public sealed record LirMove(Slot Target, Operand Value, SourceLocation Location
+     public override Slot Destination => Target;
+     public override IEnumerable<Operand> Inputs => [Value];
+ }
+-public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, SourceLocation Location) : LirInstruction(Location)
++public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, SourceLocation Location,
++    bool InitializationOverwritten = false) : LirInstruction(Location)
+ {
+     public override Slot Destination => Target;
+     public override IEnumerable<Operand> Inputs => [];
+@@ -826,7 +827,11 @@ internal sealed class Lowering
+                 return Operand.From(created);
+             case HirNewObject creation:
+                 var allocated = Temporary(creation.Type, expression.Location);
+-                current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location));
++                // The fresh object cannot escape before its field initializers finish. All
++                // normal paths install every field; panic aborts without unwinding.
++                var completeObject = creation.Initializers.Select(i => i.Field).ToHashSet()
++                    .SetEquals(creation.ObjectType.Fields);
++                current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location, completeObject));
+                 foreach (var initializer in creation.Initializers)
+                 {
+                     var value = LowerExpression(initializer.Value);
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.cs b/src/Sharpest.Compiler/LlvmEmitter.cs
+index 61a5bf6..c70f6ac 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -160,7 +160,7 @@ internal sealed partial class LlvmEmitter
+             emitter.EmitHeapRuntime();
+             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
+             emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings,
+-                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
++                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true } or LirAllocate { InitializationOverwritten: true }));
+             if (appendsStrings) emitter.EmitStringAppendHelper();
+             emitter.EmitIntoArrayHelpers();
+             emitter.EmitOwnedArrayDropHelpers();
+@@ -312,11 +312,11 @@ internal sealed partial class LlvmEmitter
+         }
+     }
+
+-    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings, bool uninitializedArrays)
++    private void EmitListAddHelpers(bool concatenatesStrings, bool appendsStrings, bool uninitializedStorage)
+     {
+-        if (lists.Count != 0 || concatenatesStrings || appendsStrings || uninitializedArrays)
++        if (lists.Count != 0 || concatenatesStrings || appendsStrings || uninitializedStorage)
+         {
+-            // Callers initialize every observable byte before publishing a list, string or array.
++            // Callers initialize every observable field or byte before publishing the value.
+             Line("define internal noalias ptr @sharpest_alloc_uninit(i64 %size) noinline allocsize(0) allockind(\"alloc,uninitialized\") \"alloc-family\"=\"sharpest_alloc\" {");
+             Line("  %heap = call ptr @GetProcessHeap()");
+             Line("  %object = call ptr @HeapAlloc(ptr %heap, i32 0, i64 %size)");
+@@ -680,9 +680,10 @@ internal sealed partial class LlvmEmitter
+                 Store(move.Target, moving);
+                 break;
+             case LirAllocate allocation:
+-                var objectAddress = Register($"call ptr @sharpest_alloc(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})");
++                var allocator = allocation.InitializationOverwritten ? "sharpest_alloc_uninit" : "sharpest_alloc";
++                var objectAddress = Register($"call ptr @{allocator}(i64 {TargetLayout.GetObjectPayload(allocation.ObjectType).Size})");
+                 Store(allocation.Target, objectAddress);
+-                InitializeDefaults(allocation.ObjectType, objectAddress, objectPayload: true);
++                if (!allocation.InitializationOverwritten) InitializeDefaults(allocation.ObjectType, objectAddress, objectPayload: true);
+                 break;
+             case LirDrop drop: Drop(drop.Slot); break;
+             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
+diff --git a/src/Sharpest.Compiler/NativeLlvm.StorageReuse.cs b/src/Sharpest.Compiler/NativeLlvm.StorageReuse.cs
+index 759ff35..52d8a43 100644
+--- a/src/Sharpest.Compiler/NativeLlvm.StorageReuse.cs
++++ b/src/Sharpest.Compiler/NativeLlvm.StorageReuse.cs
+@@ -6,14 +6,15 @@ public static partial class NativeLlvm
+ {
+     private static bool ReuseObjectStorage(nint context, nint module)
+     {
+-        var allocator = LLVMGetNamedFunction(module, "sharpest_alloc");
+         var release = LLVMGetNamedFunction(module, "sharpest_drop");
+         var allocKind = LLVMGetEnumAttributeKindForName("allockind", 9);
+         // Instrumented resource observers deliberately remove these contracts.
+-        if (allocator == 0 || release == 0 ||
+-            LLVMGetEnumAttributeAtIndex(allocator, uint.MaxValue, allocKind) == 0 ||
+-            LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) == 0)
+-            return false;
++        if (release == 0 || LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) == 0) return false;
++        var allocators = new[] { "sharpest_alloc", "sharpest_alloc_uninit" }
++            .Select(name => LLVMGetNamedFunction(module, name))
++            .Where(function => function != 0 && LLVMGetEnumAttributeAtIndex(function, uint.MaxValue, allocKind) != 0)
++            .ToHashSet();
++        if (allocators.Count == 0) return false;
+
+         var changed = false;
+         for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
+@@ -109,7 +110,9 @@ public static partial class NativeLlvm
+
+         ulong ObjectSize(nint instruction)
+         {
+-            if (LLVMIsACallInst(instruction) == 0 || LLVMGetCalledValue(instruction) != allocator) return 0;
++            if (LLVMIsACallInst(instruction) == 0) return 0;
++            var allocator = LLVMGetCalledValue(instruction);
++            if (!allocators.Contains(allocator)) return 0;
+             nint sizeValue = 0;
+             if (LLVMGetNumArgOperands(instruction) == 1) sizeValue = LLVMGetOperand(instruction, 0);
+             else if (LLVMGetNumArgOperands(instruction) == 0)
