@@ -95,4 +95,7 @@ py -B -O -X utf8 benchmarks/writable-exports/hot_timing.py verify benchmarks/res
 py -B -X utf8 benchmarks/writable-exports/hot_controls.py records benchmarks/results/reuse-batch-new artifacts/reuse-record-controls-new
 ```
 
-正式计时期间不要并行构建、测试或堆观察。冻结后用批次自己的 `protocol/source/hot_timing.py verify <批次>` 独立复核，无需仓库或重新编译，输出写归档之外。verify 成功仅表示证据通过，是否取得资格和采用分别看 `calibrated`／`adoption_passed`；本轮两者均为 false，候选保持实验状态。
+正式计时期间不要并行构建、测试或堆观察。冻结后用批次自己的 `protocol/source/hot_timing.py verify <批次>` 独立复核，无需仓库或重新编译，输出写归档之外。verify 成功仅表示证据通过，是否取得资格和采用分别看 `calibrated`／`adoption_passed`；第 210 轮两者均为 false，候选保持实验状态。
+
+
+第 211 轮修订了非 ASCII 验证/转换路径，第 212 轮以全新构建和唯一正式批次复用相同协议及全部门槛。完整逐项结果、A/A、采用失败和 Rust 差距见[非 ASCII 解码候选性能验证](../../docs/2026-12-28-非ASCII解码候选性能验证.md)。该批仍未通过全部采用条件，正式库保持；历史归档不改写。
