@@ -2,7 +2,7 @@
 
 本实验直接把宿主分配并初始化的输入、输出区域交给 Sharpest／Rust C ABI，覆盖严格 UTF 转码、容量、失败保持、完整输出、两端及余部哨兵，以及 out int 同址／覆盖视图后的顺序复制。契约见 [RFC 0088](../../docs/rfcs/0088-writable-buffer-exports.md)，实际采用接口为 [Api.sp](../../examples/utf-transcode-buffer/Api.sp)。
 
-没有计时、堆请求观察、栈用量、RSS、GC 或构建速度验收。避免了原 caller-buffer 探针的动态／固定栈数组差别，仍不能仅凭调用边界一致预判运行速度或整体内存达标。Python 只作独立严格编解码 oracle 与原生调用宿主，不进入生产目标。
+`study.py` 负责完整行为对照，`timing.py` 另作原生计时；没有堆请求观察、栈用量、RSS、GC 或构建速度验收。避免了原 caller-buffer 探针的动态／固定栈数组差别，仍不能仅凭调用边界一致预判运行速度或整体内存达标。Python 只作独立严格编解码 oracle 与实验驱动，不进入生产目标或计时窗口。
 
 需要 Windows x64、仓库固定的 .NET／LLVM 与可用的 Rust MSVC 工具链；脚本记录实际版本和参与的编译器指纹，不选择“最新版”。在完整 Release 构建后执行，输出目录必须尚不存在：
 
@@ -22,3 +22,30 @@ py -B -X utf8 benchmarks/results/writable-exports-new/source/study.py verify ben
 ```
 
 Rust 先验证原始描述符再建立借用，结果复制发生在切片借用结束后。可写区域按字节与只读来源分离；out 标量覆盖在调用结束后才发生。没有隐含的输出栈数组或转换输出 Vec。宿主存储和完整进程成本仍需另测。原始产物仅保存在忽略目录，不进入 Git。
+
+## 流式输出计时
+
+同一只读输入的每次调用写入独立、已初始化的调用者输出槽；三角色在每个镜像对内使用同一池地址。每个窗口后检查所有调用的完整输出槽、两端及余部哨兵、完整输入与三个标量字段。计时包含原生间接调用、严格验证／计数／转码、输出与 out 写入、状态存储；分配、重置、完整比较和序列化在窗口之外。这是流式独立输出负载，不代表反复复用同一个目标缓冲区的缓存状态，也不与旧的库内分配及完整比较计时直接计算改进比例。
+
+保留原 42 项完整输入，增加 8 项少一个输出元素的容量失败，共 50 项、34 成功／16 失败。固定调用预算受输出池加状态数组 64 MiB 限制；该上限不是宿主或进程总内存。两份完整字节相同的 Sharpest O2 DLL 分别作为 a/b，Rust O2 为第三角色，主比较固定 b/Rust，不按结果挑选角色。
+
+每批固定 7 个原生进程、每进程 6 个镜像对、每案例／角色 8 次完整批次预热，CPU2／mask4。所有 50 单项及 all／success／failure／decode／encode 五项聚合的 b/a 区间都必须落入 `[1/1.03,1.03]`，且所有窗口至少 1 ms，才具备 A/A 资格。进程级精确加权重采样共 1,716 个计数组合，权重合计 `7^7`；每侧尾概率 `.05/55`，三组比较分别报告，不声称合并覆盖。A/A 失败时 Rust 比率仅作诊断；只有取得资格且固定 b/Rust 的 all 上界不超过 1.10，才通过这一批的探索门槛。所有单项上界大于 1.25 的差距保留。没有候选采用入口，不重采来争取通过。
+
+先完成新 study 准备，再冻结协议、模型及原生负控制，最后运行一批。采样期间不要同时构建、测试或作堆观察；输出目录均须尚不存在，正式批次失败也保留：
+
+```powershell
+py -B -X utf8 benchmarks/writable-exports/timing.py prepare benchmarks/results/writable-exports-new benchmarks/results/writable-utf-protocol-new
+py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_timing.py
+py -B -O -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_timing.py
+py -B -X utf8 benchmarks/writable-exports/controls.py native benchmarks/results/writable-utf-protocol-new artifacts/writable-utf-native-controls-new
+py -B -X utf8 benchmarks/writable-exports/timing.py run benchmarks/results/writable-utf-protocol-new benchmarks/results/writable-utf-timing-new
+py -B -X utf8 benchmarks/writable-exports/timing.py verify benchmarks/results/writable-utf-timing-new
+py -B -O -X utf8 benchmarks/writable-exports/timing.py verify benchmarks/results/writable-utf-timing-new
+py -B -X utf8 benchmarks/writable-exports/controls.py records benchmarks/results/writable-utf-timing-new artifacts/writable-utf-record-controls-new
+```
+
+prepare 实际重放四库全部行为，编译并执行三个原生宿主测试，再作 750 次 check 模式原生调用；run 记录冻结计划、真实启动信息、进程／线程／模块／导出地址、时钟、CPU、电源和前后后台进程快照。结果保存每次实际三个标量与完整比较标志的无损 RLE，不保存每次转换数组；数组逐项比较由冻结的原生宿主在计时结束后实际执行。verify 独立重建全部预期，检查每个调用的元组、标志、顺序、时钟、CPU 与完整库存。负控制分别检查真实原生比较及刷新指纹后的记录语义拒绝，不只测试哈希不匹配。
+
+归档后可用批次内 `protocol/source/timing.py verify <批次>` 独立复核；无需重新编译或恢复历史父版。完整行为的重新原生调用入口仍为批次内 `protocol/prepared/source/study.py verify <批次>/protocol/prepared`。复核输出写归档之外，不修改冻结库存。实际参与计时 DLL 的 PE／导出／反汇编和同次构建 IR 还应单独关联保留；调用者池预算和生成代码大小均不能代替实际内存验收。
+
+verify 成功表示证据结构与内容通过复核，性能资格另看报告中的 `calibrated` 和 `exploratory_rust_gate_passed`。首批冻结校验器漏列 Rust 自动生成的 `host.pdb`，尽管采样计划已完整记录其指纹；修正版允许这一项可选符号文件，仍逐字节核对全部输入及库存，并以精确源码 SHA256 识别该前版协议、核对原生宿主源码不变。首批原脚本及失败日志保持；该批须使用独立修正归档的 `source/timing.py`，不能改写原归档。门槛、案例、计时、统计及失败判定均未修改，详见[外部缓冲区 UTF 计时](../../docs/2026-12-28-外部缓冲区UTF计时.md)。
