@@ -689,6 +689,7 @@ internal sealed partial class LlvmEmitter
             case LirStackAlloc stack: EmitStackBuffer(stack); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
+            case LirSpanReverse reverse: EmitSpanReverse(reverse); break;
             case LirSpanFill fill: EmitSpanFill(fill); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
@@ -1052,6 +1053,39 @@ internal sealed partial class LlvmEmitter
         Line($"  br label %equal_done{id}");
         Line($"equal_done{id}:");
         Store(equal.Target, Register($"phi i1 [ false, %equal_false{id} ], [ true, %equal_empty{id} ], [ {same}, %equal_compare{id} ]"));
+    }
+
+    private void EmitSpanReverse(LirSpanReverse reverse)
+    {
+        var element = ((SpanTypeSymbol)reverse.TargetView.Type).ElementType;
+        if (TargetLayout.Get(element).Size == 0) return;
+        var view = Register($"load %sharpest.array, ptr {Address(reverse.TargetView)}");
+        var length = Register($"extractvalue %sharpest.array {view}, 1");
+        var count = Register($"zext i32 {length} to i64");
+        var half = Register($"lshr i64 {count}, 1");
+        var empty = Register($"icmp eq i64 {half}, 0");
+        var id = guard++;
+        Line($"  br i1 {empty}, label %reverse_done{id}, label %reverse_start{id}");
+        Line($"reverse_start{id}:");
+        var data = Register($"extractvalue %sharpest.array {view}, 0");
+        var last = Register($"sub i64 {count}, 1");
+        Line($"  br label %reverse_loop{id}");
+        Line($"reverse_loop{id}:");
+        var index = $"%reverse_index{id}";
+        var next = $"%reverse_next{id}";
+        Line($"  {index} = phi i64 [ 0, %reverse_start{id} ], [ {next}, %reverse_loop{id} ]");
+        var opposite = Register($"sub i64 {last}, {index}");
+        var left = Register($"getelementptr {Type(element)}, ptr {data}, i64 {index}");
+        var right = Register($"getelementptr {Type(element)}, ptr {data}, i64 {opposite}");
+        // Read both values before either write; Copy values have no drop effects.
+        var first = Register($"load {Type(element)}, ptr {left}");
+        var second = Register($"load {Type(element)}, ptr {right}");
+        StoreAt(element, left, second);
+        StoreAt(element, right, first);
+        Line($"  {next} = add i64 {index}, 1");
+        var done = Register($"icmp eq i64 {next}, {half}");
+        Line($"  br i1 {done}, label %reverse_done{id}, label %reverse_loop{id}");
+        Line($"reverse_done{id}:");
     }
 
     private void EmitSpanFill(LirSpanFill fill)

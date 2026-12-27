@@ -132,6 +132,11 @@ public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, Sour
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
+public sealed record LirSpanReverse(Place TargetView, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirSpanFill(Place TargetView, Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -793,6 +798,10 @@ internal sealed class Lowering
                 var equalResult = Temporary(TypeSymbol.Bool, equal.Location);
                 current.Instructions.Add(new LirSequenceEqual(equalResult, equalLeft, equalRight, equal.Location));
                 return Operand.From(equalResult);
+            case HirSpanReverse reverse:
+                var reversedView = LowerBorrowPlace(reverse.Receiver);
+                current.Instructions.Add(new LirSpanReverse(reversedView, reverse.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirSpanFill fill:
                 var filledView = LowerBorrowPlace(fill.Receiver);
                 // Keep the target loan alive through value evaluation; store only afterwards.

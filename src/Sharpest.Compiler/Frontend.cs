@@ -587,7 +587,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1895,6 +1895,21 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的数组或 List。", invocation);
                 return new HirIntoIterator(frontend.IteratorOf(((SequenceTypeSymbol)receiver.Type).ElementType), receiver, SourceLocation.At(invocation));
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Reverse" } } reverse && IsValueReceiver(reverse.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(reverse.Expression);
+                if (receiver.Type is SpanTypeSymbol span)
+                {
+                    if (!span.ElementType.IsCopy || invocation.ArgumentList.Arguments.Count != 0)
+                    {
+                        diagnostics.Report("SHP3048", "Span.Reverse 仅支持 Copy 元素且不接受实参。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    if (span.ReadOnly || IsReadOnlyPlace(receiver))
+                        diagnostics.Report("OWN2006", "不能通过只读视图或只读位置反转底层元素。", invocation);
+                    return new HirSpanReverse(receiver, SourceLocation.At(invocation));
+                }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax fillName } fillMember &&
                 fillName.Identifier.ValueText is "Fill" or "Clear" && IsValueReceiver(fillMember.Expression))

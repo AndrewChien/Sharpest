@@ -66,3 +66,18 @@ py -B -O -X utf8 benchmarks/span-fill/timing.py verify artifacts/span-fill-iter-
 精度模式把 pairs／tiny／padded／nested 的 Fill **和显式循环**都纳入目标，共56项；其余84项继续作为控制，全部140项均受父版回退保护。默认模式的28项 Fill 目标保持，以兼容旧记录。
 
 本模式要求另用 `csv-row-scan/recheck.py` 对同一父版／候选执行完整 CSV 时序，即使其机器码相同也必须测量；CSV沿用自身七进程、十二样本政策，不宣称它已固定 CPU。CSV每项和聚合须满足原Rust／父版阈值，实际堆资源行还须保持一致。两种堆Rust初始化写法都保留，并在首次采样前冻结联合采用要求；所有原始返回值及失败必须保留。当前结果、回退与复现见[普通结构体存储](../../docs/2026-12-27-普通结构体存储.md)。
+
+
+## 相同 DLL 的 A/A 校准
+
+`calibrate.py` 使用同一份 Sharpest DLL 的两个完整字节副本作为 before／after，保留独立路径、实际加载地址和 Rust 第三库。它只诊断测量偏差及精度，不用于证明生产优化变快。先按上文 study.py 生成并核验当前库，再运行：
+
+```powershell
+py -B -X utf8 benchmarks/span-fill/calibrate.py run artifacts/span-fill-before/sharpest-o2.dll artifacts/span-fill-before/rust_from_iter_o2.dll artifacts/span-fill-host.exe artifacts/span-fill-aa
+py -B -X utf8 benchmarks/span-fill/calibrate.py verify artifacts/span-fill-aa
+py -B -O -X utf8 benchmarks/span-fill/calibrate.py verify artifacts/span-fill-aa
+```
+
+在首个样本前保存 A/A 政策、脚本及输入指纹；原生配置为上文固定 CPU 的 precise 模式。七进程、八预热、十六组配对样本、140 任务和全部实际返回值校验保持。校准要求全部 after/before 单项及三个聚合的区间都处于 `[1/1.03, 1.03]`，且 `upper/lower <= 1.03`；另外列出区间未覆盖 1 的方向及逐进程比值。区间仍沿用原有逐比较／逐尾校正，不声明双尾或跨比较的联合覆盖。
+
+`calibrated` 与 `calibration_failures` 是 A/A 结论。`original_optimization_report` 完整保留 timing.py 的原生报告、原优化条件失败和 Rust 差距；其要求严格改善的条款本来就不适合相同代码，不能把它当作校准算法错误。A/A 不执行 CSV 时序，也不作生产优化采用决定；原报告内面向优化采用的 CSV 要求没有因此被放宽。校准通过也不替代独立候选、其他任务或完整语言的验收。失败后保留整批，不删项或重采。具体结果与边界见[Span 反转与 A/A 校准](../../docs/2026-12-27-Span反转与AA校准.md)。
