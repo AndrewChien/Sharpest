@@ -1,0 +1,100 @@
+diff --git a/src/Sharpest.Compiler/Lir.cs b/src/Sharpest.Compiler/Lir.cs
+index 915b724..875b0cf 100644
+--- a/src/Sharpest.Compiler/Lir.cs
++++ b/src/Sharpest.Compiler/Lir.cs
+@@ -535,6 +535,7 @@ internal sealed class Lowering
+                 LowerLoop(null, loop.Condition, [], loop.Body, loop.Location);
+                 break;
+             case HirFor loop:
++                foreach (var index in SequenceLoopBounds.Prove(loop)) boundsProvenIndexes.Add(index);
+                 LowerLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, loop.Location);
+                 break;
+             case HirForEach loop:
+diff --git a/src/Sharpest.Compiler/SequenceLoopBounds.cs b/src/Sharpest.Compiler/SequenceLoopBounds.cs
+new file mode 100644
+index 0000000..8bec529
+--- /dev/null
++++ b/src/Sharpest.Compiler/SequenceLoopBounds.cs
+@@ -0,0 +1,82 @@
++namespace Sharpest.Compiler;
++
++// Only scalar accumulation over one stable array/view is admitted. The loop cannot
++// change its source or cursor through an assignment, reference, call or nested loop.
++internal static class SequenceLoopBounds
++{
++    public static IReadOnlyList<HirIndex> Prove(HirFor loop)
++    {
++        if (Single(loop.Initializer) is not HirDeclare { Variable.Mode: ParameterMode.Value,
++                Initializer: { } initial } cursor || cursor.Variable.Type != TypeSymbol.Int ||
++            loop.Condition is not HirBinary condition || !Variable(condition.Left, cursor.Variable) ||
++            loop.Incrementors.Count != 1 || loop.Incrementors[0] is not HirIncrement step ||
++            !Variable(step.Target, cursor.Variable)) return [];
++
++        HirVariable? source = null;
++        var countdown = false;
++        var reverse = false;
++        if (Constant(initial, 0) && condition.Operator == BinaryOperator.Less && step.Delta == 1 &&
++            condition.Right is HirArrayLength { Receiver: HirVariable forward }) source = forward;
++        else if (initial is HirArrayLength { Receiver: HirVariable down } &&
++            condition.Operator == BinaryOperator.Greater && Constant(condition.Right, 0) && step.Delta == -1)
++        {
++            source = down;
++            countdown = true;
++        }
++        else if (initial is HirBinary { Operator: BinaryOperator.Subtract,
++                Left: HirArrayLength { Receiver: HirVariable backward }, Right: HirConstant { Value: 1 } } &&
++            condition.Operator == BinaryOperator.GreaterOrEqual && Constant(condition.Right, 0) && step.Delta == -1)
++        {
++            source = backward;
++            reverse = true;
++        }
++        if (source?.Type is not (ArrayTypeSymbol or SpanTypeSymbol)) return [];
++
++        var indexes = new List<HirIndex>();
++        return Statement(loop.Body) ? indexes : [];
++
++        bool Statement(HirStatement statement) => statement switch
++        {
++            HirBlock block => block.Statements.All(Statement),
++            HirExpressionStatement { Expression: HirAssign { Target: HirVariable target } assignment } =>
++                target.Variable.Mode == ParameterMode.Value && Scalar(target.Type) &&
++                target.Variable.Id != cursor.Variable.Id && Pure(assignment.Value),
++            _ => false
++        };
++
++        bool Pure(HirExpression expression) => expression switch
++        {
++            HirConstant => true,
++            HirVariable value => Scalar(value.Type),
++            HirUnary unary => Pure(unary.Operand),
++            HirBinary binary => Pure(binary.Left) && Pure(binary.Right),
++            HirConditional choice => Pure(choice.Condition) && Pure(choice.WhenTrue) && Pure(choice.WhenFalse),
++            HirIndex index => Index(index),
++            _ => false
++        };
++
++        bool Index(HirIndex index)
++        {
++            if (!Scalar(index.Type) || !Variable(index.Receiver, source.Variable)) return false;
++            var valid = countdown ? index.FromEnd && Variable(index.Index, cursor.Variable)
++                : reverse ? !index.FromEnd && Variable(index.Index, cursor.Variable)
++                : !index.FromEnd ? Variable(index.Index, cursor.Variable)
++                : index.Index is HirBinary { Operator: BinaryOperator.Add, Right: HirConstant { Value: 1 } } add &&
++                    Variable(add.Left, cursor.Variable);
++            if (valid) indexes.Add(index);
++            return valid;
++        }
++    }
++
++    private static HirStatement? Single(HirStatement? statement)
++    {
++        while (statement is HirBlock { Statements.Count: 1 } block) statement = block.Statements[0];
++        return statement;
++    }
++
++    private static bool Variable(HirExpression expression, VariableSymbol variable) =>
++        expression is HirVariable value && value.Variable.Id == variable.Id;
++    private static bool Constant(HirExpression expression, int value) => expression is HirConstant constant && constant.Value == value;
++    private static bool Scalar(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte ||
++        type == TypeSymbol.Char || type == TypeSymbol.Bool;
++}
