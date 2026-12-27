@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
@@ -120,6 +121,31 @@ public sealed class StackProbeTests
             await NativeBuild.BuildLibraryAsync(compilation, Path.Combine(directory.Path, "nested.dll"),
                 [new("run", "Program.Main")], toolchain: toolchain);
         else await NativeBuild.BuildAsync(compilation, Path.Combine(directory.Path, "nested.exe"), toolchain: toolchain);
+    }
+
+    [WindowsTheory]
+    [InlineData(254, false)]
+    [InlineData(255, true)]
+    public async Task Cold_cli_compiles_deep_expressions(int depth, bool optimize)
+    {
+        using var directory = new TestDirectory();
+        var source = Path.Combine(directory.Path, "cold.sp");
+        var executable = Path.Combine(directory.Path, "cold.exe");
+        await File.WriteAllTextAsync(source, DeepSource(depth));
+        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+        foreach (var argument in new[]{Path.Combine(AppContext.BaseDirectory, "sharpest.dll"),
+            "build", source, "--profile", optimize ? "release" : "dev", "-o", executable}) start.ArgumentList.Add(argument);
+        start.Environment["DOTNET_TieredCompilation"] = "1";
+        start.Environment["DOTNET_TC_QuickJit"] = "1";
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); throw; }
+        Assert.True(process.ExitCode == 0, $"Exit {process.ExitCode}: {await stdout}\n{await stderr}");
+        Assert.Equal(7, (await ProcessRunner.RunAsync(executable, [])).ExitCode);
+        AssertNativeOnly(executable);
     }
 
     private static string DeepSource(int depth) => Probe.DeepSource(depth);

@@ -14,6 +14,7 @@ unsafe extern "system" {
     fn GetCurrentProcessorNumber()->u32;
     fn GetCurrentProcess()->isize;
     fn GetCurrentThread()->isize;
+    fn SetThreadAffinityMask(thread:isize,mask:usize)->usize;
     fn GetProcessTimes(process:isize,creation:*mut u64,exit:*mut u64,kernel:*mut u64,user:*mut u64)->i32;
     fn GetThreadTimes(thread:isize,creation:*mut u64,exit:*mut u64,kernel:*mut u64,user:*mut u64)->i32;
 }
@@ -61,7 +62,15 @@ unsafe fn batch(kernel:Kernel,c:&Input,values:&mut [i32]) {
 }
 fn main() {
     assert!(cfg!(target_os="windows")&&cfg!(target_arch="x86_64")&&cfg!(target_endian="little"));
-    assert_eq!(clr(),[0;3]);let args:Vec<_>=env::args().collect();assert_eq!(args.len(),8);
+    assert_eq!(clr(),[0;3]);let args:Vec<_>=env::args().collect();assert!(args.len()==8||args.len()==9);
+    let precise=args.len()==9;
+    if precise {assert_eq!(args[8],"precise");}
+    let samples=if precise {16}else{12};
+    let affinity=if precise {4usize}else{0};
+    let previous_affinity=if precise {
+        let mask=unsafe{SetThreadAffinityMask(GetCurrentThread(),affinity)};
+        assert_ne!(mask,0);assert_eq!(unsafe{GetCurrentProcessorNumber()},2);mask
+    }else{0};
     let cases=inputs(&args[4]);let index:u32=args[5].parse().unwrap();let order:usize=args[6].parse().unwrap();
     let permutations=[[0,1,2],[2,1,0],[1,0,2],[2,0,1],[0,2,1],[1,2,0]];assert!(order<6);
     let mut modules=[0isize;3];
@@ -82,13 +91,13 @@ fn main() {
     let host=unsafe{GetModuleHandleW(ptr::null())};
     let metadata=format!(concat!("{{\"Carrier\":\"Native\",\"ProcessIndex\":{},\"LoadOrder\":{},\"PID\":{},\"TID\":{},",
         "\"ProcessCreationFileTime\":{},\"Frequency\":{},\"StartQpc\":{},\"Host\":{},\"HostBase\":{},\"LoopEntry\":{},",
-        "\"ClrModuleHandles\":{:?},\"Warmups\":8,\"Samples\":12,\"Modules\":[{}]}}"),
+        "\"ClrModuleHandles\":{:?},\"Warmups\":8,\"Samples\":{},\"AffinityMask\":{},\"PreviousAffinityMask\":{},\"Modules\":[{}]}}"),
         index,order,unsafe{GetCurrentProcessId()},unsafe{GetCurrentThreadId()},cpu(false).1,frequency,clock(),
-        js(&module_path(host)),host,batch as *const () as usize,clr(),entries);
+        js(&module_path(host)),host,batch as *const () as usize,clr(),samples,affinity,previous_affinity,entries);
     let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[7]).unwrap();
     file.write_all(b"FILL0192").unwrap();file.write_all(&(metadata.len() as u32).to_le_bytes()).unwrap();file.write_all(metadata.as_bytes()).unwrap();
     let mut state=0x5EED7811u32+index;let mut rows=0u32;
-    for sample in 0..12i32 {for case in shuffled(cases.len(),&mut state) {for side in shuffled(3,&mut state) {
+    for sample in 0..samples {for case in shuffled(cases.len(),&mut state) {for side in shuffled(3,&mut state) {
         let c=&cases[case];let values=&mut outputs[case];values.fill(i32::MIN);
         let pc=cpu(false).0;let tc=cpu(true).0;let first_cpu=unsafe{GetCurrentProcessorNumber()};let start=clock();
         unsafe{batch(kernels[side][c.export],c,values)};
@@ -110,4 +119,5 @@ fn main() {
     assert!(cases==inputs(&args[4]));assert_eq!(clr(),[0;3]);
     file.write_all(b"OUTRTEND").unwrap();file.write_all(&rows.to_le_bytes()).unwrap();file.write_all(&clock().to_le_bytes()).unwrap();
     for module in modules {assert_ne!(unsafe{FreeLibrary(module)},0);}
+    if precise {assert_ne!(unsafe{SetThreadAffinityMask(GetCurrentThread(),previous_affinity)},0);}
 }

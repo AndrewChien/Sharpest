@@ -1,0 +1,72 @@
+diff --git a/src/Sharpest.Compiler/ArrayInitialization.cs b/src/Sharpest.Compiler/ArrayInitialization.cs
+index 1c0dcb5..1fda4bc 100644
+--- a/src/Sharpest.Compiler/ArrayInitialization.cs
++++ b/src/Sharpest.Compiler/ArrayInitialization.cs
+@@ -3 +3 @@ namespace Sharpest.Compiler;
+-// A deliberately closed region: a fresh scalar buffer, one counted write loop,
++// A deliberately closed region: a fresh plain-value buffer, one counted write loop,
+@@ -15 +15 @@ internal static class ArrayInitialization
+-                !Scalar(((SequenceTypeSymbol)allocation.Type).ElementType) || statements[at + 1] is not HirFor loop ||
++                !Plain(((SequenceTypeSymbol)allocation.Type).ElementType) || statements[at + 1] is not HirFor loop ||
+@@ -51 +51 @@ internal static class ArrayInitialization
+-            // the first suffix store panics before any read or escape. Scalar drop
++            // the first suffix store panics before any read or escape. Plain-value drop
+@@ -78,0 +79,3 @@ internal static class ArrayInitialization
++    private static bool Plain(TypeSymbol type) => Scalar(type) || type is EnumTypeSymbol ||
++        type is NamedTypeSymbol { IsStruct: true, IsRefLike: false } named && named.Fields.All(f => Plain(f.Type));
++
+@@ -100 +103,4 @@ internal static class ArrayInitialization
+-        HirVariable variable => Scalar(variable.Type),
++        HirVariable variable => Plain(variable.Type),
++        HirDefault value => Plain(value.Type),
++        HirField field => Plain(field.Type) && Pure(field.Receiver),
++        HirNewStruct { Constructor: null } value => Plain(value.Type) && value.Initializers.All(f => Pure(f.Value)),
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.cs b/src/Sharpest.Compiler/LlvmEmitter.cs
+index c956329..4bd88b50 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -1060 +1060,2 @@ internal sealed partial class LlvmEmitter
+-        if (TargetLayout.Get(element).Size == 0) return;
++        var layout = TargetLayout.Get(element);
++        if (layout.Size == 0) return;
+@@ -1069 +1070,5 @@ internal sealed partial class LlvmEmitter
+-        var data = Register($"extractvalue %sharpest.array {view}, 0");
++        var data = Register($"extractvalue %sharpest.array {view}, 0");
++        var packed = element is NamedTypeSymbol { IsStruct: true, IsCopy: true } &&
++            layout.Size is 1 or 2 or 4 or 8 && CanPackStorage(element);
++        var storeType = packed ? $"i{layout.Size * 8}" : Type(element);
++        if (packed) value = PackStorage(element, value, layout.Size * 8);
+@@ -1076 +1081 @@ internal sealed partial class LlvmEmitter
+-        Line($"  store {Type(element)} {value}, ptr {address}");
++        Line($"  store {storeType} {value}, ptr {address}{(packed ? $", align {layout.Alignment}" : "")}");
+@@ -1082,0 +1088,26 @@ internal sealed partial class LlvmEmitter
++    private static bool CanPackStorage(TypeSymbol type) => type switch
++    {
++        NamedTypeSymbol { IsStruct: true, IsCopy: true, IsRefLike: false } named => named.Fields.All(f => CanPackStorage(f.Type)),
++        EnumTypeSymbol enumeration => CanPackStorage(enumeration.UnderlyingType),
++        _ => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool
++    };
++
++    private string PackStorage(TypeSymbol type, string value, int bits)
++    {
++        if (type is NamedTypeSymbol named)
++        {
++            // Construct padding from zero; never load or freeze undefined aggregate bytes.
++            var packed = "0";
++            foreach (var field in TargetLayout.Get(named).Fields.Where(f => TargetLayout.Get(f.Field.Type).Size != 0))
++            {
++                var part = Register($"extractvalue {Type(type)} {value}, {field.Field.Index}");
++                part = PackStorage(field.Field.Type, part, bits);
++                if (field.Offset != 0) part = Register($"shl i{bits} {part}, {field.Offset * 8}");
++                packed = Register($"or i{bits} {packed}, {part}");
++            }
++            return packed;
++        }
++        var width = type == TypeSymbol.Bool ? 1 : TargetLayout.Get(type).Size * 8;
++        return width == bits ? value : Register($"zext {Type(type)} {value} to i{bits}");
++    }
++
+@@ -1238,0 +1270,3 @@ internal sealed partial class LlvmEmitter
++        else if (type is NamedTypeSymbol { IsStruct: true, IsCopy: true, IsRefLike: false } &&
++            TargetLayout.Get(type) is { Size: 1 or 2 or 4 or 8 } packedLayout && CanPackStorage(type))
++            Line($"  store i{packedLayout.Size * 8} {PackStorage(type, value, packedLayout.Size * 8)}, ptr {address}, align {packedLayout.Alignment}");

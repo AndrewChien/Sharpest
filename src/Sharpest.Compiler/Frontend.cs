@@ -1827,6 +1827,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return null;
         }
 
+        // Tier 0 frames of this large recursive binder exhaust the host stack on cold deep calls.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
             HirExpression? instanceReceiver = null;
