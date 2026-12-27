@@ -56,6 +56,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         public HashSet<int> ReferenceLocals { get; } = [];
         // A local alias adds no root and may outlive its final valid use under NLL.
         public List<RuntimeValue> HiddenOwners { get; } = [];
+        public List<OwnedObject> StackBuffers { get; } = [];
         public IEnumerable<RuntimeValue> Values => Places.Where(p => !ReferenceLocals.Contains(p.Key)).Select(p => p.Value.Read()).Concat(HiddenOwners);
         public RuntimeValue this[int id]
         {
@@ -124,6 +125,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         finally
         {
             EndScope(frame);
+            foreach (var storage in frame.StackBuffers) storage.Alive = false;
             frames.RemoveAt(frames.Count - 1);
             depth--;
         }
@@ -557,6 +559,14 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 ResizeBuffer(converted.Buffer, converted.Count, conversion.ArrayType.ElementType);
                 return new(conversion.Type, Object: converted.Buffer.Object);
+            case HirStackAlloc stack:
+                var stackCount = Evaluate(stack.Length, frame).Scalar;
+                if (stackCount < 0) throw new SharpestPanicException("stackalloc 长度不能为负数。");
+                var stackElements = Enumerable.Range(0, stackCount).Select(_ => RuntimeValue.Default(stack.ViewType.ElementType)).ToArray();
+                var stackStorage = new OwnedObject(0, stack.Type, stackElements, 0);
+                frame.StackBuffers.Add(stackStorage);
+                for (var i = 0; i < stack.Initializers.Count; i++) stackElements[i] = Evaluate(stack.Initializers[i], frame);
+                return new(stack.Type, View: new(new(stack.Type, Object: stackStorage), 0, stackCount));
             case HirNewArray creation:
                 var count = Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");

@@ -87,6 +87,8 @@ public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceL
     : HirExpression(Field.Type, Location);
 public sealed record HirNewArray(ArrayTypeSymbol ArrayType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
     SourceLocation Location) : HirExpression(ArrayType, Location);
+public sealed record HirStackAlloc(SpanTypeSymbol ViewType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
+    SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity, SourceLocation Location)
     : HirExpression(ListType, Location);
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)

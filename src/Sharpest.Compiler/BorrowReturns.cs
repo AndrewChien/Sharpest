@@ -142,7 +142,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
-            HirEmptyView => true,
+            HirEmptyView or HirStackAlloc => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
@@ -213,6 +213,7 @@ internal static class BorrowReturns
                 case HirSpanCopy copy: Expression(copy.Receiver); Expression(copy.Target); break;
                 case HirSpanToArray copy: Expression(copy.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
+                case HirStackAlloc stack: Expression(stack.Length); foreach (var value in stack.Initializers) Expression(value); break;
                 case HirStringInterpolation text: foreach (var part in text.Parts) Expression(part); break;
                 case HirStringFromUtf8 text: Expression(text.Bytes); break;
                 case HirAssign assign:

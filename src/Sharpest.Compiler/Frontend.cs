@@ -857,6 +857,18 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindCast(cast);
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
+                case StackAllocArrayCreationExpressionSyntax stack:
+                    if (stack.Type is not ArrayTypeSyntax { RankSpecifiers.Count: 1 } stackType || stackType.RankSpecifiers[0].Sizes.Count != 1)
+                    {
+                        diagnostics.Report("SHP3047", "stackalloc 需要一维 unmanaged 元素数组。", stack);
+                        return new HirConstant(0, TypeSymbol.Int, location);
+                    }
+                    var stackElement = frontend.BindType(stackType.ElementType, false, function.Container);
+                    var stackSize = stackType.RankSpecifiers[0].Sizes[0];
+                    return BindStackAlloc(stackElement, stackSize is OmittedArraySizeExpressionSyntax ? null : stackSize,
+                        stack.Initializer, stack, expectedType);
+                case ImplicitStackAllocArrayCreationExpressionSyntax stack:
+                    return BindStackAlloc(null, null, stack.Initializer, stack, expectedType);
                 case ArrayCreationExpressionSyntax array:
                     var arrayType = (ArrayTypeSymbol)frontend.BindType(array.Type, false, function.Container);
                     var size = array.Type.RankSpecifiers[0].Sizes[0];
@@ -1526,6 +1538,31 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 RequireType(value, TypeSymbol.Int, endpoint);
                 return (value, fromEnd);
             }
+        }
+
+        private HirExpression BindStackAlloc(TypeSymbol? element, ExpressionSyntax? size,
+            InitializerExpressionSyntax? initializer, SyntaxNode context, TypeSymbol? expectedType)
+        {
+            var location = SourceLocation.At(context);
+            var values = initializer?.Expressions.Select(value => BindExpression(value, element)).ToArray() ?? [];
+            if (element is null)
+            {
+                if (values.Length == 0) diagnostics.Report("SHP3047", "隐式 stackalloc 需要至少一个可推断类型的元素。", context);
+                element = values.Any(v => v.Type == TypeSymbol.Int) && values.All(v => IsInteger(v.Type))
+                    ? TypeSymbol.Int : values.FirstOrDefault()?.Type ?? TypeSymbol.Int;
+                if (element == TypeSymbol.Int) values = values.Select(PromoteByte).ToArray();
+            }
+            if (!IsUnmanaged(element)) diagnostics.Report("SHP3047", "stackalloc 元素必须满足 unmanaged；不能含拥有值、视图或可空变体。", context);
+            foreach (var value in values) RequireType(value, element, context);
+            var length = size is null ? new HirConstant(values.Length, TypeSymbol.Int, location) : BindExpression(size, TypeSymbol.Int);
+            RequireType(length, TypeSymbol.Int, context);
+            if (size is null && initializer is null)
+                diagnostics.Report("SHP3047", "stackalloc 必须给出长度或初始化列表。", context);
+            if (size is not null && Constant(size) is { } folded && folded.Type == TypeSymbol.Int) length = folded;
+            if (size is not null && initializer is not null && (length is not HirConstant constant || constant.Value != values.Length))
+                diagnostics.Report("SHP3047", "stackalloc 初始化列表需要与元素数相同的显式整数常量长度。", context);
+            if (length is HirConstant { Value: < 0 }) diagnostics.Report("SHP3047", "stackalloc 长度不能为负数。", context);
+            return new HirStackAlloc(frontend.SpanOf(element, expectedType is SpanTypeSymbol { ReadOnly: true }), length, values, location);
         }
 
         private HirExpression BindArray(ArrayTypeSymbol type, ExpressionSyntax? size,

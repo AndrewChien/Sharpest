@@ -299,7 +299,7 @@ RFC 0014 已接通运行时长度的一维、可默认初始化的 Copy 元素�
 
 `Span<T>` 表示一个带生命周期约束的可写切片，采用“指针 + 长度”的概念布局，**不能像 C# 的普通值类型那样任意复制出两个重叠可写视图**。`ReadOnlySpan<T>` 可以复制只读借用。两者的生命周期信息在编译后擦除。
 
-RFC 0015 已接通数组转换、视图构造、AsSpan、Slice、Length、索引、元素 ref/ref readonly、按值参数再借用和受限视图返回。RFC 0016 将视图元素扩展到唯一 class 和拥有型 struct。实际句柄同为 16 B、align 8，切片保留真实偏移与长度；不拥有或重新分配底层缓冲区。可写句柄复制建立再借用，子视图活跃期间暂停父权限；只读副本共享借用。当前来源在声明处固定，所有区间保守借用整个数组；句柄重新绑定、default/ref/in/out 视图句柄、stackalloc 和不相交区间证明尚未开放。RFC 0059 接通只存储 ReadOnlySpan 与普通 Copy 字段的 readonly ref struct；聚合复制和借用返回保留全部底层来源，不能存入堆对象或未知寿命容器。
+RFC 0015 已接通数组转换、视图构造、AsSpan、Slice、Length、索引、元素 ref/ref readonly、按值参数再借用和受限视图返回。RFC 0016 将视图元素扩展到唯一 class 和拥有型 struct。实际句柄同为 16 B、align 8，切片保留真实偏移与长度；不拥有或重新分配底层缓冲区。可写句柄复制建立再借用，子视图活跃期间暂停父权限；只读副本共享借用。当前来源在声明处固定，所有区间保守借用整个存储；句柄重新绑定、default/ref/in/out 视图句柄和不相交区间证明尚未开放。RFC 0084 接通 unmanaged 元素的安全 stackalloc 到 Span／ReadOnlySpan：方法返回回收、禁止本地来源逃逸、无隐藏堆回退；未给初始化列表时元素默认初始化，明确区别于 C# 未初始化内容的契约。RFC 0059 接通只存储 ReadOnlySpan 与普通 Copy 字段的 readonly ref struct；聚合复制和借用返回保留全部底层来源，不能存入堆对象或未知寿命容器。
 
 RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。RFC 0081 将同一独立复制协议扩展到数组范围 `a[start..^end]` 与 List<T>.ToArray 的 Count 有效前缀，并开放数组从末尾元素索引。数组端点遵守 C# 的逐个 Index 非负检查时机；Span 范围仍只建立借用，first-class Index/Range 尚未开放。
 

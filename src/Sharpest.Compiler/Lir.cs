@@ -1,7 +1,7 @@
 namespace Sharpest.Compiler;
 
 public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation Location, bool IsParameter = false,
-    ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false)
+    ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false, bool IsStackBuffer = false)
 {
     public bool IsBorrowed => Mode != ParameterMode.Value;
     public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
@@ -75,6 +75,11 @@ public sealed record LirAllocate(Slot Target, NamedTypeSymbol ObjectType, Source
 }
 public sealed record LirNewArray(Slot Target, Operand Length, SourceLocation Location,
     bool InitializationOverwritten = false) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Length];
+}
+public sealed record LirStackAlloc(Slot Target, Operand Length, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Length];
@@ -356,6 +361,11 @@ internal sealed class Lowering
         if (current.Terminator is null)
             current.Terminator = function.Symbol.ReturnType == TypeSymbol.Void
                 ? new LirReturn(null, function.Symbol.Location) : new LirMissingReturn(function.Symbol.Location);
+        // Earlier returns are lowered before roots in later branches are discovered.
+        foreach (var block in blocks.Where(b => b.Terminator is LirReturn))
+            foreach (var root in slots.Where(s => s.IsStackBuffer))
+                if (!block.Instructions.OfType<LirStorageDead>().Any(dead => dead.Slot == root))
+                    block.Instructions.Add(new LirStorageDead(root, function.Symbol.Location));
         return new(function.Symbol, slots, blocks);
     }
 
@@ -1190,6 +1200,27 @@ internal sealed class Lowering
                 var view = views[variable.Variable.Id];
                 current.Instructions.Add(new LirViewUse(view.Value, view.Source, expression.Location));
                 return view;
+            case HirStackAlloc stack:
+                var stackLength = LowerExpression(stack.Length);
+                // The storage survives nested scopes and full expressions until this method returns.
+                // Entry initializes all roots, including those in branches that are never selected.
+                var stackRoot = new Slot(slots.Count, $"$stack{slots.Count}", new ArrayTypeSymbol(stack.ViewType.ElementType),
+                    stack.Location, IsStackBuffer: true);
+                slots.Add(stackRoot);
+                scopes[0].Add(stackRoot);
+                current.Instructions.Add(new LirStackAlloc(stackRoot, stackLength, stack.Location));
+                for (var i = 0; i < stack.Initializers.Count; i++)
+                {
+                    var value = LowerExpression(stack.Initializers[i]);
+                    var address = new ReferenceValue(reference++, stack.ViewType.ElementType);
+                    var storage = new Place(stackRoot, []);
+                    current.Instructions.Add(new LirElementAddress(address, storage, Operand.Int(i), stack.Location));
+                    current.Instructions.Add(new LirStore(storage with { AddressReference = address, ElementDepth = 0 }, value, stack.Location, true));
+                }
+                var stackView = Temporary(stack.Type, stack.Location);
+                var stackSource = new Place(stackRoot, []);
+                current.Instructions.Add(new LirNewView(stackView, stackSource, Operand.Int(0), null, stack.Location));
+                return BorrowView(stackView, stackSource, stack.Type, stack.Location);
             case HirEmptyView empty:
                 var emptyValue = Temporary(empty.Type, empty.Location);
                 current.Instructions.Add(new LirDefault(emptyValue, empty.Location));

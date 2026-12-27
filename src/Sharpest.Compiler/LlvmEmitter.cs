@@ -686,6 +686,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirDrop drop: Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
+            case LirStackAlloc stack: EmitStackBuffer(stack); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanFill fill: EmitSpanFill(fill); break;
@@ -913,7 +914,7 @@ internal sealed partial class LlvmEmitter
 
     private void Drop(Slot slot)
     {
-        DropAt(slot.Type, $"%v{slot.Id}");
+        if (!slot.IsStackBuffer) DropAt(slot.Type, $"%v{slot.Id}");
         Clear(slot);
     }
 
@@ -960,6 +961,24 @@ internal sealed partial class LlvmEmitter
         Line("  call void @ExitProcess(i32 70)");
         Line("  unreachable");
         Line($"ok{id}:");
+    }
+
+    private void EmitStackBuffer(LirStackAlloc stack)
+    {
+        var length = Read(stack.Length);
+        PanicIf(Register($"icmp slt i32 {length}, 0"));
+        var element = ((ArrayTypeSymbol)stack.Target.Type).ElementType;
+        var layout = TargetLayout.Get(element);
+        var data = "@sharpest_zst";
+        if (layout.Size != 0)
+        {
+            var wide = Register($"zext i32 {length} to i64");
+            data = Register($"alloca {Type(element)}, i64 {wide}, align {layout.Alignment}");
+            var bytes = Register($"mul i64 {wide}, {layout.Size}");
+            Line($"  call void @llvm.memset.p0.i64(ptr align {layout.Alignment} {data}, i8 0, i64 {bytes}, i1 false)");
+        }
+        var header = Register($"insertvalue %sharpest.array poison, ptr {data}, 0");
+        Store(stack.Target, Register($"insertvalue %sharpest.array {header}, i32 {length}, 1"));
     }
 
     private void EmitBuffer(Slot target, Operand requested, bool initializationOverwritten = false)
