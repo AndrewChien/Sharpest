@@ -453,7 +453,11 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirRange range:
                 var rangeSource = BorrowPlace(range.Receiver, frame).Read().RequireInitialized();
                 var rangeStart = range.Start is null ? 0 : Evaluate(range.Start, frame).Scalar;
+                if (range.Receiver.Type is ArrayTypeSymbol && rangeStart < 0)
+                    throw new SharpestPanicException("数组范围端点不能为负数。");
                 var rangeEnd = range.End is null ? SequenceLength(rangeSource) : Evaluate(range.End, frame).Scalar;
+                if (range.Receiver.Type is ArrayTypeSymbol && rangeEnd < 0)
+                    throw new SharpestPanicException("数组范围端点不能为负数。");
                 var rangeCount = SequenceLength(rangeSource);
                 if (range.StartFromEnd) rangeStart = unchecked(rangeCount - rangeStart);
                 if (range.EndFromEnd) rangeEnd = unchecked(rangeCount - rangeEnd);

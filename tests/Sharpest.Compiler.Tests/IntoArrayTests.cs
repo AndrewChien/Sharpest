@@ -24,7 +24,7 @@ public sealed class IntoArrayTests
     [InlineData("List<Leaf> a=Build(1); int[] b=a.IntoArray(); return 0;", "SHP1004")]
     [InlineData("List<Leaf> a=Build(1); Leaf[] b=a.IntoArray(1); return 0;", "SHP3016")]
     [InlineData("Leaf[] a=new Leaf[0]; Leaf[] b=a.IntoArray(); return 0;", "SHP3016")]
-    [InlineData("List<Leaf> a=Build(1); Leaf[] b=a.ToArray(); return 0;", "SHP1002")]
+    [InlineData("List<Leaf> a=Build(1); Leaf[] b=a.ToArray(); return 0;", "SHP3035")]
     [InlineData("Leaf[] a=Build(1).IntoArray(); Leaf x=a[0]; return x.Value;", "SHP3014")]
     [InlineData("Shelf h=new() { Values=Build(1) }; Leaf[] b=h.Values.IntoArray(); return h.Values.Count;", "OWN2001")]
     [InlineData("List<BoxedList> a=new(); a.Add(new() { Values=Build(1) }); Leaf[] b=a[0].Values.IntoArray(); return 0;", "SHP3014")]

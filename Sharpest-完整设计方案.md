@@ -301,7 +301,7 @@ RFC 0014 已接通运行时长度的一维、可默认初始化的 Copy 元素�
 
 RFC 0015 已接通数组转换、视图构造、AsSpan、Slice、Length、索引、元素 ref/ref readonly、按值参数再借用和受限视图返回。RFC 0016 将视图元素扩展到唯一 class 和拥有型 struct。实际句柄同为 16 B、align 8，切片保留真实偏移与长度；不拥有或重新分配底层缓冲区。可写句柄复制建立再借用，子视图活跃期间暂停父权限；只读副本共享借用。当前来源在声明处固定，所有区间保守借用整个数组；句柄重新绑定、default/ref/in/out 视图句柄、stackalloc 和不相交区间证明尚未开放。RFC 0059 接通只存储 ReadOnlySpan 与普通 Copy 字段的 readonly ref struct；聚合复制和借用返回保留全部底层来源，不能存入堆对象或未知寿命容器。
 
-RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。
+RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。RFC 0081 将同一独立复制协议扩展到数组范围 `a[start..^end]` 与 List<T>.ToArray 的 Count 有效前缀，并开放数组从末尾元素索引。数组端点遵守 C# 的逐个 Index 非负检查时机；Span 范围仍只建立借用，first-class Index/Range 尚未开放。
 
 RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源只读、目标可写，复制到现有目标前缀；容量不足时不写入，Try 返回 false，CopyTo 沿用 panic。原生复制重叠安全，源码仍须通过原有整段借用规则，不新增拥有存储。
 
@@ -625,7 +625,7 @@ UTF-8 并非对所有文本更省空间：很多中日韩字符每个标量需�
 | `Option<T>` / `Result<T,E>` | 带判别信息的值表示 | 按有效性证明做空位优化，不假定总是零成本 |
 | `Shared<T>` / `Weak<T>` | 显式共享控制块 | 环、原子和分配成本可见 |
 
-RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、索引、移动/覆盖、拥有字段及 in/ref。当前 Windows x64 句柄为 `{ ptr data, i32 count, i32 capacity }`，16 B、align 8、偏移 0/8/12；元素支持标量、Copy struct、唯一 class 和内嵌拥有 struct。容量与有效前缀分开，备用区域不清零，索引只能进入 Count 项。Add 按值消费元素，扩容保留有效前缀；正常提前返回只递归清理已加入元素。RFC 0020 已将非空扩容改为 HeapReAlloc，容量零仍首次分配；成功后安装返回地址，可能原地调整或搬迁，allocator 内部复制与临时峰值仍须实际测量。活跃元素引用阻止 Add，最后使用后恢复权限。内建泛型拼写不等于用户泛型或 CLR/BCL 兼容；RFC 0018 已接通 IntoArray 显式消费转换：满容量时转交缓冲区，空但有容量时释放备用空间，否则由 RFC 0020 的重分配路径保留有效前缀并调整到精确 Count 大小。源不可再使用，in 消费及活跃借用冲突拒绝，ref 消费须在正常返回前恢复。缩容与扩容均使用重分配协议，不向 HeapReAlloc 传空指针或零字节，失败沿用终止约定；RFC 0019 随后实现数组/List.IntoIter 和消费 foreach：OwnedIterator<T> 是可存储、移动、传参/返回和拥有字段的 16 B 拥有值，转交缓冲区不新增分配或缩容。迭代前推进游标，循环变量取得元素；退出只清理当前仍有的字段及剩余后缀，最终释放原基地址，不扫描已消费前缀。foreach 绑定只读，class 负载仍可修改，整个拥有值或字段可消费。RFC 0021 已接通数组/List/视图的普通借用 foreach 及视图的 ref/ref readonly foreach；Copy 元素按值复制、拥有元素隐式只读借用，保留来源所有权。List 通过 CollectionsMarshal.AsSpan 取得 Count 有效前缀，支持现有 Slice 与稳定来源返回。临时拥有来源延长到循环退出，活跃借用阻止扩容/转交等失效操作；仅编译器私有遍历索引消除重复边界检查。普通拥有 class 迭代变量的负载只读是明确的 C# 语义兼容差异；修改使用显式 ref 视图遍历。await/解构 foreach、自定义枚举器、ToArray 复制与可恢复 OOM 继续实现；RFC 0023 已接通可返回集合的 Option/Result 值。
+RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、索引、移动/覆盖、拥有字段及 in/ref。当前 Windows x64 句柄为 `{ ptr data, i32 count, i32 capacity }`，16 B、align 8、偏移 0/8/12；元素支持标量、Copy struct、唯一 class 和内嵌拥有 struct。容量与有效前缀分开，备用区域不清零，索引只能进入 Count 项。Add 按值消费元素，扩容保留有效前缀；正常提前返回只递归清理已加入元素。RFC 0020 已将非空扩容改为 HeapReAlloc，容量零仍首次分配；成功后安装返回地址，可能原地调整或搬迁，allocator 内部复制与临时峰值仍须实际测量。活跃元素引用阻止 Add，最后使用后恢复权限。内建泛型拼写不等于用户泛型或 CLR/BCL 兼容；RFC 0018 已接通 IntoArray 显式消费转换：满容量时转交缓冲区，空但有容量时释放备用空间，否则由 RFC 0020 的重分配路径保留有效前缀并调整到精确 Count 大小。源不可再使用，in 消费及活跃借用冲突拒绝，ref 消费须在正常返回前恢复。缩容与扩容均使用重分配协议，不向 HeapReAlloc 传空指针或零字节，失败沿用终止约定；RFC 0019 随后实现数组/List.IntoIter 和消费 foreach：OwnedIterator<T> 是可存储、移动、传参/返回和拥有字段的 16 B 拥有值，转交缓冲区不新增分配或缩容。迭代前推进游标，循环变量取得元素；退出只清理当前仍有的字段及剩余后缀，最终释放原基地址，不扫描已消费前缀。foreach 绑定只读，class 负载仍可修改，整个拥有值或字段可消费。RFC 0021 已接通数组/List/视图的普通借用 foreach 及视图的 ref/ref readonly foreach；Copy 元素按值复制、拥有元素隐式只读借用，保留来源所有权。List 通过 CollectionsMarshal.AsSpan 取得 Count 有效前缀，支持现有 Slice 与稳定来源返回。临时拥有来源延长到循环退出，活跃借用阻止扩容/转交等失效操作；仅编译器私有遍历索引消除重复边界检查。普通拥有 class 迭代变量的负载只读是明确的 C# 语义兼容差异；修改使用显式 ref 视图遍历。RFC 0081 已接通 Copy 元素的 ToArray 独立复制；await/解构 foreach、自定义枚举器与可恢复 OOM 继续实现；RFC 0023 已接通可返回集合的 Option/Result 值。
 
 `List<T>` 不默认使用每元素堆盒子。若 T 本身是 `class`，元素仍是拥有对象的句柄；需要完全内嵌元素时使用适当的 struct。分配次数由数据模型决定，编译器不能替开发者消除所有对象层级。
 

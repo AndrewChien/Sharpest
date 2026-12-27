@@ -1497,18 +1497,23 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             while (syntax is ParenthesizedExpressionSyntax parentheses) syntax = parentheses.Expression;
             if (syntax is RangeExpressionSyntax range)
             {
-                if (receiver.Type is not SpanTypeSymbol span)
+                var array = receiver.Type as ArrayTypeSymbol;
+                var span = receiver.Type as SpanTypeSymbol ?? (array is null ? null : frontend.SpanOf(array.ElementType, true));
+                if (span is null)
                 {
-                    diagnostics.Report("SHP3013", "范围切片当前只支持 Span/ReadOnlySpan；数组范围复制尚未实现。", syntax);
+                    diagnostics.Report("SHP3013", "范围访问需要数组或 Span/ReadOnlySpan。", syntax);
                     return new HirConstant(0, TypeSymbol.Int, location);
                 }
+                if (array is not null && !array.ElementType.IsCopy)
+                    diagnostics.Report("SHP3035", "数组范围复制仅支持 Copy 元素；拥有元素不能隐式克隆。", syntax);
                 var (start, startFromEnd) = Endpoint(range.LeftOperand);
                 var (end, endFromEnd) = Endpoint(range.RightOperand);
-                return new HirRange(span, receiver, start, end, startFromEnd, endFromEnd, location);
+                var slice = new HirRange(span, receiver, start, end, startFromEnd, endFromEnd, location);
+                return array is null ? slice : new HirSpanToArray(array, slice, location);
             }
             var (index, fromEnd) = Endpoint(syntax);
-            if (fromEnd && receiver.Type is not SpanTypeSymbol)
-                diagnostics.Report("SHP3013", "从末尾索引当前只支持 Span/ReadOnlySpan。", syntax);
+            if (fromEnd && receiver.Type is not (ArrayTypeSymbol or SpanTypeSymbol))
+                diagnostics.Report("SHP3013", "从末尾索引需要数组或 Span/ReadOnlySpan。", syntax);
             return new HirIndex(receiver, index!, location, fromEnd);
 
             (HirExpression? Value, bool FromEnd) Endpoint(ExpressionSyntax? endpoint)
@@ -1874,14 +1879,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "ToArray" } } copy && IsValueReceiver(copy.Expression))
             {
                 var receiver = instanceReceiver ?? BindExpression(copy.Expression);
-                if (receiver.Type is SpanTypeSymbol span)
+                if (receiver.Type is SpanTypeSymbol or ListTypeSymbol)
                 {
-                    if (invocation.ArgumentList.Arguments.Count != 0 || !span.ElementType.IsCopy)
+                    var element = ((SequenceTypeSymbol)receiver.Type).ElementType;
+                    if (invocation.ArgumentList.Arguments.Count != 0 || !element.IsCopy)
                     {
-                        diagnostics.Report("SHP3035", "Span.ToArray 仅支持 Copy 元素且不接受实参；拥有元素不能隐式克隆。", invocation);
+                        diagnostics.Report("SHP3035", "Span/List.ToArray 仅支持 Copy 元素且不接受实参；拥有元素不能隐式克隆。", invocation);
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
                     }
-                    return new HirSpanToArray(frontend.ArrayOf(span.ElementType), receiver, SourceLocation.At(invocation));
+                    var view = receiver.Type is ListTypeSymbol
+                        ? MakeView(frontend.SpanOf(element, true), receiver, null, null, invocation) : receiver;
+                    return new HirSpanToArray(frontend.ArrayOf(element), view, SourceLocation.At(invocation));
                 }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))

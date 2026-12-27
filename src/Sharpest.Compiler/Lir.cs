@@ -199,6 +199,12 @@ public sealed record LirViewCopy(Slot Target, Operand Value, SourceLocation Loca
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+// Array ranges construct each System.Index value before evaluating the next endpoint.
+public sealed record LirRangeEndpoint(Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
 public sealed record LirNewView(Slot Target, Place Source, Operand Start, Operand? Length, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -1182,7 +1188,11 @@ internal sealed class Lowering
                 var rangeLoan = $"range{loan++}";
                 current.Instructions.Add(new LirBorrowStart(rangeLoan, rangeSource, range.Location));
                 var rangeStart = range.Start is null ? Operand.Int(0) : LowerExpression(range.Start);
+                if (range.Receiver.Type is ArrayTypeSymbol && range.Start is not null)
+                    current.Instructions.Add(new LirRangeEndpoint(rangeStart, range.Start.Location));
                 var last = range.End is null ? (Operand?)null : LowerExpression(range.End);
+                if (range.Receiver.Type is ArrayTypeSymbol && last is { } endpoint)
+                    current.Instructions.Add(new LirRangeEndpoint(endpoint, range.End!.Location));
                 var count = SequenceLength(rangeSource with { ThroughLoan = rangeLoan }, range.Location);
                 if (range.StartFromEnd) rangeStart = Subtract(count, rangeStart, range.Location);
                 var end = last is null ? count : range.EndFromEnd ? Subtract(count, last.Value, range.Location) : last.Value;

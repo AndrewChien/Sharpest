@@ -18,7 +18,7 @@ return saved[0]; // 5，结果不借用旧 input。
 
 元素必须是当前语言允许的 **Copy 类型**，包括标量、枚举、满足 Copy 的普通结构体及失败值。唯一 class、拥有成员结构体、拥有字符串等元素给出 `SHP3035`；不通过位复制制造两个拥有者，也不隐式调用用户克隆函数。现有容器元素限制保持，例如不能把 ref struct 或视图放入拥有数组。
 
-调用不接收实参或方法类型实参。此能力是 Span 的内建实例方法；用户类型已有的同名方法继续按用户方法解析。数组自身的 LINQ `ToArray`、List 的复制 `ToArray`、Array.Clone、CopyTo/TryCopyTo 和通用克隆约束分别扩展；List 的消费式 `IntoArray` 保持原有语义。
+调用不接收实参或方法类型实参。此能力是 Span 的内建实例方法；用户类型已有的同名方法继续按用户方法解析。数组自身的 LINQ `ToArray`、List 的复制 `ToArray`（已由 [RFC 0081](0081-array-list-copy.md) 接通 Copy 元素）、Array.Clone、CopyTo/TryCopyTo 和通用克隆约束分别扩展；List 的消费式 `IntoArray` 保持原有语义。
 
 ## 初始化、表示与失败
 

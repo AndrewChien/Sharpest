@@ -147,8 +147,6 @@ public sealed class SpanRangeTests
     [InlineData("int[] a={1,2,3};ReadOnlySpan<int> s=a;return s[^Replace(ref a)];")]
     [InlineData("int[] a={1};ReadOnlySpan<int> s=a;var t=s[..];t[0]=7;return 0;")]
     [InlineData("int[] a={1};Span<int> s=a;var t=s[..];var u=s[..];return t[0]+u[0];")]
-    [InlineData("int[] a={1};return a[..].Length;")]
-    [InlineData("int[] a={1};return a[^1];")]
     [InlineData("return ReadOnlySpan<int>.Empty<char>.Length;")]
     [InlineData("return Span<int>.Empty<int,char>.Length;")]
     [InlineData("return System.ReadOnlySpan<int>.Empty<int>.Length;")]

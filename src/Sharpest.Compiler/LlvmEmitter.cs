@@ -776,6 +776,9 @@ internal sealed partial class LlvmEmitter
                 if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Clear(added);
                 break;
             case LirViewUse: break;
+            case LirRangeEndpoint endpoint:
+                PanicIf(Register($"icmp slt i32 {Read(endpoint.Value)}, 0"));
+                break;
             case LirNewView view:
                 var original = LoadArrayHeader(Address(view.Source));
                 var originalLength = Register($"extractvalue %sharpest.array {original}, 1");
