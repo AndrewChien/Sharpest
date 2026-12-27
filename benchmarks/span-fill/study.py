@@ -21,7 +21,7 @@ def load(name,path):
 BASE=load('copy_oracle',ROOT/'benchmarks/instance-generic-methods/verify.py')
 TOOLS=load('copy_tools',ROOT/'benchmarks/index-of-any/study.py')
 require,sha,read,save,command=TOOLS.require,TOOLS.sha,TOOLS.read,TOOLS.save,TOOLS.command
-EXPORTS={'ints': 'Int', 'ints_loop': 'IntLoop', 'bytes': 'Byte', 'bytes_loop': 'ByteLoop', 'chars': 'Char', 'chars_loop': 'CharLoop', 'pairs': 'Pair', 'pairs_loop': 'PairLoop', 'clear': 'Clear', 'clear_loop': 'ClearLoop', 'nullable': 'Nullable', 'nullable_loop': 'NullableLoop'}
+EXPORTS={'ints': 'Int', 'ints_loop': 'IntLoop', 'bytes': 'Byte', 'bytes_loop': 'ByteLoop', 'chars': 'Char', 'chars_loop': 'CharLoop', 'pairs': 'Pair', 'pairs_loop': 'PairLoop', 'clear': 'Clear', 'clear_loop': 'ClearLoop', 'nullable': 'Nullable', 'nullable_loop': 'NullableLoop', 'tiny':'Tiny','tiny_loop':'TinyLoop','padded':'Padded','padded_loop':'PaddedLoop','nested':'Nested','nested_loop':'NestedLoop','wide':'Wide','wide_loop':'WideLoop'}
 RUST=list(EXPORTS)
 
 def policy():
@@ -43,7 +43,12 @@ def expected(kernel,n,seed):
     for i in range(n+2):
         edge=i==0 or i==n+1
         original=BASE.i32(seed+i*31)
-        if kind=='pairs':
+        if kind=='tiny':fields=[(seed+i)&1,((seed>>1)+i)&1] if edge else [seed&1,(seed>>1)&1]
+        elif kind=='padded':fields=[BASE.i32(seed+i*17),original&255] if edge else [seed^1515870810,value&255]
+        elif kind in ['nested','wide']:
+            fields=[original&255,(seed+i)&1,BASE.i32(seed+i*17)] if edge else [value&255,seed&1,seed^1515870810]
+            if kind=='wide':fields+= [(seed+i*13)&255,((seed+i)>>1)&1,BASE.i32(seed+i*29)] if edge else [(value+3)&255,(seed>>1)&1,seed^858993459]
+        elif kind=='pairs':
             fields=[original&255,(seed+i)&1,BASE.i32(seed+i*17)] if edge else [value&255,seed&1,seed^1515870810]
         elif kind=='nullable':fields=[(seed+i)&1 if edge else 2]
         else:
@@ -52,7 +57,7 @@ def expected(kernel,n,seed):
         for item in fields:result=BASE.i32(result*31)^item
     return result
 
-def element_size(kernel):return 8 if kernel.startswith('pairs') else 4 if kernel.startswith(('ints','clear')) else 2 if kernel.startswith('chars') else 1
+def element_size(kernel):return 16 if kernel.startswith('wide') else 8 if kernel.startswith(('pairs','padded','nested')) else 4 if kernel.startswith(('ints','clear')) else 2 if kernel.startswith(('chars','tiny')) else 1
 
 def prepare(cli,folder):
     require(not any(os.environ.get(n) for n in ['SHARPEST_TARGET_CPU','SHARPEST_TARGET_FEATURES','SHARPEST_LLVM_PASSES']),'Default x86-64 O0/O2 required')

@@ -17,6 +17,8 @@ measure直接复用`csv-scan/host/main.rs`原生宿主，逐进程轮转after/Ru
 
 verify只读重放所有正确性结果、原始字段折叠、实际资源模型、正校准、输入和DLL身份、14个实际进程及全部计时返回值，重新计算统计；Python`-O`不关闭验证。沿用下文的完整任务定义，输出哈希消费所有码元但不是无碰撞的完整字段编码；字段接口的全值测试另行保留。本复核入口不新增进程总内存、构建成本、GC或完整语言验收。
 
+如只需保护准备阶段的结果和资源，可在 prepare 后执行 `py -B -X utf8 benchmarks/csv-row-scan/recheck.py verify-prepared <directory>`，并以 `-O` 再复核一次。该入口重放同一完整正确性、输入身份、校准和资源模型，报告 `timed:false`；不要求计时文件，也不构成性能验收。原有 verify 继续先执行这些检查，再重放实际时序。
+
 本套件从真实 CsvBufferReader 构造 CsvRow，分别即时消费 GetSpan 和保存全部 GetString 返回值至 EOF/Reset 后消费。读取器、行接口、Utf16String 和集合均使用项目实际源码；计时包含输入复制、全输入解析、每条行构造、全部字段码元混合、存储及最终释放。没有把 selector 逐码元探针作为调用成本。
 
 Rust 是主对照，使用等价 Reader、Row、Box<[u16]> 和 Vec。两个补充对照为当前编译器构建的旧字段接口，以及冻结的 EOF 优化之前版本。前者衡量新增行接口的采用成本，后者单独跟踪历史回退；二者都不能替代 Rust 目标。原有基准和冻结产物保持原样。

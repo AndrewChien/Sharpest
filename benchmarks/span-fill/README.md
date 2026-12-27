@@ -1,6 +1,6 @@
 # Span 填充与清空对照
 
-Rust 为主参照，Sharpest 的 Fill/Clear 与显式逐元素循环为同一编译器下的控制。十二个导出覆盖 int、byte、UTF-16 char、Copy Pair、int 清零及 bool? 清空。每次分配 length+2 项，完整初始化，写入中间视图，经禁止内联的折叠函数消费全部元素及两个哨兵，最后释放。
+Rust 为主参照，Sharpest 的 Fill/Clear 与显式逐元素循环为同一编译器下的控制。二十个导出覆盖 int、byte、UTF-16 char、Copy Pair、int 清零、bool? 清空，以及 tiny、尾部 padding、嵌套和宽结构体。每次分配 length+2 项，完整初始化，写入中间视图，经禁止内联的折叠函数消费全部元素及两个哨兵，最后释放。
 
 从仓库根目录执行，先完成正常编译器构建；Windows x64、MSVC 与 rustc 为额外探针依赖：
 
@@ -11,6 +11,32 @@ py -B -X utf8 benchmarks/span-fill/study.py verify artifacts/span-fill-new
 py -B -O -X utf8 benchmarks/span-fill/study.py verify artifacts/span-fill-new
 ```
 
-输出目录必须不存在。脚本保存 O0/O2 源码、编译器与宿主身份、完整返回值、实际 IAT HeapAlloc/HeapFree 观察、校准、IR和反汇编；普通克隆可从输入重新构建，不需要历史结果。独立 Python oracle 核对全部返回，随后重新加载四库复算。每次只有一个精确大小的缓冲区，检查累计／峰值请求、分配次数与释放平衡；允许实际 flags 0／8 差异，并在结果中保留。
+输出目录必须不存在。脚本保存 O0/O2 源码、编译器与宿主身份、完整返回值、实际 IAT HeapAlloc/HeapFree 观察、校准、IR和反汇编；普通克隆可从输入重新构建，不需要历史结果。340 组输入经独立 Python oracle 核对全部返回，随后重新加载四库复算。每侧 27,200 个记录返回、同数重新调用返回及 27,204 份校准／堆观察。每次只有一个精确大小的缓冲区，检查累计／峰值请求、分配次数与释放平衡；允许实际 flags 0／8 差异，并在结果中保留。
 
-观察范围为目标模块请求的用户缓冲区，不包含分配器元数据或进程总内存。本探针不计时；对象符号区间可能含对齐、跳板，不能由字节长度推导性能。实际结果、环境及未消除成本见[专题](../../docs/2026-12-27-Span填充与清空.md)。所有生成文件留在忽略目录。
+观察范围为目标模块请求的用户缓冲区，不包含分配器元数据或进程总内存。对象符号区间可能含对齐、跳板；应检查实际 worker，不能由字节长度推导性能。早期十二导出批次见 [Span 填充与清空](../../docs/2026-12-27-Span填充与清空.md)，扩展矩阵与候选采用决定见 [小结构体填充](../../docs/2026-12-27-小结构体填充.md)。
+
+## 完整调用计时
+
+需要实际父版 CLI；分别 prepare 到不同的全新目录。冻结政策、源码和产物身份后只运行一批，不与构建、测试或资源观察并行。宿主为独立原生 Rust EXE，被测三库为父版 Sharpest O2、候选 Sharpest O2 和 Rust O2：
+
+```powershell
+py -B -X utf8 benchmarks/span-fill/study.py prepare <before-cli.dll> artifacts/span-fill-before
+py -B -X utf8 benchmarks/span-fill/study.py prepare <after-cli.dll> artifacts/span-fill-after
+rustc benchmarks/span-fill/timing-host.rs --edition=2024 -C opt-level=3 -C panic=abort -C target-cpu=x86-64 -o artifacts/span-fill-host.exe
+py -B -X utf8 benchmarks/span-fill/timing.py run artifacts/span-fill-before/sharpest-o2.dll artifacts/span-fill-after/sharpest-o2.dll artifacts/span-fill-after/rust_o2.dll artifacts/span-fill-host.exe artifacts/span-fill-timing
+py -B -X utf8 benchmarks/span-fill/timing.py verify artifacts/span-fill-timing
+py -B -O -X utf8 benchmarks/span-fill/timing.py verify artifacts/span-fill-timing
+```
+
+固定二十导出 × 长度 0、1、7、17、257、4096、65536，共 140 项；偶长度 seed 为 Int32.MinValue，奇长度为 Int32.MaxValue。每批调用次数为 clamp(1048576/max(length,1),32,262144)。七个独立原生进程、八次预热、十二组配对打乱样本，三库加载顺序轮转。计时包含每次分配、完整初始化、填充、完整消费和释放，排除进程启动、加载、预热、核对和序列化；宿主记录实际进程、模块和导出地址、无 CLR、QPC／CPU。全部实际返回值在计时后无损 RLE 保存并独立重放，不只保留校验和。
+
+先取每进程十二个配对对数比中位数，再在七进程间取几何平均；聚合等权其所属项目。精确枚举 1,716 个多项组成，权重合计 7^7，每个比较按 140 单项和 all／target／control 三聚合作单侧 alpha=0.05/143 校正，各比较独立，不宣称跨比较联合覆盖。
+
+target 为 pairs、tiny、padded、nested 的 API，共 28 项；其余 112 项为 control，包含显式循环、标量及 wide 回退。候选采用要求：
+
+- 所有 after/before 单项和三个聚合上界 ≤1.03。
+- 所有 target after/Rust 单项和 target 聚合上界 ≤1.10。
+- target after/before 聚合上界 <1。
+- 最终生产完整语言门禁通过，实际 CSV 的父版／候选 O0/O2 `.text` 和全部 56 对堆观察相同。
+
+`verify` 成功表示证据可重放；是否采用必须读取 `acceptance_failures`。完整保留其他 Rust 差距 `rust_case_gaps`，不以 target 达标声称所有任务或整个语言达到 Rust。不因失败重采、删项或放宽门槛。CSV 此处只核对实际代码与资源，不计时；可用 [verify-prepared](../csv-row-scan/README.md) 独立重放。所有生成文件留在忽略目录，不新增进程总内存、GC 或编译速度结论。

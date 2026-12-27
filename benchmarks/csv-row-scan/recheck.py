@@ -96,7 +96,7 @@ def measure(directory):
             output.unlink()
     save(directory/'launches.json',dict(recorded_directory=str(directory),plan_sha256=sha(directory/'plan.json'),launches=launches))
 
-def verify(directory):
+def verify_prepared(directory):
     require(read(directory/'plan.json')==policy(),'Fixed native policy');original,cases,correct=matrices(directory)
     require(read(directory/'cases.json')==cases and read(directory/'correctness-cases.json')==correct and (directory/'inputs.bin').read_bytes()==API.encode(cases),'Exact original matrices')
     prepared=read(directory/'prepared.json');require(prepared['plan_sha256']==sha(directory/'plan.json') and prepared['source_sha256']==sha(directory/'source-identity.json'),'Prepared policy/source')
@@ -116,6 +116,10 @@ def verify(directory):
                     size,flags=map(int,k.split('/'));require(flags in [0,8],'Actual heap flags');sizes[str(size)]+=v
                 require(dict(sizes)==model.pop('SizeHistogram') and all(row['Heap'][k]==v for k,v in model.items()) and row['Heap']['Output']==c['Expected'],'Actual resource model')
                 heap.append(dict(profile=profile,implementation=name,case=index,**row['Heap']))
+    return outputs,heap,cases
+
+def verify(directory):
+    outputs,heap,cases=verify_prepared(directory)
     launch=read(directory/'launches.json');require(launch['plan_sha256']==sha(directory/'plan.json'),'Launch policy');recorded=Path(launch['recorded_directory'])
     expected_order=[(i,n) for i in range(7) for n in (['rust','before'] if i%2==0 else ['before','rust'])]
     require(len(launch['launches'])==14,'Native process count');pids=set();families={};process_logs={n:[] for n in ['rust','before']};timed=0;durations=[];prior=None
@@ -157,9 +161,12 @@ def verify(directory):
         batch_ms=dict(min=min(durations),median=statistics.median(durations),max=max(durations)),policy=policy(),heap=heap)
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['prepare','measure','verify']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('mode',choices=['prepare','measure','verify','verify-prepared']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args()
     if args.mode=='prepare':
         require(len(args.paths)==3,'prepare <before-cli.dll> <after-cli.dll> <new-directory>');prepare(*(p.resolve() for p in args.paths))
+    elif args.mode=='verify-prepared':
+        require(len(args.paths)==1,'verify-prepared <directory>');outputs,heap,cases=verify_prepared(args.paths[0].resolve())
+        print(json.dumps(dict(native_results=len(outputs),heap_records=len(heap),cases=len(cases),timed=False),indent=2))
     else:
         require(len(args.paths)==1,'measure/verify <directory>');result=(measure if args.mode=='measure' else verify)(args.paths[0].resolve())
         if args.mode=='verify':print(json.dumps(result,ensure_ascii=False,indent=2))

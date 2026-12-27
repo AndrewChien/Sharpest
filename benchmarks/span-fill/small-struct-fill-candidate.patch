@@ -1,0 +1,41 @@
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -1040 +1040,2 @@
+-        if (TargetLayout.Get(element).Size == 0) return;
++        var layout = TargetLayout.Get(element);
++        if (layout.Size == 0) return;
+@@ -1049,0 +1051,4 @@
++        var packed = element is NamedTypeSymbol { IsStruct: true, IsCopy: true } &&
++            layout.Size is 1 or 2 or 4 or 8 && CanPackFill(element);
++        var storeType = packed ? $"i{layout.Size * 8}" : Type(element);
++        if (packed) value = PackFill(element, value, layout.Size * 8);
+@@ -1056 +1061 @@
+-        Line($"  store {Type(element)} {value}, ptr {address}");
++        Line($"  store {storeType} {value}, ptr {address}, align {layout.Alignment}");
+@@ -1062,0 +1068,26 @@
++    private static bool CanPackFill(TypeSymbol type) => type switch
++    {
++        NamedTypeSymbol { IsStruct: true, IsCopy: true } named => named.Fields.All(f => CanPackFill(f.Type)),
++        EnumTypeSymbol enumeration => CanPackFill(enumeration.UnderlyingType),
++        _ => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool
++    };
++
++    private string PackFill(TypeSymbol type, string value, int bits)
++    {
++        if (type is NamedTypeSymbol named)
++        {
++            // Construct padding from zero; never load or freeze undefined aggregate bytes.
++            var packed = "0";
++            foreach (var field in TargetLayout.Get(named).Fields.Where(f => TargetLayout.Get(f.Field.Type).Size != 0))
++            {
++                var part = Register($"extractvalue {Type(type)} {value}, {field.Field.Index}");
++                part = PackFill(field.Field.Type, part, bits);
++                if (field.Offset != 0) part = Register($"shl i{bits} {part}, {field.Offset * 8}");
++                packed = Register($"or i{bits} {packed}, {part}");
++            }
++            return packed;
++        }
++        var width = type == TypeSymbol.Bool ? 1 : TargetLayout.Get(type).Size * 8;
++        return width == bits ? value : Register($"zext {Type(type)} {value} to i{bits}");
++    }
++

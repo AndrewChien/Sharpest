@@ -15,7 +15,7 @@ static partial class HeapObservation
         nint module=NativeLibrary.Load(path);
         try
         {
-            string[] names=["ints","ints_loop","bytes","bytes_loop","chars","chars_loop","pairs","pairs_loop","clear","clear_loop","nullable","nullable_loop"];
+            string[] names=["ints","ints_loop","bytes","bytes_loop","chars","chars_loop","pairs","pairs_loop","clear","clear_loop","nullable","nullable_loop","tiny","tiny_loop","padded","padded_loop","nested","nested_loop","wide","wide_loop"];
             var kernels=names.Select(n=>Marshal.GetDelegateForFunctionPointer<BufferKernel>(NativeLibrary.GetExport(module,n))).ToArray();
             foreach(var kernel in kernels)_=kernel(0,0);
             object calibration;
