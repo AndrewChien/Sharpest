@@ -1,7 +1,35 @@
-import copy,unittest
+import copy,tempfile,unittest
+from pathlib import Path
 import study
 
 class ProtocolTests(unittest.TestCase):
+    def test_candidate_api_changes_only_the_decode_route(self):
+        text='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into(s,d,out w,out e);Sharpest.Text.UtfTranscoder.TryEncodeUtf8Into(s,d,out w,out e);'
+        changed=study.candidate_api(text)
+        self.assertIn('UtfTranscoderAsciiCandidate.TryDecodeUtf8Into',changed)
+        self.assertIn('UtfTranscoder.TryEncodeUtf8Into',changed)
+        for bad in ['',text+text]:
+            with self.assertRaises(ValueError):study.candidate_api(bad)
+
+    def test_candidate_build_contract_requires_explicit_complete_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory);source=folder/'source';source.mkdir()
+            original='Sharpest.Text.UtfTranscoder.TryDecodeUtf8Into(s,d,out w,out e);'
+            (source/'Api.sp').write_text(original,encoding='utf-8')
+            study.save(folder/'versions.json',dict(variant='baseline'))
+            self.assertEqual([p.name for p in study.sharpest_sources(folder)],['Api.sp','Utf8.sp','UtfTranscoder.sp'])
+            study.save(folder/'versions.json',dict(variant='ascii-prefix'))
+            with self.assertRaises(ValueError):study.sharpest_sources(folder)
+            (source/'AsciiPrefixCandidate.sp').write_text('candidate',encoding='utf-8')
+            (source/'CandidateApi.sp').write_text(study.candidate_api(original),encoding='utf-8')
+            self.assertEqual([p.name for p in study.sharpest_sources(folder)],['CandidateApi.sp','Utf8.sp','UtfTranscoder.sp','AsciiPrefixCandidate.sp'])
+            for variant in ['baseline','unknown']:
+                study.save(folder/'versions.json',dict(variant=variant))
+                with self.assertRaises(ValueError):study.sharpest_sources(folder)
+            study.save(folder/'versions.json',dict(variant='ascii-prefix'))
+            (source/'CandidateApi.sp').write_text(original,encoding='utf-8')
+            with self.assertRaises(ValueError):study.sharpest_sources(folder)
+
     def test_explicit_cpu_and_backend_feature_contract(self):
         text='target triple = "x86_64-pc-windows-msvc"\nattributes #1 = { "target-cpu"="x86-64" "target-features"="'+study.FEATURES+'" }'
         study.ir_features(text)
