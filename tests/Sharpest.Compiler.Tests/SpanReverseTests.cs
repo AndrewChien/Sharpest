@@ -35,6 +35,8 @@ public sealed class SpanReverseTests
         yield return Case("user-method", "Faux x=new();x.Reverse();return x.Value;",7,0);
         yield return Case("stack-matrix", "Span<int> a=stackalloc int[259];for(int k=0;k<71;k++){int n=k<68?k:255+k-68;for(int i=0;i<a.Length;i++)a[i]=i*31-17;a.Slice(1,n).Reverse();for(int i=0;i<a.Length;i++){int j=i>=1&&i<=n?n+1-i:i;if(a[i]!=j*31-17)return 1;}a.Slice(1,n).Reverse();for(int i=0;i<a.Length;i++){if(a[i]!=i*31-17)return 2;}}return 0;",0,0);
         yield return Case("pair-matrix", "Pair[] a=new Pair[259];for(int k=0;k<71;k++){int n=k<68?k:255+k-68;for(int i=0;i<a.Length;i++)a[i]=new(){Tag=(byte)(i*13),Flag=(i&1)!=0,X=i*31-17};a.AsSpan(1,n).Reverse();for(int i=0;i<a.Length;i++){int j=i>=1&&i<=n?n+1-i:i;if(a[i].Tag!=(byte)(j*13)||a[i].Flag!=((j&1)!=0)||a[i].X!=j*31-17)return 1;}}return 0;",0,1);
+        yield return Case("wide-matrix", "Wide[] a=new Wide[259];for(int k=0;k<71;k++){int n=k<68?k:255+k-68;for(int i=0;i<a.Length;i++)a[i]=new Wide(){Left=new(){Tag=(byte)i,Flag=(i&1)!=0,X=i*31-17},Right=new(){Tag=(byte)(i*7),Flag=(i&2)!=0,X=i*17+3}};a.AsSpan(1,n).Reverse();for(int i=0;i<a.Length;i++){int j=i>=1&&i<=n?n+1-i:i;if(a[i].Left.Tag!=(byte)j||a[i].Left.Flag!=((j&1)!=0)||a[i].Left.X!=j*31-17||a[i].Right.Tag!=(byte)(j*7)||a[i].Right.Flag!=((j&2)!=0)||a[i].Right.X!=j*17+3)return 1;}}return 0;",0,1);
+        yield return Case("nullable-wide-matrix", "Wide?[] a=new Wide?[259];for(int k=0;k<71;k++){int n=k<68?k:255+k-68;for(int i=0;i<a.Length;i++)a[i]=i%3==0?null:new Wide(){Left=new(){Tag=(byte)i,Flag=(i&1)!=0,X=i*31-17},Right=new(){Tag=(byte)(i*7),Flag=(i&2)!=0,X=i*17+3}};a.AsSpan(1,n).Reverse();for(int i=0;i<a.Length;i++){int j=i>=1&&i<=n?n+1-i:i;if(j%3==0){if(a[i].HasValue)return 3;continue;}if(!a[i].HasValue)return 4;if(a[i].Value.Left.Tag!=(byte)j||a[i].Value.Left.Flag!=((j&1)!=0)||a[i].Value.Left.X!=j*31-17||a[i].Value.Right.Tag!=(byte)(j*7)||a[i].Value.Right.Flag!=((j&2)!=0)||a[i].Value.Right.X!=j*17+3)return 1;}}return 0;",0,1);
     }
 
     private static object[] Case(string name,string body,int expected,int allocations)=>[name,Source(body),expected,allocations];
@@ -133,7 +135,7 @@ public sealed class SpanReverseTests
                 // Neither an empty nor a single-element view may dereference its pointer.
                 reverse((nint)1,0);
                 reverse((nint)1,1);
-                int size=name=="Pairs"?8:name=="Chars"?2:1;
+                int size=name=="Wide"?16:name=="Pairs"?8:name=="Ints"?4:name=="Chars"?2:1;
                 foreach(int offset in new[]{0,1,7})
                 foreach(int length in Enumerable.Range(0,68).Concat(new[]{255,256,257,4096}))
                 {
@@ -141,7 +143,7 @@ public sealed class SpanReverseTests
                     for(int i=0;i<values.Length;i++)values[i]=(byte)(i*31+17);
                     if(name=="Bools")for(int i=0;i<values.Length;i++)values[i]&=1;
                     if(name=="Nullable")for(int i=0;i<values.Length;i++)values[i]=(byte)(i%3);
-                    if(name=="Pairs")for(int i=1;i<values.Length;i+=size)values[i]&=1;
+                    if(name is "Pairs" or "Wide")for(int i=1;i<values.Length;i+=8)values[i]&=1;
                     byte[] expected=(byte[])values.Clone();
                     for(int i=0;i<length;i++)
                         Array.Copy(values,(offset+length-1-i)*size,expected,(offset+i)*size,size);
@@ -149,11 +151,11 @@ public sealed class SpanReverseTests
                     try
                     {
                         reverse(pinned.AddrOfPinnedObject()+offset*size,length);
-                        if(name=="Pairs")
+                        if(name is "Pairs" or "Wide")
                         {
                             // Padding has no language value; check every field and all outside bytes.
-                            for(int i=offset;i<offset+length;i++)
-                                for(int padding=2;padding<4;padding++)expected[i*size+padding]=values[i*size+padding];
+                            for(int i=offset*size;i<(offset+length)*size;i++)
+                                if(i%8 is 2 or 3)expected[i]=values[i];
                         }
                         Assert.Equal(expected,values);
                         reverse(pinned.AddrOfPinnedObject()+offset*size,length);
@@ -161,9 +163,9 @@ public sealed class SpanReverseTests
                     finally{pinned.Free();}
                     for(int i=0;i<values.Length;i++)
                     {
-                        if(name=="Pairs"&&i>=offset*size&&i<(offset+length)*size&&i%size is 2 or 3)continue;
+                        if((name is "Pairs" or "Wide")&&i>=offset*size&&i<(offset+length)*size&&i%8 is 2 or 3)continue;
                         byte original=(byte)(i*31+17);
-                        if(name=="Bools"||name=="Pairs"&&i%size==1)original&=1;
+                        if(name=="Bools"||(name is "Pairs" or "Wide")&&i%8==1)original&=1;
                         if(name=="Nullable")original=(byte)(i%3);
                         Assert.Equal(original,values[i]);
                     }
@@ -173,14 +175,17 @@ public sealed class SpanReverseTests
         finally{NativeLibrary.Free(module);}
     }
 
-    private static readonly string[] PrimitiveNames=["Bytes","Chars","Bools","Nullable","Pairs"];
+    private static readonly string[] PrimitiveNames=["Bytes","Chars","Bools","Nullable","Pairs","Ints","Wide"];
 
     private static async Task<string> BuildPrimitiveAsync(bool optimize,TestDirectory directory)
     {
         var compilation=FrontendTests.Compile("""
             using System;
             public struct Pair {public byte Tag;public bool Flag;public int X;}
+            public struct Wide {public Pair Left;public Pair Right;}
             public static class Program {
+                public static void Ints(Span<int> values)=>values.Reverse();
+                public static void Wide(Span<Wide> values)=>values.Reverse();
                 public static void Bytes(Span<byte> values)=>values.Reverse();
                 public static void Chars(Span<char> values)=>values.Reverse();
                 public static void Bools(Span<bool> values)=>values.Reverse();
@@ -235,31 +240,31 @@ public sealed class SpanReverseTests
             foreach(var name in PrimitiveNames)
             {
                 var reverse=Marshal.GetDelegateForFunctionPointer<Reverse>(NativeLibrary.GetExport(module,name));
-                int size=name=="Pairs"?8:name=="Chars"?2:1;
+                int size=name=="Wide"?16:name=="Pairs"?8:name=="Ints"?4:name=="Chars"?2:1;
                 // Empty and singleton operations must not dereference even an inaccessible page.
                 reverse(memory,0);
                 reverse(memory,1);
-                foreach(int length in Enumerable.Range(0,68).Concat(new[]{127,128,129,255,256,257,page/size}))
+                foreach(int length in Enumerable.Range(0,68).Concat(new[]{127,128,129,255,256,257,page/size}).Where(n=>n<=page/size))
                 foreach(bool atEnd in new[]{false,true})
                 {
                     byte[] original=new byte[page];
                     for(int i=0;i<page;i++)original[i]=(byte)(i*31+17);
                     if(name=="Bools")for(int i=0;i<page;i++)original[i]&=1;
                     if(name=="Nullable")for(int i=0;i<page;i++)original[i]=(byte)(i%3);
-                    if(name=="Pairs")for(int i=1;i<page;i+=size)original[i]&=1;
+                    if(name is "Pairs" or "Wide")for(int i=1;i<page;i+=8)original[i]&=1;
                     int offset=atEnd?page-length*size:0;
                     byte[] expected=(byte[])original.Clone();
                     for(int i=0;i<length;i++)Array.Copy(original,offset+(length-1-i)*size,expected,offset+i*size,size);
                     Marshal.Copy(original,0,middle,page);
                     reverse(middle+offset,length);
                     byte[] actual=new byte[page];Marshal.Copy(middle,actual,0,page);
-                    if(name=="Pairs")
-                        for(int i=offset;i<offset+length*size;i++)if(i%size is 2 or 3)expected[i]=actual[i];
+                    if(name is "Pairs" or "Wide")
+                        for(int i=offset;i<offset+length*size;i++)if(i%8 is 2 or 3)expected[i]=actual[i];
                     Assert.Equal(expected,actual);
                     reverse(middle+offset,length);
                     Marshal.Copy(middle,actual,0,page);
-                    if(name=="Pairs")
-                        for(int i=offset;i<offset+length*size;i++)if(i%size is 2 or 3)original[i]=actual[i];
+                    if(name is "Pairs" or "Wide")
+                        for(int i=offset;i<offset+length*size;i++)if(i%8 is 2 or 3)original[i]=actual[i];
                     Assert.Equal(original,actual);
                 }
             }

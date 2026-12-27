@@ -1,0 +1,49 @@
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.cs b/src/Sharpest.Compiler/LlvmEmitter.cs
+index 64f1b11..e98f2e9 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.cs
+@@ -14,0 +15 @@ internal sealed partial class LlvmEmitter
++    private readonly Dictionary<TypeSymbol, int> reverseHelpers = [];
+@@ -170,0 +172 @@ internal sealed partial class LlvmEmitter
++        emitter.EmitReverseHelpers(program);
+@@ -1057,0 +1060,31 @@ internal sealed partial class LlvmEmitter
++    private void EmitReverseHelpers(LirProgram program)
++    {
++        foreach (var element in program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
++            .OfType<LirSpanReverse>().Select(r => ((SpanTypeSymbol)r.TargetView.Type).ElementType).Where(element => element.IsCopy).Distinct())
++        {
++            if (TargetLayout.Get(element).Size == 0) continue;
++            var id = reverseHelpers.Count;
++            reverseHelpers.Add(element, id);
++            // Each invocation accesses only [0,half) and [length-half,length).
++            // The odd middle element is excluded, so the two based-on ranges are disjoint.
++            Line($"define internal void @sharpest_reverse{id}(ptr noalias %left, ptr noalias %end, i64 %half) alwaysinline {{");
++            Line("entry:");
++            Line("  br label %loop");
++            Line("loop:");
++            Line("  %index = phi i64 [ 0, %entry ], [ %next, %loop ]");
++            Line("  %opposite = xor i64 %index, -1");
++            Line($"  %first = getelementptr {Type(element)}, ptr %left, i64 %index");
++            Line($"  %last = getelementptr {Type(element)}, ptr %end, i64 %opposite");
++            var first = Register($"load {Type(element)}, ptr %first");
++            var last = Register($"load {Type(element)}, ptr %last");
++            StoreAt(element, "%first", last);
++            StoreAt(element, "%last", first);
++            Line("  %next = add nuw i64 %index, 1");
++            Line("  %done = icmp eq i64 %next, %half");
++            Line("  br i1 %done, label %exit, label %loop");
++            Line("exit:");
++            Line("  ret void");
++            Line("}");
++        }
++    }
++
+@@ -1070,0 +1104,8 @@ internal sealed partial class LlvmEmitter
++        if (element.IsCopy)
++        {
++            var end = Register($"getelementptr {Type(element)}, ptr {data}, i64 {count}");
++            Line($"  call void @sharpest_reverse{reverseHelpers[element]}(ptr {data}, ptr {end}, i64 {half})");
++            Line($"  br label %reverse_done{id}");
++            Line($"reverse_done{id}:");
++            return;
++        }

@@ -34,3 +34,5 @@ py -B -O -X utf8 benchmarks/span-reverse/timing.py verify artifacts/reverse-timi
 84项覆盖十二导出及七种长度，六种Reverse API为target、显式循环为control。七独立进程、八预热、十六样本、CPU2／mask4；每case八组相邻镜像三方顺序，RLE无损记录每次返回。统计、87项家族及不可事后放宽的门槛见`policy()`；不删样本或重采以求通过。A/A必须全部区间位于[1/1.03,1.03]且宽度比≤1.03。采样期间应停止并行构建／测试／资源观察。
 
 本协议是单独的Reverse实验，不改写历史Fill／CSV的政策和失败。首次实测的A/A仍未全部通过，生产优化已回退，详见[保护页与镜像校准记录](../../docs/2026-12-27-Span反转镜像校准.md)。[两半helper候选](disjoint-halves.candidate.patch)只作可复核的最小文本保存，不属于生产后端。测量不含启动／加载／预热／校验／序列化，不证明进程总内存、GC竞争、编译速度或整个语言达到Rust目标。
+
+新的[固定小批次镜像协议](interleaved.md)保留同一完整任务、统计门槛与独立A/A资格，记录每个小区间及全部返回。它是单独的执行方式，原协议、失败批次和解释范围保持。
