@@ -41,3 +41,40 @@ py -B -X utf8 benchmarks/utf-transcode/test_timing.py artifacts/utf-transcode-ti
 每进程对六组镜像成对log比率取中位数，再对七进程求几何平均；26单项与all／decode／encode三个聚合构成29项家族。沿用精确1716个多项式重采样组合、权重总和 `7^7`，每尾alpha为 `0.05/29`；不宣称两个尾部或完整语言的联合覆盖。探索门槛为all聚合上界≤1.10，逐项公开上界>1.25的差距；成功退出只表示证据完整，必须另读 `exploratory_rust_gate_passed` 和全部案例。只采一个预定批次，不删除失败项或重采求通过。
 
 该入口用于定位Sharpest／Rust差距，尚未建立同二进制A/A资格，不作为优化候选采用依据。它不覆盖独立进程内存、GC补充、端到端启动或编译速度；进程内多个DLL共享系统堆。保存实际二进制及准备阶段的优化前后IR／反汇编，以便将时间与实际热点联系起来；单项指令数量不能替代计时。
+
+## 同二进制资格与三方候选比较
+
+`compare.py` 是独立的候选采用入口，保留上节26项并加入长度1／7／15／16／17／31／32／33的纯ASCII双向案例，共42项。使用真实Git父版准备before目录、候选源码准备after目录；两侧沿用study.py的四库构建／完整行为／堆证据。before目录的Utf8.sp与UtfTranscoder.sp必须逐字节匹配真实父版ZIP，Rust主对照固定为before的O2 DLL。prepare默认当前生产库；程序化调用verify时可显式提供冻结的库源码根目录，以复核父版或已回退的候选，不跳过任何比较或堆检查。
+
+```powershell
+rustc benchmarks/utf-transcode/compare-host.rs --edition=2024 -C opt-level=3 -C panic=abort -C target-cpu=x86-64 -o artifacts/utf-compare-host.exe
+py -B -X utf8 benchmarks/utf-transcode/compare.py calibrate artifacts/utf-before artifacts/utf-after artifacts/utf-compare-host.exe artifacts/utf-parent.zip artifacts/utf-calibration
+py -B -X utf8 benchmarks/utf-transcode/compare.py verify-calibration artifacts/utf-calibration
+py -B -O -X utf8 benchmarks/utf-transcode/compare.py verify-calibration artifacts/utf-calibration
+```
+
+calibrate先重放两侧各548项四库证据及原生比较控制，冻结真实父版、候选、协议源码、完整DLL和宿主，再以同一份父版DLL的完整字节副本占据before／after两个角色，第三侧保留真实Rust。原生三模块宿主采用七独立进程、CPU2／mask4、八预热、六组镜像三方顺序／十二样本，轮换加载顺序。完整调用的比较与释放仍在窗口内；不加载CLR或安装堆钩子。单项与all／legacy（原26项）／target／control四聚合组成46项家族；精确1716组合、总权重7^7、每尾alpha=.05/46，各比较分开，不宣称两尾或跨比较联合覆盖。
+
+调用预算预先按完整任务确定：空输入或起始错误1,048,576次；失败偏移1..32同样1,048,576次，更晚失败16,384次；有效非空源少于128字节131,072次、少于4096字节32,768次，其余max(128,1MiB/源字节数)次。每个实际计时窗口必须至少1ms。名字32／4096沿用模式重复次数，不能当作源字节长度。实际PID、模块／导出地址、加载顺序、时钟、固定CPU、完整状态RLE和所有窗口均核验；失败不删项、不覆盖原始批次或重采求通过。
+
+A/A要求全部42单项和4聚合区间落入[1/1.03,1.03]，并且没有短窗口。verify成功退出只说明证据完整；必须读取顶层`calibrated`和`calibration_failures`，不能把内层优化条件当作校准判据。只有`calibrated=true`才可运行下列候选批次，run也会强制检查并复制完整校准证据：
+
+```powershell
+py -B -X utf8 benchmarks/utf-transcode/compare.py run artifacts/utf-calibration artifacts/utf-optimization
+py -B -X utf8 benchmarks/utf-transcode/compare.py verify artifacts/utf-optimization
+py -B -O -X utf8 benchmarks/utf-transcode/compare.py verify artifacts/utf-optimization
+py -B -X utf8 benchmarks/utf-transcode/test_compare.py artifacts/utf-optimization/timing
+py -B -O -X utf8 benchmarks/utf-transcode/test_compare.py artifacts/utf-optimization/timing
+```
+
+target固定为短／长ASCII成功解码和末尾非法解码四项，其余38项为control。采用要求全部after/before单项及聚合上界≤1.03、target聚合上界<1、after/Rust的all和legacy聚合上界≤1.10、没有短窗口，另须完整语言门禁及资源保护通过。分别读取`acceptance_failures`与`short_windows`；任一非空都不能采用。全部Rust单项上界>1.25的剩余差距仍须公开。未通过A/A时不运行候选计时，并回退未获得采用资格的生产候选。
+
+`test_compare.py`无参数运行三项模型测试，传实际timing目录还核对七类损坏拒绝；未通过A/A的timing同样可做证据控制。采样结束后，对同一42项独立观察before／after的Sharpest O0／O2及固定Rust O0／O2六库：
+
+```powershell
+py -B -X utf8 benchmarks/utf-transcode/test_compare.py observe-resources artifacts/utf-calibration artifacts/utf-before artifacts/utf-after artifacts/utf-compare-resources
+py -B -X utf8 benchmarks/utf-transcode/test_compare.py verify-resources artifacts/utf-calibration artifacts/utf-before artifacts/utf-after artifacts/utf-compare-resources
+py -B -O -X utf8 benchmarks/utf-transcode/test_compare.py verify-resources artifacts/utf-calibration artifacts/utf-before artifacts/utf-after artifacts/utf-compare-resources
+```
+
+资源入口核对冻结来源、实际六库、观察宿主和.NET10.0.10，保留252次完整比较与258份校准／堆记录。非空成功一次精确输出请求、空／非法零请求、零重分配且全部释放；flags0／8保持实际值。原生计时与该.NET资源观察分开，均不代表进程总内存、GC竞争、编译速度或完整语言Rust目标已经通过。

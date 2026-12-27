@@ -164,6 +164,33 @@ public sealed class UtfTranscoderTests
         }
         finally{NativeLibrary.Free(module);}
     }
+    [WindowsTheory] [InlineData(false)] [InlineData(true)]
+    public async Task Native_ascii_prefix_block_positions_and_all_high_bytes(bool optimize)
+    {
+        var c=Compile(Input("UtfTranscodeKernels"),library:true);Assert.True(c.Success,string.Join("\n",c.Diagnostics));
+        using var directory=new TestDirectory();
+        var build=await NativeBuild.BuildLibraryAsync(c,Path.Combine(directory.Path,"ascii-prefix.dll"),[new("decode","Api.Decode"),new("encode","Api.Encode")],optimize);
+        nint module=NativeLibrary.Load(build.LibraryPath);
+        try
+        {
+            var decode=Marshal.GetDelegateForFunctionPointer<ConvertCheck>(NativeLibrary.GetExport(module,"decode"));
+            for(int length=0;length<=65;length++)
+            {
+                byte[] prefix=Enumerable.Range(0,length).Select(i=>(byte)(i*31&127)).ToArray();
+                foreach(string hex in new[]{"","C280","E4B8AD","F48FBFBF","80","C080","EDA080","F4908080","F09080C0"})
+                {
+                    byte[] input=[..prefix,..Convert.FromHexString(hex)];var expected=Decode(input);
+                    Run(decode,input,expected.Output,expected.Error);
+                }
+                for(int lead=128;lead<256;lead++)
+                {
+                    byte[] input=[..prefix,(byte)lead,128,128,128,65];var expected=Decode(input);
+                    Run(decode,input,expected.Output,expected.Error);
+                }
+            }
+        }
+        finally{NativeLibrary.Free(module);}
+    }
     private static void Run(ConvertCheck check,Array input,Array expected,int error)
     {
         var a=GCHandle.Alloc(input,GCHandleType.Pinned);var b=GCHandle.Alloc(expected,GCHandleType.Pinned);
@@ -181,6 +208,9 @@ public sealed class UtfTranscoderTests
         yield return(Source("char[] input={'a',(char)55296};byte[] bytes;int e;Sharpest.Text.UtfTranscoder.TryEncodeUtf8(input,out bytes,out e);"),["a1:4","d1"]);
         yield return(Source("char[] text={'x'};int e;Sharpest.Text.UtfTranscoder.TryDecodeUtf8(new byte[]{255},out text,out e);"),["a1:2","a2:1","d1","d2"]);
         yield return(Source("byte[] bytes={7};int e;Sharpest.Text.UtfTranscoder.TryEncodeUtf8(new char[]{'a',(char)55296},out bytes,out e);"),["a1:1","a2:4","d1","d2"]);
+        yield return(Source("byte[] input=new byte[33];char[] text;int e;Sharpest.Text.UtfTranscoder.TryDecodeUtf8(input,out text,out e);"),["a1:33","a2:66","d2","d1"]);
+        yield return(Source("byte[] input=new byte[17];input[16]=255;char[] text={'x'};int e;Sharpest.Text.UtfTranscoder.TryDecodeUtf8(input,out text,out e);"),["a1:17","a2:2","d2","d1"]);
+        yield return(Source("byte[] input=new byte[18];input[16]=194;input[17]=128;char[] text;int e;Sharpest.Text.UtfTranscoder.TryDecodeUtf8(input,out text,out e);"),["a1:18","a2:34","d2","d1"]);
     }
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int ConvertCheck(nint input,int length,nint expected,int expectedLength,int error);
     [DllImport("kernel32",SetLastError=true)] private static extern nint VirtualAlloc(nint address,nuint size,uint type,uint protection);

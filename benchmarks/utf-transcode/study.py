@@ -64,11 +64,12 @@ def prepare(cli,folder):
             command(folder,['dotnet',folder/'host/Host.dll',folder/(name+'.dll'),folder/'inputs.bin',folder/(name+'.outputs.bin')],name+'.json')
     save(folder/'prepared.json',{p.relative_to(folder).as_posix():sha(p) for p in sorted(folder.rglob('*')) if p.is_file()})
 
-def verify(folder):
+def verify(folder,library_root=None):
+    library_root=ROOT/'lib/Sharpest.Text' if library_root is None else library_root
     require(read(folder/'plan.json')==policy(),'Fixed scope')
     for name,digest in read(folder/'prepared.json').items():require(sha(folder/name)==digest,'Actual frozen bytes '+name)
     for name in ['Kernels.sp','reference.rs']:require((folder/'source'/name).read_bytes()==(Path(__file__).parent/name).read_bytes(),'Actual probe source '+name)
-    for name in ['Utf8.sp','UtfTranscoder.sp']:require((folder/'source'/name).read_bytes()==(ROOT/'lib/Sharpest.Text'/name).read_bytes(),'Actual production library '+name)
+    for name in ['Utf8.sp','UtfTranscoder.sp']:require((folder/'source'/name).read_bytes()==(library_root/name).read_bytes(),'Actual production library '+name)
     require((folder/'inputs.bin').read_bytes()==bundle(),'Complete independently generated inputs and expected output arrays')
     reports=[]
     for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:

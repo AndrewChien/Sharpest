@@ -1,0 +1,45 @@
+diff --git a/lib/Sharpest.Text/UtfTranscoder.sp b/lib/Sharpest.Text/UtfTranscoder.sp
+index e896b13..f2c84d0 100644
+--- a/lib/Sharpest.Text/UtfTranscoder.sp
++++ b/lib/Sharpest.Text/UtfTranscoder.sp
+@@ -10,6 +10,26 @@ public static class UtfTranscoder
+         text=new char[0];
+         errorOffset=-1;
+         int offset=0, count=0, scalar;
++        if(source.Length==0) return true;
++        // Validate an ASCII prefix without per-scalar calls or reads past the view.
++        while(source.Length-offset>=16)
++        {
++            var block=source.Slice(offset,16);
++            int bits=(block[0]|(block[1]<<8)|(block[2]<<16)|(block[3]<<24))
++                |(block[4]|(block[5]<<8)|(block[6]<<16)|(block[7]<<24))
++                |(block[8]|(block[9]<<8)|(block[10]<<16)|(block[11]<<24))
++                |(block[12]|(block[13]<<8)|(block[14]<<16)|(block[15]<<24));
++            if((bits&-2139062144)!=0) break;
++            offset+=16;
++        }
++        while(offset<source.Length && source[offset]<128) offset++;
++        int ascii=offset;
++        if(offset<source.Length && (source[offset]<194 || source[offset]>244))
++        {
++            errorOffset=offset;
++            return false;
++        }
++        count=ascii;
+         while(offset<source.Length)
+         {
+             int start=offset;
+@@ -22,8 +42,11 @@ public static class UtfTranscoder
+             count+=scalar<=65535?1:2;
+         }
+         char[] result=new char[count];
+-        offset=0;
+-        int at=0;
++        var prefix=source.Slice(0,ascii);
++        var destination=result.AsSpan(0,ascii);
++        for(int i=0;i<prefix.Length;i++) destination[i]=(char)prefix[i];
++        offset=ascii;
++        int at=ascii;
+         while(offset<source.Length)
+         {
+             Sharpest.Text.Utf8.TryDecodeNext(source,ref offset,out scalar);
