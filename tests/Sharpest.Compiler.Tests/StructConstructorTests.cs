@@ -188,7 +188,6 @@ public sealed class StructConstructorTests
     [InlineData("struct R {public R(int n):this(){}}")]
     [InlineData("struct R {public R(int n){}public R(bool n){}}")]
     [InlineData("struct R {public R(ref int n){}}")]
-    [InlineData("struct R {public R(int n=7){}}")]
     [InlineData("struct R {public readonly static int Read()=>7;}")]
     [InlineData("class R {public readonly int Read()=>7;}")]
     [InlineData("struct R {public R(int n){return 7;}}")]
@@ -226,7 +225,6 @@ public sealed class StructConstructorTests
     [InlineData("Buffer a=new(7);var view=Items(in a);a=new(8);int n=view[0];")]
     [InlineData("Position a=new(1,2);")]
     [InlineData("Position a=new(true,2,4);")]
-    [InlineData("Position a=new(offset:1,recordIndex:2,lineNumber:4);")]
     [InlineData("Resource a=new();")]
     [InlineData("Position a=new(1,2,4);int n=a._offset;")]
     public void Readonly_storage_moves_and_lifetimes_remain_checked(string body)

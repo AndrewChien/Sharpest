@@ -49,10 +49,13 @@ internal sealed partial class Frontend
             return;
         }
         var parameters = new List<VariableSymbol>();
+        bool optionalSeen = false;
         foreach (var parameter in syntax.ParameterList.Parameters)
         {
-            if (parameter.Modifiers.Count != 0 || parameter.Default is not null || parameter.AttributeLists.Count != 0)
-                Unsupported(parameter, "构造参数当前按值传递，不支持修饰符、属性或默认参数");
+            if (parameter.Modifiers.Count != 0 || parameter.AttributeLists.Count != 0)
+                Unsupported(parameter, "构造参数当前按值传递，不支持修饰符或属性");
+            if (parameter.Default is not null) optionalSeen = true;
+            else if (optionalSeen) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             var name = parameter.Identifier.ValueText;
             if (parameters.Any(p => p.Name == name)) diagnostics.Report("SHP1003", "构造参数名称重复。", parameter);
             parameters.Add(new(nextVariable++, name, BindType(parameter.Type!, false, owner.FullName), SourceLocation.At(parameter)));
@@ -69,6 +72,7 @@ internal sealed partial class Frontend
             functions.Add(function.FullName, function);
             LinkTypeMember(function, owner);
             constructorDeclarations.Add((function, syntax));
+            if (optionalSeen) optionalMethods.Add(function, syntax);
         }
     }
 
@@ -122,20 +126,35 @@ internal sealed partial class Frontend
             }
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
-            if (supplied.Count != target.Parameters.Count)
-                diagnostics.Report("SHP1004", $"{type} 构造需要 {target.Parameters.Count} 个参数。", context);
-            var values = new List<HirExpression>();
+            if (!BindNamedArgumentOrder(target, supplied, context, out var order)) return null;
+            var values = new HirExpression[target.Parameters.Count];
+            var evaluationOrder = new List<int>();
             for (int i = 0; i < supplied.Count; i++)
             {
                 var argument = supplied[i];
-                if (argument.NameColon is not null || !argument.RefKindKeyword.IsKind(SyntaxKind.None))
-                    frontend.Unsupported(argument, "构造实参当前需要按源码顺序的无名称按值参数");
-                var expected = i < target.Parameters.Count ? target.Parameters[i].Type : null;
+                if (!argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                    diagnostics.Report("SHP1004", "构造实参需要按值传递。", argument);
+                var position = order?[i] ?? i;
+                var expected = target.Parameters[position].Type;
                 var value = BindExpression(argument.Expression, expected);
-                if (expected is not null) RequireType(value, expected, argument);
-                values.Add(value);
+                RequireType(value, expected, argument);
+                values[position] = value;
+                evaluationOrder.Add(position);
             }
-            return new(target, values, SourceLocation.At(context));
+            if (supplied.Count < target.Parameters.Count)
+            {
+                var defaults = frontend.GetMethodDefaults(target);
+                for (int i = 0; i < values.Length; i++)
+                    if (values[i] is null && defaults[i] is { } fallback)
+                    {
+                        values[i] = fallback;
+                        evaluationOrder.Add(i);
+                    }
+            }
+            return new(target, values, SourceLocation.At(context))
+            {
+                ArgumentEvaluationOrder = evaluationOrder.Where((position,index)=>position!=index).Any() ? evaluationOrder : null
+            };
         }
     }
 }

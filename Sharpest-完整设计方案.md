@@ -272,7 +272,7 @@ static int Example()
 
 所有结构体字段按声明次序形成逻辑布局；常规内存填充按目标 ABI 的对齐规则计算。为了降低推理和调试成本，首版不进行对用户字段顺序可见的自动重排。空 struct／record struct 及仅含零大小字段的值为0 B／align1，零大小字段不增加存储；空 class payload 继续至少1 B。零大小元素的集合保留逻辑长度、容量、边界及所有权检查，但不为元素存储分配堆内存；变体仍保留必要判别信息。内部 ABI 与具体约束见 [RFC 0071](docs/rfcs/0071-zero-sized-values.md)。
 
-普通 struct 的显式构造与只读成员契约见 [RFC 0058](docs/rfcs/0058-struct-constructors.md)：支持单个按值位置参数构造、readonly struct/字段、仅有 get 的自动属性与 readonly 实例方法。构造参数、构造体和对象初始化器依序执行；可默认存储在入口初始化，其他拥有叶位置须在所有正常返回路径上有效，沿用移动与确定性清理。default 和数组默认初始化不执行用户构造。只读拥有成员提供共享读取，不能隐式移动或修改可达负载。受限 readonly ref struct 的借用字段、构造、复制/传参/返回及保守整体来源集合见 [RFC 0059](docs/rfcs/0059-readonly-ref-structs.md)；可写借用字段、拥有/嵌套借用聚合成员和一般句柄重新绑定仍未开放。
+普通 struct 的显式构造与只读成员契约见 [RFC 0058](docs/rfcs/0058-struct-constructors.md)：支持单个按值参数构造、readonly struct/字段、仅有 get 的自动属性与 readonly 实例方法。构造参数、构造体和对象初始化器依序执行；可默认存储在入口初始化，其他拥有叶位置须在所有正常返回路径上有效，沿用移动与确定性清理。default 和数组默认初始化不执行用户构造。只读拥有成员提供共享读取，不能隐式移动或修改可达负载。受限 readonly ref struct 的借用字段、构造、复制/传参/返回及保守整体来源集合见 [RFC 0059](docs/rfcs/0059-readonly-ref-structs.md)；可写借用字段、拥有/嵌套借用聚合成员和一般句柄重新绑定仍未开放。
 
 对外使用的结构体必须显式声明稳定布局，例如沿用 `[StructLayout(LayoutKind.Sequential)]` 的语法和受支持子集。原生内部布局不是跨编译器版本的稳定 ABI；包需要重新编译。包含泛型、借用、原生字符串、集合或内部枚举的类型，不能未经适配直接作为 C ABI 参数。
 
@@ -546,7 +546,7 @@ Ownership IR 跟踪每个位置的 `Uninitialized / Initialized / Moved / MaybeI
 
 用户静态与实例泛型方法已接通独立类型参数的模板检查、受限类型推断、无约束／单一 class、struct、unmanaged 约束和本次编译内的具体化去重。模板先经过类型、确定赋值、借用返回与所有权检查，再绑定具体实例函数体；struct 不保证 Copy，unmanaged 不赋予算术或按字节相等能力。可选构建诊断报告实例数量、绑定时间、IR 字节和实际对象符号代码区间，测量边界见 [RFC 0068](docs/rfcs/0068-user-generic-methods.md)。用户泛型 class／struct 已接通独立类型身份、开放成员安全检查和实际字段布局，支持既有实例方法／getter／struct 构造与泛型方法组合；字段借用来源按具体实例映射，契约见 [RFC 0069](docs/rfcs/0069-user-generic-types.md)。用户接口及组合约束的静态分派见 [RFC 0070](docs/rfcs/0070-static-interface-constraints.md)；实例泛型方法保留接收者的读写借用效果与独立方法类型参数，具体化后生成直接原生调用，见 [RFC 0076](docs/rfcs/0076-instance-generic-methods.md)。泛型只读位置记录已接通位置构造、实际字段布局、拥有清理和 Copy 更新／解构；开放模板不因 unmanaged 获得相等／哈希能力，见 [RFC 0078](docs/rfcs/0078-generic-records.md)。跨包泛型 IR 仍待实现。
 
-用户方法具名实参按 [RFC 0090](docs/rfcs/0090-named-user-arguments.md) 接通：表达式按源码顺序求值，调用按形参顺序传递；泛型推断、拥有值移动、借用返回来源及确定赋值沿用对应形参契约。接口约束模板依据接口形参名检查，具体化保留已检查的映射；原生 ABI 不传名称或运行时映射。普通方法可选参数按 [RFC 0091](docs/rfcs/0091-optional-user-arguments.md) 在声明环境检查并在编译期展开，支持既有静态／实例／泛型形式及 in；省略值不参与泛型推断，接口约束调用保留接口声明的默认值。普通 struct 构造具名／可选实参与重载解析继续独立定义；记录位置构造沿用既有契约。
+用户方法具名实参按 [RFC 0090](docs/rfcs/0090-named-user-arguments.md) 接通：表达式按源码顺序求值，调用按形参顺序传递；泛型推断、拥有值移动、借用返回来源及确定赋值沿用对应形参契约。接口约束模板依据接口形参名检查，具体化保留已检查的映射；原生 ABI 不传名称或运行时映射。普通方法可选参数按 [RFC 0091](docs/rfcs/0091-optional-user-arguments.md) 在声明环境检查并在编译期展开，支持既有静态／实例／泛型形式及 in；省略值不参与泛型推断，接口约束调用保留接口声明的默认值。struct 构造具名／可选实参按 [RFC 0092](docs/rfcs/0092-constructor-arguments.md) 复用源码求值顺序、形参映射和声明环境默认值；保留零参数默认构造选择、所有权和借用契约。重载解析继续独立定义，记录位置构造沿用既有契约。
 
 原生核心不沿用“所有引用类型泛型一定共享一个 CLR 实现”的假设。公开泛型约束包括普通接口约束和编译器识别的 Copy、线程能力等约束；属性/约束的最终拼写在泛型 RFC 中确定，但其语义必须先确定。
 

@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -12,16 +13,23 @@ internal sealed partial class Frontend
         private bool BindNamedArgumentOrder(FunctionSymbol target,InvocationExpressionSyntax invocation,out int[]? order)
         {
             order=null;
-            var supplied=invocation.ArgumentList.Arguments;
-            if(!supplied.Any(a=>a.NameColon is not null) && supplied.Count==target.Parameters.Count-(target.Receiver is null?0:1))return true;
             if(frontend.IsConcreteGenericFunction(function) && frontend.namedArgumentOrders.TryGetValue(invocation,out var original))
             {
                 order=original;return true;
             }
+            if(!BindNamedArgumentOrder(target,invocation.ArgumentList.Arguments,invocation,out order))return false;
+            if(order is not null && frontend.IsOpenFunction(function))frontend.namedArgumentOrders.TryAdd(invocation,order);
+            return true;
+        }
+
+        private bool BindNamedArgumentOrder(FunctionSymbol target,SeparatedSyntaxList<ArgumentSyntax> supplied,SyntaxNode context,out int[]? order)
+        {
+            order=null;
+            if(!supplied.Any(a=>a.NameColon is not null) && supplied.Count==target.Parameters.Count-(target.Receiver is null?0:1))return true;
             int offset=target.Receiver is null?0:1;
             if(supplied.Count>target.Parameters.Count-offset)
             {
-                diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",invocation);
+                diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",context);
                 return false;
             }
             var positions=new int[supplied.Count];var used=new bool[target.Parameters.Count-offset];bool reordered=false;
@@ -46,10 +54,9 @@ internal sealed partial class Frontend
             var defaults=frontend.GetMethodDefaults(target);
             if(used.Where((present,index)=>!present && defaults[index+offset] is null).Any())
             {
-                diagnostics.Report("SHP1004",$"{target.FullName} 缺少必需参数。",invocation);
+                diagnostics.Report("SHP1004",$"{target.FullName} 缺少必需参数。",context);
                 return false;
             }
-            if(frontend.IsOpenFunction(function))frontend.namedArgumentOrders.TryAdd(invocation,positions);
             order=positions;return true;
         }
     }

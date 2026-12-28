@@ -4,7 +4,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly Dictionary<FunctionSymbol,MethodDeclarationSyntax> optionalMethods = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FunctionSymbol,BaseMethodDeclarationSyntax> optionalMethods = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FunctionSymbol,HirExpression?[]> methodDefaults = new(ReferenceEqualityComparer.Instance);
     // An interface contract can differ from the implementation selected during concrete rebinding.
     private readonly Dictionary<InvocationExpressionSyntax,HirExpression?[]> callDefaults = [];
@@ -30,10 +30,10 @@ internal sealed partial class Frontend
         {
             InFunctionContext(symbol,()=>
             {
-                if(genericBindings.TryGetValue(symbol,out var binding))
+                if(syntax is MethodDeclarationSyntax method && genericBindings.TryGetValue(symbol,out var binding))
                 {
                     var map=activeTypeArguments is null?new Dictionary<string,TypeSymbol>():new(activeTypeArguments);
-                    foreach(var pair in syntax.TypeParameterList!.Parameters.Zip(binding.Arguments))
+                    foreach(var pair in method.TypeParameterList!.Parameters.Zip(binding.Arguments))
                         map[pair.First.Identifier.ValueText]=pair.Second;
                     activeTypeArguments=map;
                 }
