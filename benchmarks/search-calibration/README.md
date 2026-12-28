@@ -29,3 +29,24 @@ py -B -O -X utf8 artifacts/search-aa-measured/prepared/source/calibrate.py verif
 A/A 通过须同时满足：a／b 完整 DLL 逐字节相同；183 个 b/a 区间全部位于 `[1/1.03, 1.03]`；每个区间的上界／下界 ≤1.03；每个正式窗口 ≥1 ms。任何失败完整报告，不重采、不剔样、不放宽门槛。即使校准失败，a/Rust 全部结果和上界 >1.25 的差距仍保留为受限诊断。
 
 本入口校准当前测量，不测试或采用生产优化。重复使用同一来源和逐返回值写入属于独立微基准范围，不代表流式访问、完整 CSV、分配／进程内存、GC、启动或编译速度验收；通过 A/A 也不能追溯使旧批次通过。逐轮数据与失败统一写入 docs，原始产物只放忽略目录。
+
+## 同批候选比较
+
+`compare.py` 和 `compare_host.rs` 另行提供四角色协议：父版 a／父版相同副本 b／候选 after／Rust。旧 `calibrate.py`、三角色宿主与旧批次保持。两侧先各完成上述全新 prepare，再执行：
+
+```powershell
+py -B -X utf8 benchmarks/search-calibration/test_compare.py
+py -B -O -X utf8 benchmarks/search-calibration/test_compare.py
+py -B -X utf8 benchmarks/search-calibration/compare.py prepare artifacts/search-parent-prepared artifacts/search-candidate-prepared artifacts/search-paired-prepared
+py -B -X utf8 benchmarks/search-calibration/compare.py verify-prepared artifacts/search-paired-prepared
+# 等待全部构建、测试和其他基准结束。
+py -B -X utf8 benchmarks/search-calibration/compare.py run artifacts/search-paired-prepared artifacts/search-paired-measured
+py -B -X utf8 benchmarks/search-calibration/compare.py verify artifacts/search-paired-measured
+py -B -O -X utf8 artifacts/search-paired-measured/prepared/source/compare.py verify artifacts/search-paired-measured
+```
+
+全部180项和调用预算保持，7进程、8样本、每角色2预热。每项含四个镜像 Williams 对，四种不同顺序各两次，每角色在每个位置两次、每个有向邻接两次；不声称覆盖全部24种排列。每进程取四个镜像对的平均对数比中位数，跨进程及聚合算法沿用原意；三比较家族各183项，每尾名义预算 `.05/(2*183*3)`。实际调度、四份完整加载地址和每次返回值逐项核对，准备阶段另以128次／窗口完整遍历全部7种进程调度。
+
+同批 b/a 必须通过原有3%带、区间宽度和1ms窗口资格；after/a 的每项与聚合上界≤1.03，after/Rust的每个聚合上界≤1.10。任何一项失败都阻止本协议的局部采用条件，Rust单项上界>1.25完整保留；完整语言、CSV、单值搜索、资源和内存等验收继续独立。两侧Rust源码／工具／`.text`须相同，实际加载的Rust整个文件严格绑定父版准备；不同准备路径可能改变链接调试记录，不能把完整DLL不同误写成相同。
+
+`scalarize-byte-tail.patch` 保存一个独立编译器候选及四项穷举行为检查：只在默认O2后识别带搜索尾部标记的两个byte相等比较，将常量lane提取恢复为标量比较，并只清理受影响函数。它不启用旧延后内联候选，不新增ISA／分配／帮助函数调用。生产编译器没有启用此补丁。可在全新隔离checkout应用并构建候选CLI，然后按上述两侧准备和同批比较验证；详细结果与采用边界见[byte尾部标量化候选](../../docs/2026-12-28-byte尾部标量化候选.md)。历史失败数据不得修改或替换。

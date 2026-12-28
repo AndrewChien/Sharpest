@@ -1,0 +1,215 @@
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.Search.cs b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+index 840856d..07175c2 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.Search.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+@@ -83,7 +83,7 @@ internal sealed partial class LlvmEmitter
+             Line("  br i1 %more, label %tail_compare, label %missing");
+             Line("tail_compare:");
+             Line($"  %address = getelementptr {scalar}, ptr %data, i64 %cursor");
+-            Line($"  %item = load {scalar}, ptr %address, align 1");
++            Line($"  %item = load {scalar}, ptr %address, align 1{(width == 8 ? ", !sharpest.search.tail !{}" : "")}");
+             Line($"  %is_first = icmp eq {scalar} %item, %first");
+             Line("  br i1 %is_first, label %found_tail, label %tail_second");
+             Line("tail_second:");
+diff --git a/src/Sharpest.Compiler/NativeLlvm.SearchScalarization.cs b/src/Sharpest.Compiler/NativeLlvm.SearchScalarization.cs
+new file mode 100644
+index 0000000..ae32204
+--- /dev/null
++++ b/src/Sharpest.Compiler/NativeLlvm.SearchScalarization.cs
+@@ -0,0 +1,106 @@
++using System.Runtime.InteropServices;
++
++namespace Sharpest.Compiler;
++
++public static partial class NativeLlvm
++{
++    private static bool ScalarizeSearchTails(nint context, nint module, nint machine, nint options)
++    {
++        const string marker = "sharpest.search.tail";
++        var kind = LLVMGetMDKindIDInContext(context, marker, (uint)marker.Length);
++        var work = new List<(nint Function, nint Extract)>();
++        for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
++            for (var block = LLVMGetFirstBasicBlock(function); block != 0; block = LLVMGetNextBasicBlock(block))
++                for (var instruction = LLVMGetFirstInstruction(block); instruction != 0; instruction = LLVMGetNextInstruction(instruction))
++                {
++                    if (LLVMIsAExtractElementInst(instruction) == 0) continue;
++                    var comparison = LLVMGetOperand(instruction, 0);
++                    if (LLVMIsAICmpInst(comparison) == 0 || LLVMGetICmpPredicate(comparison) != 32) continue;
++                    var type = LLVMTypeOf(LLVMGetOperand(comparison, 0));
++                    if (LLVMGetTypeKind(type) != 13 || LLVMGetVectorSize(type) != 2) continue;
++                    var element = LLVMGetElementType(type);
++                    if (LLVMGetTypeKind(element) != 8 || LLVMGetIntTypeWidth(element) != 8) continue;
++                    var index = LLVMGetOperand(instruction, 1);
++                    if (LLVMIsAConstantInt(index) == 0 || LLVMConstIntGetZExtValue(index) >= 2) continue;
++                    if (SearchTailSplat(LLVMGetOperand(comparison, 0), kind) || SearchTailSplat(LLVMGetOperand(comparison, 1), kind))
++                        work.Add((function, instruction));
++                }
++        if (work.Count == 0) return false;
++        var builder = LLVMCreateBuilderInContext(context);
++        try
++        {
++            foreach (var (_, extract) in work)
++            {
++                var comparison = LLVMGetOperand(extract, 0);
++                var index = LLVMGetOperand(extract, 1);
++                LLVMPositionBuilderBefore(builder, extract);
++                var left = LLVMBuildExtractElement(builder, LLVMGetOperand(comparison, 0), index, "search.item");
++                var right = LLVMBuildExtractElement(builder, LLVMGetOperand(comparison, 1), index, "search.needle");
++                var match = LLVMBuildICmp(builder, 32, left, right, "search.match");
++                LLVMReplaceAllUsesWith(extract, match);
++                LLVMInstructionEraseFromParent(extract);
++            }
++        }
++        finally { LLVMDisposeBuilder(builder); }
++
++        // Clean only functions changed above; do not run SLP again or change other functions.
++        var selected = work.Select(w => w.Function).ToHashSet();
++        var optNoneKind = LLVMGetEnumAttributeKindForName("optnone", 7);
++        var noInlineKind = LLVMGetEnumAttributeKindForName("noinline", 8);
++        var alwaysInlineKind = LLVMGetEnumAttributeKindForName("alwaysinline", 12);
++        var protectedFunctions = new List<(nint Function, nint AlwaysInline, bool HadNoInline, bool HadOptNone)>();
++        try
++        {
++            for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
++            {
++                if (LLVMCountBasicBlocks(function) == 0 || selected.Contains(function)) continue;
++                var alwaysInline = LLVMGetEnumAttributeAtIndex(function, uint.MaxValue, alwaysInlineKind);
++                var hadNoInline = LLVMGetEnumAttributeAtIndex(function, uint.MaxValue, noInlineKind) != 0;
++                var hadOptNone = LLVMGetEnumAttributeAtIndex(function, uint.MaxValue, optNoneKind) != 0;
++                protectedFunctions.Add((function, alwaysInline, hadNoInline, hadOptNone));
++                if (alwaysInline != 0) LLVMRemoveEnumAttributeAtIndex(function, uint.MaxValue, alwaysInlineKind);
++                if (!hadNoInline) LLVMAddAttributeAtIndex(function, uint.MaxValue, LLVMCreateEnumAttribute(context, noInlineKind, 0));
++                if (!hadOptNone) LLVMAddAttributeAtIndex(function, uint.MaxValue, LLVMCreateEnumAttribute(context, optNoneKind, 0));
++            }
++            var error = LLVMRunPasses(module, "function(instcombine,simplifycfg,adce)", machine, options);
++            if (error != 0)
++            {
++                var message = LLVMGetErrorMessage(error);
++                try { throw new InvalidOperationException($"LLVM search tail cleanup failed: {Marshal.PtrToStringUTF8(message)}"); }
++                finally { LLVMDisposeErrorMessage(message); }
++            }
++        }
++        finally
++        {
++            foreach (var (function, alwaysInline, hadNoInline, hadOptNone) in protectedFunctions)
++            {
++                if (!hadOptNone) LLVMRemoveEnumAttributeAtIndex(function, uint.MaxValue, optNoneKind);
++                if (!hadNoInline) LLVMRemoveEnumAttributeAtIndex(function, uint.MaxValue, noInlineKind);
++                if (alwaysInline != 0) LLVMAddAttributeAtIndex(function, uint.MaxValue, alwaysInline);
++            }
++        }
++        return true;
++    }
++
++    private static bool SearchTailSplat(nint value, uint kind)
++    {
++        if (LLVMIsAShuffleVectorInst(value) == 0 || LLVMGetMaskValue(value, 0) != 0 || LLVMGetMaskValue(value, 1) != 0) return false;
++        var insert = LLVMGetOperand(value, 0);
++        if (LLVMIsAInsertElementInst(insert) == 0) return false;
++        var index = LLVMGetOperand(insert, 2);
++        if (LLVMIsAConstantInt(index) == 0 || LLVMConstIntGetZExtValue(index) != 0) return false;
++        var load = LLVMGetOperand(insert, 1);
++        return LLVMIsAInstruction(load) != 0 && LLVMGetInstructionOpcode(load) == 27 && LLVMGetMetadata(load, kind) != 0;
++    }
++
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMIsAExtractElementInst(nint value);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMIsAInsertElementInst(nint value);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMIsAShuffleVectorInst(nint value);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMIsAICmpInst(nint value);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMGetICmpPredicate(nint value);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMGetVectorSize(nint type);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetElementType(nint type);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMGetMaskValue(nint value, uint index);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMBuildExtractElement(nint builder, nint vector, nint index, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
++    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMBuildICmp(nint builder, int predicate, nint left, nint right, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
++}
+diff --git a/src/Sharpest.Compiler/NativeLlvm.cs b/src/Sharpest.Compiler/NativeLlvm.cs
+index 889d7e3..6651d5b 100644
+--- a/src/Sharpest.Compiler/NativeLlvm.cs
++++ b/src/Sharpest.Compiler/NativeLlvm.cs
+@@ -89,6 +89,12 @@ public static partial class NativeLlvm
+                             throw new InvalidOperationException($"LLVM append optimization verification failed: {TakeMessage(error)}");
+                         if (error != 0) LLVMDisposeMessage(error);
+                     }
++                    if (requestedPasses is null && ScalarizeSearchTails(context, module, machine, options))
++                    {
++                        if (LLVMVerifyModule(module, 2, out error) != 0)
++                            throw new InvalidOperationException($"LLVM search tail verification failed: {TakeMessage(error)}");
++                        if (error != 0) LLVMDisposeMessage(error);
++                    }
+                     if (requestedPasses is null) InlineNullableDropChecks(context, module, machine, options);
+                 }
+                 finally { LLVMDisposePassBuilderOptions(options); }
+diff --git a/tests/Sharpest.Compiler.Tests/SearchTailScalarizationTests.cs b/tests/Sharpest.Compiler.Tests/SearchTailScalarizationTests.cs
+new file mode 100644
+index 0000000..f0d7138
+--- /dev/null
++++ b/tests/Sharpest.Compiler.Tests/SearchTailScalarizationTests.cs
+@@ -0,0 +1,67 @@
++using System.Runtime.InteropServices;
++using Xunit;
++
++namespace Sharpest.Compiler.Tests;
++
++public sealed class SearchTailScalarizationTests
++{
++    [WindowsTheory]
++    [InlineData(true, false, false)]
++    [InlineData(true, true, false)]
++    [InlineData(false, false, false)]
++    [InlineData(true, false, true)]
++    public async Task Extracted_byte_equalities_preserve_all_values_and_lanes(bool marked, bool reverse, bool equalNeedles)
++    {
++        using var directory=new TestDirectory();
++        var source=Path.Combine(directory.Path,"tail.ll");
++        var objectPath=Path.Combine(directory.Path,"tail.obj");
++        var optimized=Path.Combine(directory.Path,"tail.codegen.ll");
++        var left=reverse?"%needles":"%items";var right=reverse?"%items":"%needles";
++        var code=$$"""
++            target triple = "x86_64-pc-windows-msvc"
++            define i32 @probe(ptr %data, i32 %a, i32 %b) {
++              %item = load i8, ptr %data, align 1{{(marked?", !sharpest.search.tail !{}":"")}}
++              %a8 = trunc i32 %a to i8
++              %b8 = trunc i32 %b to i8
++              %seed = insertelement <2 x i8> poison, i8 %item, i64 0
++              %items = shufflevector <2 x i8> %seed, <2 x i8> poison, <2 x i32> zeroinitializer
++              %needle0 = insertelement <2 x i8> poison, i8 %a8, i64 0
++              %needles = insertelement <2 x i8> %needle0, i8 {{(equalNeedles?"%a8":"%b8")}}, i64 1
++              %matches = icmp eq <2 x i8> {{left}}, {{right}}
++              %first = extractelement <2 x i1> %matches, i64 0
++              %second = extractelement <2 x i1> %matches, i64 1
++              %first32 = zext i1 %first to i32
++              %second32 = zext i1 %second to i32
++              %upper = shl i32 %second32, 1
++              %result = or i32 %first32, %upper
++              ret i32 %result
++            }
++            """;
++        await File.WriteAllTextAsync(source,code);
++        NativeLlvm.EmitObject(code,objectPath,true,codegenIrPath:optimized);
++        var llvm=await File.ReadAllTextAsync(optimized);
++        Assert.DoesNotContain("@sharpest_index_of_any_i8_tail",llvm);
++        var dll=Path.Combine(directory.Path,"tail.dll");
++        var toolchain=NativeToolchain.Discover();
++        var link=await ProcessRunner.RunAsync(toolchain.LinkerPath,["/nologo","/dll","/noentry","/nodefaultlib","/machine:x64",$"/out:{dll}","/export:probe",objectPath]);
++        Assert.Equal(0,link.ExitCode);
++        nint module=NativeLibrary.Load(dll),data=Marshal.AllocHGlobal(1);
++        try
++        {
++            var search=Marshal.GetDelegateForFunctionPointer<Probe>(NativeLibrary.GetExport(module,"probe"));
++            for(int value=0;value<256;value++)
++            for(int first=0;first<256;first++)
++            {
++                int second=(first+97)&255;
++                Marshal.WriteByte(data,(byte)value);
++                int expected=(value==first?1:0)|(value==(equalNeedles?first:second)?2:0);
++                Assert.Equal(expected,search(data,first,second));
++                Assert.Equal((byte)value,Marshal.ReadByte(data));
++            }
++        }
++        finally{Marshal.FreeHGlobal(data);NativeLibrary.Free(module);}
++    }
++
++    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
++    private delegate int Probe(nint data,int first,int second);
++}
