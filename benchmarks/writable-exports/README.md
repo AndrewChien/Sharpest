@@ -130,3 +130,19 @@ py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_*.py
 
 
 第 223 轮对第 222 轮冻结的 v6 双块扫描候选执行唯一正式批次，保持 revision 4 协议和全部采用门槛。实际分组平衡成立；A/A未取得资格，14 个 A/A 终点越带、0 个短窗口；候选未通过全部采用门槛，未采用。全部聚合/逐项、诊断边界及复现见[UTF 解码双块扫描性能验证](../../docs/2026-12-28-UTF解码双块扫描性能验证.md)；旧失败和冻结归档保持。
+
+
+## 原生进程内存观察
+
+`memory.py` / `memory_host.rs` 对相同完整协议输入独立观察 Rust、正式版、候选及空载 control，每角色7进程。复用原宿主的输入、原生调用、三个标量及最终64槽/来源检查；记录准备、DLL加载、预热、工作和卸载各阶段的当前工作集/私有提交、生命周期峰值及累计页错误。全部50案例的池和状态45,386,752 B在各角色中共同保留；control执行重置但不调用DLL，不用于跨进程相减得到“纯库”成本。
+
+```powershell
+py -B -X utf8 benchmarks/writable-exports/memory.py run benchmarks/results/reuse-protocol-new benchmarks/results/reuse-memory-new
+py -B -X utf8 benchmarks/writable-exports/memory.py verify benchmarks/results/reuse-memory-new
+py -B -O -X utf8 benchmarks/writable-exports/memory.py verify benchmarks/results/reuse-memory-new
+py -B -X utf8 benchmarks/writable-exports/memory.py controls benchmarks/results/reuse-memory-new artifacts/reuse-memory-controls-new
+```
+
+`run`需要事先准备好的匹配协议，构建并测试独立原生观察宿主；输出目录须不存在。`verify`只读，`controls`会在新工作副本执行18次记录语义拒绝和3次实际错误预期调用。复核输出写归档之外。普通模型测试使用合成记录，不依赖历史批次。
+
+第224轮的28进程、6,300窗口/806,400调用和403,200最终槽检查通过。首版校验器误拒绝最后快照与结束QPC同tick；原始批次/源码/失败日志保持，只读修正版仅为确切旧源码身份提供明确兼容，四入口结果一致。历史批次须使用其独立补充中的`replay-source/memory.py`，不能改写原冻结源码。全部实际数值、初次失败及复现见[UTF外部缓冲区进程内存](../../docs/2026-12-28-UTF外部缓冲区进程内存.md)。阶段快照/生命周期峰值不证明实际存活堆、零分配或整体内存达标，也不改变第223轮A/A失败及候选未采用状态。
