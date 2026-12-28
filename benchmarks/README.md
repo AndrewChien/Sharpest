@@ -258,3 +258,5 @@ Windows 峰值工作集通过持有进程句柄并查询 K32GetProcessMemoryInfo
 拥有元素原地反转的独立构建／完整值／资源复核入口见[owned-span-reverse](owned-span-reverse/README.md)，直接对照Rust唯一Box句柄及内嵌拥有结构体的slice::reverse；该入口不计时，不依赖历史产物。
 
 [外部可写缓冲区](writable-exports/README.md)对照 Sharpest／Rust O0/O2 的相同 C ABI，宿主直接提供转换目标，逐项检查严格转码、失败保持、完整缓冲区和顺序别名输出；另提供流式独立输出的原生 A/A＋Rust 计时、逐调用完整比较、冻结协议和负控制，进程内存尚未验收。
+
+用户方法可选参数的源码、Rust 原生对照及冻结重放入口见 [optional-arguments](optional-arguments/README.md)。

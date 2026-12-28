@@ -104,7 +104,7 @@ internal sealed partial class Frontend
             var binder = new BodyBinder(this, diagnostics, context);
             for (int i = 0; i < parameters.Count; i++)
                 if (parameters[i].Default is { } fallback)
-                    recordDefaults.Add(type.Fields[i], binder.BindRecordDefault(type.Fields[i].Type, fallback.Value));
+                    recordDefaults.Add(type.Fields[i], binder.BindParameterDefault(type.Fields[i].Type, fallback.Value));
         });
     }
 
@@ -142,7 +142,7 @@ internal sealed partial class Frontend
             return ReadInstanceProperty(getter, receiver, [index], syntax);
         }
 
-        public HirExpression BindRecordDefault(TypeSymbol type, ExpressionSyntax syntax)
+        public HirExpression BindParameterDefault(TypeSymbol type, ExpressionSyntax syntax)
         {
             HirExpression value;
             if (Constant(syntax) is { } number)
@@ -159,7 +159,7 @@ internal sealed partial class Frontend
                 value = BindExpression(syntax, type);
             else
             {
-                diagnostics.Report("SHP3032", "位置参数默认值需要受支持的常量、字符串字面量、null 或 default；不能调用 getter/函数或构造拥有资源。", syntax);
+                diagnostics.Report("SHP3032", "参数默认值需要受支持的常量、字符串字面量、null 或 default；不能调用 getter/函数或构造拥有资源。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             RequireType(value, type, syntax);

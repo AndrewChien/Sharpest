@@ -165,6 +165,7 @@ internal sealed partial class Frontend
             arguments, method.Location, true, method.ReturnMode)
             { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources };
         constraintMethods.Add(key, symbol);
+        methodDefaults.Add(symbol, GetMethodDefaults(method));
         return symbol;
     }
 }

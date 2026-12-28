@@ -183,16 +183,28 @@ internal sealed partial class Frontend
             }
             if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
-            if (supplied.Count != target.Parameters.Count - offset)
-                diagnostics.Report("SHP1004", $"{target.FullName} 需要 {target.Parameters.Count - offset} 个参数。", invocation);
-            if (parameterOrder is not null && parameterOrder.Where((position,index)=>position!=index).Any())
+            if (arguments.Count == target.Parameters.Count &&
+                (parameterOrder is null || !parameterOrder.Where((position,index)=>position!=index).Any()))
+                return new HirCall(target, arguments, SourceLocation.At(invocation));
+            var evaluationOrder = Enumerable.Range(0,offset).Concat(Enumerable.Range(0,supplied.Count)
+                .Select(index=>(parameterOrder?[index] ?? index)+offset)).ToList();
+            if (arguments.Count < target.Parameters.Count)
             {
-                var ordered = new HirExpression[arguments.Count];var evaluationOrder = new int[arguments.Count];
-                for (int index = 0; index < arguments.Count; index++)
-                {
-                    int position = index < offset ? index : parameterOrder[index-offset]+offset;
-                    ordered[position]=arguments[index];evaluationOrder[index]=position;
-                }
+                var defaults = frontend.GetCallDefaults(target,invocation,function);
+                for (int index = offset; index < target.Parameters.Count; index++)
+                    if (!evaluationOrder.Contains(index) && defaults[index] is { } fallback)
+                    {
+                        var mode = target.Parameters[index].Mode;
+                        arguments.Add(mode == ParameterMode.Value ? fallback : new HirBorrowArgument(fallback,mode,fallback.Location));
+                        evaluationOrder.Add(index);
+                    }
+            }
+            if (arguments.Count != target.Parameters.Count)
+                diagnostics.Report("SHP1004", $"{target.FullName} 缺少必需参数。", invocation);
+            if (evaluationOrder.Where((position,index)=>position!=index).Any())
+            {
+                var ordered = new HirExpression[arguments.Count];
+                for (int index = 0; index < arguments.Count; index++) ordered[evaluationOrder[index]]=arguments[index];
                 return new HirCall(target, ordered, SourceLocation.At(invocation)){ArgumentEvaluationOrder=evaluationOrder};
             }
             return new HirCall(target, arguments, SourceLocation.At(invocation));

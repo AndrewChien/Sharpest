@@ -93,6 +93,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
             CheckInterfaceDeclarations();
             BindRecordDefaults();
+            BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
             entries = functions.Values.Where(f => f.Name == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
@@ -142,6 +143,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             do
             {
                 before = bound.Count;
+                BindMethodDefaults();
                 for (var index = 0; index < declarations.Count; index++)
                 {
                     var (symbol, syntax) = declarations[index];
@@ -350,14 +352,23 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", declaringType,
             SourceLocation.At(method.Identifier.GetLocation()), readOnly ? ParameterMode.In : ParameterMode.Ref);
         if (receiver is not null) parameters.Add(receiver);
+        bool optionalSeen = false;
         foreach (var parameter in method.ParameterList.Parameters)
         {
             var mode = parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.InKeyword)
                 ? ParameterMode.In : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.RefKeyword)
                     ? ParameterMode.Ref : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.OutKeyword)
                         ? ParameterMode.Out : ParameterMode.Value;
-            if ((parameter.Modifiers.Count != 0 && mode == ParameterMode.Value) || parameter.Default is not null || parameter.AttributeLists.Count != 0)
-                Unsupported(parameter, "in/ref/out 之外的参数修饰符、属性或默认值");
+            if ((parameter.Modifiers.Count != 0 && mode == ParameterMode.Value) || parameter.AttributeLists.Count != 0)
+                Unsupported(parameter, "in/ref/out 之外的参数修饰符或属性");
+            if (parameter.Default is not null)
+            {
+                optionalSeen = true;
+                if (mode is ParameterMode.Ref or ParameterMode.Out)
+                    diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
+            }
+            else if (optionalSeen)
+                diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
                 diagnostics.Report("SHP1003", "参数名称重复。", parameter);
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
@@ -376,6 +387,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         else
         {
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
+            if (optionalSeen) optionalMethods.Add(symbol, method);
             LinkTypeMember(symbol, declaringType);
             if (genericBinding is not null) genericBindings.Add(symbol, genericBinding);
         }

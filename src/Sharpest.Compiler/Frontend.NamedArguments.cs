@@ -13,18 +13,18 @@ internal sealed partial class Frontend
         {
             order=null;
             var supplied=invocation.ArgumentList.Arguments;
-            if(!supplied.Any(a=>a.NameColon is not null))return true;
+            if(!supplied.Any(a=>a.NameColon is not null) && supplied.Count==target.Parameters.Count-(target.Receiver is null?0:1))return true;
             if(frontend.IsConcreteGenericFunction(function) && frontend.namedArgumentOrders.TryGetValue(invocation,out var original))
             {
                 order=original;return true;
             }
             int offset=target.Receiver is null?0:1;
-            if(supplied.Count!=target.Parameters.Count-offset)
+            if(supplied.Count>target.Parameters.Count-offset)
             {
                 diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",invocation);
                 return false;
             }
-            var positions=new int[supplied.Count];var used=new bool[supplied.Count];bool reordered=false;
+            var positions=new int[supplied.Count];var used=new bool[target.Parameters.Count-offset];bool reordered=false;
             for(int i=0;i<supplied.Count;i++)
             {
                 var name=supplied[i].NameColon?.Name.Identifier.ValueText;
@@ -35,13 +35,19 @@ internal sealed partial class Frontend
                     for(int p=offset;p<target.Parameters.Count;p++)
                         if(target.Parameters[p].Name==name){position=p-offset;break;}
                 }
-                if(position<0 || used[position] || name is null && reordered)
+                if(position<0 || position>=used.Length || used[position] || name is null && reordered)
                 {
                     diagnostics.Report("SHP3049","具名实参必须匹配未使用的形参；乱序具名实参之后不能出现位置实参。",supplied[i]);
                     return false;
                 }
                 positions[i]=position;used[position]=true;
                 if(name is not null && position!=i)reordered=true;
+            }
+            var defaults=frontend.GetMethodDefaults(target);
+            if(used.Where((present,index)=>!present && defaults[index+offset] is null).Any())
+            {
+                diagnostics.Report("SHP1004",$"{target.FullName} 缺少必需参数。",invocation);
+                return false;
             }
             if(frontend.IsOpenFunction(function))frontend.namedArgumentOrders.TryAdd(invocation,positions);
             order=positions;return true;
