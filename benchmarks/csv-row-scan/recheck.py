@@ -28,9 +28,10 @@ def command(directory,args,name):
     records.append(row);(directory/'commands.json').write_text(json.dumps(records,indent=2)+'\n',encoding='utf-8')
     require(code==0,'Failed command retained '+name);print(name,'completed',flush=True);return row
 
-def matrices(directory):
+def matrices(directory,expected_datasets=None):
     original=read(directory/'original.json');datasets=read(directory/'datasets.json')
-    require(datasets==API.API['datasets']()+API.API['datasets'](memory=True),'Declared original datasets')
+    expected_datasets=API.API['datasets']()+API.API['datasets'](memory=True) if expected_datasets is None else expected_datasets
+    require(datasets==expected_datasets,'Declared original datasets')
     require(len(original)==174 and len({r['Name'] for r in original})==174,'Original coverage')
     for actual,expected in zip(original[:15],datasets):require(all(actual[k]==v for k,v in expected.items()),'Original input binding')
     cases=[];correct=[]
@@ -96,8 +97,8 @@ def measure(directory):
             output.unlink()
     save(directory/'launches.json',dict(recorded_directory=str(directory),plan_sha256=sha(directory/'plan.json'),launches=launches))
 
-def verify_prepared(directory):
-    require(read(directory/'plan.json')==policy(),'Fixed native policy');original,cases,correct=matrices(directory)
+def verify_prepared(directory,expected_datasets=None):
+    require(read(directory/'plan.json')==policy(),'Fixed native policy');original,cases,correct=matrices(directory,expected_datasets)
     require(read(directory/'cases.json')==cases and read(directory/'correctness-cases.json')==correct and (directory/'inputs.bin').read_bytes()==API.encode(cases),'Exact original matrices')
     prepared=read(directory/'prepared.json');require(prepared['plan_sha256']==sha(directory/'plan.json') and prepared['source_sha256']==sha(directory/'source-identity.json'),'Prepared policy/source')
     for n,d in prepared['artifacts'].items():require(sha(directory/n)==d,'Prepared image '+n)
@@ -118,8 +119,8 @@ def verify_prepared(directory):
                 heap.append(dict(profile=profile,implementation=name,case=index,**row['Heap']))
     return outputs,heap,cases
 
-def verify(directory):
-    outputs,heap,cases=verify_prepared(directory)
+def verify(directory,expected_datasets=None):
+    outputs,heap,cases=verify_prepared(directory,expected_datasets)
     launch=read(directory/'launches.json');require(launch['plan_sha256']==sha(directory/'plan.json'),'Launch policy');recorded=Path(launch['recorded_directory'])
     expected_order=[(i,n) for i in range(7) for n in (['rust','before'] if i%2==0 else ['before','rust'])]
     require(len(launch['launches'])==14,'Native process count');pids=set();families={};process_logs={n:[] for n in ['rust','before']};timed=0;durations=[];prior=None

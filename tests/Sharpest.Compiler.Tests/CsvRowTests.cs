@@ -12,10 +12,11 @@ public sealed class CsvRowTests
     private static string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "TinyCsvParser", name + ".sp"));
     private static string Text => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "TestInputs", "Utf16String.sp"));
     private const string Preamble = "using System;using Sharpest.Text;using TinyCsvParser.Models;using TinyCsvParser.Native;";
-    internal static Compilation Compile(string source, bool reader = false)
+    internal static Compilation Compile(string source, bool reader = false, bool lengthCandidate = false)
     {
         var files = new List<SourceFile> { new("probe.sp", source), new("Utf16String.sp", Text),
-            new("CsvRow.sp", Read("CsvRow")), new("CsvOptions.sp", Read("CsvOptions")), new("CsvFieldRange.sp", Read("CsvFieldRange")) };
+            new("CsvRow.sp", lengthCandidate ? File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"TestInputs","CsvRowLengthCandidate.sp")) : Read("CsvRow")),
+            new("CsvOptions.sp", Read("CsvOptions")), new("CsvFieldRange.sp", Read("CsvFieldRange")) };
         if (reader) foreach (string name in new[] { "CsvBufferReader", "CsvTokenizer", "CsvMappingError" }) files.Add(new(name + ".sp", Read(name)));
         return Compilation.Create(files.ToArray());
     }
@@ -57,6 +58,31 @@ public sealed class CsvRowTests
         var assembly = new AssemblyLoadContext("OriginalRow", isCollectible: true).LoadFromStream(buffer);
         return assembly.GetType("OriginalProbe")!.GetMethod("Run")!.CreateDelegate<Func<char[], int, int, int, int[][]>>();
     });
+    public static IEnumerable<object[]> LengthScanCases()
+    {
+        foreach(int length in new[]{0,1,7,8,15,16,17,31,32,33,63,64,65,257,1024})
+        {
+            string literal=new('a',length);
+            yield return ["\""+literal+"\"",3,34,34];
+            yield return ["\""+literal+"\"\"z\"",3,34,34];
+            if(length>0)yield return ["\""+string.Concat(Enumerable.Repeat("\"\"",length))+"\"",3,34,34];
+            yield return ["\""+literal+"~x~\"中\0\ud800\udfff~~"+literal+"~\"",3,34,126];
+        }
+    }
+    [Theory] [MemberData(nameof(LengthScanCases))]
+    public void Candidate_length_scan_preserves_full_fields(string raw,int flags,int quote,int escape)
+    {
+        var c=Compile(Harness+"static int Main()=>"+Call([raw,flags,quote,escape])+";}",lengthCandidate:true);
+        Assert.True(c.Success,string.Join("\n",c.Diagnostics));var result=c.InterpretWithResources(stepLimit:10_000_000);
+        Assert.Equal(0,result.ExitCode);Assert.Equal(result.AllocationCount,result.DropCount);
+    }
+    [WindowsTheory] [InlineData(false)] [InlineData(true)]
+    public async Task Native_candidate_length_scan_matches_all_original_fields(bool optimize)
+    {
+        var cases=Cases().Concat(LengthScanCases());
+        var c=Compile(Harness+"static int Main(){"+string.Join("",cases.Select(v=>"if("+Call(v)+"!=0)return 1;"))+"return 0;}}",lengthCandidate:true);
+        await Native(c,optimize,0);
+    }
     private static string Array(IEnumerable<int> values, string type) => "new " + type + "[]{" + string.Join(",", values.Select(v => "(" + type + ")" + v)) + "}";
     private static string Call(object[] item)
     {

@@ -20,6 +20,7 @@
     <None Include="../../benchmarks/memory-primitives/Kernels.sp" Link="TestInputs/MemoryKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/memory-primitives/intrinsics.ll" Link="TestInputs/MemoryIntrinsics.ll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/Utf16String.sp" Link="TestInputs/Utf16String.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../benchmarks/index-of/CsvRowLengthCandidate.sp" Link="TestInputs/CsvRowLengthCandidate.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/csv-row-scan/Kernels.sp" Link="TestInputs/CsvRowScanKernels.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../lib/Sharpest.Text/UtfTranscoder.sp" Link="TestInputs/UtfTranscoder.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/writable-exports/AsciiPrefixCandidate.sp" Link="TestInputs/AsciiPrefixCandidate.sp" CopyToOutputDirectory="PreserveNewest" />
