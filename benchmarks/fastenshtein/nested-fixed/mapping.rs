@@ -1,4 +1,4 @@
-const BASES:[usize;5]=[0x200000000,0x201000000,0x202000000,0x203000000,0x204000000];
+const BASES:[usize;5]=[0x200000000000,0x200001000000,0x200002000000,0x200003000000,0x200004000000];
 fn fixed_path(path:&str,slot:usize)->String {
     assert!(slot<5);let p=std::path::Path::new(path);
     p.parent().unwrap().join("fixed").join(slot.to_string()).join(p.file_name().unwrap()).to_str().unwrap().to_owned()

@@ -1,7 +1,7 @@
 """Exact fixed-base variants of unsigned, generated AMD64 PE32+ test libraries."""
 import hashlib,struct
 
-BASES=[0x200000000+i*0x1000000 for i in range(5)]
+BASES=[0x200000000000+i*0x1000000 for i in range(5)]
 
 def require(ok,message):
     if not ok:raise ValueError(message)

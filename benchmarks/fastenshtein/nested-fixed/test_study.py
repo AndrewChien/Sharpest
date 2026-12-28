@@ -66,6 +66,7 @@ class NestedCleanupTests(unittest.TestCase):
         host=(study.ROOT/'benchmarks/fastenshtein/nested-fixed/host.rs').read_text(encoding='utf-8')
         actual=ast.literal_eval(re.search(r'const ORDERS:\[\[usize;5\];60\]=(\[.*?\]);',host)[1])
         self.assertEqual([list(o) for o in itertools.permutations(range(5)) if o<o[::-1]],actual)
+        mapping=(study.ROOT/'benchmarks/fastenshtein/nested-fixed/mapping.rs').read_text();bases=ast.literal_eval(re.search(r'const BASES:\[usize;5\]=(\[.*?\]);',mapping)[1]);self.assertEqual(study.PE.BASES,bases)
         self.assertIn('ORDERS[(sample*24+pair+case+index)%60]',host);self.assertIn('c.calls/48',host)
         rows=study.NATIVE.cases();self.assertEqual(7*5*5*46*48*5,1932000)
         self.assertEqual(7*25*5*sum(c['Calls'] for c in rows),32335422000)
