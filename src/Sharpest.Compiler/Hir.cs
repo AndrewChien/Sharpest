@@ -94,6 +94,8 @@ public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity,
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
+public sealed record HirListEnsureCapacity(HirExpression Receiver, HirExpression Capacity, SourceLocation Location)
+    : HirExpression(TypeSymbol.Int, Location);
 // A null second needle represents IndexOf; the first expression is evaluated once.
 public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);

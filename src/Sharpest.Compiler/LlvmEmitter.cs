@@ -197,6 +197,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings,
                 program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
             if (appendsStrings) emitter.EmitStringAppendHelper();
+            emitter.EmitListEnsureCapacityHelpers(program);
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
@@ -808,6 +809,9 @@ internal sealed partial class LlvmEmitter
             case LirListCapacity capacity:
                 var listHandle = Register($"load %sharpest.list, ptr {Address(capacity.List)}");
                 Store(capacity.Target, Register($"extractvalue %sharpest.list {listHandle}, 2"));
+                break;
+            case LirListEnsureCapacity reserve:
+                Store(reserve.Target, Register($"call i32 @sharpest_list_reserve{lists[(ListTypeSymbol)reserve.List.Type]}(ptr {Address(reserve.List)}, i32 {Read(reserve.Capacity)})"));
                 break;
             case LirListAdd add:
                 Line($"  call void @sharpest_list_add{lists[(ListTypeSymbol)add.List.Type]}(ptr {Address(add.List)}, {Type(add.Value.Type)} {Read(add.Value)})");

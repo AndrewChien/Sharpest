@@ -482,6 +482,19 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListEnsureCapacity reserve:
+                var reserved = BorrowPlace(reserve.Receiver, frame).Read().RequireInitialized().List!;
+                var requested = Evaluate(reserve.Capacity, frame).Scalar;
+                if (requested < 0) throw new SharpestPanicException("List 容量不能为负数。");
+                var currentCapacity = ListCapacity(reserved);
+                if (requested > currentCapacity)
+                {
+                    var nextListCapacity = currentCapacity == 0 ? 4 : currentCapacity > int.MaxValue / 2 ? int.MaxValue : currentCapacity * 2;
+                    nextListCapacity = Math.Max(nextListCapacity, requested);
+                    if (currentCapacity == 0) reserved.Buffer = AllocateListBuffer((ListTypeSymbol)reserve.Receiver.Type, nextListCapacity);
+                    else ResizeBuffer(reserved.Buffer, nextListCapacity, ((ListTypeSymbol)reserve.Receiver.Type).ElementType);
+                }
+                return new(TypeSymbol.Int, ListCapacity(reserved));
             case HirListAdd add:
                 var destination = BorrowPlace(add.Receiver, frame).Read().RequireInitialized().List!;
                 var added = Evaluate(add.Value, frame);
