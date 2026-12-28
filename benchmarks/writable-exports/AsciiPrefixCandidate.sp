@@ -2,7 +2,7 @@ using System;
 
 namespace Sharpest.Text
 {
-    // Experimental validated transcoder (revision 3). Adoption requires timing qualification.
+    // Experimental validated transcoder (revision 4). Adoption requires timing qualification.
     public static class UtfTranscoderAsciiCandidate
     {
         public static bool TryDecodeUtf8Into(ReadOnlySpan<byte> source, Span<char> destination, out int charsWritten, out int errorOffset)
@@ -116,16 +116,34 @@ namespace Sharpest.Text
         {
             bytesWritten=0;
             errorOffset=-1;
+            if(source.Length==0) return true;
             int offset=0;
-            // Eight UTF-16 units fit one 128-bit load; safe views bound every read.
-            while(source.Length-offset>=8)
+            if(source[0]<128)
             {
-                var block=source.Slice(offset,8);
-                int bits=block[0]|block[1]|block[2]|block[3]|block[4]|block[5]|block[6]|block[7];
-                if((bits&-128)!=0) break;
-                offset+=8;
+                // Eight UTF-16 units fit one 128-bit load; safe views bound every read.
+                while(source.Length-offset>=8)
+                {
+                    var block=source.Slice(offset,8);
+                    int bits=block[0]|block[1]|block[2]|block[3]|block[4]|block[5]|block[6]|block[7];
+                    if((bits&-128)!=0) break;
+                    offset+=8;
+                }
+                while(offset<source.Length && source[offset]<128) offset++;
             }
-            while(offset<source.Length && source[offset]<128) offset++;
+            else if(source[0]>=55296 && source[0]<=57343)
+            {
+                if(source[0]>56319 || source.Length<2)
+                {
+                    errorOffset=0;
+                    return false;
+                }
+                var pair=source.Slice(0,2);
+                if(pair[1]<56320 || pair[1]>57343)
+                {
+                    errorOffset=0;
+                    return false;
+                }
+            }
             int ascii=offset, count=ascii;
             // Validate surrogate pairs and count bytes without decoding each scalar.
             while(offset<source.Length)
