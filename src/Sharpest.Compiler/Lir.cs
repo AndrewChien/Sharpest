@@ -785,9 +785,10 @@ internal sealed class Lowering
                 return Operand.From(newIterator);
             case HirIndexOfAny search:
                 var searchSource = LowerBorrowPlace(search.Receiver);
-                // The final Place read keeps the source loan live through both needle evaluations.
+                // Keep the source loan live through needle evaluation. IndexOf reuses
+                // the evaluated operand; it must not evaluate the expression twice.
                 var firstNeedle = LowerExpression(search.First);
-                var secondNeedle = LowerExpression(search.Second);
+                var secondNeedle = search.Second is null ? firstNeedle : LowerExpression(search.Second);
                 var searchResult = Temporary(TypeSymbol.Int, search.Location);
                 current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location));
                 return Operand.From(searchResult);

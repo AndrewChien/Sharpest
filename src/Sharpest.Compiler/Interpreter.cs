@@ -506,7 +506,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirIndexOfAny search:
                 var searchView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
                 var firstNeedle = Evaluate(search.First, frame).Scalar;
-                var secondNeedle = Evaluate(search.Second, frame).Scalar;
+                var secondNeedle = search.Second is null ? firstNeedle : Evaluate(search.Second, frame).Scalar;
                 for (var i = 0; i < searchView.Length; i++)
                 {
                     var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
