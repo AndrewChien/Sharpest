@@ -51,3 +51,5 @@ py -X utf8 benchmarks/index-of-any/csv-study.py verify artifacts/csv-compiler-co
 Rust 库和宿主的构建显式将冻结源码目录映射为 `/sharpest-search`，避免父版／候选的目录名进入 panic 路径后改变控制镜像的代码引用。两侧实际宿主和 Rust `.text` 仍必须逐字节相同，原有一致性检查保持。
 
 `vector-end.patch` 保存另一次未采用的编译器候选：在搜索循环前计算完整向量块的终点，以递增索引比较替换每轮剩余长度相减。它同时影响单值／双值搜索及共享 byte 内核的 bool。只在独立源码副本应用、构建候选 CLI；生产编译器保持原实现。复现须同时使用[单值配对协议](../index-of/README.md#单值搜索配对计时)、本目录的双值保护及 `csv-study.py --same-reader` 完整调用协议；不能仅凭 char 函数缩小就采用。结果和边界见[搜索整块终点验证](../../docs/2026-12-28-搜索整块终点验证.md)。
+
+双值搜索的独立 A/A 资格及 Rust 基线入口见 [search-calibration](../search-calibration/README.md)：保留全部180项，以字节相同的两份Sharpest DLL、固定长窗口和镜像平衡顺序验证测量；不修改本文件所述旧协议或旧结果。
