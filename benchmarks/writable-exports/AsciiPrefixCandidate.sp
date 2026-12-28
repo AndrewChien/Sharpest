@@ -2,7 +2,7 @@ using System;
 
 namespace Sharpest.Text
 {
-    // Experimental validated transcoder (revision 4). Adoption requires timing qualification.
+    // Experimental validated transcoder (revision 5). Adoption requires timing qualification.
     public static class UtfTranscoderAsciiCandidate
     {
         public static bool TryDecodeUtf8Into(ReadOnlySpan<byte> source, Span<char> destination, out int charsWritten, out int errorOffset)
@@ -149,8 +149,6 @@ namespace Sharpest.Text
             while(offset<source.Length)
             {
                 int first=source[offset];
-                int width=first<128?1:first<2048?2:3;
-                int units=1;
                 if(first>=55296 && first<=57343)
                 {
                     if(first>56319 || source.Length-offset<2)
@@ -164,16 +162,25 @@ namespace Sharpest.Text
                         errorOffset=offset;
                         return false;
                     }
-                    width=4;
-                    units=2;
+                    if(count>2147483647-4)
+                    {
+                        errorOffset=offset;
+                        return false;
+                    }
+                    count+=4;
+                    offset+=2;
                 }
-                if(count>2147483647-width)
+                else
                 {
-                    errorOffset=offset;
-                    return false;
+                    int width=first<128?1:first<2048?2:3;
+                    if(count>2147483647-width)
+                    {
+                        errorOffset=offset;
+                        return false;
+                    }
+                    count+=width;
+                    offset++;
                 }
-                count+=width;
-                offset+=units;
             }
             // Invalid input wins over insufficient capacity, with no partial writes.
             if(count>destination.Length) return false;
