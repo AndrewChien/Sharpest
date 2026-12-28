@@ -2,7 +2,7 @@ using System;
 
 namespace Sharpest.Text
 {
-    // Experimental validated transcoder (revision 5). Adoption requires timing qualification.
+    // Experimental validated transcoder (revision 6). Adoption requires timing qualification.
     public static class UtfTranscoderAsciiCandidate
     {
         public static bool TryDecodeUtf8Into(ReadOnlySpan<byte> source, Span<char> destination, out int charsWritten, out int errorOffset)
@@ -13,16 +13,29 @@ namespace Sharpest.Text
             int offset=0;
             if(source[0]<128)
             {
-                // Each view proves that all sixteen byte reads are inside the input.
-                while(source.Length-offset>=16)
+                // Each view proves that all thirty-two byte reads are inside the input.
+                while(source.Length-offset>=32)
+                {
+                    var block=source.Slice(offset,32);
+                    int bits=(block[0]|(block[1]<<8)|(block[2]<<16)|(block[3]<<24))
+                        |(block[4]|(block[5]<<8)|(block[6]<<16)|(block[7]<<24))
+                        |(block[8]|(block[9]<<8)|(block[10]<<16)|(block[11]<<24))
+                        |(block[12]|(block[13]<<8)|(block[14]<<16)|(block[15]<<24))
+                        |(block[16]|(block[17]<<8)|(block[18]<<16)|(block[19]<<24))
+                        |(block[20]|(block[21]<<8)|(block[22]<<16)|(block[23]<<24))
+                        |(block[24]|(block[25]<<8)|(block[26]<<16)|(block[27]<<24))
+                        |(block[28]|(block[29]<<8)|(block[30]<<16)|(block[31]<<24));
+                    if((bits&-2139062144)!=0) break;
+                    offset+=32;
+                }
+                if(source.Length-offset>=16)
                 {
                     var block=source.Slice(offset,16);
                     int bits=(block[0]|(block[1]<<8)|(block[2]<<16)|(block[3]<<24))
                         |(block[4]|(block[5]<<8)|(block[6]<<16)|(block[7]<<24))
                         |(block[8]|(block[9]<<8)|(block[10]<<16)|(block[11]<<24))
                         |(block[12]|(block[13]<<8)|(block[14]<<16)|(block[15]<<24));
-                    if((bits&-2139062144)!=0) break;
-                    offset+=16;
+                    if((bits&-2139062144)==0) offset+=16;
                 }
                 while(offset<source.Length && source[offset]<128) offset++;
             }

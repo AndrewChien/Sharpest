@@ -59,7 +59,7 @@ public sealed class UtfTranscodeAsciiTests
         try
         {
             var decode=Marshal.GetDelegateForFunctionPointer<ConvertBuffer>(NativeLibrary.GetExport(module,"decode"));
-            for(int length=0;length<=65;length++)
+            foreach(int length in Enumerable.Range(0,66).Concat(new[]{127,128,129,4095,4096,4097}))
             {
                 byte[] prefix=Enumerable.Range(0,length).Select(i=>(byte)(i*31&127)).ToArray();
                 foreach(string hex in new[]{"","C280","E4B8AD","F48FBFBF","80","C080","EDA080","F4908080","F09080C0"})
@@ -123,7 +123,7 @@ public sealed class UtfTranscodeAsciiTests
         {
             foreach(nint memory in new[]{source,target}){Assert.True(VirtualProtect(memory,(nuint)page,0x01,out _));Assert.True(VirtualProtect(memory+page*2,(nuint)page,0x01,out _));}
             var decode=Marshal.GetDelegateForFunctionPointer<ConvertBuffer>(NativeLibrary.GetExport(module,"decode"));
-            foreach(int length in Enumerable.Range(0,66).Concat(new[]{127,128,129}))
+            foreach(int length in Enumerable.Range(0,66).Concat(new[]{127,128,129,255,256,257,1023,1024,1025}))
             foreach(string middle in new[]{"","C2A2E4B8ADF09F9880"})
             foreach(string suffix in new[]{"","C280","E4B8AD","F48FBFBF","80","EDA080","F09080"})
             foreach(bool end in new[]{false,true})
