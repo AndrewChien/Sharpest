@@ -224,6 +224,7 @@ public sealed class ArrayResourceTests
                 "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
             .Concat(ConstructorArgumentTests.ResourceTraces())
             .Concat(ListCapacityTests.ResourceTraces())
+            .Concat(ListClearTests.ResourceTraces())
             .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
             .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
             .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events)))

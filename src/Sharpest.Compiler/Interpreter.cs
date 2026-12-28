@@ -482,6 +482,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListClear clear:
+                var cleared = BorrowPlace(clear.Receiver, frame).Read().RequireInitialized().List!;
+                var clearedCount = cleared.Count;
+                cleared.Count = 0;
+                for (var i = 0; i < clearedCount; i++)
+                {
+                    DropValue(cleared.Buffer.Object!.Fields[i]);
+                    cleared.Buffer.Object.Fields[i] = RuntimeValue.Uninitialized(((ListTypeSymbol)clear.Receiver.Type).ElementType);
+                }
+                return new(TypeSymbol.Void);
             case HirListEnsureCapacity reserve:
                 var reserved = BorrowPlace(reserve.Receiver, frame).Read().RequireInitialized().List!;
                 var requested = Evaluate(reserve.Capacity, frame).Scalar;

@@ -196,6 +196,9 @@ internal static class RangeAnalysis
                 case LirStore: break;
                 case LirNewList list: Write(list.Target, IntRange.Full); break;
                 case LirListCapacity capacity: Write(capacity.Target, new(0, int.MaxValue)); break;
+                case LirListClear clear:
+                    foreach (var candidate in clear.List.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirListEnsureCapacity reserve:
                     foreach (var candidate in reserve.List.Sources) Write(candidate.Root, IntRange.Full);
                     Write(reserve.Target, new(0, int.MaxValue));

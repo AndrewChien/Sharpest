@@ -17,7 +17,7 @@ for(int i=0;i<capacity;i++)
 
 支持 `List<T>` / `System.Collections.Generic.List<T>`、空构造、指定 int 容量、Add、只读 Count/Capacity、索引、整体移动/覆盖、拥有字段、按值参数/返回及 in/ref。元素为 int/bool 或非静态 class/struct；含拥有字段的 struct 直接内嵌。List 自身是不可隐式复制的拥有值，没有额外集合对象、对象头、引用计数或运行时借用表。泛型拼写目前由内建类型处理，不表示用户泛型、BCL 二进制兼容或完整命名空间解析已经实现。
 
-集合初始化器、Capacity 写入、Remove/Clear、ToArray 复制、集合视图以及直接嵌套连续存储元素留待后续。显式容量预留由 [RFC 0093](0093-list-capacity.md) 的 EnsureCapacity 扩展，不增加 Reserve 别名。普通 named 元素可含集合字段，支持递归树。`ToArray()` 不能在将来被暗中赋予消费而非 C# 克隆/复制语义。没有实现的操作应诊断，不回退到托管 BCL。
+集合初始化器、Capacity 写入、Remove、ToArray 复制、集合视图以及直接嵌套连续存储元素留待后续。显式容量预留由 [RFC 0093](0093-list-capacity.md) 的 EnsureCapacity 扩展，不增加 Reserve 别名；[RFC 0094](0094-list-clear.md) 接通 Clear，释放有效前缀并保留容量供重用。普通 named 元素可含集合字段，支持递归树。`ToArray()` 不能在将来被暗中赋予消费而非 C# 克隆/复制语义。没有实现的操作应诊断，不回退到托管 BCL。
 
 ## 表示与不变量
 
