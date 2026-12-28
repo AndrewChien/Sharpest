@@ -227,6 +227,7 @@ public sealed class ArrayResourceTests
             .Concat(ListClearTests.ResourceTraces())
             .Concat(ListRemoveAtTests.ResourceTraces())
             .Concat(ListFillTests.ResourceTraces())
+            .Concat(LateDropCleanupTests.ResourceTraces())
             .Concat(variantCases.Select(c => (Source: VariantCases.Source(c.Body),c.Events)))
             .Concat(returnCases.Select(c => (Source: VariantReturnTests.Source(c.Body),c.Events)))
             .Concat(nicheCases.Select(c => (Source: VariantNicheCases.Source(c.Body),c.Events)))

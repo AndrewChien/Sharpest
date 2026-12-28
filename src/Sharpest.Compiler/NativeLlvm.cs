@@ -130,6 +130,13 @@ public static partial class NativeLlvm
         var allocKind = LLVMGetEnumAttributeKindForName("allockind", 9);
         if (release == 0 || LLVMCountBasicBlocks(release) == 0 ||
             LLVMGetEnumAttributeAtIndex(release, uint.MaxValue, allocKind) == 0) return;
+        var callers = new HashSet<nint>();
+        for (var use = LLVMGetFirstUse(release); use != 0; use = LLVMGetNextUse(use))
+        {
+            var call = LLVMGetUser(use);
+            if (LLVMIsACallInst(call) != 0 && LLVMGetCalledValue(call) == release)
+                callers.Add(LLVMGetBasicBlockParent(LLVMGetInstructionParent(call)));
+        }
         // Preserve matching allocator/free calls through allocation elimination and
         // storage reuse, then expose the null guard. The non-null release stays shared.
         var noInlineKind = LLVMGetEnumAttributeKindForName("noinline", 8);
@@ -137,26 +144,38 @@ public static partial class NativeLlvm
         LLVMRemoveEnumAttributeAtIndex(release, uint.MaxValue, noInlineKind);
         LLVMAddAttributeAtIndex(release, uint.MaxValue, LLVMCreateEnumAttribute(context, alwaysInlineKind, 0));
         var error = LLVMRunPasses(module, "always-inline", machine, options);
-        if (error == 0) return;
-        var message = LLVMGetErrorMessage(error);
-        try { throw new InvalidOperationException($"LLVM drop guard inlining failed: {Marshal.PtrToStringUTF8(message)}"); }
-        finally { LLVMDisposeErrorMessage(message); }
+        if (error != 0)
+        {
+            var message = LLVMGetErrorMessage(error);
+            try { throw new InvalidOperationException($"LLVM drop guard inlining failed: {Marshal.PtrToStringUTF8(message)}"); }
+            finally { LLVMDisposeErrorMessage(message); }
+        }
+        // Only callers whose null checks were exposed need the late cleanup.
+        // Allocation, element-drop and panic effects remain visible to LLVM.
+        if (!CleanupControlFlow(context, module, machine, options, callers, "drop guard cleanup")) return;
+        if (LLVMVerifyModule(module, 2, out error) != 0)
+            throw new InvalidOperationException($"LLVM drop cleanup verification failed: {TakeMessage(error)}");
+        if (error != 0) LLVMDisposeMessage(error);
     }
 
     private static bool OptimizeDynamicAppendLoops(nint context, nint module, nint machine, nint options)
     {
         const string marker = "sharpest.dynamic.append";
         var kind = LLVMGetMDKindIDInContext(context, marker, (uint)marker.Length);
-        var functions = new List<nint>();
         var selected = new HashSet<nint>();
         for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
         {
             if (LLVMCountBasicBlocks(function) == 0) continue;
-            functions.Add(function);
             for (var block = LLVMGetFirstBasicBlock(function); block != 0 && !selected.Contains(function); block = LLVMGetNextBasicBlock(block))
                 for (var instruction = LLVMGetFirstInstruction(block); instruction != 0; instruction = LLVMGetNextInstruction(instruction))
                     if (LLVMGetMetadata(instruction, kind) != 0) { selected.Add(function); break; }
         }
+        return CleanupControlFlow(context, module, machine, options, selected, "append optimization");
+    }
+
+    private static bool CleanupControlFlow(nint context, nint module, nint machine, nint options,
+        HashSet<nint> selected, string operation)
+    {
         if (selected.Count == 0) return false;
         const uint functionIndex = uint.MaxValue;
         var optNoneKind = LLVMGetEnumAttributeKindForName("optnone", 7);
@@ -169,8 +188,9 @@ public static partial class NativeLlvm
         {
             // The C pass runner accepts a module. Exclude unmarked definitions for
             // this pass only, then restore their attributes before code generation.
-            foreach (var function in functions.Where(f => !selected.Contains(f)))
+            for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
             {
+                if (LLVMCountBasicBlocks(function) == 0 || selected.Contains(function)) continue;
                 var alwaysInline = LLVMGetEnumAttributeAtIndex(function, functionIndex, alwaysInlineKind);
                 var hadNoInline = LLVMGetEnumAttributeAtIndex(function, functionIndex, noInlineKind) != 0;
                 var hadOptNone = LLVMGetEnumAttributeAtIndex(function, functionIndex, optNoneKind) != 0;
@@ -184,7 +204,7 @@ public static partial class NativeLlvm
             if (error != 0)
             {
                 var message = LLVMGetErrorMessage(error);
-                try { throw new InvalidOperationException($"LLVM append optimization failed: {Marshal.PtrToStringUTF8(message)}"); }
+                try { throw new InvalidOperationException($"LLVM {operation} failed: {Marshal.PtrToStringUTF8(message)}"); }
                 finally { LLVMDisposeErrorMessage(message); }
             }
         }
@@ -199,6 +219,8 @@ public static partial class NativeLlvm
         }
         return true;
     }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetBasicBlockParent(nint block);
 
     private static void ValidateLayouts(nint context, nint layout, IReadOnlyList<TypeSymbol> types)
     {
