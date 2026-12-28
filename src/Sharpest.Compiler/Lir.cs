@@ -199,6 +199,11 @@ public sealed record LirListAdd(Place List, Operand Value, SourceLocation Locati
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+public sealed record LirListRemoveAt(Place List, Operand Index, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Index];
+}
 public sealed record LirListClear(Place List, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -836,6 +841,15 @@ internal sealed class Lowering
                 var convertedArray = Temporary(conversion.Type, conversion.Location);
                 current.Instructions.Add(new LirIntoArray(convertedArray, convertedList, conversion.Location));
                 return Operand.From(convertedArray);
+            case HirListRemoveAt remove:
+                var removedFrom = LowerBorrowPlace(remove.Receiver);
+                var removeLoan = $"remove{loan++}";
+                current.Instructions.Add(new LirBorrowStart(removeLoan, removedFrom, remove.Location, ParameterMode.Ref, TwoPhase: true));
+                var removedIndex = LowerExpression(remove.Index);
+                current.Instructions.Add(new LirBorrowActivate(removeLoan, remove.Location));
+                current.Instructions.Add(new LirListRemoveAt(removedFrom with { ThroughLoan = removeLoan }, removedIndex, remove.Location));
+                current.Instructions.Add(new LirBorrowEnd(removeLoan, remove.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirListClear clear:
                 var clearedList = LowerBorrowPlace(clear.Receiver);
                 current.Instructions.Add(new LirListClear(clearedList, clear.Location));

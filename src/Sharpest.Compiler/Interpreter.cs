@@ -482,6 +482,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListRemoveAt remove:
+                var shortened = BorrowPlace(remove.Receiver, frame).Read().RequireInitialized().List!;
+                var removedIndex = Evaluate(remove.Index, frame).Scalar;
+                if ((uint)removedIndex >= (uint)shortened.Count) throw new SharpestPanicException("List 删除下标越界。");
+                var removedFields = shortened.Buffer.Object!.Fields;
+                DropValue(removedFields[removedIndex]);
+                for (var i = removedIndex; i < shortened.Count - 1; i++) removedFields[i] = removedFields[i + 1];
+                shortened.Count--;
+                removedFields[shortened.Count] = RuntimeValue.Uninitialized(((ListTypeSymbol)remove.Receiver.Type).ElementType);
+                return new(TypeSymbol.Void);
             case HirListClear clear:
                 var cleared = BorrowPlace(clear.Receiver, frame).Read().RequireInitialized().List!;
                 var clearedCount = cleared.Count;

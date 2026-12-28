@@ -93,6 +93,8 @@ public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity,
     : HirExpression(ListType, Location);
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirListRemoveAt(HirExpression Receiver, HirExpression Index, SourceLocation Location)
+    : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListClear(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListEnsureCapacity(HirExpression Receiver, HirExpression Capacity, SourceLocation Location)
