@@ -117,6 +117,14 @@ class NestedCleanupTests(unittest.TestCase):
         self.assertTrue({i for i,(a,b) in enumerate(zip(data,result)) if a!=b}<=allowed)
         self.assertEqual(len(data),len(result))
 
+    def test_complete_value_destination_exists_before_external_host_starts(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder=Path(name);(folder/'probe/release').mkdir(parents=True);(folder/'probe/release/before.dll').write_bytes(self.pe_fixture())
+            def first_host(_folder,args,_log):
+                self.assertTrue(Path(args[-1]).parent.is_dir());raise RuntimeError('first external call reached')
+            with patch.object(study.NATIVE,'command',side_effect=first_host):
+                with self.assertRaisesRegex(RuntimeError,'first external call reached'):study.prepare_fixed(folder)
+
     def test_exact_bootstrap_retains_50_tail_correction_and_seven_processes(self):
         logs=[-.12,-.04,-.01,0,.03,.08,.19];actual=study.bounds(logs)
         expanded=sorted(math.exp(sum(logs[i] for i in choice)/7) for choice in itertools.product(range(7),repeat=7))

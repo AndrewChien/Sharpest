@@ -99,6 +99,7 @@ def fixed_path(folder,slot,side):return folder/'fixed'/str(slot)/(side+'.dll')
 
 def prepare_fixed(folder):
     images=[];probe=folder/'probe'
+    (folder/'fixed-values').mkdir()
     for slot,base in enumerate(PE.BASES):
         for side in SIDES:
             original=(probe/'release'/('before.dll' if side=='duplicate' else side+'.dll')).read_bytes();path=fixed_path(folder,slot,side);path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(PE.fixed(original,base))
