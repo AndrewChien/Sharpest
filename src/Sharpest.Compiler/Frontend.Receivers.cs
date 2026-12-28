@@ -118,14 +118,20 @@ internal sealed partial class Frontend
                 if (target?.Receiver is not null && invocation.Expression is SimpleNameSyntax && Receiver is not null)
                     receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             }
+            int[]? parameterOrder = null;
+            if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder))
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             Dictionary<int, HirExpression>? inferredValues = null;
             if (target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = [];
-                target = BindGenericTarget(target, explicitName, invocation, inferredValues);
+                target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder);
             }
             if (target?.Receiver is not null && receiver is null)
+            {
                 diagnostics.Report("SHP1004", "实例方法需要对象接收者。", invocation.Expression);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
             if (target is { Receiver: null } && receiver is not null)
                 diagnostics.Report("SHP1004", "static 方法必须通过类型或非限定名称调用。", invocation.Expression);
 
@@ -144,8 +150,8 @@ internal sealed partial class Frontend
             for (var index = 0; index < supplied.Count; index++)
             {
                 var argument = supplied[index];
-                if (argument.NameColon is not null) frontend.Unsupported(argument, "命名参数");
-                var parameter = target is not null && index + offset < target.Parameters.Count ? target.Parameters[index + offset] : null;
+                var parameterIndex = (parameterOrder?[index] ?? index) + offset;
+                var parameter = target is not null && parameterIndex < target.Parameters.Count ? target.Parameters[parameterIndex] : null;
                 var mode = parameter?.Mode ?? ParameterMode.Value;
                 var modifier = argument.RefKindKeyword.Kind();
                 var matches = mode switch
@@ -179,6 +185,16 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
             if (supplied.Count != target.Parameters.Count - offset)
                 diagnostics.Report("SHP1004", $"{target.FullName} 需要 {target.Parameters.Count - offset} 个参数。", invocation);
+            if (parameterOrder is not null && parameterOrder.Where((position,index)=>position!=index).Any())
+            {
+                var ordered = new HirExpression[arguments.Count];var evaluationOrder = new int[arguments.Count];
+                for (int index = 0; index < arguments.Count; index++)
+                {
+                    int position = index < offset ? index : parameterOrder[index-offset]+offset;
+                    ordered[position]=arguments[index];evaluationOrder[index]=position;
+                }
+                return new HirCall(target, ordered, SourceLocation.At(invocation)){ArgumentEvaluationOrder=evaluationOrder};
+            }
             return new HirCall(target, arguments, SourceLocation.At(invocation));
         }
     }

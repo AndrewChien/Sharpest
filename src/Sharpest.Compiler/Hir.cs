@@ -137,7 +137,11 @@ public sealed record HirAssign(HirExpression Target, HirExpression Value, Source
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
     : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)
-    : HirExpression(Function.ReturnType, Location);
+    : HirExpression(Function.ReturnType, Location)
+{
+    // Arguments use formal parameter order; this permutation retains source evaluation order.
+    internal IReadOnlyList<int>? ArgumentEvaluationOrder { get; init; }
+}
 public sealed record HirBorrowArgument(HirExpression Value, ParameterMode Mode, SourceLocation Location)
     : HirExpression(Value.Type, Location);
 public sealed record HirConditional(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,

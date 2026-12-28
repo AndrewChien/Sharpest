@@ -1,0 +1,50 @@
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    // Concrete bodies retain the names checked on the open template's interface contract.
+    private readonly Dictionary<InvocationExpressionSyntax,int[]> namedArgumentOrders = [];
+
+    private sealed partial class BodyBinder
+    {
+        private bool BindNamedArgumentOrder(FunctionSymbol target,InvocationExpressionSyntax invocation,out int[]? order)
+        {
+            order=null;
+            var supplied=invocation.ArgumentList.Arguments;
+            if(!supplied.Any(a=>a.NameColon is not null))return true;
+            if(frontend.IsConcreteGenericFunction(function) && frontend.namedArgumentOrders.TryGetValue(invocation,out var original))
+            {
+                order=original;return true;
+            }
+            int offset=target.Receiver is null?0:1;
+            if(supplied.Count!=target.Parameters.Count-offset)
+            {
+                diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",invocation);
+                return false;
+            }
+            var positions=new int[supplied.Count];var used=new bool[supplied.Count];bool reordered=false;
+            for(int i=0;i<supplied.Count;i++)
+            {
+                var name=supplied[i].NameColon?.Name.Identifier.ValueText;
+                int position=i;
+                if(name is not null)
+                {
+                    position=-1;
+                    for(int p=offset;p<target.Parameters.Count;p++)
+                        if(target.Parameters[p].Name==name){position=p-offset;break;}
+                }
+                if(position<0 || used[position] || name is null && reordered)
+                {
+                    diagnostics.Report("SHP3049","具名实参必须匹配未使用的形参；乱序具名实参之后不能出现位置实参。",supplied[i]);
+                    return false;
+                }
+                positions[i]=position;used[position]=true;
+                if(name is not null && position!=i)reordered=true;
+            }
+            if(frontend.IsOpenFunction(function))frontend.namedArgumentOrders.TryAdd(invocation,positions);
+            order=positions;return true;
+        }
+    }
+}

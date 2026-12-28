@@ -1141,7 +1141,18 @@ internal sealed class Lowering
 
     private LirArgument[] LowerArguments(HirCall call)
     {
-        var arguments = call.Arguments.Select(a =>
+        var arguments = new LirArgument[call.Arguments.Count];
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            var position = call.ArgumentEvaluationOrder?[index] ?? index;
+            arguments[position] = LowerArgument(call.Arguments[position]);
+        }
+        for (var i = 0; i < arguments.Length; i++)
+            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
+                current.Instructions.Add(new LirBorrowActivate(id, call.Location));
+        return arguments;
+
+        LirArgument LowerArgument(HirExpression a)
         {
             if (a.Type is NamedTypeSymbol { IsRefLike: true })
             {
@@ -1175,11 +1186,7 @@ internal sealed class Lowering
             }
             var argument = LowerExpression(a);
             return new LirArgument(a.Type.IsCopy ? argument : CopyToTemporary(argument, a.Location));
-        }).ToArray();
-        for (var i = 0; i < arguments.Length; i++)
-            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
-                current.Instructions.Add(new LirBorrowActivate(id, call.Location));
-        return arguments;
+        }
     }
 
     private void EndArguments(IReadOnlyList<LirArgument> arguments, SourceLocation location)

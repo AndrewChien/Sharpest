@@ -754,9 +754,15 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private RuntimeArgument Invoke(HirCall call, Frame frame)
     {
-        var arguments = call.Arguments.Select(a => a is HirBorrowArgument borrowed
-            ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
-            : new RuntimeArgument(Evaluate(a, frame))).ToArray();
+        var arguments = new RuntimeArgument[call.Arguments.Count];
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            var position = call.ArgumentEvaluationOrder?[index] ?? index;
+            var argument = call.Arguments[position];
+            arguments[position] = argument is HirBorrowArgument borrowed
+                ? new RuntimeArgument(null, BorrowPlace(borrowed.Value, frame))
+                : new RuntimeArgument(Evaluate(argument, frame));
+        }
         for (var i = 0; i < arguments.Length; i++)
             if (call.Function.Parameters[i].Mode == ParameterMode.Out)
                 Assign(arguments[i].Reference!, RuntimeValue.Uninitialized(call.Function.Parameters[i].Type));

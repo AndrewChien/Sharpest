@@ -215,7 +215,7 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private FunctionSymbol? BindGenericTarget(FunctionSymbol target, GenericNameSyntax? explicitName,
-            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues)
+            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues, IReadOnlyList<int>? parameterOrder)
         {
             if (!frontend.genericMethods.TryGetValue(target, out var definition))
             {
@@ -230,10 +230,11 @@ internal sealed partial class Frontend
             var offset = target.Receiver is null ? 0 : 1;
             for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
             {
+                var parameterIndex = (parameterOrder?[index] ?? index) + offset;
                 var syntax = supplied[index].Expression;
                 if (syntax is DeclarationExpressionSyntax output)
                 {
-                    if (!output.Type.IsVar) Infer(target.Parameters[index + offset].Type, frontend.BindType(output.Type, false, function.Container));
+                    if (!output.Type.IsVar) Infer(target.Parameters[parameterIndex].Type, frontend.BindType(output.Type, false, function.Container));
                     continue;
                 }
                 if (supplied[index].RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && syntax is IdentifierNameSyntax id &&
@@ -242,7 +243,7 @@ internal sealed partial class Frontend
                     continue;
                 var value = BindExpression(syntax);
                 inferredValues.Add(index, value);
-                Infer(target.Parameters[index + offset].Type, value.Type);
+                Infer(target.Parameters[parameterIndex].Type, value.Type);
             }
             if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p)))
             {
