@@ -41,7 +41,16 @@ fn clr()->[isize;3] {
 }
 fn shuffled(count:usize,state:&mut u32)->Vec<usize> {
     let mut values:Vec<_>=(0..count).collect();
-    for i in (1..count).rev(){*state=state.wrapping_mul(1664525).wrapping_add(1013904223);values.swap(i,*state as usize%(i+1));}values
+    for i in (1..count).rev(){*state=state.wrapping_mul(1664525).wrapping_add(1013904223);values.swap(i,((*state as u64*(i+1) as u64)>>32) as usize);}values
+}
+fn role_orders(index:u32,case:usize)->[[usize;4];6] {
+    let basis=[[0,1,2,3],[0,2,3,1],[0,3,1,2],[1,0,3,2],[1,2,0,3],[2,0,1,3]];
+    let mut state=(0x5EED8A10+index*50+case as u32)^0x9E3779B9;
+    let labels=shuffled(4,&mut state);let pairs=shuffled(6,&mut state);
+    std::array::from_fn(|i|{
+        state=state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let mut order=basis[pairs[i]].map(|v|labels[v]);if state>>31!=0{order.reverse();}order
+    })
 }
 fn bytes(units:&[u32])->&[u8] {unsafe{slice::from_raw_parts(units.as_ptr().cast(),units.len()*4)}}
 fn bytes_mut(units:&mut [u32])->&mut [u8] {unsafe{slice::from_raw_parts_mut(units.as_mut_ptr().cast(),units.len()*4)}}
@@ -67,7 +76,7 @@ impl Input {
 }
 fn integer(reader:&mut impl Read)->i32 {let mut value=[0;4];reader.read_exact(&mut value).unwrap();i32::from_le_bytes(value)}
 fn inputs(path:&str)->Vec<Input> {
-    let content=fs::read(path).unwrap();let mut r=&content[..];assert_eq!(integer(&mut r),0x00890003);assert_eq!(integer(&mut r),50);
+    let content=fs::read(path).unwrap();let mut r=&content[..];assert_eq!(integer(&mut r),0x00890004);assert_eq!(integer(&mut r),50);
     let rows=(0..50).map(|_|{
         let kind=usize::try_from(integer(&mut r)).unwrap();assert!(kind<2);let error=integer(&mut r);
         let n=usize::try_from(integer(&mut r)).unwrap();let m=usize::try_from(integer(&mut r)).unwrap();let capacity=integer(&mut r);
@@ -113,27 +122,27 @@ fn main() {
     let kernels:[[Kernel;2];4]=addresses.map(|a|a.map(|p|unsafe{mem::transmute(p)}));let mut frequency=0;assert_ne!(unsafe{QueryPerformanceFrequency(&mut frequency)},0);
     let host=unsafe{GetModuleHandleW(ptr::null())};let entries=modules.iter().enumerate().map(|(side,&m)|format!("{{\"Name\":{},\"Base\":{},\"Exports\":{:?},\"Path\":{}}}",
         js(["a","b","candidate","rust"][side]),m,addresses[side].map(|p|p as usize),js(&module_path(m)))).collect::<Vec<_>>().join(",");
-    let warmups=if testing{0}else{2};let samples=if testing{1}else{12};
+    let warmups=if testing{0}else{2};let samples=12;
     let metadata=format!(concat!("{{\"Carrier\":\"Native\",\"Mode\":{},\"ProcessIndex\":{},\"LoadOrder\":{:?},\"PID\":{},\"TID\":{},",
         "\"ProcessCreationFileTime\":{},\"Frequency\":{},\"StartQpc\":{},\"Host\":{},\"HostBase\":{},\"LoopEntry\":{},",
         "\"ClrModuleHandles\":{:?},\"Warmups\":{},\"Samples\":{},\"RingSlots\":64,\"AffinityMask\":4,\"PreviousAffinityMask\":{},\"Modules\":[{}]}}"),
         js(&args[7]),index,order,unsafe{GetCurrentProcessId()},unsafe{GetCurrentThreadId()},cpu(false).1,frequency,clock(),js(&module_path(host)),host,
         batch as *const () as usize,clr(),warmups,samples,previous,entries);
-    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[8]).unwrap();file.write_all(b"UTFHR210").unwrap();
+    let mut file=fs::OpenOptions::new().create_new(true).write(true).open(&args[8]).unwrap();file.write_all(b"UTFHR220").unwrap();
     file.write_all(&(metadata.len() as u32).to_le_bytes()).unwrap();file.write_all(metadata.as_bytes()).unwrap();
     let mut random=0x5EED8A10u32+index;let mut rows=0u32;
-    for pair in 0..if testing{1}else{6}{for case in shuffled(cases.len(),&mut random){
+    for pair in 0..6{for case in shuffled(cases.len(),&mut random){
         let c=&cases[case];let calls=if testing{128}else{c.calls};let mut pool=Pool::new(c,calls);
         if pair==0 {for functions in kernels{for _ in 0..warmups{pool.reset();unsafe{batch(functions[c.kind],c,&mut pool)};assert!(checked(c,&pool).iter().all(|r|r.0.check==0));}}}
-        let order=shuffled(4,&mut random);
-        for sample in if testing{vec![0]}else{vec![pair*2,pair*2+1]}{
-            let sides=if sample%2==0{order.clone()}else{order.iter().copied().rev().collect()};
+        let order=role_orders(index,case)[pair];
+        for sample in [pair*2,pair*2+1]{
+            let mut sides=order;if sample%2!=0{sides.reverse();}
             for side in sides{
                 pool.reset();let pc=cpu(false).0;let tc=cpu(true).0;let first_cpu=unsafe{GetCurrentProcessorNumber()};let start=clock();
                 unsafe{batch(kernels[side][c.kind],c,&mut pool)};
                 let end=clock();let last_cpu=unsafe{GetCurrentProcessorNumber()};let thread_cpu=cpu(true).0-tc;let process_cpu=cpu(false).0-pc;
                 let runs=checked(c,&pool);
-                for v in [case as i32,sample,side as i32,calls as i32]{file.write_all(&v.to_le_bytes()).unwrap();}
+                for v in [case as i32,sample as i32,side as i32,calls as i32]{file.write_all(&v.to_le_bytes()).unwrap();}
                 for v in [start,end,thread_cpu as i64,process_cpu as i64]{file.write_all(&v.to_le_bytes()).unwrap();}
                 for v in [first_cpu,last_cpu]{file.write_all(&v.to_le_bytes()).unwrap();}
                 file.write_all(&(runs.len() as u32).to_le_bytes()).unwrap();
@@ -150,6 +159,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn every_case_role_position_and_directed_adjacency_is_balanced(){
+        for index in 0..7{for case in 0..50{
+            let mut positions=[[0;4];4];let mut adjacent=[[0;4];4];let mut distinct=std::collections::BTreeSet::new();
+            for order in role_orders(index,case){let mut reverse=order;reverse.reverse();for roles in [order,reverse]{
+                assert!(distinct.insert(roles));for (position,side) in roles.into_iter().enumerate(){positions[side][position]+=1;}
+                for pair in roles.windows(2){adjacent[pair[0]][pair[1]]+=1;}
+            }}
+            assert_eq!(distinct.len(),12);assert_eq!(positions,[[3;4];4]);
+            for (a,row) in adjacent.into_iter().enumerate(){for (b,count) in row.into_iter().enumerate(){assert_eq!(count,if a==b{0}else{3});}}
+        }}
+    }
     #[test] fn overwritten_intermediate_output_is_outside_observation_scope(){
         use std::sync::atomic::{AtomicUsize,Ordering};
         static CALLS:AtomicUsize=AtomicUsize::new(0);

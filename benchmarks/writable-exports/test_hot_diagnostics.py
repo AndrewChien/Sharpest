@@ -48,7 +48,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_record_extraction_preserves_cpu_fields_and_nonstandard_frequency(self):
         with tempfile.TemporaryDirectory() as name:
             folder=Path(name);meta=dict(Frequency=2000);payload=json.dumps(meta).encode()
-            data=bytearray(b'UTFHR210'+struct.pack('<I',len(payload))+payload)
+            data=bytearray(timing.STREAM_MAGIC+struct.pack('<I',len(payload))+payload)
             for i,(case,sample,side) in enumerate(timing.sequence(0)):
                 c=timing.cases()[case]
                 data+=timing.ROW.pack(case,sample,side,c['calls'],100+i*4,102+i*4,156250 if i==0 else 0,312500,2,2)
@@ -85,7 +85,8 @@ class DiagnosticTests(unittest.TestCase):
         self.assertTrue(all(len(c['processes'])==7 and all(len(p['pairs'])==6 for p in c['processes']) for c in report['aa_cases']))
         self.assertEqual(len(report['schedule']['all_forward_orders']),24)
         self.assertEqual(sum(r['count'] for r in report['schedule']['all_forward_orders']),2100)
-        self.assertEqual(sum(r['count']==0 for r in report['schedule']['all_forward_orders']),12)
+        self.assertEqual(sum(r['count']==0 for r in report['schedule']['all_forward_orders']),0)
+        self.assertEqual(report['schedule']['positions_by_role'],dict.fromkeys(timing.SIDES,[1050]*4))
         self.assertEqual({s:sum(counts) for s,counts in report['schedule']['positions_by_role'].items()},dict.fromkeys(timing.SIDES,4200))
         for c in report['aa_cases']:self.assertTrue(all(math.isclose(p['b_over_a'],2) for p in c['processes']))
         verification['families']['b/a']['cases'][0]['process_logs'][0]=0

@@ -40,7 +40,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(timing.oracle(1,'😀\0中'.encode('utf-16-le')),('😀\0中'.encode(),-1))
 
     def test_bundle_contains_every_complete_array_and_element_count(self):
-        data=timing.bundle();self.assertEqual(struct.unpack_from('<ii',data),(0x00890003,50));at=8
+        data=timing.bundle();self.assertEqual(struct.unpack_from('<ii',data),(0x00890004,50));at=8
         for c in timing.cases():
             kind,error,n,m,capacity,calls=struct.unpack_from('<iiiiii',data,at);at+=24
             source=bytes.fromhex(c['source']);output=bytes.fromhex(c['output'])
@@ -62,10 +62,38 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual({r[1] for r in first},{first[0][1]})
                 self.assertEqual({r[1] for r in second},{first[0][1]+1})
                 self.assertEqual({r[0] for r in first+second},{first[0][0]})
-            check=list(timing.sequence(process,True))
-            self.assertEqual(len(check),200)
-            self.assertEqual(set(check),{(c,0,s) for c in range(50) for s in range(4)})
         self.assertNotEqual(list(timing.sequence(0)),list(timing.sequence(1)))
+
+    def test_every_process_case_has_balanced_positions_and_adjacencies(self):
+        forward=Counter()
+        for index in range(7):
+            rows=list(timing.sequence(index));checked=timing.check_schedule(rows)
+            self.assertEqual(checked['windows'],2400)
+            self.assertEqual(checked['case_positions'],[[[3]*4 for _ in range(4)] for _ in range(50)])
+            self.assertEqual(checked['case_adjacencies'],[[[0 if a==b else 3 for b in range(4)] for a in range(4)] for _ in range(50)])
+            for at in range(0,len(rows),8):forward[tuple(r[2] for r in rows[at:at+4])]+=1
+        self.assertEqual(len(forward),24)
+        self.assertEqual(sum(forward.values()),2100)
+        self.assertEqual(timing.policy()['revision'],4)
+        self.assertEqual(timing.STREAM_MAGIC,b'UTFHR220')
+
+    def test_complete_mirrored_but_unbalanced_schedule_is_rejected(self):
+        original=list(timing.sequence(0))
+        # Swapping both mirrored roles preserves the complete inventory and
+        # mirroring but destroys per-case position balance.
+        for mutation in ['inventory','mirror','distinct','position']:
+            rows=original.copy()
+            if mutation=='inventory':rows.pop()
+            elif mutation=='mirror':rows[0],rows[1]=rows[1],rows[0]
+            else:
+                case=rows[0][0];pair=rows[0][1]//2
+                if mutation=='distinct':replacement=timing.role_orders(0,case)[(pair+1)%6]
+                else:
+                    replacement=list(timing.role_orders(0,case)[pair]);replacement[0],replacement[1]=replacement[1],replacement[0]
+                for i,side in enumerate([*replacement,*replacement[::-1]]):rows[i]=(case,pair*2+i//4,side)
+            with self.subTest(mutation=mutation),self.assertRaises(ValueError):timing.check_schedule(rows)
+        for index in [-1,7]:
+            with self.assertRaises(ValueError):list(timing.sequence(index))
 
     def test_weighted_process_bootstrap_and_constant_ratio(self):
         self.assertEqual(len(timing.weights()),1716)
@@ -93,24 +121,24 @@ class ProtocolTests(unittest.TestCase):
     def test_parser_rejects_semantic_damage_after_valid_native_shape(self):
         # A synthetic stream isolates parser checks; actual DLL runs are separate controls.
         with tempfile.TemporaryDirectory() as temporary:
-            folder=Path(temporary);inputs=folder/'inputs';path=folder/'check.bin'
+            folder=Path(temporary);inputs=folder/'inputs';path=folder/'check-0.bin'
             begin=datetime.datetime(2026,12,28,tzinfo=datetime.timezone.utc)
             command=[str(inputs/'host.exe'),*[str(inputs/(s+'.dll')) for s in timing.SIDES],str(inputs/'inputs.bin'),'0','check',str(path)]
             launch=dict(index=0,command=command,exit_code=0,pid=123,started_utc=begin.isoformat(),
                 completed_utc=(begin+datetime.timedelta(seconds=1)).isoformat(),elapsed_seconds=1)
-            meta=dict(Carrier='Native',Mode='check',ProcessIndex=0,LoadOrder=timing.ORDERS[0],Warmups=0,Samples=1,PID=123,TID=1,
+            meta=dict(Carrier='Native',Mode='check',ProcessIndex=0,LoadOrder=timing.ORDERS[0],Warmups=0,Samples=12,PID=123,TID=1,
                 ProcessCreationFileTime=int((begin.timestamp()+11644473600)*10000000),AffinityMask=4,PreviousAffinityMask=65535,RingSlots=64,
                 ClrModuleHandles=[0,0,0],Frequency=1000000,StartQpc=1000,Host=command[0],HostBase=0x40000,LoopEntry=0x40300,
                 Modules=[dict(Name=s,Base=(i+1)*0x10000,Path=str(inputs/(s+'.dll')),Exports=[(i+1)*0x10000+0x100,(i+1)*0x10000+0x200]) for i,s in enumerate(timing.SIDES)])
-            raw=json.dumps(meta).encode();data=bytearray(b'UTFHR210'+struct.pack('<I',len(raw))+raw);offsets=[]
-            for i,(case,sample,side) in enumerate(timing.sequence(0,True)):
+            raw=json.dumps(meta).encode();data=bytearray(timing.STREAM_MAGIC+struct.pack('<I',len(raw))+raw);offsets=[]
+            for i,(case,sample,side) in enumerate(timing.sequence(0)):
                 c=timing.cases()[case];offsets.append(len(data))
                 data+=timing.ROW.pack(case,sample,side,128,1001+2*i,1002+2*i,0,0,2,2)
                 data+=struct.pack('<I',1)+timing.RUN.pack(c['result'],c['written'],c['error'],0,128)
-            data+=b'UTFBFEND'+struct.pack('<Iq',200,2000)
+            data+=b'UTFBFEND'+struct.pack('<Iq',2400,6000)
             with patch.object(timing,'image',return_value=([(0x100,0x1000)],{'decode':0x100,'encode':0x200})):
                 path.write_bytes(data);result=timing.parse_process(path,launch,inputs,0,True)
-                self.assertEqual((result['total'],len(result['times'])),(25600,200))
+                self.assertEqual((result['total'],len(result['times'])),(307200,2400))
                 at=offsets[0]
                 changes=[(at,49),(at+4,1),(at+8,4),(at+12,4),(at+48,3),
                     (at+timing.ROW.size,0),(at+timing.ROW.size+4,17),
@@ -120,7 +148,7 @@ class ProtocolTests(unittest.TestCase):
                     with self.subTest(position=position):
                         bad=bytearray(data);struct.pack_into('<i',bad,position,value);path.write_bytes(bad)
                         with self.assertRaises((ValueError,struct.error)):timing.parse_process(path,launch,inputs,0,True)
-                for bad in [data[:-1],data+b'x']:
+                for bad in [data[:-1],data+b'x',b'UTFHR210'+data[8:]]:
                     path.write_bytes(bad)
                     with self.assertRaises((ValueError,struct.error)):timing.parse_process(path,launch,inputs,0,True)
 

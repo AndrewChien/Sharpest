@@ -10,7 +10,8 @@ from pathlib import Path
 sys.dont_write_bytecode=True
 SIDES=['a','b','candidate','rust'];ORDERS=[[0,1,2,3],[3,2,1,0],[1,2,3,0],[0,3,2,1],[2,3,0,1],[1,0,3,2],[3,0,1,2]]
 ROW=struct.Struct('<iiiiqqqqII');RUN=struct.Struct('<iiiiI');LIMIT=64*1024*1024
-INPUT_MAGIC=0x00890003
+INPUT_MAGIC=0x00890004
+STREAM_MAGIC=b'UTFHR220'
 ENVIRONMENT=r'''
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -73,9 +74,11 @@ def cases():
 def bundle():
     return struct.pack('<ii',INPUT_MAGIC,50)+b''.join(struct.pack('<iiiiii',c['kind'],c['error'],len(bytes.fromhex(c['source']))//(1 if c['kind']==0 else 2),len(bytes.fromhex(c['output']))//(2 if c['kind']==0 else 1),c['capacity'],c['calls'])+bytes.fromhex(c['source'])+bytes.fromhex(c['output']) for c in cases())
 def policy():
-    return dict(primary='candidate/rust',revision=3,cases=50,family=55,comparisons=4,processes=7,samples=12,warmups=2,seed=0x5EED8A10,affinity_mask=4,
+    return dict(primary='candidate/rust',revision=4,cases=50,family=55,comparisons=4,processes=7,samples=12,warmups=2,seed=0x5EED8A10,affinity_mask=4,
         target=dict(target='x86_64-pc-windows-msvc',cpu='x86-64',backend_features='+cx16,+sse,+sse2,+sse3,+sahf',rust_features='+cmpxchg16b,+sse,+sse2,+sse3'),
         budget='FourMi calls when bytes traversed<128, otherwise ceil64(64MiB/traversed), minimum128. No adaptive calibration or resampling.',
+        schedule='Six distinct reversal pairs per process/case; every role occupies each position three times; every directed within-sample adjacency occurs three times. Fixed deterministic relabeling, pair order and orientation; multiply-high LCG permutation indices. Not a claim of independent random samples.',
+        checking='All seven process indices and all12 samples at128 calls/window, no warmups. Check records are not performance samples.',
         aggregates=['all','success','failure','decode','encode'],minimum_window_ms=1,maximum_output_and_state_bytes=LIMIT,ring_slots=64,
         statistic='Median of six mirrored paired log ratios per process; geometric mean across seven processes; equal case weights in each aggregate.',
         uncertainty='Exact1716 multinomial compositions, weight7^7. Each tail .05/(2*55*4); nominal bootstrap Bonferroni allocation, not an exact coverage guarantee.',
@@ -99,18 +102,47 @@ def check_inventory(output):
 def check_input_names(names):
     expected={'a.dll','b.dll','candidate.dll','rust.dll','host.exe','inputs.bin'}
     require(set(names) in [expected,expected|{'host.pdb'}],'Exact timing inputs with optional host symbols')
-def sequence(index,checking=False):
-    state=(policy()['seed']+index)&0xffffffff
-    def shuffled(n):
-        nonlocal state
-        values=list(range(n))
-        for i in range(n-1,0,-1):state=(1664525*state+1013904223)&0xffffffff;j=state%(i+1);values[i],values[j]=values[j],values[i]
-        return values
-    for pair in range(1 if checking else 6):
-        for case in shuffled(50):
-            order=shuffled(4)
-            for sample,sides in [(0,order)] if checking else [(pair*2,order),(pair*2+1,list(reversed(order)))]:
-                for side in sides:yield case,sample,side
+def shuffled(n,state):
+    values=list(range(n))
+    for i in range(n-1,0,-1):
+        state=(1664525*state+1013904223)&0xffffffff;j=(state*(i+1))>>32;values[i],values[j]=values[j],values[i]
+    return values,state
+@cache
+def role_orders(index,case):
+    # Six representatives of the even permutations modulo reversal. Their
+    # mirrors complete 12 distinct orders with exact position/adjacency balance.
+    basis=[(0,1,2,3),(0,2,3,1),(0,3,1,2),(1,0,3,2),(1,2,0,3),(2,0,1,3)]
+    labels,state=shuffled(4,(policy()['seed']+index*50+case)^0x9E3779B9)
+    pairs,state=shuffled(6,state);orders=[]
+    for pair in pairs:
+        state=(1664525*state+1013904223)&0xffffffff
+        order=tuple(labels[v] for v in basis[pair]);orders.append(order[::-1] if state>>31 else order)
+    return tuple(orders)
+def sequence(index):
+    require(0<=index<7,'Seven process schedule indices');state=(policy()['seed']+index)&0xffffffff
+    for pair in range(6):
+        order,state=shuffled(50,state)
+        for case in order:
+            sides=role_orders(index,case)[pair]
+            for sample,roles in [(pair*2,sides),(pair*2+1,sides[::-1])]:
+                for side in roles:yield case,sample,side
+def check_schedule(rows):
+    require(len(rows)==2400 and set(rows)=={(c,s,k) for c in range(50) for s in range(12) for k in range(4)},'Complete balanced schedule inventory')
+    positions=[[[0]*4 for _ in range(4)] for _ in range(50)];adjacent=[[[0]*4 for _ in range(4)] for _ in range(50)];orders=[set() for _ in range(50)]
+    for at in range(0,len(rows),8):
+        first,second=rows[at:at+4],rows[at+4:at+8];case,sample,_=first[0];sides=tuple(r[2] for r in first)
+        require(sample%2==0 and all((c,s)==(case,sample) for c,s,_ in first) and
+            all((c,s)==(case,sample+1) for c,s,_ in second) and tuple(r[2] for r in second)==sides[::-1],'Exact balanced schedule mirror')
+        for roles in [sides,sides[::-1]]:
+            orders[case].add(roles)
+            for position,side in enumerate(roles):positions[case][side][position]+=1
+            for a,b in zip(roles,roles[1:]):adjacent[case][a][b]+=1
+    require(all(len(o)==12 for o in orders),'Twelve distinct balanced sample orders per case')
+    require(all(count==3 for case in positions for role in case for count in role),'Exact per-case role position balance')
+    require(all(count==(0 if a==b else 3) for case in adjacent for a,row in enumerate(case) for b,count in enumerate(row)),'Exact per-case directed adjacency balance')
+    return dict(windows=len(rows),case_positions=positions,case_adjacencies=adjacent)
+def schedule_inventory():
+    return [dict(process=index,**check_schedule(list(sequence(index)))) for index in range(7)]
 @cache
 def weights():
     def parts(left,n):
@@ -178,16 +210,16 @@ def invoke(inputs,index,mode,path):
         completed_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),elapsed_seconds=time.perf_counter()-tick)
     save(path.with_suffix('.launch.json'),row);require(code==0,'Native process failed; preserve batch');return row
 def parse_process(path,launch,recorded_inputs,index,checking=False):
-    mode='check' if checking else 'time';recorded_output=recorded_inputs.parent/('check.bin' if checking else f'{index}.bin')
+    mode='check' if checking else 'time';recorded_output=recorded_inputs.parent/(f'check-{index}.bin' if checking else f'{index}.bin')
     command=[str(recorded_inputs/'host.exe'),*[str(recorded_inputs/(s+'.dll')) for s in SIDES],str(recorded_inputs/'inputs.bin'),str(index),mode,str(recorded_output)]
     require((launch['index'],launch['command'],launch['exit_code'])==(index,command,0),'Actual native invocation')
     begin,end=(datetime.datetime.fromisoformat(launch[k]) for k in ['started_utc','completed_utc']);require(begin<end and launch['elapsed_seconds']>0,'Actual process interval')
     actual_inputs=path.parent/'inputs';images={s:image(actual_inputs/(s+'.dll')) for s in SIDES};host=image(actual_inputs/'host.exe')[0]
     open_stream=gzip.open if path.suffix=='.gz' else Path.open
-    times={};durations=[];total=0;short=[]
+    times={};durations=[];total=0;short=[];observed=[]
     with open_stream(path,'rb') as stream:
-        require(stream.read(8)==b'UTFHR210','Native binary magic');size=struct.unpack('<I',stream.read(4))[0];require(0<size<100000,'Metadata length');meta=json.loads(stream.read(size))
-        require((meta['Carrier'],meta['Mode'],meta['ProcessIndex'],meta['LoadOrder'],meta['Warmups'],meta['Samples'])==('Native',mode,index,ORDERS[index%7],0 if checking else 2,1 if checking else 12),'Native process policy')
+        require(stream.read(8)==STREAM_MAGIC,'Native binary magic');size=struct.unpack('<I',stream.read(4))[0];require(0<size<100000,'Metadata length');meta=json.loads(stream.read(size))
+        require((meta['Carrier'],meta['Mode'],meta['ProcessIndex'],meta['LoadOrder'],meta['Warmups'],meta['Samples'])==('Native',mode,index,ORDERS[index%7],0 if checking else 2,12),'Native process policy')
         require(meta['PID']==launch['pid'] and meta['TID']>0,'Actual process identity')
         created=meta['ProcessCreationFileTime']/10000000-11644473600;require(begin.timestamp()-.2<=created<=end.timestamp(),'Actual process creation')
         require(meta['AffinityMask']==4 and meta['PreviousAffinityMask']&4==4 and meta['ClrModuleHandles']==[0,0,0] and meta['Frequency']>0 and meta['StartQpc']>0,'Native carrier, affinity and QPC')
@@ -195,9 +227,10 @@ def parse_process(path,launch,recorded_inputs,index,checking=False):
         require(len(meta['Modules'])==4 and len({m['Base'] for m in meta['Modules']})==4 and meta['RingSlots']==64,'Four actual modules and64reusedslots')
         for side,module in zip(SIDES,meta['Modules']):require(module['Name']==side and module['Base']>0 and module['Path']==str(recorded_inputs/(side+'.dll')) and [p-module['Base'] for p in module['Exports']]==[images[side][1][n] for n in ['decode','encode']],'Actual export addresses')
         last=meta['StartQpc']
-        for case,sample,side in sequence(index,checking):
+        for case,sample,side in sequence(index):
             ci,si,ki,count,start,finish,tc,pc,first_cpu,last_cpu=ROW.unpack(stream.read(ROW.size));c=cases()[case];calls=128 if checking else c['calls']
             require((ci,si,ki,count)==(case,sample,side,calls),'Exact sample order and count')
+            observed.append((ci,si,ki))
             require(last<=start<finish and tc>=0 and pc>=0 and first_cpu==last_cpu==2,'Pinned sample clocks');last=finish
             n=struct.unpack('<I',stream.read(4))[0];require(0<n<=count,'RLE run count');runs=[RUN.unpack(stream.read(RUN.size)) for _ in range(n)]
             expected=(c['result'],c['written'],c['error'],0)
@@ -205,11 +238,11 @@ def parse_process(path,launch,recorded_inputs,index,checking=False):
             total+=count;seconds=(finish-start)/meta['Frequency'];times[case,sample,side]=seconds;durations.append(seconds*1000)
             if not checking and seconds*1000<1:short.append(dict(process=index,name=c['name'],sample=sample,side=SIDES[side],ms=seconds*1000))
         require(stream.read(8)==b'UTFBFEND','Native footer');rows,finish=struct.unpack('<Iq',stream.read(12))
-        require(rows==50*(1 if checking else 12)*4 and finish>=last and not stream.read(1),'Complete actual result inventory')
-    return dict(meta=meta,times=times,total=total,durations=durations,short=short)
+        require(rows==2400 and finish>=last and not stream.read(1),'Complete actual result inventory')
+    return dict(meta=meta,times=times,total=total,durations=durations,short=short,schedule=check_schedule(observed))
 def prepare(study,candidate,output):
     output.mkdir(parents=True,exist_ok=False);source=output/'source';source.mkdir();shutil.copytree(study,output/'prepared');shutil.copytree(candidate,output/'candidate-prepared')
-    for name in ['hot_timing.py','hot_host.rs','test_hot_timing.py','hot_controls.py','study.py','test_study.py','timing.py']:shutil.copy2(Path(__file__).with_name(name),source/name)
+    for name in ['hot_timing.py','hot_host.rs','test_hot_timing.py','hot_controls.py','hot_diagnostics.py','test_hot_diagnostics.py','study.py','test_study.py','timing.py','test_timing.py']:shutil.copy2(Path(__file__).with_name(name),source/name)
     command(output,[sys.executable,'-B','-X','utf8',output/'prepared/source/study.py','verify',output/'prepared'],'correctness')
     command(output,[sys.executable,'-B','-X','utf8',output/'candidate-prepared/source/study.py','verify',output/'candidate-prepared'],'candidate-correctness')
     save(output/'versions.json',dict(rust=subprocess.check_output(['rustc','-vV'],text=True),python=sys.version,machine=platform.uname()._asdict()))
@@ -220,8 +253,9 @@ def prepare(study,candidate,output):
     for side,name in [('a','sharpest-o2.dll'),('b','sharpest-o2.dll'),('rust','rust_o2.dll')]:shutil.copy2(output/'prepared'/name,inputs/(side+'.dll'))
     shutil.copy2(output/'candidate-prepared/sharpest-o2.dll',inputs/'candidate.dll')
     (inputs/'inputs.bin').write_bytes(bundle());check_input_names(p.name for p in inputs.iterdir())
-    save(output/'plan.json',dict(policy=policy(),cases=cases(),recorded_directory=str(output),frozen_utc=datetime.datetime.now(datetime.timezone.utc).isoformat()))
-    launch=invoke(inputs,0,'check',output/'check.bin');parse_process(output/'check.bin',launch,inputs,0,True)
+    save(output/'plan.json',dict(policy=policy(),cases=cases(),schedule=schedule_inventory(),recorded_directory=str(output),frozen_utc=datetime.datetime.now(datetime.timezone.utc).isoformat()))
+    for index in range(7):
+        path=output/f'check-{index}.bin';launch=invoke(inputs,index,'check',path);parse_process(path,launch,inputs,index,True)
     save(output/'manifest.json',inventory(output))
 def verify_protocol(output):
     check_inventory(output)
@@ -241,18 +275,21 @@ def verify_protocol(output):
         require(read(output/'prepared/versions.json')[name]==read(output/'candidate-prepared/versions.json')[name],'Same actual compiler '+name)
     require(text_section(output/'prepared/rust_o2.dll')==text_section(output/'candidate-prepared/rust_o2.dll'),'Unchanged Rust executable text')
     plan=read(output/'plan.json');require(plan['policy']==policy() and plan['cases']==cases(),'Fixed policy and complete independent oracle')
+    require(plan['schedule']==schedule_inventory(),'Fixed complete balanced schedule')
     inputs=output/'inputs';require((inputs/'inputs.bin').read_bytes()==bundle(),'All independent complete inputs and expected arrays')
     require((inputs/'a.dll').read_bytes()==(inputs/'b.dll').read_bytes()==(output/'prepared/sharpest-o2.dll').read_bytes(),'Same complete Sharpest DLL bytes in A/A roles')
     require((inputs/'candidate.dll').read_bytes()==(output/'candidate-prepared/sharpest-o2.dll').read_bytes(),'Fixed actual candidate DLL')
     require((inputs/'rust.dll').read_bytes()==(output/'prepared/rust_o2.dll').read_bytes(),'Fixed actual Rust DLL')
-    require(read(output/'unit-tests.command.json')['exit_code']==0 and '4 passed; 0 failed' in (output/'unit-tests.log').read_text(encoding='utf-8'),'Four actual native host tests')
-    checked=parse_process(output/'check.bin',read(output/'check.launch.json'),Path(plan['recorded_directory'])/'inputs',0,True)
-    return dict(manifest_sha256=sha(output/'manifest.json'),native_check_calls=checked['total'],native_check_windows=len(checked['times']),correctness=read(output/'correctness.log'),candidate_correctness=read(output/'candidate-correctness.log'))
+    require(read(output/'unit-tests.command.json')['exit_code']==0 and '5 passed; 0 failed' in (output/'unit-tests.log').read_text(encoding='utf-8'),'Five actual native host tests')
+    checked=[parse_process(output/f'check-{i}.bin',read(output/f'check-{i}.launch.json'),Path(plan['recorded_directory'])/'inputs',i,True) for i in range(7)]
+    require(len({row['meta']['PID'] for row in checked})==7,'Seven actual native check processes')
+    require([dict(process=i,**row['schedule']) for i,row in enumerate(checked)]==plan['schedule'],'Actual complete native check schedule')
+    return dict(manifest_sha256=sha(output/'manifest.json'),native_check_calls=sum(row['total'] for row in checked),native_check_windows=sum(len(row['times']) for row in checked),correctness=read(output/'correctness.log'),candidate_correctness=read(output/'candidate-correctness.log'))
 def run(protocol,output):
     qualified=verify_protocol(protocol)
     output.mkdir(parents=True,exist_ok=False);shutil.copytree(protocol,output/'protocol');shutil.copytree(protocol/'inputs',output/'inputs')
     snapshot(output,'environment-before')
-    save(output/'plan.json',dict(policy=policy(),cases=cases(),recorded_directory=str(output),frozen_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    save(output/'plan.json',dict(policy=policy(),cases=cases(),schedule=schedule_inventory(),recorded_directory=str(output),frozen_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
         protocol=qualified,input_sha256={p.name:sha(p) for p in (output/'inputs').iterdir()}))
     launches=[]
     for index in range(7):
@@ -277,6 +314,7 @@ def verify(output):
     check_inventory(output)
     protocol=verify_protocol(output/'protocol');plan=read(output/'plan.json');launches=read(output/'launches.json');recorded=Path(plan['recorded_directory'])
     require(plan['policy']==policy() and plan['cases']==cases() and plan['protocol']==protocol,'Fixed actual protocol and complete inputs')
+    require(plan['schedule']==schedule_inventory(),'Fixed complete balanced schedule')
     check_input_names(plan['input_sha256'])
     for name,digest in plan['input_sha256'].items():require(sha(output/'inputs'/name)==digest==sha(output/'protocol/inputs'/name),'Actual calibrated input '+name)
     require(launches['plan_sha256']==sha(output/'plan.json') and len(launches['launches'])==7,'Exact launch inventory')
@@ -301,7 +339,7 @@ def verify(output):
         rust_case_gaps=[r['name'] for r in families['candidate/rust']['cases'] if r['upper']>1.25],families=families,
         timed_scalar_comparisons=sum(r['total'] for r in results),final_output_slots_compared=len(durations)*64,timed_windows=len(durations),process_metadata=[r['meta'] for r in results],
         environment=dict(before=before,after=after),manifest_sha256=sha(output/'manifest.json'),
-        verification=dict(recorded_source_sha256=sha(output/'protocol/source/hot_timing.py'),active_source_sha256=sha(Path(__file__)),revision=3),
+        verification=dict(recorded_source_sha256=sha(output/'protocol/source/hot_timing.py'),active_source_sha256=sha(Path(__file__)),revision=4),
         batch_ms=dict(min=min(durations),median=statistics.median(durations),max=max(durations)))
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['prepare','run','verify','verify-protocol']);parser.add_argument('paths',nargs='+',type=Path);args=parser.parse_args();paths=[p.resolve() for p in args.paths]

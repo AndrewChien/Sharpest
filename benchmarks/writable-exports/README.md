@@ -82,6 +82,8 @@ py -B -O -X utf8 benchmarks/writable-exports/study.py verify benchmarks/results/
 
 固定 7 进程、6 镜像对、每角色每案例 2 次完整批次预热和新调用预算，CPU2／mask4；输入／输出 magic 和种子与流式协议分开。全部 A/A 区间必须在 3% 带内、窗口至少 1 ms；采用还要求候选／正式版整体上界≤0.98、解码≤0.95、全部单项≤1.05，以及候选／Rust 整体≤1.10。单批失败保留，不放宽门槛或重采。全部统计、限制、实际失败及复现见[复用性能验证](../../docs/2026-12-28-外部缓冲区复用性能验证.md)。
 
+当前为 revision 4：每进程、每案例的六组镜像覆盖 12 个不同排列，每角色在四个位置各出现 3 次，每个不同角色的样本内有向相邻组合各出现 3 次。确定顺序由宿主与校验器分别生成，实际记录逐行核对并重新计数。输入/记录 magic 更新为 `0x00890004`／`UTFHR220`；旧协议必须使用自己的冻结脚本。统计、预算和采用条件保持。`prepare` 现在以 128 调用/窗口执行全部七进程的 12 样本顺序，共 16,800 检查窗口／2,150,400 调用，均不作为正式性能样本。设计、实际验证与限制见[UTF 复用位置平衡协议](../../docs/2026-12-28-UTF复用位置平衡协议.md)。
+
 先用 `study.py prepare`／`prepare-candidate` 准备两个全新行为对照，再执行：
 
 ```powershell
@@ -89,6 +91,7 @@ py -B -X utf8 benchmarks/writable-exports/hot_timing.py prepare benchmarks/resul
 py -B -X utf8 benchmarks/writable-exports/hot_controls.py native benchmarks/results/reuse-protocol-new artifacts/reuse-native-controls-new
 py -B -X utf8 benchmarks/writable-exports/hot_controls.py roles benchmarks/results/reuse-protocol-new artifacts/reuse-role-controls-new
 py -B -X utf8 benchmarks/writable-exports/hot_controls.py protocol benchmarks/results/reuse-protocol-new artifacts/reuse-protocol-controls-new
+py -B -X utf8 benchmarks/writable-exports/hot_controls.py check-records benchmarks/results/reuse-protocol-new artifacts/reuse-check-record-controls-new
 py -B -X utf8 benchmarks/writable-exports/hot_timing.py run benchmarks/results/reuse-protocol-new benchmarks/results/reuse-batch-new
 py -B -X utf8 benchmarks/writable-exports/hot_timing.py verify benchmarks/results/reuse-batch-new
 py -B -O -X utf8 benchmarks/writable-exports/hot_timing.py verify benchmarks/results/reuse-batch-new

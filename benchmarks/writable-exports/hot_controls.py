@@ -112,6 +112,44 @@ def protocol_damage(protocol,output):
     timing.check_inventory(target);timing.save(output/'report.json',reports);return reports
 
 
+def check_records(protocol,output):
+    timing.verify_protocol(protocol);output.mkdir(parents=True,exist_ok=False);target=output/'copy';shutil.copytree(protocol,target)
+    path=target/'check-0.bin';original=path.read_bytes();at=12+struct.unpack_from('<I',original,8)[0]
+    changes=[('case',at,49,'Exact sample order'),('sample',at+4,17,'Exact sample order'),('side',at+8,4,'Exact sample order'),
+        ('calls',at+12,1,'Exact sample order'),('cpu',at+48,3,'Pinned sample clocks'),
+        ('runs',at+timing.ROW.size,0,'RLE run count'),('result',at+timing.ROW.size+4,17,'Every scalar tuple'),
+        ('written',at+timing.ROW.size+8,17,'Every scalar tuple'),('error',at+timing.ROW.size+12,17,'Every scalar tuple'),
+        ('comparison',at+timing.ROW.size+16,8,'Every scalar tuple'),('run-length',at+timing.ROW.size+20,1,'Every scalar tuple'),
+        ('trailing',None,None,'Complete actual result inventory'),('legacy-magic',None,None,'Native binary magic'),
+        ('mirrored-role-swap',None,None,'Exact sample order'),('schedule-plan',None,None,'Fixed complete balanced schedule')]
+    plan=target/'plan.json';plan_bytes=plan.read_bytes();manifest=(target/'manifest.json').read_bytes();reports=[]
+    for name,position,value,reason in changes:
+        path.write_bytes(original);plan.write_bytes(plan_bytes);bad=bytearray(original)
+        if name=='schedule-plan':
+            value=timing.read(plan);value['schedule'][6]['case_positions'][49][3][3]=2
+            plan.write_text(json.dumps(value),encoding='utf-8');payload=plan.read_bytes();suffix='.json'
+        else:
+            if name=='trailing':bad+=b'x'
+            elif name=='legacy-magic':bad[:8]=b'UTFHR210'
+            elif name=='mirrored-role-swap':
+                size=timing.ROW.size+4+timing.RUN.size;roles=[struct.unpack_from('<i',bad,at+i*size+8)[0] for i in range(8)]
+                for i in range(8):
+                    side=roles[i];side=roles[1] if side==roles[0] else roles[0] if side==roles[1] else side
+                    struct.pack_into('<i',bad,at+i*size+8,side)
+            else:struct.pack_into('<i',bad,position,value)
+            path.write_bytes(bad);payload=bytes(bad);suffix='.bin'
+        (output/(name+suffix)).write_bytes(payload)
+        (target/'manifest.json').write_text(json.dumps(timing.inventory(target)),encoding='utf-8')
+        for optimized in [False,True]:
+            args=[sys.executable,'-B',*(['-O'] if optimized else []),'-X','utf8',Path(timing.__file__),'verify-protocol',target]
+            process=subprocess.run(list(map(str,args)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+            (output/(name+('-optimized' if optimized else '')+'.log')).write_bytes(process.stdout)
+            timing.require(process.returncode!=0 and reason.encode() in process.stdout,'Explicit check-record semantic rejection '+name)
+            reports.append(dict(name=name,optimized=optimized,exit_code=process.returncode,reason=reason,command=list(map(str,args))))
+    path.write_bytes(original);plan.write_bytes(plan_bytes);(target/'manifest.json').write_bytes(manifest);timing.check_inventory(target)
+    timing.save(output/'report.json',reports);return reports
+
+
 def build(prepared,output):
     timing.check_inventory(prepared);output.mkdir(parents=True,exist_ok=False);target=output/'copy';shutil.copytree(prepared,target)
     original=timing.read(target/'build-contract.json');cgu=original['rust_cgu'][1];prefix=cgu['preoptimization'].removesuffix('.no-opt.bc')
@@ -146,5 +184,5 @@ def build(prepared,output):
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['native','records','build','roles','protocol']);parser.add_argument('input',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
-    print(json.dumps({'native':native,'records':records,'build':build,'roles':roles,'protocol':protocol_damage}[args.action](args.input.resolve(),args.output.resolve()),indent=2))
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('action',choices=['native','records','check-records','build','roles','protocol']);parser.add_argument('input',type=Path);parser.add_argument('output',type=Path);args=parser.parse_args()
+    print(json.dumps({'native':native,'records':records,'check-records':check_records,'build':build,'roles':roles,'protocol':protocol_damage}[args.action](args.input.resolve(),args.output.resolve()),indent=2))

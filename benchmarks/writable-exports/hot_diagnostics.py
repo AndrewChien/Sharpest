@@ -21,7 +21,7 @@ def read_windows(batch,index,verified_meta):
     # Re-read the additional clock fields without modifying the frozen parser.
     rows=[]
     with gzip.open(batch/f'{index}.bin.gz','rb') as stream:
-        timing.require(read_exact(stream,8)==b'UTFHR210','Diagnostic stream magic')
+        timing.require(read_exact(stream,8)==timing.STREAM_MAGIC,'Diagnostic stream magic')
         size=struct.unpack('<I',read_exact(stream,4))[0]
         timing.require(0<size<100000,'Diagnostic metadata length')
         meta=json.loads(read_exact(stream,size))
