@@ -6,6 +6,7 @@ namespace Sharpest.Compiler;
 public static partial class NativeLlvm
 {
     private const string Library = "libLLVM";
+    private const string LoopCleanupPasses = "function(loop-mssa(simple-loop-unswitch<nontrivial>),instsimplify,correlated-propagation,simplifycfg,loop(loop-deletion))";
     private static readonly Lazy<bool> Initialized = new(Initialize);
 
     public static void EmitObject(string llvmIr, string outputPath, bool optimize,
@@ -152,7 +153,13 @@ public static partial class NativeLlvm
         }
         // Only callers whose null checks were exposed need the late cleanup.
         // Allocation, element-drop and panic effects remain visible to LLVM.
-        if (!CleanupControlFlow(context, module, machine, options, callers, "drop guard cleanup")) return;
+        var loopCallers = callers.Where(HasInvariantPureCycle).ToHashSet();
+        callers.ExceptWith(loopCallers);
+        var loopsChanged = CleanupControlFlow(context, module, machine, options, loopCallers,
+            LoopCleanupPasses, "drop loop cleanup");
+        var guardsChanged = CleanupControlFlow(context, module, machine, options, callers,
+            "function(instsimplify,correlated-propagation,simplifycfg)", "drop guard cleanup");
+        if (!loopsChanged && !guardsChanged) return;
         if (LLVMVerifyModule(module, 2, out error) != 0)
             throw new InvalidOperationException($"LLVM drop cleanup verification failed: {TakeMessage(error)}");
         if (error != 0) LLVMDisposeMessage(error);
@@ -170,11 +177,11 @@ public static partial class NativeLlvm
                 for (var instruction = LLVMGetFirstInstruction(block); instruction != 0; instruction = LLVMGetNextInstruction(instruction))
                     if (LLVMGetMetadata(instruction, kind) != 0) { selected.Add(function); break; }
         }
-        return CleanupControlFlow(context, module, machine, options, selected, "append optimization");
+        return CleanupControlFlow(context, module, machine, options, selected, LoopCleanupPasses, "append optimization");
     }
 
     private static bool CleanupControlFlow(nint context, nint module, nint machine, nint options,
-        HashSet<nint> selected, string operation)
+        HashSet<nint> selected, string passes, string operation)
     {
         if (selected.Count == 0) return false;
         const uint functionIndex = uint.MaxValue;
@@ -199,7 +206,6 @@ public static partial class NativeLlvm
                 if (!hadNoInline) LLVMAddAttributeAtIndex(function, functionIndex, noInline);
                 if (!hadOptNone) LLVMAddAttributeAtIndex(function, functionIndex, optNone);
             }
-            const string passes = "function(loop-mssa(simple-loop-unswitch<nontrivial>),instsimplify,correlated-propagation,simplifycfg,loop(loop-deletion))";
             var error = LLVMRunPasses(module, passes, machine, options);
             if (error != 0)
             {
