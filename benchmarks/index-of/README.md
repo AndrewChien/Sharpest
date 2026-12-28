@@ -33,3 +33,25 @@ py -B -X utf8 benchmarks/index-of-any/csv-study.py verify <新目录>
 `verify-prepared`／`verify` 对长度候选还会重新实际调用六个 DLL，并核对来源字节；计时返回值逐个核验。完整字段码元与 scratch 哨兵另由编译器测试对固定上游实现比较。调用中的字段折叠不是无碰撞证明；局部采用不替代进程内存、GC、编译速度或整体语言验收。
 
 oracle／堆宿主的项目依赖可能重建传入的 CLI。准备入口在这些依赖构建完成后记录 driver／compiler／ownership 指纹，并在每次 native 构建前后核对不变。对应回归可分别运行 `py -B -X utf8 benchmarks/index-of-any/test-csv-study.py` 与 `py -B -O -X utf8 benchmarks/index-of-any/test-csv-study.py`。
+
+## 单值搜索配对计时
+
+`compare.py` 使用 `probe.py prepare` 新建的父版与候选目录，复制并冻结两侧完整产物；不依赖仓库中的历史批次。准备时重新实际调用两侧 O0／O2 四库，核对同一输入、目标／工具链，以及 Rust 主对照的 `.text`。`host.rs` 以准确的三参数 C 函数指针调用单值搜索；没有通过双值函数类型调用单值导出。
+
+```powershell
+py -B -X utf8 benchmarks/index-of/probe.py prepare <parent-cli.dll> artifacts/single-parent
+py -B -X utf8 benchmarks/index-of/probe.py prepare <candidate-cli.dll> artifacts/single-candidate
+py -B -X utf8 benchmarks/index-of/compare.py prepare artifacts/single-parent artifacts/single-candidate artifacts/single-compare
+py -B -X utf8 benchmarks/index-of/test-compare.py
+py -B -O -X utf8 benchmarks/index-of/test-compare.py
+# 停止全部构建和测试后，只执行一次正式批次。
+py -B -X utf8 benchmarks/index-of/compare.py measure artifacts/single-compare
+py -B -X utf8 benchmarks/index-of/compare.py verify artifacts/single-compare
+py -B -O -X utf8 artifacts/single-compare/source/compare.py verify artifacts/single-compare
+```
+
+固定矩阵为 byte／char、15种长度，以及未命中／首位／中位／末位／首尾同时命中五种形状，共150项。每个原生进程载入候选、Rust SSE2、父版三个 DLL；七进程轮换加载顺序，12组样本按进程和样本轮换调用顺序。每项10次预热，批次数固定为 `clamp(524288/max(已知首匹配前缀长度,1),32,4096)`，不按观测耗时调节。全部计时返回值逐个检查，输入连同两端哨兵保持，宿主确认 CLR 未加载。
+
+prepare 在计时前冻结策略及源码、编译器身份、工具版本和产物。measure 拒绝覆盖，verify 检查精确库存、实际启动参数／PID／加载顺序、完整矩阵和正时间样本，再重新实际调用两侧全部原生正确性矩阵。每进程取12个配对对数比的中位数，再跨七进程汇总；精确1,716种加权 bootstrap 组成计算区间。每个比较家族包含150单项与 all150／char75／byte75 三聚合，每个单侧 alpha=0.05/153。父版逐项及聚合上界≤1.03，Rust 各聚合上界≤1.10；Rust 单项上界>1.25完整保留。两个比较家族和上下界没有合并总体置信保证。
+
+此协议没有 A/A 资格检查，短窗口包含外部调用、检查和计时成本；失败表示未满足采用证据要求，不据此断言所有程序的真实退化幅度。完整 CSV、语言、进程内存和 GC 补充验收仍须分别完成。一次未采用的整块终点候选及全部失败见[搜索整块终点验证](../../docs/2026-12-28-搜索整块终点验证.md)。

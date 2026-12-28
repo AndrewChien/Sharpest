@@ -91,13 +91,13 @@ def prepare(cli,folder):
         for name,method in zip(NAMES,['Chars','Bytes','ScalarChars','ScalarBytes']):args+=['--export',name+'=Search.'+method]
         command(folder,[*args,'-o',folder/profile/'sharpest.dll'],profile+'-sharpest.log')
         path=folder/profile/'rust.dll'
-        command(folder,['rustc',source/'main.rs','--edition=2024','--crate-type=cdylib','--crate-name=search',
+        command(folder,['rustc',source/'main.rs','--edition=2024','--remap-path-prefix='+str(source)+'=/sharpest-search','--crate-type=cdylib','--crate-name=search',
             '-C',f'opt-level={level}','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64',
             f'--emit=link={path},obj={path.with_suffix(".obj")},llvm-ir={path.with_suffix(".ll")},asm={path.with_suffix(".s")}'],profile+'-rust.log')
         for side in ['sharpest','rust']:
             command(folder,[dumpbin,'/nologo','/disasm',folder/profile/(side+'.dll')],profile+'-'+side+'-disasm.txt')
             command(folder,[dumpbin,'/nologo','/headers','/exports','/imports','/pdata',folder/profile/(side+'.dll')],profile+'-'+side+'-pe.txt')
-    command(folder,['rustc',source/'host.rs','--edition=2024','-C','opt-level=2','-C','panic=abort','-C','target-cpu=x86-64','-o',folder/'host.exe'],'host.log')
+    command(folder,['rustc',source/'host.rs','--edition=2024','--remap-path-prefix='+str(source)+'=/sharpest-search','-C','opt-level=2','-C','panic=abort','-C','target-cpu=x86-64','-o',folder/'host.exe'],'host.log')
     save(folder/'correctness.json',correctness(folder))
     save(folder/'prepared.json',{p.relative_to(folder).as_posix():sha(p) for p in sorted(folder.rglob('*')) if p.is_file()})
 

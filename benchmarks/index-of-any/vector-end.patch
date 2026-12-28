@@ -1,0 +1,22 @@
+diff --git a/src/Sharpest.Compiler/LlvmEmitter.Search.cs b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+index 840856d..302cb1b 100644
+--- a/src/Sharpest.Compiler/LlvmEmitter.Search.cs
++++ b/src/Sharpest.Compiler/LlvmEmitter.Search.cs
+@@ -34,6 +34,7 @@ internal sealed partial class LlvmEmitter
+             Line($"define internal i32 @sharpest_index_of_any_{scalar}(ptr nocapture readonly %data, i32 %length, {scalar} %first, {scalar} %second) alwaysinline nounwind willreturn memory(argmem: read) {{");
+             Line("entry:");
+             Line("  %size = zext i32 %length to i64");
++            Line($"  %vector_end = and i64 %size, {-lanes}");
+             Line($"  %first_lane = insertelement {vector} poison, {scalar} %first, i32 0");
+             Line($"  %firsts = shufflevector {vector} %first_lane, {vector} poison, <{lanes} x i32> zeroinitializer");
+             Line($"  %second_lane = insertelement {vector} poison, {scalar} %second, i32 0");
+@@ -41,8 +42,7 @@ internal sealed partial class LlvmEmitter
+             Line("  br label %chunks");
+             Line("chunks:");
+             Line("  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
+-            Line("  %remaining = sub i64 %size, %index");
+-            Line($"  %full = icmp uge i64 %remaining, {lanes}");
++            Line("  %full = icmp ult i64 %index, %vector_end");
+             Line("  br i1 %full, label %compare, label %tail");
+             Line("compare:");
+             Line($"  %chunk = getelementptr {scalar}, ptr %data, i64 %index");
