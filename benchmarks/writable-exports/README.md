@@ -108,3 +108,16 @@ py -B -X utf8 benchmarks/writable-exports/hot_controls.py records benchmarks/res
 
 
 第 218 轮对 revision 5 编解码候选使用第 217 轮已验证产物和新协议目录，保持全部资格/采用门槛。完整结果见[UTF 编码计数分支性能验证](../../docs/2026-12-28-UTF编码计数分支性能验证.md)。该批未通过全部采用条件，正式库保持；旧失败和冻结归档继续保留。
+
+
+## 只读计时诊断
+
+`hot_diagnostics.py` 对匹配当前复用协议的完整冻结批次生成诊断 JSON。先运行原 `hot_timing.verify`，再提取全部窗口的 QPC、线程/进程 CPU 时间差、A/A 镜像对、各进程/案例估计量、角色顺序和模块地址，最后重新核对完整库存及清单身份。它不启动原生程序，也不重新采样、过滤记录或决定性能资格。
+
+```powershell
+py -B -X utf8 benchmarks/writable-exports/hot_diagnostics.py benchmarks/results/reuse-batch-new > artifacts/reuse-diagnostics.json
+py -B -O -X utf8 benchmarks/writable-exports/hot_diagnostics.py benchmarks/results/reuse-batch-new > artifacts/reuse-diagnostics-optimized.json
+py -B -X utf8 -m unittest discover -s benchmarks/writable-exports -p test_*.py
+```
+
+输出父目录须已存在，报告必须写在冻结批次之外。历史批次需要先恢复独立归档；协议升级后应使用归档中匹配的诊断脚本及依赖。CPU 计数与 QPC 的采样范围不同，保留有符号差值；其最小正差或 GCD 只描述本批观察值，不能据此估算抢占时间。进程点值、位置分布和模块地址均不作为剔样或因果归因依据。完整方法、两批分解与验证边界见[UTF 复用计时诊断](../../docs/2026-12-28-UTF复用计时诊断.md)。
