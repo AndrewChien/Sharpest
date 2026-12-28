@@ -12,9 +12,16 @@ py -B -X utf8 -m unittest discover -s benchmarks/list-fill -p 'test_*.py'
 rustc --edition 2024 -C opt-level=3 -C panic=abort benchmarks/list-fill/timing-host.rs -o artifacts/list-fill-host.exe
 py -B -X utf8 benchmarks/list-fill/timing.py run <before.dll> <after.dll> <rust.dll> artifacts/list-fill-host.exe <new-timing-directory>
 py -B -X utf8 benchmarks/list-fill/timing.py verify <timing-directory>
+dotnet restore benchmarks/list-fill/heap-host/Host.csproj --locked-mode
+dotnet build benchmarks/list-fill/heap-host/Host.csproj -c Release --no-restore
+py -B -X utf8 benchmarks/list-fill/heap.py prepare <probe-directory> <new-heap-directory>
+py -B -X utf8 benchmarks/list-fill/heap.py verify <heap-directory>
+py -B -X utf8 -O benchmarks/list-fill/heap.py verify <heap-directory>
 ```
 
 prepare 构建 O0/O2 正常 Sharpest／Rust 和独立 Rust 资源观察版六库，以独立 Python 公式检查完整 i32 结果。冻结源与共享核验函数一并复制，verify 先检查完整清单，再实际加载全部库重跑。资源计数不等于 RSS，正常库与观察库分开。
+
+heap.py 使用独立 .NET 10.0.10 宿主观察四个正常 DLL 的实际 IAT HeapAlloc／HeapFree／HeapReAlloc 请求；每库先执行17B正控制，再检查96个完整任务窗口。检查分配／释放／重分配、累计和峰值请求、峰值存活块数、HeapSize范围、零残留及大小／flags直方图。只替换目标模块的导入槽，不计CLR分配；HeapSize不包含allocator元数据、内部瞬时峰值、栈或RSS。记录路径与本次实际加载路径分别检查，允许复制归档后重放。
 
 ## 优化前固定的计时协议
 
@@ -27,3 +34,5 @@ A/A 要求32项和三个聚合的 after/before 区间全部位于 [1/1.03,1.03]�
 取得资格后才实施和验证候选，再在所有构建与完整语言门禁结束后执行唯一候选批次：after/before 各项及聚合上界≤1.03，非空目标聚合上界<1；after/Rust 几何均值上界≤1.10，单项上界>1.25完整报告；窗口至少5ms。原有语义、借用、初始化、请求资源和完整语言门禁也必须通过。control 的父版／候选实际代码需保持，变化则重新审查控制条件，不豁免控制失败。
 
 这些入口不宣称完整语言速度、GC补充比较、RSS、编译速度或完整部署体积已经达标。模型与反汇编用于解释成本，采用须按预定条件判断。
+
+第236轮的A/A资格失败、实际堆请求、Rust机器码差距和完整回归见[预分配集合填充校准](../../docs/2026-12-28-预分配集合填充校准.md)。历史原始产物保存在本机忽略目录；复核旧批次须先恢复独立归档。
