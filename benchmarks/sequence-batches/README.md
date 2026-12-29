@@ -109,6 +109,8 @@ py -3 -B -X utf8 -O <preflight>/prepared/source/benchmarks/sequence-batches/guar
 
 `guarded-timing.py` 单独冻结正式政策，固定 `guarded` 设置，复用已通过 42 个伴随控制和 14 个完整预检的同一原生宿主与四 DLL。准备时显式固定旧预检 manifest，保存完整源码依赖和所有原始输入；解析器只增加可核对的输出文件名、显式模式和正式窗原始 QPC 秒数，旧默认入口回放必须保持一致。旧预检与执行模块保持字节身份，生产编译器不因本工具而自动修改。
 
+当前源码相同的新版预检直接兼容，旧版只接受声明的解析器扩展；新批次先以当前工具 `prepare`。运行历史冻结协议须使用其 `source` 中的同版工具，不能绕过源码身份检查或覆盖已有批次。
+
 正式批次先运行七个新预检进程和一个真实错误预期负控制，再一次运行七个正式进程；每进程 36 案例、两路径、八角色、两预热、16 样本，预算与旧八角色协议相同。全部 24 比较／888 终点、八 A/A、1ms／±3% 资格、父版回归和双 Rust 门槛原样使用，逐窗设置与恢复也须通过。完整保留所有窗口、负 CPU 差值和周期；不因观察数字筛样、校正或重采。通过运行门槛也不会自动发布整体语言性能／内存结论或采用编译器候选。
 
 ```powershell
@@ -119,3 +121,5 @@ py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py run <protocol> <n
 py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py verify <batch> --manifest-sha256 <batch-digest>
 py -3 -B -X utf8 -O <batch>/source/benchmarks/sequence-batches/guarded-timing.py verify <batch> --manifest-sha256 <batch-digest>
 ```
+
+第 274 轮唯一正式批次完成 64,512 窗口／189,217,222,656 完整返回值及 129,045 正式快照，所有成功进程恢复原设置。但 16 项 A/A 区间越界，scalar `span_countdown-0` 候选／父版上界 1.122491 超过保护，继续不采用。新鲜七进程预检和实际负控制通过；全部 888 终点、24 总体有序重采样和六份一致报告复核见[守卫扫描完整计时](../../docs/2026-12-30-守卫扫描完整计时.md)。同版预检兼容修正仅影响后续准备，原批次与门槛保持。

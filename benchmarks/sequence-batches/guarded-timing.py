@@ -19,6 +19,7 @@ def policy():
 
 def parser_contract(before,after):
     """The old preflight parser remains exact at its default check entry points."""
+    if before==after:return
     changes=[
         ('def parse(path,launch,recorded,index,profile,checking=True,pe=None):','def parse(path,launch,recorded,index,profile,checking=True,pe=None,output_name=None):'),
         ("recorded/filename(index,profile),profile)","recorded/(output_name or filename(index,profile)),profile)"),

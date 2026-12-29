@@ -46,9 +46,12 @@ class Models(unittest.TestCase):
             with self.assertRaises(ValueError):M.distribution(values)
 
     def test_parser_contract_refuses_missing_or_unrelated_edits(self):
-        with self.assertRaises(ValueError):M.parser_contract('','')
+        with self.assertRaises(ValueError):M.parser_contract('','unexpected edit')
         text=Path(G.__file__).read_text(encoding='utf-8')
         with self.assertRaises(ValueError):M.parser_contract(text,text+'\n')
+
+    def test_current_preflight_parser_is_compatible_with_itself(self):
+        text=Path(G.__file__).read_text(encoding='utf-8');M.parser_contract(text,text)
 
 
 class Streams(unittest.TestCase):
