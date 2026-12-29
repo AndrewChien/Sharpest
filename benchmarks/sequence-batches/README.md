@@ -188,3 +188,25 @@ py -3 -B -O -X utf8 <section-candidate>/source/function-sections.py verify <sect
 先用前述 `study.py prepare` 与 `store-paths.py run` 建立两个输入包。新准备不依赖历史批次；历史复核需先恢复父版、store 与函数分节三个独立归档及其路径关联。候选冻结 66／67 项实际编译输入、依赖、工具身份和四个 O0/O2 库；验证重新编译并逐字节检查原始 IR、只增加函数 section 的优化后 IR、对象与 DLL。O0 两个对象须相同，O2 限制为六个 batch 代码节改变；其余各函数代码、对齐和按目标符号身份记录的重定位须完全保持。完整输出、哨兵与模块堆检查继续执行；代码节不变仍不保证链接地址、调用位移或速度不变。
 
 机制诊断、失败探针、体积代价与验证边界见[函数分节与分支填充候选](../../docs/2026-12-30-函数分节与分支填充候选.md)。它仍需新的独立计时、同目标 A/A、实际父版保护、双 Rust 及其他真实任务保护；不得把旧 store 批次的比例当作新候选收益。
+
+## 函数分节候选的五模块计时
+
+`section-timing.py` 使用独立 `SCANB279` 格式，同批保留原生产父版、同样分节的父版控制、分节 store 候选、Rust 导出复用和 Rust 内部函数。每个实现有两个同绝对路径／HMODULE／十二导出地址的 A/A 角色；十角色采用十旋转及镜像的 20 样本调度，每个角色位置和有向相邻组合出现两次。七种加载次序不能完全平衡十个角色的位置，也没有跨实现地址相同的保证。
+
+36 案例、每窗调用预算、两次预热、七进程、1ms／±3% 资格及原生产父版／双 Rust 门槛保持。新增候选／分节父版的总体上界≤1、单项上界≤1.05保护。全部35家族／1295终点进入统计，十个镜像配对的进程内 log 比中位数、七进程几何平均，bootstrap 两尾各分配 `.05/(2*37*35)`。分节父版／生产父版为归因控制，不代替原父版。失败资格下全部比值只作诊断；没有自动采用。
+
+```powershell
+py -3 -B -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_section_timing.py
+py -3 -B -O -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_section_timing.py
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py prepare <parent> <section-candidate> <new-prepared> --parent-sha256 <parent-digest> --candidate-sha256 <candidate-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py preflight <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py verify-preflight <preflight> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py freeze <passing-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py run <protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+```
+
+准备前实际重新编译验证分节候选，冻结完整验证报告、依赖和五DLL。新载体先通过42伴随控制、14个normal／guarded完整预检、两个错误期望和一个非法profile拒绝，再冻结正式政策；正式前另七个新鲜预检和错误期望拒绝。唯一正式批次共100800窗口，每个实际逻辑值与两端哨兵在窗外检查并无损记录，设置／身份／地址和恢复逐窗核对。观察括号CPU、原始周期和负差值均保留，不作筛样或时间校正。所有目录必须不存在；冻结源码始终用`-B`。原生执行模块与旧载体的输入／标量及batch调用循环／checker保持，旧工具和旧失败批次保持。
+
+新准备按前述步骤从当前源码建立父版／store／分节候选，不要求历史批次；历史回放需要先恢复原父版、store、分节候选及预检／正式协议引用的独立归档和记录路径。原始产物进入本机忽略目录，Git只保留可复用工具和结果总结。
