@@ -5,6 +5,7 @@
     <RollForward>Disable</RollForward>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="managed-timing/**/*.cs" />
     <Compile Include="../retained-objects/host/HeapObservation.cs" Link="HeapObservation.cs" />
   </ItemGroup>
 </Project>
