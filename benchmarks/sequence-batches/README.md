@@ -28,7 +28,7 @@ py -3 -X utf8 benchmarks/sequence-batches/timing.py verify artifacts/round269/ti
 - 每个进程先取六对镜像 log 比值的中位数，再对七进程取几何均值；总体对 36 项等权。七进程为重采样单位，精确 1,716 个多项组合、权重总数 `7^7`。十五比较 × 37 终点，每侧尾概率 `.05/(2*37*15)`；这是名义 bootstrap 多重比较分配，不是精确覆盖保证。
 - 六个 A/A 比较族的全部区间须在 `[1/1.03,1.03]`，全部计时窗口须 ≥1ms。固定一次正式批次，资格失败仍完整披露，不能重采到通过。通过资格后，两条路径各自 Sharpest 对两个 Rust 版本的总体上界均 ≤1.10 才能标记本范围探索门槛通过；单项上界 >1.25 全部披露。
 
-没有生产优化候选。`performance_acceptance` 固定为 false；本实验不新增 GC 比较、全进程内存或完整语言验收。所有原始证据仅在本机忽略目录，源脚本和结果总结入库；历史回放需恢复独立归档，普通源码验证不依赖历史产物。
+上述六角色协议不评估父版／候选变化。`performance_acceptance` 固定为 false；本实验不新增 GC 比较、全进程内存或完整语言验收。所有原始证据仅在本机忽略目录，源脚本和结果总结入库；历史回放需恢复独立归档，普通源码验证不依赖历史产物。
 
 旧导出复用和普通内部函数版本同时纳入计时，不依据快慢删除其中一个；主对照优先普通内部函数版本，同时完整报告两组 Sharpest/Rust 和 Rust 内部／导出复用的差额。新增参考写法的影响与生产编译器优化分别判断。
 
@@ -50,4 +50,24 @@ py -3 -X utf8 -O artifacts/drop-guard-candidate/source/cleanup.py verify artifac
 
 候选包校验 66 项编译输入中只有规定的一个文件发生一处字符串替换，保存实际构建命令、完整编译器输出及原始产物指纹。四个父版／候选 O0/O2 库使用原完整整数与 IAT 资源宿主验证；O0 的 IR／优化后 IR／对象须与真实父版一致。验证时用冻结候选重新编译到临时目录，逐字节核对 IR、优化后 IR、对象和 DLL。12 项回归另检查属性恢复、不变／变化／别名条件、可观察调用、volatile／atomic 写入和零次循环的失败边界，测试直接生成夹具，不依赖历史产物。
 
-`timed`、`performance_acceptance` 和 `production_change` 均为 false。对象或 DLL 变小不能代替速度测量；现有六角色 `timing.py` 也不能验收这个候选，因为它没有父版／候选各自的 A/A。后续独立协议须同时保留父版、候选、两个 Rust 参考、真实字节相同的 A/A、全部 36 项与两条路径，通过资格及回归后再决定是否采用。准备包与候选包需一起归档，历史复核需恢复记录的准备包、工具及路径；普通源码准备不依赖旧批次。已观察到的失败、实际代码和本轮结果见 [释放守卫候选记录](../../docs/2026-12-30-序列扫描释放守卫候选.md)。
+`timed`、`performance_acceptance` 和 `production_change` 均为 false。对象或 DLL 变小不能代替速度测量；现有六角色 `timing.py` 也不能验收这个候选，因为它没有父版／候选各自的 A/A。下节独立八角色协议同时保留父版、候选、两个 Rust 参考、同一模块的 A/A、全部 36 项与两条路径，通过资格及回归后再决定是否采用。准备包与候选包需一起归档，历史复核需恢复记录的准备包、工具及路径；普通源码准备不依赖旧批次。已观察到的失败、实际代码和本轮结果见 [释放守卫候选记录](../../docs/2026-12-30-序列扫描释放守卫候选.md)。
+
+## 父版／候选与双 Rust 八角色计时
+
+`candidate-timing.py` 和 `candidate-host.rs` 是独立协议，不改旧六角色脚本或冻结证据。四个真实模块分别为父版、候选、Rust 导出复用和普通内部函数，每个分为 A/B 两个调度角色。**每对 A/B 加载同一个绝对路径，必须具有同一个 HMODULE 和相同的 12 个导出地址**；引用计数增加两次，结束时对应释放两次。这个 A/A 检查同一调用目标上的调度／计时噪声，不控制四个实现间的模块布局与地址差异，不能据此认定旧批次失败原因已找到。
+
+在计时前冻结 `candidate-timing.py:policy()`，保持原 36 项、两路径、预算、两个预热、七进程、mask=4、1ms 最短窗口及 ±3% A/A 阈值。八旋转排列 `[0,1,7,2,6,3,5,4]` 经固定重标记、重排／反转及镜像，每路径 16 样本，各角色／位置与有向邻接均两次；七种加载次序不完全平衡八个角色的位置。每进程用八对镜像 log 比中位数，跨七进程几何均值；24 比较 × 37 终点，bootstrap 每侧 `.05/(2*37*24)`，不声称精确覆盖。
+
+采用候选的运行门槛预先规定为：八个 A/A 族全部 37 区间在 `[1/1.03,1.03]`，所有窗口 ≥1ms；两路径 candidate/parent 总体上界均 ≤1，全部 72 单项上界 ≤1.05；batch 的 reverse-0、span_reverse-0、control-0 上界各 <1；两路径对两个 Rust 参考的总体上界各 ≤1.10。所有相对 Rust 单项上界 >1.25 的案例完整披露。正确性、资源轨迹与完整候选编译器门禁是另行核对的前提；运行门槛不代表整体语言验收。只运行一个正式批次，失败保留，不能重采到通过。
+
+```powershell
+py -3 -X utf8 benchmarks/sequence-batches/test_candidate_timing.py
+py -3 -X utf8 -O benchmarks/sequence-batches/test_candidate_timing.py
+py -3 -X utf8 benchmarks/sequence-batches/candidate-timing.py run artifacts/drop-guard-prepared artifacts/drop-guard-candidate artifacts/drop-guard-timing
+py -3 -X utf8 benchmarks/sequence-batches/candidate-timing.py verify artifacts/drop-guard-timing
+py -3 -X utf8 -O artifacts/drop-guard-timing/source/candidate-timing.py verify artifacts/drop-guard-timing
+```
+
+准备／候选包来自上节，输出目录须不存在。启动前重新验证父版／候选来源与实际候选产物复现；冻结新宿主源码、依赖、编译命令、版本、四 DLL 和输入，再运行七个完整正控制及一个实际错误预期负控制。每窗保留全量实际结果的无损 RLE、全部哨兵、真实模块／地址、进程身份、QPC、CPU 时间和亲和恢复；回放须恢复三个包及记录的工具路径。普通协议测试不依赖历史产物。原始产物只存本机忽略目录。
+
+第 271 轮唯一正式批次的 64,512 窗口／189,217,222,656 个完整结果通过，但同模块 A/A 仍有 130 个单项区间越界，另四个父版保护项越界，候选未采用。原分析漏列实际 `host.s`／`host.pdb` 导致全部采样完成后的清单拒绝，原包与失败保持；修正版只放在新包重放同一批数据，采样／政策／统计逐字核对保持，没有重采。已冻结旧失败包的修正回放使用 `replay <frozen-batch> <new-output>` 和 `verify-replay <output>`；正常新运行直接用上述已修正的 `run`。方法、双 Rust 全表、全部失败、实际身份及本轮历史回放命令见[八角色计时记录](../../docs/2026-12-30-释放守卫候选八角色计时.md)。
