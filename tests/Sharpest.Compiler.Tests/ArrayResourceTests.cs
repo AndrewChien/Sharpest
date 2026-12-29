@@ -223,6 +223,7 @@ public sealed class ArrayResourceTests
             .Concat(outputCases.Select(c => (Source: OutParameterCases.Source(c.Body,
                 "static void BuildOutputIterator(out OwnedIterator<Leaf> value) { List<Leaf> a=new(2); a.Add(New(1)); a.Add(New(2)); value=a.IntoIter(); }"),c.Events)))
             .Concat(ConstructorArgumentTests.ResourceTraces())
+            .Concat(ClassConstructorTests.ResourceTraces())
             .Concat(ListCapacityTests.ResourceTraces())
             .Concat(ListClearTests.ResourceTraces())
             .Concat(ListRemoveAtTests.ResourceTraces())

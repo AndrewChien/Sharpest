@@ -115,7 +115,12 @@ public static class OwnershipChecker
                 break;
             case Allocate allocate:
                 CheckConflict(allocate.Owner, writing: true);
-                Set(allocate.Owner, "", Validity.Initialized);
+                if (allocate.HandleOnly)
+                {
+                    Set(allocate.Owner, "", Validity.Uninitialized);
+                    state.Owners[(allocate.Owner, "")] = Validity.Initialized;
+                }
+                else Set(allocate.Owner, "", Validity.Initialized);
                 break;
             case Move move:
                 RequireInitialized(move.Source);

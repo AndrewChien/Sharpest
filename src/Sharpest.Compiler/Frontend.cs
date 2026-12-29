@@ -1672,7 +1672,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             foreach (var field in named.Fields.Where(f => constructor is null && !f.Type.HasDefaultValue && !initialized.Contains(f.Index)))
                 diagnostics.Report("SHP3007", $"构造 {named} 必须显式初始化拥有字段 {field.Name}。", syntax);
             return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax), constructor)
-                : new HirNewObject(named, fields, SourceLocation.At(syntax));
+                : new HirNewObject(named, fields, SourceLocation.At(syntax), constructor);
         }
 
         private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location) =>

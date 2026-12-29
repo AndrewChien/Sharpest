@@ -135,7 +135,7 @@ public sealed record HirFieldInitializer(FieldSymbol Field, HirExpression Value)
 public sealed record HirNewStruct(NamedTypeSymbol StructType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(StructType, Location);
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
-    SourceLocation Location) : HirExpression(ObjectType, Location);
+    SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)
     : HirExpression(Target.Type, Location);

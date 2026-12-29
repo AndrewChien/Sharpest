@@ -42,10 +42,10 @@ internal sealed partial class Frontend
     private void CollectConstructor(ConstructorDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
-        if (!owner.IsStruct || owner.IsReadOnlyRecord || syntax.Identifier.ValueText != owner.Name ||
+        if (owner.IsStatic || owner.IsInterface || owner.IsReadOnlyRecord || syntax.Identifier.ValueText != owner.Name ||
             syntax.AttributeLists.Count != 0 || syntax.Initializer is not null || syntax.Body is null && syntax.ExpressionBody is null)
         {
-            Unsupported(syntax, "显式构造函数当前支持普通 struct；类、记录、构造链、属性与无方法体形式尚未开放");
+            Unsupported(syntax, "显式构造函数当前支持普通 class／struct；静态类型、接口、记录、构造链、属性与无方法体形式尚未开放");
             return;
         }
         var parameters = new List<VariableSymbol>();
@@ -62,11 +62,11 @@ internal sealed partial class Frontend
         }
         if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue))
             diagnostics.Report("SHP3034", "借用聚合构造函数需要按值视图或借用聚合输入。", syntax);
-        if (parameters.Count == 0 && !syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
+        if (owner.IsStruct && parameters.Count == 0 && !syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
             diagnostics.Report("SHP3033", "显式无参数 struct 构造函数必须为 public。", syntax);
         var function = new FunctionSymbol(functions.Count, "<new>", owner.FullName, owner, parameters, SourceLocation.At(syntax),
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword));
-        if (!constructors.TryAdd(owner, function)) diagnostics.Report("SHP1003", "当前每个 struct 只支持一个显式构造函数，不支持重载。", syntax);
+        if (!constructors.TryAdd(owner, function)) diagnostics.Report("SHP1003", "当前每个类型只支持一个显式构造函数，不支持重载。", syntax);
         else
         {
             functions.Add(function.FullName, function);
@@ -84,7 +84,9 @@ internal sealed partial class Frontend
             constructorReceiver = new(frontend.nextVariable++, "this", function.ReturnType, location);
             function.ConstructorReceiver = constructorReceiver;
             var receiver = new HirVariable(constructorReceiver, location);
-            var statements = new List<HirStatement> { new HirDeclare(constructorReceiver, null, location) };
+            var allocation = function.ReturnType is NamedTypeSymbol { IsStruct: false } owner
+                ? new HirNewObject(owner, [], location) : null;
+            var statements = new List<HirStatement> { new HirDeclare(constructorReceiver, allocation, location) };
             InitializeDefaults(receiver);
             if (syntax.Body is not null) statements.Add(BindBlock(syntax.Body, newScope: false));
             else statements.Add(new HirExpressionStatement(BindExpression(syntax.ExpressionBody!.Expression), location));
@@ -97,7 +99,7 @@ internal sealed partial class Frontend
             {
                 if (place.Type.HasDefaultValue)
                     statements.Add(new HirExpressionStatement(new HirAssign(place, new HirDefault(place.Type, location), location), location));
-                else if (place.Type is NamedTypeSymbol { IsStruct: true } named)
+                else if (place.Type is NamedTypeSymbol named && (named.IsStruct || place == receiver))
                     foreach (var field in named.Fields)
                         InitializeDefaults(new HirField(place, field, location, IsConstructorTarget: true));
             }
@@ -119,7 +121,7 @@ internal sealed partial class Frontend
         private HirCall? BindConstructorCall(NamedTypeSymbol type, ArgumentListSyntax? arguments, SyntaxNode context)
         {
             var supplied = arguments?.Arguments ?? default;
-            if (!frontend.constructors.TryGetValue(type, out var target) || supplied.Count == 0 && target.Parameters.Count != 0)
+            if (!frontend.constructors.TryGetValue(type, out var target) || type.IsStruct && supplied.Count == 0 && target.Parameters.Count != 0)
             {
                 if (supplied.Count != 0) frontend.Unsupported(context, "没有匹配的用户构造函数");
                 return null;

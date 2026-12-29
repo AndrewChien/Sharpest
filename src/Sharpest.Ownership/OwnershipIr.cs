@@ -5,7 +5,7 @@ public enum BorrowKind { Shared, Exclusive }
 public sealed record OwnerPath(string Path, bool IsHandle = false);
 public sealed record OwnerLocal(string Name, IReadOnlyList<OwnerPath>? Paths = null);
 public abstract record OwnershipOperation(string Site);
-public sealed record Allocate(string Owner, string Resource, string Site = "allocate") : OwnershipOperation(Site);
+public sealed record Allocate(string Owner, string Resource, string Site = "allocate", bool HandleOnly = false) : OwnershipOperation(Site);
 public sealed record Move(string Source, string Target, string Site = "move") : OwnershipOperation(Site);
 public sealed record TakeField(string Source, string Path, string Target, string Site = "take-field", bool Conditional = false) : OwnershipOperation(Site);
 public sealed record InitializeField(string Owner, string Path, string Site = "initialize-field", bool Conditional = false) : OwnershipOperation(Site);

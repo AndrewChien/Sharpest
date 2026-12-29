@@ -192,7 +192,8 @@ internal static class SourceOwnership
                             break;
                     }
                     if (instruction.Destination is { } destination && instruction is not LirMove and not LirLoad { Source.Type.IsCopy: false })
-                        operations.Add(new Allocate(Name(destination), destination.Type.Name, site));
+                        operations.Add(new Allocate(Name(destination), destination.Type.Name, site,
+                            HandleOnly: instruction is LirAllocate && destination.IsConstructingObject));
                 }
                 var endSite = $"{block.Id}:return";
                 locations.Add(endSite, block.Terminator.Location);

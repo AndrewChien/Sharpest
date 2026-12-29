@@ -253,7 +253,9 @@ internal static class BorrowReturns
                 case HirNewStruct created:
                     if (created.Constructor is not null) Expression(created.Constructor);
                     foreach (var field in created.Initializers) Expression(field.Value); break;
-                case HirNewObject created: foreach (var field in created.Initializers) Expression(field.Value); break;
+                case HirNewObject created:
+                    if (created.Constructor is not null) Expression(created.Constructor);
+                    foreach (var field in created.Initializers) Expression(field.Value); break;
             }
         }
     }

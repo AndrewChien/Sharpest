@@ -1,7 +1,8 @@
 namespace Sharpest.Compiler;
 
 public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation Location, bool IsParameter = false,
-    ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false, bool IsStackBuffer = false)
+    ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false, bool IsStackBuffer = false,
+    bool IsConstructingObject = false)
 {
     public bool IsBorrowed => Mode != ParameterMode.Value;
     public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
@@ -362,6 +363,7 @@ internal sealed class Lowering
     private readonly HashSet<HirNewArray> overwrittenArrays = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<HirStackAlloc> overwrittenStacks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<HirIndex> boundsProvenIndexes = new(ReferenceEqualityComparer.Instance);
+    private VariableSymbol? constructorReceiver;
     private int loan;
     private int reference;
     private LirBlock current = null!;
@@ -371,6 +373,7 @@ internal sealed class Lowering
 
     private LirFunction LowerFunction(HirFunction function)
     {
+        constructorReceiver = function.Symbol.ConstructorReceiver;
         scopes.Add([]);
         foreach (var parameter in function.Symbol.Parameters)
         {
@@ -393,7 +396,8 @@ internal sealed class Lowering
 
     private Slot AddVariable(VariableSymbol variable, bool isParameter = false)
     {
-        var slot = new Slot(slots.Count, variable.Name, variable.Type, variable.Location, isParameter, variable.Mode);
+        var slot = new Slot(slots.Count, variable.Name, variable.Type, variable.Location, isParameter, variable.Mode,
+            IsConstructingObject: variable == constructorReceiver && variable.Type is NamedTypeSymbol { IsStruct: false });
         slots.Add(slot);
         variables.Add(variable.Id, slot);
         scopes[^1].Add(slot);
@@ -516,7 +520,9 @@ internal sealed class Lowering
                 }
                 var variable = AddVariable(declaration.Variable);
                 current.Instructions.Add(new LirStorageLive(variable, statement.Location));
-                if (declaration.Initializer is not null)
+                if (variable.IsConstructingObject)
+                    current.Instructions.Add(new LirAllocate(variable, (NamedTypeSymbol)variable.Type, statement.Location));
+                else if (declaration.Initializer is not null)
                 {
                     var initializer = LowerExpression(declaration.Initializer);
                     Transfer(variable, initializer, statement.Location);
@@ -903,12 +909,13 @@ internal sealed class Lowering
                 }
                 return Operand.From(created);
             case HirNewObject creation:
-                var allocated = Temporary(creation.Type, expression.Location);
-                current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location));
+                var allocated = creation.Constructor is null ? Temporary(creation.Type, expression.Location)
+                    : LowerExpression(creation.Constructor).Slot!;
+                if (creation.Constructor is null) current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location));
                 foreach (var initializer in creation.Initializers)
                 {
                     var value = LowerExpression(initializer.Value);
-                    current.Instructions.Add(new LirStore(new Place(allocated, [initializer.Field]), value, initializer.Value.Location, IsInitialization: true));
+                    current.Instructions.Add(new LirStore(new Place(allocated, [initializer.Field]), value, initializer.Value.Location, IsInitialization: creation.Constructor is null));
                 }
                 return Operand.From(allocated);
             case HirAssign assignment:

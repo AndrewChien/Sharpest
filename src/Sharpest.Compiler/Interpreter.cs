@@ -637,13 +637,17 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 return created;
             case HirNewObject creation:
-                var objectValue = Allocate(creation.Type, creation.ObjectType.Fields.Select(f => RuntimeValue.Default(f.Type)).ToArray(),
-                    TargetLayout.GetObjectPayload(creation.ObjectType).Size);
+                var objectValue = creation.Constructor is null
+                    ? Allocate(creation.Type, creation.ObjectType.Fields.Select(f => RuntimeValue.Default(f.Type)).ToArray(),
+                        TargetLayout.GetObjectPayload(creation.ObjectType).Size)
+                    : Evaluate(creation.Constructor, frame);
+                if (creation.Constructor is not null) Adopt(objectValue);
                 var resource = objectValue.Object!;
                 foreach (var initializer in creation.Initializers)
                 {
                     var fieldValue = Evaluate(initializer.Value, frame);
                     Adopt(fieldValue);
+                    DropValue(resource.Fields[initializer.Field.Index]);
                     resource.Fields[initializer.Field.Index] = fieldValue;
                 }
                 return objectValue;

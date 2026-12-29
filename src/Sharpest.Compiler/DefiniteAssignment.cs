@@ -134,6 +134,9 @@ internal static class DefiniteAssignment
         if (instruction is LirStorageLive live) removed = Leaves(new Place(live.Slot, [])).ToArray();
         else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) removed = Leaves(new Place(dead.Slot, [])).ToArray();
         else if (instruction is LirStore { Target.ElementDepth: null } store) added = DefiniteWrites(store.Target);
+        // Allocation establishes the constructor handle, not the payload invariant.
+        else if (instruction is LirAllocate { Target.IsConstructingObject: true } allocation)
+            added = [Key(new Place(allocation.Target, []))];
         else if (instruction.Destination is { } destination) added = Leaves(new Place(destination, []));
         if (instruction is LirCall call)
         {
@@ -170,15 +173,17 @@ internal static class DefiniteAssignment
         var prefix = new Place(place.Root, []);
         foreach (var field in place.Fields)
         {
-            if (prefix.Type is NamedTypeSymbol { IsStruct: false })
+            if (prefix.Type is NamedTypeSymbol { IsStruct: false } &&
+                !(prefix.Root.IsConstructingObject && prefix.Fields.Count == 0))
             {
                 yield return Key(prefix);
                 yield break;
             }
             prefix = prefix.Field(field);
         }
-        if (place.Type is NamedTypeSymbol { IsStruct: true } named)
+        if (place.Type is NamedTypeSymbol named && (named.IsStruct || place.Root.IsConstructingObject && place.Fields.Count == 0))
         {
+            if (!named.IsStruct) yield return Key(place);
             foreach (var field in named.Fields)
                 foreach (var leaf in Leaves(place.Field(field))) yield return leaf;
         }
@@ -199,7 +204,17 @@ internal static class DefiniteAssignment
         var prefix = new Place(place.Root, []);
         foreach (var field in place.Fields)
         {
-            if (prefix.Type is NamedTypeSymbol { IsStruct: false }) CheckPlace(prefix, initialized, location, diagnostics);
+            if (prefix.Type is NamedTypeSymbol { IsStruct: false })
+            {
+                // Taking a field address requires the allocated root handle; reading
+                // the whole receiver separately requires every initialized payload leaf.
+                if (prefix.Root.IsConstructingObject && prefix.Fields.Count == 0)
+                {
+                    if (!initialized.Contains(Key(prefix)))
+                        diagnostics.Report("SHP2001", $"构造位置 {prefix} 尚未分配。", location);
+                }
+                else CheckPlace(prefix, initialized, location, diagnostics);
+            }
             prefix = prefix.Field(field);
         }
     }
