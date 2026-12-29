@@ -8,7 +8,7 @@
 
 支持 readonly struct、readonly 字段、仅有 get 的实例自动属性，以及普通 struct 的 readonly 实例方法。readonly struct 的实例字段必须声明 readonly，全部实例方法和 getter 使用 in this。自动属性保存为按源码声明顺序排列的字段；不增加对象头、隐藏堆对象、共享计数或虚分派。Copy 和默认值能力仍由所有字段递归决定。
 
-普通属性/索引器的表达式或显式 getter 规则保留。自动属性限普通 struct 中无初始值、无属性标注、无访问器修饰符的按值单 get 形式；set/init、静态/class 自动属性和借用字段尚未开放。
+普通属性/索引器的表达式或显式 getter 规则保留。自动属性限普通 struct 中无初始值、无属性标注、无访问器修饰符的按值单 get 形式；set/init、静态自动属性和借用字段尚未开放；class 自动属性见后续 [RFC 0097](0097-class-auto-properties.md)。
 
 ## 初始化与执行顺序
 

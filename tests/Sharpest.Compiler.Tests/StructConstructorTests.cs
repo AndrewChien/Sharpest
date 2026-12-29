@@ -180,7 +180,7 @@ public sealed class StructConstructorTests
     [InlineData("struct R {public int Value{get;set;}}")]
     [InlineData("struct R {public int Value{private get;}}")]
     [InlineData("struct R {public int Value{get;}public int Value()=>7;}")]
-    [InlineData("class R {public int Value{get;}}")]
+    [InlineData("class R {public int Value{get;init;}}")]
     [InlineData("class R {public R():this(7){}public R(int n){}}")]
     [InlineData("struct R {static R(){}}")]
     [InlineData("struct R {private R(){}}")]

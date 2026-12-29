@@ -18,10 +18,10 @@ internal sealed partial class Frontend
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
         var getter = syntax.AccessorList!.Accessors[0];
         BindMemberAttributes(syntax, isStatic: false);
-        if (!owner.IsStruct || owner.IsStatic || syntax.Initializer is not null ||
+        if (owner.IsStatic || syntax.Initializer is not null ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax ||
             getter.AttributeLists.Count != 0 || getter.Modifiers.Count != 0)
-            Unsupported(syntax, "自动属性当前仅支持 struct 中无初始值、按值且仅有 get 的实例属性");
+            Unsupported(syntax, "自动属性当前仅支持 class／struct 中无初始值、按值且仅有 get 的实例属性");
         var name = syntax.Identifier.ValueText;
         var members = ((TypeDeclarationSyntax)syntax.Parent!).Members;
         if (name == owner.Name || members.Count(m => m switch
@@ -33,7 +33,7 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP1003", "自动属性与类型或已有成员同名。", syntax);
         var type = BindType(syntax.Type, false, owner.FullName);
         if (type.IsBorrowedValue && !owner.IsRefLike)
-            diagnostics.Report("SHP3013", "普通 struct 自动属性不能存储借用值。", syntax);
+            diagnostics.Report("SHP3013", "非借用聚合的自动属性不能存储借用值。", syntax);
         fields.Add(new(fields.Count, name, type, owner,
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword),
             SourceLocation.At(syntax), IsInitOnlyProperty: true, IsReadOnly: true));
