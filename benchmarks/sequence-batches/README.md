@@ -85,3 +85,20 @@ py -3 -X utf8 -O artifacts/scan-diagnostic/source/diagnose.py verify artifacts/s
 ```
 
 历史诊断须先恢复记录的原批次、修正包及其引用的准备／候选包和路径；整个输入包前后核对显式 manifest 指纹。正常成功的新批次可把同一目录同时用作 batch 与 canonical。第 272 轮完整读取 64,512 窗口，确认 CPU 非零记账步长公约数 15.625ms、37,776 个负差值、A/B 开始间隔中位 37.8706ms；最长窗也未直接进入该单元中央两对的取值。原 130 项资格失败和四个父版保护保持，详细范围、独立复核与下一步观察接入见[同目标计时诊断](../../docs/2026-12-30-扫描同目标计时诊断.md)。
+
+## 执行设置守卫接入预检
+
+`guarded-host.rs` 使用新的 `SCANB273`／`ENDSB273` 格式，原字节引用 `../fastenshtein/execution-observer/execution.rs`；旧八角色宿主和证据保持。新增的第十四个参数为 `normal` 或 `guarded`。两个设置均禁 boost、固定组 0／CPU2；每次目标调用的 QPC 窗口之外保存完整前后快照，CPU 差值覆盖更宽的观察区间，周期只保存原始值。成功尾部在原设置恢复并读回一致之后写出；错误预期导致专用进程中止，缺失尾部不能当作已恢复。
+
+`guarded.py` **只做接入预检**，不会运行正式性能批次或授予资格。先固定四个原 DLL、源码依赖和实际 Rust 编译器，再运行原观察器的 42 个 busy／sleep／同核竞争控制；这组伴随控制使用原观察器可执行文件，不冒称扫描宿主自身的工作负载。随后在新扫描宿主运行七索引 × 两设置的完整预检，每进程 36 案例、两路径、八角色、两镜像样本、128 次调用，以及两个真实错误预期和一个非法设置拒绝控制。解析器检查实际模块／导出地址、身份、逐窗设置、原始计数、观察边界和真实恢复。原正式预算、调度、24 比较、八 A/A 和全部候选／Rust 保护保存在政策中，后续正式批次须另外冻结执行，不能以预检通过替代。
+
+```powershell
+py -3 -X utf8 benchmarks/sequence-batches/test_guarded.py
+py -3 -X utf8 -O benchmarks/sequence-batches/test_guarded.py
+py -3 -X utf8 benchmarks/sequence-batches/guarded.py prepare <parent-archive> <candidate-archive> <new-prepared> --parent-sha256 <digest> --candidate-sha256 <digest>
+py -3 -X utf8 benchmarks/sequence-batches/guarded.py run <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -X utf8 benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
+py -3 -X utf8 -O <preflight>/prepared/source/benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
+```
+
+源码、输入与所有构建产品在准备包中完整冻结；回放会只读核验原始父版／候选清单，需要先恢复相应独立归档。不能仅凭旧文档中的提交号代替实际输入身份，不能重复采样到通过。
