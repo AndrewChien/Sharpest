@@ -59,3 +59,21 @@ py -B -O -X utf8 artifacts/list-remove-range-heap/source/benchmarks/list-remove-
 prepare按锁文件构建.NET10.0.10宿主，保存真实构建命令／退出状态、四个正常库及可迁移冻结校验器；verify执行四个新鲜宿主进程。历史回放使用恢复的独立归档与冻结source，普通构建不依赖旧批次。
 
 只观察目标DLL的HeapAlloc／HeapFree／HeapReAlloc及HeapSize存活区间，CLR观察器的分配不计。它不测时间，也不包含分配器元数据／内部瞬时峰值、栈、RSS或进程私有提交。完整任务总计数不能单独确定删除瞬间的释放阶段；此前阶段探针与资源轨迹继续分别解释。Sharpest叶对象分配flags=8，Rust为0，字节相同不表示初始化成本相同。实际批次、全部边界及继承范围见[正常库堆请求验证](../../docs/2026-12-29-集合区间删除正常堆请求.md)。
+
+## 独立原生进程内存
+
+`memory.py`与`memory-host.rs`覆盖上述32种时序任务，每任务／角色7个独立原生进程，共672个；同一Rust宿主承载Sharpest／Rust／不加载DLL的空载对照。每进程8次预热、32次完整调用及40个结果槽，只保留当前任务的32B输入文件和28B标量参数字段。逐个检查完整返回值／空载哨兵、输入不变、无CLR、真实加载地址和卸载。原时序Calls仅作元数据，不执行其预算。
+
+```powershell
+py -B -X utf8 benchmarks/list-remove-range/test_memory.py
+py -B -O -X utf8 benchmarks/list-remove-range/test_memory.py
+# 先按上文从当前源码执行 probe.py prepare：
+py -B -X utf8 benchmarks/list-remove-range/memory.py prepare artifacts/list-remove-range artifacts/list-remove-range-memory-prepared
+py -B -X utf8 benchmarks/list-remove-range/memory.py run artifacts/list-remove-range-memory-prepared artifacts/list-remove-range-memory
+py -B -X utf8 benchmarks/list-remove-range/memory.py verify artifacts/list-remove-range-memory
+py -B -O -X utf8 artifacts/list-remove-range-memory/prepared/source/benchmarks/list-remove-range/memory.py verify artifacts/list-remove-range-memory
+```
+
+prepare构建原生宿主并运行7项测试（含独立16MiB提交／触页／释放校准）及双方实际错误返回值控制；run复制冻结准备包，按六种角色排列轮换顺序观察唯一正式批次。新目录只用一次，所有失败与原值保留。开始前后观测构建工具，非节点或CPU增长的节点均拒绝；不停止外部进程。verify只读校验，不执行DLL或重新采样；实际原生值重放使用probe.py verify。历史复核先恢复独立归档，使用冻结source。
+
+保留BeforeRead、AfterRead、AfterLoad、AfterWarmup、AfterWork、AfterUnload六阶段的工作集、私有提交、生命周期工作集／提交峰值和累计页错误；QPC包围API读取，序列化及报告写入在最后快照之后。峰值包含启动／加载／预热／卸载，非工作阶段独立峰值或包含报告I/O的最终进程峰值。逐项保存七值、min／median／max、有符号Sharpest−Rust差额及空载，不跨进程减空载构造纯库成本。没有吞吐、GC、分配器存活堆或总体内存达标结论，结果与不利项见[进程内存验证](../../docs/2026-12-29-集合区间删除进程内存.md)。
