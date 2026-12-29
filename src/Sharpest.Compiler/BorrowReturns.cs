@@ -204,6 +204,11 @@ internal static class BorrowReturns
                 case HirArrayLength length: Expression(length.Receiver); break;
                 case HirNewList list: Expression(list.Capacity); break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
+                case HirListRemoveRange remove:
+                    Expression(remove.Receiver);
+                    Expression(remove.CountFirst ? remove.Count : remove.Index);
+                    Expression(remove.CountFirst ? remove.Index : remove.Count);
+                    break;
                 case HirListRemoveAt remove: Expression(remove.Receiver); Expression(remove.Index); break;
                 case HirListClear clear: Expression(clear.Receiver); break;
                 case HirListCapacity capacity: Expression(capacity.Receiver); break;

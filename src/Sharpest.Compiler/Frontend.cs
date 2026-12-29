@@ -605,7 +605,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListClear and not HirListRemoveAt and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -2026,6 +2026,30 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     }
                     if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用清空 List。", invocation);
                     return new HirListClear(receiver, SourceLocation.At(invocation));
+                }
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "RemoveRange" } } removeRange && IsValueReceiver(removeRange.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(removeRange.Expression);
+                if (receiver.Type is ListTypeSymbol)
+                {
+                    var args = invocation.ArgumentList.Arguments;
+                    var countFirst = args.Count == 2 && args[0].NameColon?.Name.Identifier.ValueText == "count" &&
+                        args[1].NameColon?.Name.Identifier.ValueText == "index";
+                    if (args.Count != 2 || args.Any(a => !a.RefKindKeyword.IsKind(SyntaxKind.None)) ||
+                        !countFirst && args.Where((a, i) => a.NameColon is not null &&
+                            a.NameColon.Name.Identifier.ValueText != (i == 0 ? "index" : "count")).Any())
+                    {
+                        diagnostics.Report("SHP3015", "List.RemoveRange 需要按值 int index、count 参数。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用删除 List 元素。", invocation);
+                    var first = PromoteByte(BindExpression(args[0].Expression, TypeSymbol.Int));
+                    var second = PromoteByte(BindExpression(args[1].Expression, TypeSymbol.Int));
+                    RequireType(first, TypeSymbol.Int, args[0]);
+                    RequireType(second, TypeSymbol.Int, args[1]);
+                    return new HirListRemoveRange(receiver, countFirst ? second : first, countFirst ? first : second,
+                        countFirst, SourceLocation.At(invocation));
                 }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "RemoveAt" } } removeAt && IsValueReceiver(removeAt.Expression))

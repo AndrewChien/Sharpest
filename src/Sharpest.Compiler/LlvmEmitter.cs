@@ -161,7 +161,7 @@ internal sealed partial class LlvmEmitter
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
-        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy or LirListRemoveAt))
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy or LirListRemoveAt or LirListRemoveRange))
             emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
@@ -200,6 +200,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitListEnsureCapacityHelpers(program);
             emitter.EmitListClearHelpers(program);
             emitter.EmitListRemoveAtHelpers(program);
+            emitter.EmitListRemoveRangeHelpers(program);
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
@@ -811,6 +812,9 @@ internal sealed partial class LlvmEmitter
             case LirListCapacity capacity:
                 var listHandle = Register($"load %sharpest.list, ptr {Address(capacity.List)}");
                 Store(capacity.Target, Register($"extractvalue %sharpest.list {listHandle}, 2"));
+                break;
+            case LirListRemoveRange removeRange:
+                Line($"  call void @sharpest_list_remove_range{lists[(ListTypeSymbol)removeRange.List.Type]}(ptr {Address(removeRange.List)}, i32 {Read(removeRange.Index)}, i32 {Read(removeRange.Count)})");
                 break;
             case LirListRemoveAt remove:
                 Line($"  call void @sharpest_list_remove{lists[(ListTypeSymbol)remove.List.Type]}(ptr {Address(remove.List)}, i32 {Read(remove.Index)})");

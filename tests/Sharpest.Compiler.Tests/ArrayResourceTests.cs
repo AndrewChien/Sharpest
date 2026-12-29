@@ -231,6 +231,7 @@ public sealed class ArrayResourceTests
             .Concat(ListCapacityTests.ResourceTraces())
             .Concat(ListClearTests.ResourceTraces())
             .Concat(ListRemoveAtTests.ResourceTraces())
+            .Concat(ListRemoveRangeTests.ResourceTraces())
             .Concat(ListFillTests.ResourceTraces())
             .Concat(LateDropCleanupTests.ResourceTraces())
             .Concat(NestedDropCleanupTests.ResourceTraces())

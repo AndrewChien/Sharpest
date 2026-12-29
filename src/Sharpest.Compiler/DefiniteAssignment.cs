@@ -72,6 +72,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirVariantTest test) CheckPlace(test.Source, initialized, test.Location, diagnostics);
                 if (instruction is LirIteratorHasNext next) CheckPlace(next.Iterator, initialized, next.Location, diagnostics);
                 if (instruction is LirIteratorNext advance) CheckPlace(advance.Iterator, initialized, advance.Location, diagnostics);
+                if (instruction is LirListRemoveRange range) CheckPlace(range.List, initialized, range.Location, diagnostics);
                 if (instruction is LirListRemoveAt remove) CheckPlace(remove.List, initialized, remove.Location, diagnostics);
                 if (instruction is LirListClear clear) CheckPlace(clear.List, initialized, clear.Location, diagnostics);
                 if (instruction is LirListAdd add) CheckPlace(add.List, initialized, add.Location, diagnostics);

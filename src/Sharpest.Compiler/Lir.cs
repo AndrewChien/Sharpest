@@ -200,6 +200,11 @@ public sealed record LirListAdd(Place List, Operand Value, SourceLocation Locati
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+public sealed record LirListRemoveRange(Place List, Operand Index, Operand Count, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Index, Count];
+}
 public sealed record LirListRemoveAt(Place List, Operand Index, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -847,6 +852,17 @@ internal sealed class Lowering
                 var convertedArray = Temporary(conversion.Type, conversion.Location);
                 current.Instructions.Add(new LirIntoArray(convertedArray, convertedList, conversion.Location));
                 return Operand.From(convertedArray);
+            case HirListRemoveRange removeRange:
+                var rangeList = LowerBorrowPlace(removeRange.Receiver);
+                var rangeLoan = $"remove{loan++}";
+                current.Instructions.Add(new LirBorrowStart(rangeLoan, rangeList, removeRange.Location, ParameterMode.Ref, TwoPhase: true));
+                var rangeFirst = LowerExpression(removeRange.CountFirst ? removeRange.Count : removeRange.Index);
+                var rangeSecond = LowerExpression(removeRange.CountFirst ? removeRange.Index : removeRange.Count);
+                current.Instructions.Add(new LirBorrowActivate(rangeLoan, removeRange.Location));
+                current.Instructions.Add(new LirListRemoveRange(rangeList with { ThroughLoan = rangeLoan },
+                    removeRange.CountFirst ? rangeSecond : rangeFirst, removeRange.CountFirst ? rangeFirst : rangeSecond, removeRange.Location));
+                current.Instructions.Add(new LirBorrowEnd(rangeLoan, removeRange.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirListRemoveAt remove:
                 var removedFrom = LowerBorrowPlace(remove.Receiver);
                 var removeLoan = $"remove{loan++}";

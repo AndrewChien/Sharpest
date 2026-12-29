@@ -482,6 +482,23 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListRemoveRange removeRange:
+                var rangeList = BorrowPlace(removeRange.Receiver, frame).Read().RequireInitialized().List!;
+                var rangeFirst = Evaluate(removeRange.CountFirst ? removeRange.Count : removeRange.Index, frame).Scalar;
+                var rangeSecond = Evaluate(removeRange.CountFirst ? removeRange.Index : removeRange.Count, frame).Scalar;
+                var rangeIndex = removeRange.CountFirst ? rangeSecond : rangeFirst;
+                var removedRangeCount = removeRange.CountFirst ? rangeFirst : rangeSecond;
+                if ((uint)rangeIndex > (uint)rangeList.Count || (uint)removedRangeCount > (uint)(rangeList.Count - rangeIndex))
+                    throw new SharpestPanicException("List 删除范围越界。");
+                if (removedRangeCount == 0) return new(TypeSymbol.Void);
+                var rangeFields = rangeList.Buffer.Object!.Fields;
+                for (var i = rangeIndex; i < rangeIndex + removedRangeCount; i++) DropValue(rangeFields[i]);
+                var rangeRemaining = rangeList.Count - removedRangeCount;
+                for (var i = rangeIndex; i < rangeRemaining; i++) rangeFields[i] = rangeFields[i + removedRangeCount];
+                for (var i = rangeRemaining; i < rangeList.Count; i++)
+                    rangeFields[i] = RuntimeValue.Uninitialized(((ListTypeSymbol)removeRange.Receiver.Type).ElementType);
+                rangeList.Count = rangeRemaining;
+                return new(TypeSymbol.Void);
             case HirListRemoveAt remove:
                 var shortened = BorrowPlace(remove.Receiver, frame).Read().RequireInitialized().List!;
                 var removedIndex = Evaluate(remove.Index, frame).Scalar;
