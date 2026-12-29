@@ -18,3 +18,27 @@ O0/O2 各构建正常 Sharpest、正常 Rust、独立 Rust 观察版。观察版
 保存完整输入、CLI／工具指纹、真实命令及退出状态、实际 DLL／对象／IR／反汇编和 PE 信息。双方固定 Windows x64、x86-64 基线、O0/O2；Rust panic=abort、单 codegen-unit。verify 核对冻结字节并新鲜加载六个真实库、逐次检查所有完整返回值与 Rust 请求阶段；它会执行原生代码，但不采样时间／RSS。历史重放先恢复独立归档并使用冻结校验器，普通构建不依赖历史产物。
 
 单次后缀搬移、请求 payload、机器码长度、实际时间、存活堆和进程内存分别解释；本探针没有吞吐或 RSS 采用门槛，不能用操作结构推断总体 Rust 级性能或快于 GC。
+
+## 稳态时序与同二进制控制
+
+`study.py` 使用正常 O2 库，另加载同一 Sharpest DLL 的两个逐字节相同副本作为 A/A 控制，Rust 为主对照。四导出各有8种范围，共32项：空集合、单元素保留／删除、16项集合的前／中／后段、256项集合的中段／全删。固定seed7、调用预算和所有完整i32输出；原始值与非法范围仍由上述差分／panic测试覆盖。
+
+```powershell
+py -B -X utf8 benchmarks/list-remove-range/test_study.py
+py -B -O -X utf8 benchmarks/list-remove-range/test_study.py
+rustc benchmarks/list-remove-range/timing-host.rs --edition=2024 --target=x86_64-pc-windows-msvc -C opt-level=2 -C panic=abort -C codegen-units=1 -C target-cpu=x86-64 -o artifacts/list-remove-range/timing-host.exe
+py -B -X utf8 benchmarks/list-remove-range/study.py smoke artifacts/list-remove-range/release/sharpest.dll artifacts/list-remove-range/release/rust.dll artifacts/list-remove-range/timing-host.exe artifacts/list-remove-range-smoke
+py -B -X utf8 benchmarks/list-remove-range/study.py run artifacts/list-remove-range/release/sharpest.dll artifacts/list-remove-range/release/rust.dll artifacts/list-remove-range/timing-host.exe artifacts/list-remove-range-formal
+py -B -X utf8 benchmarks/list-remove-range/study.py verify artifacts/list-remove-range-formal
+py -B -O -X utf8 artifacts/list-remove-range-formal/source/benchmarks/list-remove-range/study.py verify artifacts/list-remove-range-formal
+```
+
+正式批次固定7个独立原生进程、CPU2、8次预热、12组样本。每组将调用拆成32片，16个角色排列及其镜像交错，三个输出缓冲区按角色／样本／案例／进程轮转，计时前填毒；全部实际返回值计时内写出、组后检查并无损RLE保存。记录真实加载路径／基址／导出地址、PID／创建时间、宿主循环地址、CPU端点、QPC、组跨度及片间空隙，不过滤样本或减计时器成本。
+
+调用预算在正式批次前固定：宽度0各4,194,304次；宽度1标量／拥有为262,144／131,072次；宽度16为262,144／16,384次；宽度256为32,768／2,048次。区间／逐项版本使用相同预算。smoke用于检查宿主及事先校准窗口，不能混入正式统计；正式运行后不调整预算以求通过。
+
+主时间为每角色32片QPC服务时间之和，不包含片间空隙，不能当作独占长窗口或整个三角色组的墙钟吞吐。进程内12个配对log比取中位数，跨7进程几何平均；精确枚举1,716个多项组成、总权重7^7。每比较家族32项及all／core／control三个等权聚合，上下界各用单侧alpha=0.05/35，比较家族之间不声称联合覆盖。core只包含真正删除非空范围的两个区间导出，逐项删除和零删除案例继续完整报告。
+
+同一正式批次的A/A控制要求全部35项区间位于[1/1.03,1.03]，且每逻辑服务窗口至少5ms；不通过时Rust比值仅作诊断，不重新采样求通过。通过后本批核心Sharpest/Rust几何均值上界须≤1.10，逐项上界>1.25全部列出。smoke永不具备资格。本协议不采用编译器优化候选，不包含RSS、GC、构建速度或完整语言验收结论。
+
+历史只读复核先恢复独立归档，使用其中冻结的study.py及完整source目录；新构建不依赖历史归档。
