@@ -4,7 +4,7 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
     dotnet restore Sharpest.sln --locked-mode
     if ($LASTEXITCODE -ne 0) { throw '依赖还原失败。' }
-    dotnet build Sharpest.sln -c $Configuration --no-restore
+    dotnet build Sharpest.sln -c $Configuration --no-restore -t:Rebuild
     if ($LASTEXITCODE -ne 0) { throw '构建失败。' }
     dotnet test Sharpest.sln -c $Configuration --no-build --no-restore --logger 'trx;LogFileName=sharpest.trx'
     if ($LASTEXITCODE -ne 0) { throw '测试失败。' }
