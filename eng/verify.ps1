@@ -108,6 +108,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '外部缓冲区转码 DLL 编译失败。' }
     dotnet run --project examples/utf-transcode-buffer/host -c $Configuration --no-restore -- artifacts/verify/utf-transcode-buffer.dll
     if ($LASTEXITCODE -ne 0) { throw '外部缓冲区转码宿主结果错误。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build examples/int32-buffer/Program.sp examples/int32-buffer/Api.sp --profile release -o artifacts/verify/int32-buffer.exe
+    if ($LASTEXITCODE -ne 0) { throw 'Int32 缓冲区示例编译失败。' }
+    & (Join-Path (Get-Location) 'artifacts/verify/int32-buffer.exe')
+    if ($LASTEXITCODE -ne 0) { throw 'Int32 缓冲区示例结果错误。' }
+    dotnet restore examples/int32-buffer/host/Host.csproj --locked-mode
+    if ($LASTEXITCODE -ne 0) { throw '外部 Int32 缓冲区宿主还原失败。' }
+    dotnet run --project src/Sharpest.Cli -c $Configuration --no-build -- build-library examples/int32-buffer/Api.sp --export transform=Sharpest.Numerics.Native.Api.Transform --profile release -o artifacts/verify/int32-buffer.dll
+    if ($LASTEXITCODE -ne 0) { throw '外部 Int32 缓冲区 DLL 编译失败。' }
+    dotnet run --project examples/int32-buffer/host -c $Configuration --no-restore -- artifacts/verify/int32-buffer.dll
+    if ($LASTEXITCODE -ne 0) { throw '外部 Int32 缓冲区宿主结果错误。' }
     Write-Output '验证通过：构建、回归套件与原生示例。'
 }
 finally { Pop-Location }

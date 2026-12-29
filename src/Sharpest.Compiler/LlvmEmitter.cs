@@ -64,22 +64,22 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_nonempty = icmp ne i32 %a{index}_length, 0");
                     emitter.Line($"  %a{index}_badnull = and i1 %a{index}_null, %a{index}_nonempty");
                     emitter.Line($"  %a{index}_invalid = or i1 %a{index}_negative, %a{index}_badnull");
-                    if (span.ElementType == TypeSymbol.Char)
+                    if (span.ElementType == TypeSymbol.Char || span.ElementType == TypeSymbol.Int)
                     {
                         emitter.Line($"  %a{index}_address = ptrtoint ptr %a{index}_data to i64");
-                        emitter.Line($"  %a{index}_lowbit = and i64 %a{index}_address, 1");
+                        emitter.Line($"  %a{index}_lowbit = and i64 %a{index}_address, {TargetLayout.Get(span.ElementType).Alignment - 1}");
                         emitter.Line($"  %a{index}_unaligned = icmp ne i64 %a{index}_lowbit, 0");
                         emitter.Line($"  %a{index}_shapeinvalid = or i1 %a{index}_invalid, %a{index}_unaligned");
                     }
                 }
                 else continue;
-                var shape = parameter.Type is SpanTypeSymbol { ElementType: var element } && element == TypeSymbol.Char
+                var shape = parameter.Type is SpanTypeSymbol { ElementType: var element } && (element == TypeSymbol.Char || element == TypeSymbol.Int)
                     ? $"%a{index}_shapeinvalid" : $"%a{index}_invalid";
                 if (invalid is not null)
                     emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, {shape}");
                 invalid = invalid is null ? shape : $"%a{index}_anyinvalid";
             }
-            if (function.Parameters.Any(p => p.Type is SpanTypeSymbol { ReadOnly: false }))
+            if (function.Parameters.Any(p => p.Type is SpanTypeSymbol span && (!span.ReadOnly || span.ElementType == TypeSymbol.Int)))
                 emitter.EmitWritableExportChecks(function, ref invalid);
             if (invalid is not null)
             {

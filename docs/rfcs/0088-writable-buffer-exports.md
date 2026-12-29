@@ -2,6 +2,8 @@
 
 状态：实验，尚未冻结为 1.0 规范。关联根设计第 14 节与 RFC 0041、0042、0043、0087。
 
+后续 int 视图扩展及其只读范围检查见 [RFC 0103](0103-int32-buffer-exports.md)。本页保留 byte／char 接口的原契约与验证范围。
+
 ## 签名与存储
 
 在既有按值 int、ReadOnlySpan<byte/char>、复制输出 out int 与 int/void 返回值之外，开放按值 Span<byte> 和 Span<char> 参数。仍由 `--export name=Full.Type.Method` 显式选择方法；不开放 ref/in/out 视图句柄、其他元素类型、拥有句柄或借用返回。
