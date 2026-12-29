@@ -75,6 +75,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirListRemoveRange range) CheckPlace(range.List, initialized, range.Location, diagnostics);
                 if (instruction is LirListRemoveAt remove) CheckPlace(remove.List, initialized, remove.Location, diagnostics);
                 if (instruction is LirListClear clear) CheckPlace(clear.List, initialized, clear.Location, diagnostics);
+                if (instruction is LirListInsert insert) CheckPlace(insert.List, initialized, insert.Location, diagnostics);
                 if (instruction is LirListAdd add) CheckPlace(add.List, initialized, add.Location, diagnostics);
                 if (instruction is LirListEnsureCapacity reserve) CheckPlace(reserve.List, initialized, reserve.Location, diagnostics);
                 if (instruction is LirStringInterpolation interpolation)

@@ -161,7 +161,7 @@ internal sealed partial class LlvmEmitter
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
-        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy or LirListRemoveAt or LirListRemoveRange))
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy or LirListRemoveAt or LirListRemoveRange or LirListInsert))
             emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
@@ -201,6 +201,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitListClearHelpers(program);
             emitter.EmitListRemoveAtHelpers(program);
             emitter.EmitListRemoveRangeHelpers(program);
+            emitter.EmitListInsertHelpers(program);
             emitter.EmitIntoArrayHelpers();
             emitter.EmitOwnedArrayDropHelpers();
             emitter.EmitIteratorDropHelpers();
@@ -824,6 +825,10 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirListEnsureCapacity reserve:
                 Store(reserve.Target, Register($"call i32 @sharpest_list_reserve{lists[(ListTypeSymbol)reserve.List.Type]}(ptr {Address(reserve.List)}, i32 {Read(reserve.Capacity)})"));
+                break;
+            case LirListInsert insert:
+                Line($"  call void @sharpest_list_insert{lists[(ListTypeSymbol)insert.List.Type]}(ptr {Address(insert.List)}, i32 {Read(insert.Index)}, {Type(insert.Item.Type)} {Read(insert.Item)})");
+                if (!insert.Item.Type.IsCopy && insert.Item.Slot is { } inserted) Clear(inserted);
                 break;
             case LirListAdd add:
                 Line($"  call void @sharpest_list_add{lists[(ListTypeSymbol)add.List.Type]}(ptr {Address(add.List)}, {Type(add.Value.Type)} {Read(add.Value)})");

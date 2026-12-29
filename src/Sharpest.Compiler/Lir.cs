@@ -200,6 +200,11 @@ public sealed record LirListAdd(Place List, Operand Value, SourceLocation Locati
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+public sealed record LirListInsert(Place List, Operand Index, Operand Item, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Index, Item];
+}
 public sealed record LirListRemoveRange(Place List, Operand Index, Operand Count, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -852,6 +857,17 @@ internal sealed class Lowering
                 var convertedArray = Temporary(conversion.Type, conversion.Location);
                 current.Instructions.Add(new LirIntoArray(convertedArray, convertedList, conversion.Location));
                 return Operand.From(convertedArray);
+            case HirListInsert insert:
+                var insertList = LowerBorrowPlace(insert.Receiver);
+                var insertLoan = $"insert{loan++}";
+                current.Instructions.Add(new LirBorrowStart(insertLoan, insertList, insert.Location, ParameterMode.Ref, TwoPhase: true));
+                var insertFirst = LowerExpression(insert.ItemFirst ? insert.Item : insert.Index);
+                var insertSecond = LowerExpression(insert.ItemFirst ? insert.Index : insert.Item);
+                current.Instructions.Add(new LirBorrowActivate(insertLoan, insert.Location));
+                current.Instructions.Add(new LirListInsert(insertList with { ThroughLoan = insertLoan },
+                    insert.ItemFirst ? insertSecond : insertFirst, insert.ItemFirst ? insertFirst : insertSecond, insert.Location));
+                current.Instructions.Add(new LirBorrowEnd(insertLoan, insert.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirListRemoveRange removeRange:
                 var rangeList = LowerBorrowPlace(removeRange.Receiver);
                 var rangeLoan = $"remove{loan++}";

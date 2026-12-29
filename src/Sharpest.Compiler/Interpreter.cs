@@ -482,6 +482,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
+            case HirListInsert insert:
+                var insertList = BorrowPlace(insert.Receiver, frame).Read().RequireInitialized().List!;
+                var insertFirst = Evaluate(insert.ItemFirst ? insert.Item : insert.Index, frame);
+                var insertSecond = Evaluate(insert.ItemFirst ? insert.Index : insert.Item, frame);
+                var insertIndex = (insert.ItemFirst ? insertSecond : insertFirst).Scalar;
+                var insertItem = insert.ItemFirst ? insertFirst : insertSecond;
+                var insertCount = insertList.Count;
+                if ((uint)insertIndex > (uint)insertCount) throw new SharpestPanicException("List 插入下标越界。");
+                AddToList((ListTypeSymbol)insert.Receiver.Type, insertList, insertItem);
+                for (var i = insertCount; i > insertIndex; i--) insertList.Buffer.Object!.Fields[i] = insertList.Buffer.Object.Fields[i - 1];
+                insertList.Buffer.Object!.Fields[insertIndex] = insertItem;
+                return new(TypeSymbol.Void);
             case HirListRemoveRange removeRange:
                 var rangeList = BorrowPlace(removeRange.Receiver, frame).Read().RequireInitialized().List!;
                 var rangeFirst = Evaluate(removeRange.CountFirst ? removeRange.Count : removeRange.Index, frame).Scalar;

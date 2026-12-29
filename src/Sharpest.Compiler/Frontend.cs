@@ -605,7 +605,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -2026,6 +2026,31 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     }
                     if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用清空 List。", invocation);
                     return new HirListClear(receiver, SourceLocation.At(invocation));
+                }
+            }
+            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Insert" } } insert && IsValueReceiver(insert.Expression))
+            {
+                var receiver = instanceReceiver ?? BindExpression(insert.Expression);
+                if (receiver.Type is ListTypeSymbol list)
+                {
+                    var args = invocation.ArgumentList.Arguments;
+                    var itemFirst = args.Count == 2 && args[0].NameColon?.Name.Identifier.ValueText == "item" &&
+                        args[1].NameColon?.Name.Identifier.ValueText == "index";
+                    if (args.Count != 2 || args.Any(a => !a.RefKindKeyword.IsKind(SyntaxKind.None)) ||
+                        !itemFirst && args.Where((a, i) => a.NameColon is not null &&
+                            a.NameColon.Name.Identifier.ValueText != (i == 0 ? "index" : "item")).Any())
+                    {
+                        diagnostics.Report("SHP3015", "List.Insert 需要按值 int index、T item 参数。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用插入 List 元素。", invocation);
+                    var first = BindExpression(args[0].Expression, itemFirst ? list.ElementType : TypeSymbol.Int);
+                    var second = BindExpression(args[1].Expression, itemFirst ? TypeSymbol.Int : list.ElementType);
+                    if (itemFirst) second = PromoteByte(second); else first = PromoteByte(first);
+                    RequireType(first, itemFirst ? list.ElementType : TypeSymbol.Int, args[0]);
+                    RequireType(second, itemFirst ? TypeSymbol.Int : list.ElementType, args[1]);
+                    return new HirListInsert(receiver, itemFirst ? second : first, itemFirst ? first : second,
+                        itemFirst, SourceLocation.At(invocation));
                 }
             }
             if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "RemoveRange" } } removeRange && IsValueReceiver(removeRange.Expression))
