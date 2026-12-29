@@ -73,3 +73,19 @@ py -B -O -X utf8 artifacts/list-insert-heap/source/benchmarks/list-insert/heap.p
 两个目录都必须全新；先按项目指南构建CLI。宿主SDK10.0.302、运行时10.0.10，prepare使用依赖锁文件恢复并显式Rebuild。verify会实际启动四个观察进程，并独立检查冻结协议源码；历史回放先恢复独立归档、使用其中冻结源码，报告写在归档外。
 
 容量1增长时Sharpest到2、Rust到4，资源模型分别检查，不强制相等。观察只包含目标DLL请求和HeapSize存活区间；CLR自身分配、分配器元数据／内部瞬时峰值、栈、RSS、私有提交、插入瞬间阶段和耗时均不在范围内。全部实际差异和验证边界见[正常堆请求记录](../../docs/2026-12-29-集合有序插入正常堆请求.md)。
+
+
+## 独立原生进程内存
+
+`memory.py`／`memory-host.rs` 对完整 32 项任务分别启动 Sharpest、Rust 和空载原生进程，每任务每角色 7 个样本。每个进程只持有一个 28B 输入、24B ABI 标量参数和 40 个结果槽；8 次预热、32 次完整调用，并在读取、加载、预热、工作和卸载阶段采集 `PROCESS_MEMORY_COUNTERS_EX`。空载哨兵、全部返回值、实际模块／导出地址、PID／创建时刻、输入不变、DLL 卸载和每阶段计数都由冻结校验器检查。
+
+```powershell
+py -B -X utf8 benchmarks/list-insert/probe.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/list-insert-memory-native
+py -B -X utf8 benchmarks/list-insert/probe.py verify artifacts/list-insert-memory-native
+py -B -X utf8 benchmarks/list-insert/memory.py prepare artifacts/list-insert-memory-native artifacts/list-insert-memory-prepared
+py -B -X utf8 benchmarks/list-insert/memory.py run artifacts/list-insert-memory-prepared artifacts/list-insert-memory-run
+py -B -X utf8 artifacts/list-insert-memory-run/prepared/source/benchmarks/list-insert/memory.py verify artifacts/list-insert-memory-run
+py -B -O -X utf8 artifacts/list-insert-memory-run/prepared/source/benchmarks/list-insert/memory.py verify artifacts/list-insert-memory-run
+```
+
+native、prepared 和 run 三个传入目录都必须是全新目录；run 内的 prepared 副本由脚本创建。正式采样期间不并行构建或运行其他基准；`verify` 只读回放已有记录，不加载目标 DLL或增加样本。该协议只记录宿主总进程内存，不跨进程扣除空载、不估算目标 DLL 私有成本，也不证明整体应用内存或 GC 结论。方法、全量 32 项结果、阶段分布、差值与限制见[独立原生进程内存记录](../../docs/2026-12-29-集合有序插入进程内存.md)。
