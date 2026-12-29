@@ -91,9 +91,9 @@ def completed_suffix(data):
     return 0<size<100000 and at+32+size==len(data)
 
 
-def parse(path,launch,recorded,index,profile,checking=True,pe=None):
+def parse(path,launch,recorded,index,profile,checking=True,pe=None,output_name=None):
     inputs=path.parent/'prepared/inputs';mode='check' if checking else 'time'
-    args=arguments(recorded/'prepared/inputs',index,mode,recorded/filename(index,profile),profile)
+    args=arguments(recorded/'prepared/inputs',index,mode,recorded/(output_name or filename(index,profile)),profile)
     require([launch[k] for k in ['index','profile','command','exit_code']]==[index,profile,args,0],'Actual observed invocation')
     begin,end=[datetime.datetime.fromisoformat(launch[k]) for k in ['started_utc','completed_utc']]
     require(begin<end and launch['elapsed_seconds']>0 and 0<launch['qpc_before']<launch['qpc_after'] and launch['frequency']>0,'Actual launch clocks')
@@ -132,6 +132,7 @@ def parse(path,launch,recorded,index,profile,checking=True,pe=None):
             snapshot(before,original,previous,launch,profile,applied);snapshot(after,original,before,launch,profile,applied)
             require(last<=before['qpc'][0]<=before['qpc'][1]<=start<=finish<=after['qpc'][0],'Observations outside complete call window')
             row=accounting(start,finish,before,after,meta['Frequency'])
+            if not checking:row['seconds']=(finish-start)/meta['Frequency']
             require((tc,pc)==(row['thread_ticks'],row['process_ticks']),'CPU fields match wider raw snapshots')
             rows.append(dict(case=case,sample=sample,mode=mode,side=side,calls=calls,**row));total+=calls
             previous=after;last=finish
@@ -195,8 +196,8 @@ def prepared(folder,digest,match_current=True):
     return plan
 
 
-def invoke(inputs,index,profile,path,negative=False):
-    args=arguments(inputs,index,'check',path,profile,negative);before=T.T.input_inventory(inputs)
+def invoke(inputs,index,profile,path,negative=False,mode='check'):
+    args=arguments(inputs,index,mode,path,profile,negative);before=T.T.input_inventory(inputs)
     start=datetime.datetime.now(datetime.timezone.utc).isoformat();tick=time.perf_counter();qpc=T.T.qpc()
     with path.with_suffix('.log').open('xb') as log:
         process=subprocess.Popen(args,stdout=log,stderr=subprocess.STDOUT,cwd=S.ROOT);code=process.wait()

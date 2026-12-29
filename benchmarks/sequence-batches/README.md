@@ -104,3 +104,18 @@ py -3 -B -X utf8 -O <preflight>/prepared/source/benchmarks/sequence-batches/guar
 源码、输入与所有构建产品在准备包中完整冻结；回放会只读核验原始父版／候选清单，需要先恢复相应独立归档。不能仅凭旧文档中的提交号代替实际输入身份，不能重复采样到通过。
 
 第 273 轮完整预检与 42 个伴随控制通过，原始 16,128 窗口／2,064,384 返回值和 32,298 扫描快照复核一致。冻结测试时漏加 `-B` 的三份清单外缓存导致额外复核拒绝，已单独保留缓存并恢复原清单后重验；原采样没有重做。实际身份、只读与独立复核、失败边界和下一步正式资格见[扫描执行守卫接入](../../docs/2026-12-30-扫描执行守卫接入.md)。
+
+## 守卫载体完整正式批次
+
+`guarded-timing.py` 单独冻结正式政策，固定 `guarded` 设置，复用已通过 42 个伴随控制和 14 个完整预检的同一原生宿主与四 DLL。准备时显式固定旧预检 manifest，保存完整源码依赖和所有原始输入；解析器只增加可核对的输出文件名、显式模式和正式窗原始 QPC 秒数，旧默认入口回放必须保持一致。旧预检与执行模块保持字节身份，生产编译器不因本工具而自动修改。
+
+正式批次先运行七个新预检进程和一个真实错误预期负控制，再一次运行七个正式进程；每进程 36 案例、两路径、八角色、两预热、16 样本，预算与旧八角色协议相同。全部 24 比较／888 终点、八 A/A、1ms／±3% 资格、父版回归和双 Rust 门槛原样使用，逐窗设置与恢复也须通过。完整保留所有窗口、负 CPU 差值和周期；不因观察数字筛样、校正或重采。通过运行门槛也不会自动发布整体语言性能／内存结论或采用编译器候选。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/test_guarded_timing.py
+py -3 -B -X utf8 -O benchmarks/sequence-batches/test_guarded_timing.py
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py prepare <passing-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py run <protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py verify <batch> --manifest-sha256 <batch-digest>
+py -3 -B -X utf8 -O <batch>/source/benchmarks/sequence-batches/guarded-timing.py verify <batch> --manifest-sha256 <batch-digest>
+```
