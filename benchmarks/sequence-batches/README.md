@@ -210,3 +210,22 @@ py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-
 准备前实际重新编译验证分节候选，冻结完整验证报告、依赖和五DLL。新载体先通过42伴随控制、14个normal／guarded完整预检、两个错误期望和一个非法profile拒绝，再冻结正式政策；正式前另七个新鲜预检和错误期望拒绝。唯一正式批次共100800窗口，每个实际逻辑值与两端哨兵在窗外检查并无损记录，设置／身份／地址和恢复逐窗核对。观察括号CPU、原始周期和负差值均保留，不作筛样或时间校正。所有目录必须不存在；冻结源码始终用`-B`。原生执行模块与旧载体的输入／标量及batch调用循环／checker保持，旧工具和旧失败批次保持。
 
 新准备按前述步骤从当前源码建立父版／store／分节候选，不要求历史批次；历史回放需要先恢复原父版、store、分节候选及预检／正式协议引用的独立归档和记录路径。原始产物进入本机忽略目录，Git只保留可复用工具和结果总结。
+
+
+## 未改函数配对链接控制
+
+`paired-layout.py` 从已验证的实际函数分节父版／store 包建立新的实验链接控制。按两份真实 COFF 的完整函数记录识别共同与变化函数，将共同函数排在前面；只追加分组节名并更新名称引用，保留原指令、重定位、其他符号、字符串及两类IR。它需要两份对象，不是生产构建的排序算法，没有计时或自动采用。
+
+```powershell
+py -3 -B -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_paired_layout.py
+py -3 -B -O -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_paired_layout.py
+py -3 -B -X utf8 benchmarks/sequence-batches/paired-layout.py run <verified-section-pair> <new-paired-output> --manifest-sha256 <section-pair-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/paired-layout.py verify <paired-output> --manifest-sha256 <paired-output-digest>
+py -3 -B -O -X utf8 <paired-output>/source/paired-layout.py verify <paired-output> --manifest-sha256 <paired-output-digest>
+```
+
+先按前述 `study.py`、`store-paths.py`、`function-sections.py` 从源码建立输入；新准备不要求某一历史批次。`run` 先实际重编验证原分节包，冻结完整工具依赖和验证报告。四个原对象须原样重新链接复现原DLL，再生成新O0/O2父版／store、运行完整输出和模块堆宿主。对共同函数逐一核对真实DLL的RVA、完整链接字节、REL32目标及alignment，不能以对象字节相同代替链接后检查。复制源码、实际宿主和完整输入须与原输入一致，链接器及库身份必须保持。
+
+`verify` 核对清单、依赖和命令，并在临时目录实际重新链接四库，逐字节复现DLL、重读完整布局／输出／模块堆流；它会执行链接器。冻结包及其源分节包、原父版／store和工具均需可用。历史回放先恢复独立归档与原记录路径，始终使用 `-B`。全部输出进入新目录，不覆盖已有证据。
+
+当前 `section-timing.py` 仍只接受原函数分节候选，没有接入新配对包。不要替换旧包的DLL或冒用其计时比例；后续计时需要显式新类型、完整验证报告及真实库身份，保留生产父版与双Rust。实际诊断、三十／九个共同函数证据、真实任务变化、失败控制和验证边界见[未改函数配对链接控制](../../docs/2026-12-30-未改函数配对链接控制.md)。
