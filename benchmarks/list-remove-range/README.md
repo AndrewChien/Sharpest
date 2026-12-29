@@ -42,3 +42,20 @@ py -B -O -X utf8 artifacts/list-remove-range-formal/source/benchmarks/list-remov
 同一正式批次的A/A控制要求全部35项区间位于[1/1.03,1.03]，且每逻辑服务窗口至少5ms；不通过时Rust比值仅作诊断，不重新采样求通过。通过后本批核心Sharpest/Rust几何均值上界须≤1.10，逐项上界>1.25全部列出。smoke永不具备资格。本协议不采用编译器优化候选，不包含RSS、GC、构建速度或完整语言验收结论。
 
 历史只读复核先恢复独立归档，使用其中冻结的study.py及完整source目录；新构建不依赖历史归档。
+
+## 正常库堆请求
+
+`heap.py` 使用未加入观察代码的正常O0/O2 Sharpest及Rust库，复用共享IAT观察器。每库832个任务窗口，覆盖两个删除算法、标量／拥有对象、范围边界／极值及两个seed；每项无观察／带观察完整i32结果均对独立模型检查。每库另有17B分配释放及17→33B重分配释放正控制。核对实际加载路径、DLL指纹、导出RVA、分配／释放／重分配计数、请求直方图、峰值存活请求／块数、HeapSize与最终零残留。
+
+```powershell
+py -B -X utf8 benchmarks/list-remove-range/test_heap.py
+py -B -O -X utf8 benchmarks/list-remove-range/test_heap.py
+# 先按上文从当前源码执行 probe.py prepare，再使用其新建目录：
+py -B -X utf8 benchmarks/list-remove-range/heap.py prepare artifacts/list-remove-range artifacts/list-remove-range-heap
+py -B -X utf8 benchmarks/list-remove-range/heap.py verify artifacts/list-remove-range-heap
+py -B -O -X utf8 artifacts/list-remove-range-heap/source/benchmarks/list-remove-range/heap.py verify artifacts/list-remove-range-heap
+```
+
+prepare按锁文件构建.NET10.0.10宿主，保存真实构建命令／退出状态、四个正常库及可迁移冻结校验器；verify执行四个新鲜宿主进程。历史回放使用恢复的独立归档与冻结source，普通构建不依赖旧批次。
+
+只观察目标DLL的HeapAlloc／HeapFree／HeapReAlloc及HeapSize存活区间，CLR观察器的分配不计。它不测时间，也不包含分配器元数据／内部瞬时峰值、栈、RSS或进程私有提交。完整任务总计数不能单独确定删除瞬间的释放阶段；此前阶段探针与资源轨迹继续分别解释。Sharpest叶对象分配flags=8，Rust为0，字节相同不表示初始化成本相同。实际批次、全部边界及继承范围见[正常库堆请求验证](../../docs/2026-12-29-集合区间删除正常堆请求.md)。
