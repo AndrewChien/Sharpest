@@ -116,8 +116,10 @@ internal sealed partial class Frontend
             if (syntax is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)) return expression;
             var value = expression is HirUnary { Operator: UnaryOperator.Identity, Operand: HirField } snapshot
                 ? snapshot.Operand : expression;
-            if (value is not HirField { Field.HasSetter: true } field) return expression;
+            if (value is not HirField field || !field.Field.HasSetter && !field.Field.HasInitSetter) return expression;
             CheckSetterAccessibility(field.Field, syntax);
+            if (field.Field.HasInitSetter)
+                diagnostics.Report("SHP3051", "init 自动属性只能在对象初始化器或本类型构造函数的直接 this 目标中赋值。", syntax);
             if (field.Receiver.Type is NamedTypeSymbol { IsStruct: true } && !IsPlace(field.Receiver))
                 diagnostics.Report("SHP3004", "结构体属性 setter 需要稳定可写接收者，不能修改结构体临时值。", syntax);
             return field with { IsPropertySetTarget = true };

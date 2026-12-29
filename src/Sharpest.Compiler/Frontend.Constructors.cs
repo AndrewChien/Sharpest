@@ -13,23 +13,24 @@ internal sealed partial class Frontend
         property.ExpressionBody is null && property.AccessorList?.Accessors is { Count: 1 or 2 } accessors &&
         accessors.All(a => a.Body is null && a.ExpressionBody is null) &&
         accessors.Count(a => a.IsKind(SyntaxKind.GetAccessorDeclaration)) == 1 &&
-        (accessors.Count == 1 || accessors.Count(a => a.IsKind(SyntaxKind.SetAccessorDeclaration)) == 1);
+        (accessors.Count == 1 || accessors.Count(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration)) == 1);
 
     private void CollectAutoProperty(NamedTypeSymbol owner, PropertyDeclarationSyntax syntax, List<FieldSymbol> fields)
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
         var accessors = syntax.AccessorList!.Accessors;
         var getter = accessors.Single(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
-        var setter = accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration));
+        var setter = accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
+        bool initOnly = setter?.IsKind(SyntaxKind.InitAccessorDeclaration) == true;
         BindMemberAttributes(syntax, isStatic: false);
         if (owner.IsStatic || syntax.Initializer is not null ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax ||
             accessors.Any(a => a.AttributeLists.Count != 0) || getter.Modifiers.Count != 0 ||
-            setter is not null && (owner.IsReadOnly || setter.Modifiers.Count > 1 ||
+            setter is not null && (owner.IsReadOnly && !initOnly || setter.Modifiers.Count > 1 ||
                 setter.Modifiers.Count == 1 && !(setter.Modifiers[0].IsKind(SyntaxKind.PrivateKeyword) &&
                     syntax.Modifiers.Any(m => m.IsKind(SyntaxKind.PublicKeyword) || m.IsKind(SyntaxKind.InternalKeyword)) ||
                     setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))
-            Unsupported(syntax, "自动属性需要无初始值的按值实例 get 或 get/set；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
+            Unsupported(syntax, "自动属性需要无初始值的按值实例 get、get/set 或 get/init；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
         var name = syntax.Identifier.ValueText;
         var members = ((TypeDeclarationSyntax)syntax.Parent!).Members;
         if (name == owner.Name || members.Count(m => m switch
@@ -44,9 +45,10 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3013", "非借用聚合的自动属性不能存储借用值。", syntax);
         fields.Add(new(fields.Count, name, type, owner,
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword),
-            SourceLocation.At(syntax), IsInitOnlyProperty: setter is null, IsReadOnly: setter is null)
+            SourceLocation.At(syntax), IsInitOnlyProperty: setter is null, IsReadOnly: setter is null || initOnly)
         {
-            HasSetter = setter is not null,
+            HasSetter = setter is not null && !initOnly,
+            HasInitSetter = initOnly,
             IsSetterAccessibleOutsideType = setter is not null && (setter.Modifiers.Count == 0
                 ? syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)
                 : setter.Modifiers.Any(SyntaxKind.InternalKeyword))
@@ -122,14 +124,18 @@ internal sealed partial class Frontend
         private HirExpression? BindConstructorTarget(ExpressionSyntax syntax)
         {
             if (constructorReceiver is null) return null;
-            var name = syntax switch
+            while (syntax is ParenthesizedExpressionSyntax parentheses) syntax = parentheses.Expression;
+            string? name = null;
+            if (syntax is IdentifierNameSyntax id && scope.Lookup(id.Identifier.ValueText) is null)
+                name = id.Identifier.ValueText;
+            else if (syntax is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax memberName } member)
             {
-                IdentifierNameSyntax id when scope.Lookup(id.Identifier.ValueText) is null => id.Identifier.ValueText,
-                MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name: IdentifierNameSyntax id } => id.Identifier.ValueText,
-                _ => null
-            };
+                var receiver = member.Expression;
+                while (receiver is ParenthesizedExpressionSyntax parentheses) receiver = parentheses.Expression;
+                if (receiver is ThisExpressionSyntax) name = memberName.Identifier.ValueText;
+            }
             if (name is null || ImplicitField(name) is not { } field) return null;
-            return new HirField(new HirVariable(constructorReceiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true) { IsPropertySetTarget = field.HasSetter };
+            return new HirField(new HirVariable(constructorReceiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true) { IsPropertySetTarget = field.HasSetter || field.HasInitSetter };
         }
 
         private HirCall? BindConstructorCall(NamedTypeSymbol type, ArgumentListSyntax? arguments, SyntaxNode context)

@@ -74,8 +74,9 @@ public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedT
     bool IsAccessibleOutsideType, SourceLocation Location, bool IsInitOnlyProperty = false, bool IsReadOnly = false)
 {
     public bool HasSetter { get; init; }
+    public bool HasInitSetter { get; init; }
     public bool IsSetterAccessibleOutsideType { get; init; }
-    public bool IsAutoProperty => IsInitOnlyProperty || HasSetter;
+    public bool IsAutoProperty => IsInitOnlyProperty || HasSetter || HasInitSetter;
 }
 
 public sealed class StringTypeSymbol() : TypeSymbol("string")

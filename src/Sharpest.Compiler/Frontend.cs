@@ -1665,8 +1665,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         continue;
                     }
                     CheckFieldAccessibility(field, item);
-                    if (field.HasSetter) CheckSetterAccessibility(field, item);
-                    if (field.IsReadOnly) diagnostics.Report("SHP3006", "readonly 字段与仅有 get 的自动属性只能在本类型构造函数中赋值。", item);
+                    if (field.HasSetter || field.HasInitSetter) CheckSetterAccessibility(field, item);
+                    if (field.IsReadOnly && !field.HasInitSetter) diagnostics.Report("SHP3006", "readonly 字段与仅有 get 的自动属性只能在本类型构造函数中赋值。", item);
                     if (!initialized.Add(field.Index)) diagnostics.Report("SHP1003", $"重复的字段初始值 {name}。", item);
                     var value = BindExpression(assignment.Right, field.Type);
                     RequireType(value, field.Type, assignment.Right);

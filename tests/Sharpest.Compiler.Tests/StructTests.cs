@@ -49,7 +49,7 @@ public sealed class StructTests
     [InlineData("struct S { public static int Value; }", "SHP0002")]
     [InlineData("struct S { public int Value=1; }", "SHP0002")]
     [InlineData("struct S { public int Value; public int Value; }", "SHP1003")]
-    [InlineData("struct S { public int Value { get; init; } }", "SHP0002")]
+    [InlineData("struct S { public int Value { get; set; init; } }", "SHP0002")]
     [InlineData("struct S { public S(int x) : this() {} }", "SHP0002")]
     public void Invalid_declarations_are_rejected(string declarations, string code) =>
         Assert.Contains(FrontendTests.Compile(declarations + "static class Program { static int Main() => 0; }").Diagnostics,

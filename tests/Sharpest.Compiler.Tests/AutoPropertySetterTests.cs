@@ -80,7 +80,7 @@ public sealed class AutoPropertySetterTests
     public static IEnumerable<object[]> Invalid()
     {
         string[] declarations=[
-            "class C{public int Value{get;init;}}", "class C{public int Value{get;set;}=7;}",
+            "class C{public int Value{get;set;init;}}", "class C{public int Value{get;set;}=7;}",
             "class C{public static int Value{get;set;}}", "static class C{public int Value{get;set;}}",
             "readonly struct C{public int Value{get;set;}}", "readonly record struct C(int N){public int Value{get;set;}}",
             "class C{public int Value{set;}}", "class C{public int Value{get;get;}}",

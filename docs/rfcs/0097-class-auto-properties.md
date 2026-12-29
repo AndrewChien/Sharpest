@@ -15,7 +15,7 @@ class Entry<T> {
 Entry<int> value=new(tag:3,value:4);
 ```
 
-get/set 自动属性及 setter 访问修饰符由后续 [RFC 0098](0098-auto-property-setters.md) 扩展。init、属性声明初值、静态或 ref 自动属性、getter 修饰符／访问器属性标注、显式接口实现仍不支持。class 不能用自动属性存放 Span 或其他借用聚合。泛型模板中的检查不能因当前没有具体化而跳过。
+get/set 自动属性及 setter 访问修饰符由后续 [RFC 0098](0098-auto-property-setters.md) 扩展。get/init 自动属性由 [RFC 0099](0099-init-properties.md) 扩展。属性声明初值、静态或 ref 自动属性、getter 修饰符／访问器属性标注、显式接口实现仍不支持。class 不能用自动属性存放 Span 或其他借用聚合。泛型模板中的检查不能因当前没有具体化而跳过。
 
 ## 初始化和读取
 

@@ -4,7 +4,7 @@
 
 ## 声明和访问
 
-普通／泛型 class、非 readonly struct 可以声明无初始值、按值、同时带自动 get 和 set 的实例属性，访问器顺序任意。属性访问性支持 public／internal／private（省略为 private）。setter 可以省略修饰符，或以 private 收窄 public／internal 属性、以 internal 收窄 public 属性。显式同级／更宽访问修饰符、getter 修饰符、访问器属性标注、声明初值、init、静态／ref 属性、显式接口实现和混合自动／用户访问器仍拒绝。readonly struct／record／借用聚合不因此获得可写属性。
+普通／泛型 class、非 readonly struct 可以声明无初始值、按值、同时带自动 get 和 set 的实例属性，访问器顺序任意。属性访问性支持 public／internal／private（省略为 private）。setter 可以省略修饰符，或以 private 收窄 public／internal 属性、以 internal 收窄 public 属性。显式同级／更宽访问修饰符、getter 修饰符、访问器属性标注、声明初值、静态／ref 属性、显式接口实现和混合自动／用户访问器仍拒绝；get/init 由 [RFC 0099](0099-init-properties.md) 扩展。readonly struct／record／借用聚合不因此获得可写属性。
 
 ```csharp
 class Counter {
