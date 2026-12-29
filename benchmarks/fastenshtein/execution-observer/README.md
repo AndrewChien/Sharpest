@@ -32,3 +32,16 @@ py -B -O -X utf8 benchmarks/fastenshtein/execution-observer/observe.py verify <b
 原始产物仅放本机忽略目录benchmarks/results或artifacts。历史重放先恢复独立归档，使用其中准确的source和独立记录的manifest指纹；不覆盖原始记录。普通编译／语言回归不依赖这些归档。
 
 API语义以Windows SDK声明及Microsoft Learn的GetThreadPriority、GetThreadPriorityBoost、GetThreadGroupAffinity、SetThreadGroupAffinity、GetThreadTimes、QueryThreadCycleTime文档为依据。尤其不使用周期计数推导耗时，也不将配置优先级解释为实际调度事件记录。
+
+## 247 读回语义修订
+
+原42控制进程与其冻结输入保持。Win32对尚未退出的线程／进程不规定ExitTime内容；修订读回器保存全部原始u64字段，不再要求该字段为零，也不用它推导存活或耗时。增加非零／全u64范围回归，不改变主机、schedule、两profile、工作校验和或任何正控制门槛，没有重新运行控制进程。
+
+只读verify通过明确独立清单核对当时冻结的源码、主机和记录；当前读回器不被冒称为历史构建输入。prepare／run继续要求准确当前源码，旧prepared不能用修订后的工具直接重采。读回器版本与实际控制输入分开保留，归档可用原读回器和修订读回器复核本批相同原记录。
+
+官方API参考（lpExitTime参数；本工具不复制文档内容）：
+
+```text
+https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getthreadtimes
+https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes
+```

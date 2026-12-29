@@ -115,7 +115,9 @@ def thread_record(row, profile, launch, frequency, worker=False):
                 'Observed processor belongs to affinity')
         for field in ['thread_times', 'process_times']:
             times = snap[field]
-            require(len(times) == 4 and all(isinstance(t, int) and t >= 0 for t in times) and times[1] == 0,
+            # ExitTime for a running process/thread is undefined by Win32.
+            # Retain the raw u64 field; never infer liveness or timing from it.
+            require(len(times) == 4 and all(isinstance(t, int) and 0 <= t < 2**64 for t in times),
                     'Raw live FILETIME counters')
             created = times[0] / 10000000 - 11644473600
             require(start_utc-.2 <= created <= end_utc, 'Creation belongs to actual launch')
@@ -204,11 +206,13 @@ def prepare(folder):
     print(sha(folder / 'manifest.json'), flush=True)
 
 
-def prepared(folder, digest):
+def prepared(folder, digest, match_current=True):
     pinned(folder, digest)
     plan = read(folder / 'plan.json')
-    require(plan['policy'] == policy() and plan['sources'] == sources() and
+    require(plan['policy'] == policy() and set(plan['sources']) == set(SOURCES) and
             all(sha(folder / 'source' / n) == d for n, d in plan['sources'].items()), 'Exact frozen prepared protocol')
+    if match_current:
+        require(plan['sources'] == sources(), 'Exact current sources before native execution')
     return plan
 
 
@@ -237,7 +241,9 @@ def verify(folder, digest):
     pinned(folder, digest)
     plan = read(folder / 'plan.json')
     require(plan['policy'] == policy(), 'Unchanged prospective policy')
-    prepared(folder / 'prepared', plan['prepared_sha256'])
+    # Explicit pins authenticate the original frozen build. Read-only replay
+    # need not pretend the current reader was an input to that earlier build.
+    prepared(folder / 'prepared', plan['prepared_sha256'], match_current=False)
     rows, failures, pids, prior = [], [], set(), None
     recorded = Path(plan['recorded_directory'])
     for number, item in enumerate(schedule()):

@@ -160,6 +160,38 @@ class ObserverTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     O.pinned(folder, O.sha(folder/'manifest.json'))
 
+    def test_live_exit_time_is_retained_without_interpretation(self):
+        value, expected, launch = fixture(mode='competition')
+        for role in ['main', 'worker']:
+            for i, phase in enumerate(O.PHASES):
+                value[role][phase]['thread_times'][1] = 2**64-1-i
+                value[role][phase]['process_times'][1] = i+17
+        original = copy.deepcopy(value)
+        self.assertEqual([], O.validate(value, expected, launch)['failures'])
+        self.assertEqual(original, value)
+
+    def test_raw_filetime_must_fit_u64(self):
+        for wrong in [-1, 2**64]:
+            with self.subTest(wrong=wrong):
+                self.check_rejected(lambda x: x['main']['start']['thread_times'].__setitem__(1, wrong))
+
+    def test_readonly_replay_pins_original_sources_while_execution_requires_current(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder/'source').mkdir()
+            for member in O.SOURCES:
+                (folder/'source'/member).write_bytes(b'frozen historical input')
+            digests = {n: O.sha(folder/'source'/n) for n in O.SOURCES}
+            O.save(folder/'plan.json', dict(policy=O.policy(), sources=digests))
+            O.save(folder/'manifest.json', O.inventory(folder))
+            digest = O.sha(folder/'manifest.json')
+            O.prepared(folder, digest, match_current=False)
+            with self.assertRaises(ValueError):
+                O.prepared(folder, digest)
+            (folder/'source/execution.rs').write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                O.prepared(folder, digest, match_current=False)
+
     def test_exact_record_fields_reject_omission_and_insertion(self):
         self.check_rejected(lambda x: x['main']['start'].pop('cycles'))
         self.check_rejected(lambda x: x.update(qualified=True))
