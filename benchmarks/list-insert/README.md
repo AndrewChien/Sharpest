@@ -40,3 +40,20 @@ A/A所有32项及3聚合界须位于[1/1.03,1.03]，且每逻辑服务样本至�
 校验器冻结源码和策略，核对实际PID／创建时间、加载路径／基址／导出地址、宿主循环地址、CPU端点、QPC、完整片段次序、返回值及尾标记。依赖的通用PE和精确权重工具随source目录冻结，历史回放不依赖旧工作区。
 
 本机批次与全部结果见[有序插入稳态时序](../../docs/2026-12-29-集合有序插入稳态时序.md)，包括未通过A/A资格的正式批次；不把该批的描述比值写成性能通过。
+
+
+## 同二进制独立诊断
+
+`diagnose.py`／`diagnostic-host.rs` 对owned_grow、owned、scalar_grow的(1,1,7)完整任务交叉测试单长窗口／32片交错、同一函数地址／双DLL副本。6进程、12样本，ABBA／BAAB与模块映射交叉平衡，全部值保存并核验。它只诊断测量载体，不比较Rust或通过性能门槛，不追认旧批次。
+
+```powershell
+rustc benchmarks/list-insert/diagnostic-host.rs --edition=2024 --target=x86_64-pc-windows-msvc -C opt-level=2 -C panic=abort -C codegen-units=1 -C target-cpu=x86-64 -o artifacts/list-insert-diagnostic.exe
+py -B -X utf8 benchmarks/list-insert/diagnose.py check benchmarks/results/list-insert-new/release/sharpest.dll artifacts/list-insert-diagnostic.exe benchmarks/results/list-insert-diagnostic-check
+py -B -X utf8 benchmarks/list-insert/diagnose.py verify benchmarks/results/list-insert-diagnostic-check
+py -B -X utf8 benchmarks/list-insert/diagnose.py run benchmarks/results/list-insert-new/release/sharpest.dll artifacts/list-insert-diagnostic.exe benchmarks/results/list-insert-diagnostic
+py -B -X utf8 benchmarks/list-insert/diagnose.py verify benchmarks/results/list-insert-diagnostic
+```
+
+各输出目录必须全新；先构建和值检查，测量期间不并行构建或运行其他基准。每位置131,072完整调用、四个轮转输出缓冲共2MiB，组后验证全部i32并无损RLE。角色B/A、实际模块B/A、外侧／内侧位置比分开报告，全部样本保留，不因点估计偏离而重采。固定策略、实际映射／PID／QPC、完整输出、尾部及进程时长上界均被核对。
+
+历史回放先恢复独立归档，使用其中冻结源码，输出放在归档外。方法、全部12单元、未拒绝尾时间的开发失败及诊断边界见[有序插入时序诊断](../../docs/2026-12-29-集合有序插入时序诊断.md)。
