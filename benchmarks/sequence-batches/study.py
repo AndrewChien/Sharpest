@@ -106,9 +106,9 @@ def heap_check(heap,c,calls,mode,sharp):
     require(heap['PeakLiveBlocks']==int(allocations>0) and heap['PeakLiveRequestedBytes']==(n*2 if allocations else 0),'At most one live array')
     require(heap['PeakLiveHeapBytes']>=heap['PeakLiveRequestedBytes'] if allocations else heap['PeakLiveHeapBytes']==0,'Actual heap extent')
 
-def verify_results(folder):
+def verify_results(folder,names=LIBRARIES):
     reports=[];recorded=Path(read(folder/'versions.json')['recorded_directory'])
-    for name in LIBRARIES:
+    for name in names:
         report=read(folder/(name+'-heap.json'));require(report['Runtime']=='10.0.10' and report['LibrarySha256']==sha(folder/(name+'.dll')),'Actual runtime/DLL identity')
         control=report['Calibration']
         require([control[k] for k in ['Export','Count','Seed','Output','Allocations','Frees','TotalRequestedBytes','PeakLiveRequestedBytes','PeakLiveBlocks']]==['iat-control',17,0,0,1,1,17,17,1],'Actual 17B IAT positive control')

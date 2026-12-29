@@ -31,3 +31,23 @@ py -3 -X utf8 benchmarks/sequence-batches/timing.py verify artifacts/round269/ti
 没有生产优化候选。`performance_acceptance` 固定为 false；本实验不新增 GC 比较、全进程内存或完整语言验收。所有原始证据仅在本机忽略目录，源脚本和结果总结入库；历史回放需恢复独立归档，普通源码验证不依赖历史产物。
 
 旧导出复用和普通内部函数版本同时纳入计时，不依据快慢删除其中一个；主对照优先普通内部函数版本，同时完整报告两组 Sharpest/Rust 和 Rust 内部／导出复用的差额。新增参考写法的影响与生产编译器优化分别判断。
+
+## 后置释放守卫候选：准备与正确性
+
+`cleanup.py` 是不计时的候选生成／复核工具。它从准备包冻结的编译器实现、项目配置和锁文件创建隔离编译器，补齐并冻结嵌入的 `lib/Sharpest.Text/Utf8.sp`，只将现有 drop guard cleanup 字符串增加 `jump-threading`；默认编译器源码保持原样。它使用真实编译器生成候选，从准备包保留真实父版，避免将文本 IR 重解析后的对象混称为生产父版。Rust 两个版本仍由原准备包完整保留和复核。
+
+在仓库根目录使用 PowerShell 7，选择尚不存在的目录：
+
+```powershell
+dotnet build src/Sharpest.Cli -c Release --no-restore
+py -3 -X utf8 benchmarks/sequence-batches/test_cleanup.py
+py -3 -X utf8 -O benchmarks/sequence-batches/test_cleanup.py
+py -3 -X utf8 benchmarks/sequence-batches/study.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/drop-guard-prepared
+py -3 -X utf8 benchmarks/sequence-batches/cleanup.py run artifacts/drop-guard-prepared artifacts/drop-guard-candidate
+py -3 -X utf8 benchmarks/sequence-batches/cleanup.py verify artifacts/drop-guard-candidate
+py -3 -X utf8 -O artifacts/drop-guard-candidate/source/cleanup.py verify artifacts/drop-guard-candidate
+```
+
+候选包校验 66 项编译输入中只有规定的一个文件发生一处字符串替换，保存实际构建命令、完整编译器输出及原始产物指纹。四个父版／候选 O0/O2 库使用原完整整数与 IAT 资源宿主验证；O0 的 IR／优化后 IR／对象须与真实父版一致。验证时用冻结候选重新编译到临时目录，逐字节核对 IR、优化后 IR、对象和 DLL。12 项回归另检查属性恢复、不变／变化／别名条件、可观察调用、volatile／atomic 写入和零次循环的失败边界，测试直接生成夹具，不依赖历史产物。
+
+`timed`、`performance_acceptance` 和 `production_change` 均为 false。对象或 DLL 变小不能代替速度测量；现有六角色 `timing.py` 也不能验收这个候选，因为它没有父版／候选各自的 A/A。后续独立协议须同时保留父版、候选、两个 Rust 参考、真实字节相同的 A/A、全部 36 项与两条路径，通过资格及回归后再决定是否采用。准备包与候选包需一起归档，历史复核需恢复记录的准备包、工具及路径；普通源码准备不依赖旧批次。已观察到的失败、实际代码和本轮结果见 [释放守卫候选记录](../../docs/2026-12-30-序列扫描释放守卫候选.md)。
