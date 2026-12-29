@@ -172,3 +172,19 @@ py -3 -B -O -X utf8 <new-batch>/source/benchmarks/sequence-batches/guarded-timin
 ```
 
 `--candidate-kind` 只在 `prepare` 声明；后续类型从冻结计划传递，默认 `thread` 保持。store 准备前会实际重新编译验证候选，冻结验证报告、完整依赖及真实四 DLL；回放不会重新执行目标或编译器。原生载体、预算、平衡调度、八 A/A、父版保护与双 Rust 门槛不变。新候选只运行一个正式批次，不重采原失败批次。身份接入、拒绝控制、完整结果及采用边界见[短存储路径完整计时](../../docs/2026-12-30-短存储路径完整计时.md)。
+
+## 函数分节与分支填充隔离候选
+
+`function-sections.py` 从已验证的实际父版与 store 候选分别复制编译输入，只在忽略目录内改变函数分节及分支填充：每个定义函数有独立命名代码节，保留原 32 B 分支边界设置，允许最多一个已有／新增前缀字节。两个编译器控制都应用同样改动；默认编译器保持。它不运行正式计时，不接入上述 `store` 计时类型，也不自动采用候选。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/test_function_sections.py
+py -3 -B -O -X utf8 benchmarks/sequence-batches/test_function_sections.py
+py -3 -B -X utf8 benchmarks/sequence-batches/function-sections.py run <actual-parent> <verified-store> <new-section-candidate>
+py -3 -B -X utf8 benchmarks/sequence-batches/function-sections.py verify <section-candidate>
+py -3 -B -O -X utf8 <section-candidate>/source/function-sections.py verify <section-candidate>
+```
+
+先用前述 `study.py prepare` 与 `store-paths.py run` 建立两个输入包。新准备不依赖历史批次；历史复核需先恢复父版、store 与函数分节三个独立归档及其路径关联。候选冻结 66／67 项实际编译输入、依赖、工具身份和四个 O0/O2 库；验证重新编译并逐字节检查原始 IR、只增加函数 section 的优化后 IR、对象与 DLL。O0 两个对象须相同，O2 限制为六个 batch 代码节改变；其余各函数代码、对齐和按目标符号身份记录的重定位须完全保持。完整输出、哨兵与模块堆检查继续执行；代码节不变仍不保证链接地址、调用位移或速度不变。
+
+机制诊断、失败探针、体积代价与验证边界见[函数分节与分支填充候选](../../docs/2026-12-30-函数分节与分支填充候选.md)。它仍需新的独立计时、同目标 A/A、实际父版保护、双 Rust 及其他真实任务保护；不得把旧 store 批次的比例当作新候选收益。
