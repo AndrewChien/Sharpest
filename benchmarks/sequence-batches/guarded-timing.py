@@ -9,12 +9,15 @@ require,sha,read,save=G.require,G.sha,G.read,G.save
 EXTRA=[G.PREFIX+n for n in ['guarded-timing.py','test_guarded_timing.py']]
 
 
-def policy():
-    return dict(revision=1,profile='guarded',base=T.policy(),format='SCANB273',footer='ENDSB273',
+def policy(kind='thread'):
+    G.source_names(kind)
+    value=dict(revision=1,profile='guarded',base=T.policy(),format='SCANB273',footer='ENDSB273',
         processes=7,checking='Seven fresh guarded check processes and one actual wrong-expected refusal before timing; same frozen carrier and DLL bytes as the pinned fourteen-process preflight with 42 passing companion controls.',
         qualification='All original eight A/A families and 1ms minimum windows; all 24 comparisons, original bootstrap and candidate/parent/two-Rust gates. No filtering, correction, adaptive budgets or retry.',
         observations='Every raw per-window execution snapshot validated by guarded.py. CPU covers a wider bracket; signed differences and cycles remain observations, never corrections or exclusion criteria.',
         acceptance='Runtime gate only. No automatic compiler adoption, whole-language, GC, whole-process memory or build-time acceptance; old failed protocols remain valid for their original batches.')
+    if kind=='store':value['candidate_kind']='store'
+    return value
 
 
 def parser_contract(before,after):
@@ -34,12 +37,13 @@ def parser_contract(before,after):
 def prepare(preflight,folder,digest):
     require(os.name=='nt','Native Windows timing');G.verify(preflight,digest)
     old=preflight/'prepared';origin=read(preflight/'plan.json');G.prepared(old,origin['prepared_sha256'],False)
+    kind=read(old/'plan.json').get('candidate_kind','thread');names=G.source_names(kind)
     parser_contract((old/'source'/G.PREFIX/'guarded.py').read_text(encoding='utf-8'),(HERE/'guarded.py').read_text(encoding='utf-8'))
-    for n in G.SOURCES:
-        if n!=G.PREFIX+'guarded.py':require(sha(S.ROOT/n)==sha(old/'source'/n),'Unchanged native carrier and protocol dependencies')
+    for n in names:
+        if n not in [G.HELPER,G.PREFIX+'guarded.py']:require(sha(S.ROOT/n)==sha(old/'source'/n),'Unchanged native carrier and protocol dependencies')
     folder.mkdir(parents=True,exist_ok=False);shutil.copytree(old,folder/'carrier');shutil.copytree(old/'source',folder/'source')
     for n in [G.PREFIX+'guarded.py']+EXTRA:shutil.copy2(S.ROOT/n,folder/'source'/n)
-    save(folder/'plan.json',dict(policy=policy(),preflight=str(preflight),preflight_sha256=digest,
+    save(folder/'plan.json',dict(policy=policy(kind),preflight=str(preflight),preflight_sha256=digest,
         carrier_sha256=origin['prepared_sha256'],sources=G.source_map(folder/'source'),
         input_sha256=T.T.input_inventory(old/'inputs'),schedules=[T.schedule_check(list(T.sequence(i))) for i in range(7)]))
     save(folder/'manifest.json',S.inventory(folder));prepared(folder,sha(folder/'manifest.json'))
@@ -48,14 +52,16 @@ def prepare(preflight,folder,digest):
 
 def prepared(folder,digest,match_current=True):
     O.pinned(folder,digest);plan=read(folder/'plan.json')
-    require(plan['policy']==policy() and set(plan['sources'])==set(G.SOURCES+[G.HELPER]+EXTRA) and
+    kind=plan['policy'].get('candidate_kind','thread');names=G.source_names(kind)
+    require(plan['policy']==policy(kind) and set(plan['sources'])==set(names+EXTRA) and
             plan['sources']==G.source_map(folder/'source'),'Complete frozen guarded timing protocol')
-    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in G.SOURCES+EXTRA),'Exact current timing sources before execution')
+    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in names+EXTRA if n!=G.HELPER),'Exact current timing sources before execution')
     require(plan['schedules']==[T.schedule_check(list(T.sequence(i))) for i in range(7)],'Unchanged complete balanced schedules')
     G.prepared(folder/'carrier',plan['carrier_sha256'],False)
+    require(kind==read(folder/'carrier/plan.json').get('candidate_kind','thread'),'Same preflighted compiler candidate kind')
     require(plan['input_sha256']==T.T.input_inventory(folder/'carrier/inputs'),'Exact preflighted native input products')
     parser_contract((folder/'carrier/source'/G.PREFIX/'guarded.py').read_text(encoding='utf-8'),(folder/'source'/G.PREFIX/'guarded.py').read_text(encoding='utf-8'))
-    require(all(sha(folder/'source'/n)==sha(folder/'carrier/source'/n) for n in G.SOURCES+[G.HELPER] if n!=G.PREFIX+'guarded.py'),'Original native source dependencies retained')
+    require(all(sha(folder/'source'/n)==sha(folder/'carrier/source'/n) for n in names if n!=G.PREFIX+'guarded.py'),'Original native source dependencies retained')
     G.verify(Path(plan['preflight']),plan['preflight_sha256'])
     require(read(Path(plan['preflight'])/'plan.json')['prepared_sha256']==plan['carrier_sha256'],'Linked actual passing preflight carrier')
     return plan
@@ -64,7 +70,7 @@ def prepared(folder,digest,match_current=True):
 def run(preparation,folder,digest):
     plan=prepared(preparation,digest);folder.mkdir(parents=True,exist_ok=False)
     shutil.copytree(preparation/'carrier',folder/'prepared');shutil.copytree(preparation/'source',folder/'source')
-    save(folder/'plan.json',dict(policy=policy(),protocol_directory=str(preparation),protocol_sha256=digest,recorded_directory=str(folder)))
+    save(folder/'plan.json',dict(policy=plan['policy'],protocol_directory=str(preparation),protocol_sha256=digest,recorded_directory=str(folder)))
     inputs=folder/'prepared/inputs';T.T.snapshot(folder,'before.json')
     for index in range(7):
         path=folder/G.filename(index,'guarded');launch=G.invoke(inputs,index,'guarded',path);G.parse(path,launch,folder,index,'guarded')
@@ -94,13 +100,13 @@ def distribution(values):
     return dict(minimum=values[0],median=statistics.median(values),p95=values[math.ceil(.95*len(values))-1],maximum=values[-1])
 
 
-def summarize(processes,checks):
+def summarize(processes,checks,kind='thread'):
     values=[{tuple(r[k] for k in ['case','sample','mode','side']):r['seconds'] for r in p['rows']} for p in processes]
     require(len(values)==7 and all(len(v)==len(processes[i]['rows'])==9216 and set(v)==set(T.sequence(i)) for i,v in enumerate(values)),'All complete formal windows enter statistics')
     rows=[r for p in processes for r in p['rows']]
     short=[dict(process=i,case=S.cases()[r['case']]['name'],sample=r['sample'],mode=r['mode'],side=T.SIDES[r['side']],ms=r['seconds']*1000) for i,p in enumerate(processes) for r in p['rows'] if r['seconds']*1000<1]
     families=T.summarize(values)
-    return dict(policy=policy(),performance_acceptance=False,production_change=False,adopted=False,**T.gates(families,short),families=families,
+    return dict(policy=policy(kind),performance_acceptance=False,production_change=False,adopted=False,**T.gates(families,short),families=families,
         rust_over_1_25={path+'-'+name+'/'+ref:[r for r in families[path+'-'+name+'/'+ref]['cases'] if r['upper']>1.25] for path in ['scalar','batch'] for name in ['parent','candidate'] for ref in ['rust','internal']},
         timed_windows=len(rows),check_windows=sum(p['windows'] for p in checks),logical_results=sum(p['results'] for p in processes),check_results=sum(p['results'] for p in checks),
         timed_snapshots=sum(p['snapshots'] for p in processes),check_snapshots=sum(p['snapshots'] for p in checks),all_settings_restored=all(p['settings_restored'] for p in processes+checks),
@@ -112,8 +118,9 @@ def summarize(processes,checks):
 
 
 def analyze(folder):
-    plan=read(folder/'plan.json');require(plan['policy']==policy(),'Premeasurement timing policy')
+    plan=read(folder/'plan.json');kind=plan['policy'].get('candidate_kind','thread');require(plan['policy']==policy(kind),'Premeasurement timing policy')
     protocol=Path(plan['protocol_directory']);origin=prepared(protocol,plan['protocol_sha256'],False);recorded=Path(plan['recorded_directory'])
+    require(plan['policy']==origin['policy'],'Same frozen timing policy and compiler candidate')
     O.pinned(folder/'prepared',origin['carrier_sha256']);require(G.source_map(folder/'source')==origin['sources'],'Actual frozen timing reader source')
     inventory=T.T.input_inventory(folder/'prepared/inputs');require(inventory==origin['input_sha256'],'Exact actual inputs');negative(folder,recorded,inventory)
     refused=read(folder/'wrong.launch.json');refused_begin,refused_end=[datetime.datetime.fromisoformat(refused[k]) for k in ['started_utc','completed_utc']]
@@ -129,7 +136,7 @@ def analyze(folder):
                 require(datetime.datetime.fromisoformat(prior['completed_utc'])<=refused_begin<refused_end<=begin,'Wrong-expected control precedes formal sampling')
             parsed=G.parse(path,launch,recorded,index,'guarded',checking,output_name=name);identity=tuple(parsed['identity'])
             require(identity not in identities,'Independent actual native processes');identities.add(identity);collection.append(parsed)
-    return summarize(processes,checks)
+    return summarize(processes,checks,kind)
 
 
 def verify(folder,digest):

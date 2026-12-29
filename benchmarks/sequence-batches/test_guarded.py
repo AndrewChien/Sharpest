@@ -1,5 +1,6 @@
 """Synthetic protocol rejection only; generated streams are never measurement evidence."""
 import copy,datetime,importlib.util,io,json,struct,sys,tempfile,types,unittest
+from unittest import mock
 from pathlib import Path
 sys.dont_write_bytecode=True
 spec=importlib.util.spec_from_file_location('observed_scan',Path(__file__).with_name('guarded.py'));G=importlib.util.module_from_spec(spec);spec.loader.exec_module(G)
@@ -7,6 +8,35 @@ T,S=G.T,G.S
 
 
 class Models(unittest.TestCase):
+    def test_explicit_store_kind_selects_only_the_new_candidate_library(self):
+        parent,candidate=Path('parent'),Path('candidate')
+        old=T.libraries(parent,candidate);new=T.libraries(parent,candidate,'store')
+        self.assertEqual(old,[candidate/'sharpest-parent-o2.dll',candidate/'sharpest-thread-o2.dll',parent/'rust_o2.dll',parent/'rust_internal_o2.dll'])
+        self.assertEqual(new,[old[0],candidate/'sharpest-store-o2.dll',*old[2:]])
+        for kind in ['', 'unknown', '../store']:
+            with self.assertRaises(ValueError):T.libraries(parent,candidate,kind)
+            with self.assertRaises(ValueError):G.source_names(kind)
+
+    def test_store_policy_preserves_all_original_thresholds_and_freezes_verifier_dependencies(self):
+        old=G.policy();new=G.policy('store');self.assertNotIn('candidate_kind',old)
+        self.assertEqual(new.pop('candidate_kind'),'store');self.assertEqual(new,old)
+        self.assertEqual(G.source_names(),G.SOURCES+[G.HELPER])
+        names=G.source_names('store');self.assertEqual(len(names),len(set(names)))
+        self.assertEqual(set(names)-set(G.source_names()),set(G.STORE_SOURCES))
+        for name in G.STORE_SOURCES:self.assertTrue((S.ROOT/name).is_file())
+        for name in ['eng/candidates/NativeLlvm.StorePaths.cs','eng/candidates/StorePathCandidateTests.cs','lib/Sharpest.Text/Utf8.sp',G.PREFIX+'store-paths.py']:
+            self.assertIn(name,names)
+
+    def test_store_prepare_requires_actual_compiler_replay_before_creating_preparation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);parent=root/'parent';candidate=root/'candidate';candidate.mkdir();output=root/'output'
+            (candidate/'origin.json').write_text(json.dumps(dict(prepared=str(parent),prepared_manifest_sha256='a'*64)))
+            verifier=types.SimpleNamespace(verify=mock.Mock(side_effect=ValueError('actual compiler replay refused')))
+            with mock.patch.object(G,'os',types.SimpleNamespace(name='nt')),mock.patch.object(G.O,'pinned'),mock.patch.object(S,'load',return_value=verifier):
+                with self.assertRaisesRegex(ValueError,'actual compiler replay refused'):
+                    G.prepare(parent,candidate,output,'a'*64,'b'*64,'store')
+            verifier.verify.assert_called_once_with(candidate);self.assertFalse(output.exists())
+
     def test_scope_and_original_future_thresholds(self):
         p=G.policy();self.assertFalse(p['timed']);self.assertFalse(p['performance_acceptance']);self.assertFalse(p['production_change'])
         self.assertEqual(p['future_timing'],T.policy());self.assertEqual(p['controls'],G.O.policy())

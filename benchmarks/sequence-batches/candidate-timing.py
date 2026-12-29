@@ -172,8 +172,9 @@ def host_args(source,output):
     return ['rustc',source/'candidate-host.rs','--edition=2024','-C','opt-level=2','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,asm','--crate-name','scan_candidate_host','-o',output/'inputs/host.exe']
 
 
-def libraries(prepared,candidate):
-    return [candidate/'sharpest-parent-o2.dll',candidate/'sharpest-thread-o2.dll',prepared/'rust_o2.dll',prepared/'rust_internal_o2.dll']
+def libraries(prepared,candidate,kind='thread'):
+    require(kind in ['thread','store'],'Explicit known compiler candidate kind')
+    return [candidate/'sharpest-parent-o2.dll',candidate/f'sharpest-{kind}-o2.dll',prepared/'rust_o2.dll',prepared/'rust_internal_o2.dll']
 
 
 def run(prepared,candidate,output):

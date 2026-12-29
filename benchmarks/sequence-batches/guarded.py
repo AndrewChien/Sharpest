@@ -12,19 +12,30 @@ PREFIX='benchmarks/sequence-batches/'
 SOURCES=[PREFIX+n for n in ['guarded.py','guarded-host.rs','test_guarded.py','candidate-timing.py','candidate-host.rs','timing.py','study.py']]
 SOURCES+=['benchmarks/fastenshtein/execution-observer/'+n for n in O.SOURCES]
 HELPER=PREFIX+'image-helper.py'
+STORE_SOURCES=[PREFIX+n for n in ['store-paths.py','test_store_paths.py','cleanup.py']]+[
+    'eng/ablate-append-passes.py','eng/candidates/NativeLlvm.StorePaths.cs',
+    'eng/candidates/StorePathCandidateTests.cs','lib/Sharpest.Text/Utf8.sp']
+
+
+def source_names(kind='thread'):
+    require(kind in ['thread','store'],'Explicit known compiler candidate kind')
+    return SOURCES+[HELPER]+(STORE_SOURCES if kind=='store' else [])
 
 
 def schedule():
     return [(i,p) for i in range(7) for p in (list(O.PROFILES) if i%2==0 else list(reversed(O.PROFILES)))]
 
 
-def policy():
-    return dict(format='SCANB273',footer='ENDSB273',revision=1,timed=False,performance_acceptance=False,production_change=False,
+def policy(kind='thread'):
+    source_names(kind)
+    value=dict(format='SCANB273',footer='ENDSB273',revision=1,timed=False,performance_acceptance=False,production_change=False,
         scan_schedule=[list(v) for v in schedule()],check_calls=128,check_samples=2,check_warmups=0,
         controls=O.policy(),future_timing=T.policy(),
         execution='Original byte-for-byte execution.rs. Both normal and guarded profiles, CPU2, boost disabled; owned dedicated process only. Active settings read before/after every call window; exact original settings read back before success footer.',
         observation='Length-prefixed full raw JSON snapshots outside QPC windows. FILETIME CPU deltas cover the wider observation bracket. Retain signed wall-minus-CPU and raw cycles; no cycle/time conversion, sample correction or ExitTime interpretation.',
         scope='Preflight only: fourteen complete scan checks, two actual wrong-expected controls and one invalid profile. Companion busy/sleep/competition controls use unchanged observer.rs and execution.rs, not the scan exe. Passing controls is not A/A qualification. No formal timing in this tool; a separate prospective batch must keep all original cases, budgets, statistics and regression gates.')
+    if kind=='store':value['candidate_kind']='store'
+    return value
 
 
 def host_contract(source):
@@ -152,24 +163,31 @@ def build_args(compiler,folder):
         '-C','opt-level=2','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,asm','--crate-name','scan_guarded_host','-o',folder/'inputs/host.exe']
 
 
-def prepare(parent,candidate,folder,parent_digest,candidate_digest):
+def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='thread'):
+    names=source_names(kind)
     require(os.name=='nt','Windows native preflight');O.pinned(parent,parent_digest);O.pinned(candidate,candidate_digest)
     origin=read(candidate/'origin.json')
     require(Path(origin['prepared'])==parent and origin['prepared_manifest_sha256']==parent_digest,'Same frozen parent and candidate origin')
+    candidate_validation=None
+    if kind=='store':
+        verifier=S.load('guarded_store_candidate',HERE/'store-paths.py')
+        candidate_validation=verifier.verify(candidate)
     folder.mkdir(parents=True,exist_ok=False);(folder/'inputs').mkdir();source=folder/'source'
-    for name in SOURCES+[HELPER]:
+    for name in names:
         target=source/name;target.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(parent/'source/image-helper.py' if name==HELPER else S.ROOT/name,target)
     host_contract(source/PREFIX)
-    for name,path in zip(T.MODULES,T.libraries(parent,candidate)):shutil.copy2(path,folder/'inputs'/(name+'.dll'))
+    for name,path in zip(T.MODULES,T.libraries(parent,candidate,kind)):shutil.copy2(path,folder/'inputs'/(name+'.dll'))
     (folder/'inputs/inputs.bin').write_bytes(S.bundle());wrong=bytearray(S.bundle());struct.pack_into('<i',wrong,24,S.cases()[0]['expected']^1);(folder/'inputs/wrong.bin').write_bytes(wrong)
     compiler=Path(subprocess.check_output(['rustup','which','rustc'],text=True).strip());version=subprocess.check_output([compiler,'-vV'],text=True)
     require('host: x86_64-pc-windows-msvc' in version,'Explicit Win64 Rust toolchain')
     O.prepare(folder/'controls-prepared')
-    save(folder/'plan.json',dict(policy=policy(),cases=S.cases(),recorded_directory=str(folder),
+    plan=dict(policy=policy(kind),cases=S.cases(),recorded_directory=str(folder),
         origins=dict(parent=str(parent),candidate=str(candidate),parent_sha256=parent_digest,candidate_sha256=candidate_digest),
         sources=source_map(source),compiler=str(compiler),compiler_sha256=sha(compiler),rustc_version=version,
-        controls_sha256=sha(folder/'controls-prepared/manifest.json')))
+        controls_sha256=sha(folder/'controls-prepared/manifest.json'))
+    if kind=='store':plan.update(candidate_kind=kind,candidate_validation=candidate_validation)
+    save(folder/'plan.json',plan)
     S.command(folder,build_args(compiler,folder),'host-build.log')
     require(sha(compiler)==read(folder/'plan.json')['compiler_sha256'],'Unchanged actual compiler')
     save(folder/'manifest.json',S.inventory(folder));prepared(folder,sha(folder/'manifest.json'))
@@ -178,17 +196,24 @@ def prepare(parent,candidate,folder,parent_digest,candidate_digest):
 
 def prepared(folder,digest,match_current=True):
     O.pinned(folder,digest);plan=read(folder/'plan.json');source=folder/'source'
-    require(plan['policy']==policy() and plan['cases']==S.cases() and set(plan['sources'])==set(SOURCES+[HELPER]) and
+    kind=plan.get('candidate_kind','thread');names=source_names(kind)
+    require(plan['policy']==policy(kind) and plan['cases']==S.cases() and set(plan['sources'])==set(names) and
             source_map(source)==plan['sources'],'Frozen full protocol and dependencies')
     host_contract(source/PREFIX)
-    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in SOURCES),'Exact current prospective sources')
+    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in names if n!=HELPER),'Exact current prospective sources')
     O.prepared(folder/'controls-prepared',plan['controls_sha256'],match_current)
     require(all(sha(source/'benchmarks/fastenshtein/execution-observer'/n)==sha(folder/'controls-prepared/source'/n) for n in O.SOURCES),'Byte-identical guard and companion control dependencies')
     build=read(folder/'host-build.log.command.json');recorded=Path(plan['recorded_directory'])
     require(build['command']==list(map(str,build_args(plan['compiler'],recorded))) and build['exit_code']==0 and build['pid']>0,'Actual guarded host build')
     origin=plan['origins'];parent,candidate=Path(origin['parent']),Path(origin['candidate'])
     for path,key in [(parent,'parent_sha256'),(candidate,'candidate_sha256')]:O.pinned(path,origin[key])
-    require(all(sha(folder/'inputs'/(n+'.dll'))==sha(p) for n,p in zip(T.MODULES,T.libraries(parent,candidate))),'Exact original parent/candidate/two Rust DLLs')
+    candidate_origin=read(candidate/'origin.json')
+    require(Path(candidate_origin['prepared'])==parent and candidate_origin['prepared_manifest_sha256']==origin['parent_sha256'],'Same original parent/candidate preparation')
+    if kind=='store':
+        require(plan['candidate_validation']['manifest_sha256']==origin['candidate_sha256'] and
+                plan['candidate_validation']['policy']==candidate_origin['policy'] and
+                candidate_origin['compiler_source_after'].keys()-candidate_origin['compiler_source_before'].keys()=={'src/Sharpest.Compiler/NativeLlvm.StorePaths.cs'},'Actual store compiler verification and added source')
+    require(all(sha(folder/'inputs'/(n+'.dll'))==sha(p) for n,p in zip(T.MODULES,T.libraries(parent,candidate,kind))),'Exact original parent/candidate/two Rust DLLs')
     require((folder/'inputs/inputs.bin').read_bytes()==S.bundle(),'Exact full input')
     wrong=bytearray(S.bundle());struct.pack_into('<i',wrong,24,S.cases()[0]['expected']^1)
     require((folder/'inputs/wrong.bin').read_bytes()==wrong and set(T.T.input_inventory(folder/'inputs'))==
@@ -211,7 +236,7 @@ def invoke(inputs,index,profile,path,negative=False,mode='check'):
 
 def run(preparation,folder,digest):
     plan=prepared(preparation,digest);folder.mkdir(parents=True,exist_ok=False);shutil.copytree(preparation,folder/'prepared')
-    save(folder/'plan.json',dict(policy=policy(),prepared_sha256=digest,recorded_directory=str(folder)))
+    save(folder/'plan.json',dict(policy=plan['policy'],prepared_sha256=digest,recorded_directory=str(folder)))
     T.T.snapshot(folder,'before.json')
     O.run(folder/'prepared/controls-prepared',folder/'controls',plan['controls_sha256'])
     control_digest=sha(folder/'controls/manifest.json');save(folder/'controls-link.json',dict(manifest_sha256=control_digest))
@@ -229,8 +254,9 @@ def run(preparation,folder,digest):
 
 
 def analyze(folder):
-    plan=read(folder/'plan.json');require(plan['policy']==policy(),'Predeclared preflight scope')
+    plan=read(folder/'plan.json')
     preparation=prepared(folder/'prepared',plan['prepared_sha256'],False);recorded=Path(plan['recorded_directory']);inputs=folder/'prepared/inputs'
+    require(plan['policy']==preparation['policy'],'Predeclared preflight scope and candidate kind')
     require(read(folder/'controls/plan.json')['prepared_sha256']==preparation['controls_sha256'],'Companion controls from the same frozen guard build')
     controls=O.verify(folder/'controls',read(folder/'controls-link.json')['manifest_sha256'])
     require(controls==read(folder/'controls-report.json') and controls['controls_passed'],'Complete known controls')
@@ -263,10 +289,11 @@ def verify(folder,digest):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','run','verify']);p.add_argument('paths',type=Path,nargs='+')
-    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['thread','store']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    require(a.action=='prepare' or a.candidate_kind is None,'Candidate kind is declared only when preparing')
     if a.action=='prepare':
         require(len(paths)==3 and a.parent_sha256 and a.candidate_sha256 and not a.manifest_sha256,'prepare <parent> <candidate> <new> --parent-sha256 ... --candidate-sha256 ...')
-        prepare(*paths,a.parent_sha256,a.candidate_sha256)
+        prepare(*paths,a.parent_sha256,a.candidate_sha256,a.candidate_kind or 'thread')
     elif a.action=='run':
         require(len(paths)==2 and a.manifest_sha256,'run <prepared> <new> --manifest-sha256 ...');run(*paths,a.manifest_sha256)
     else:

@@ -159,3 +159,16 @@ py -3 -B -O -X utf8 artifacts/store-candidate/source/store-paths.py verify artif
 准备／候选包需一起归档。候选冻结 67 项编译输入、嵌入的 `Utf8.sp`、模板、宿主、完整产物及构建命令；验证会重新编译并逐字节核对 O0/O2 的 IR、优化后 IR、对象与 DLL，同时复核真实父版和双 Rust 的完整结果／模块堆。O0 对象须与父版完全一致；O2 只允许六个 batch IR 定义改变，每个非空工作臂及 control noinline reader 保持一份。标量 IR 不变仍可能改变机器码布局，必须另查实际 DLL。
 
 最终候选不使用 `loop-idiom`；较早的 memset 变体虽缩小对象，却增大 DLL，已放弃。第 276 轮实际候选、完整测试范围、字节相同的原观察关联、取消／失败、体积取舍及未计时边界见[短存储路径候选](../../docs/2026-12-30-短存储路径候选.md)。历史回放先恢复独立归档及记录路径，使用该包冻结的同版脚本；普通新准备不依赖旧批次。
+
+短存储候选的独立计时复用前述守卫预检／正式协议，仅在准备载体时显式选择类型：
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py prepare <parent-archive> <store-candidate-archive> <new-guarded-prepared> --candidate-kind store --parent-sha256 <parent-digest> --candidate-sha256 <candidate-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py run <new-guarded-prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py prepare <new-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py run <new-protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py verify <new-batch> --manifest-sha256 <batch-digest>
+py -3 -B -O -X utf8 <new-batch>/source/benchmarks/sequence-batches/guarded-timing.py verify <new-batch> --manifest-sha256 <batch-digest>
+```
+
+`--candidate-kind` 只在 `prepare` 声明；后续类型从冻结计划传递，默认 `thread` 保持。store 准备前会实际重新编译验证候选，冻结验证报告、完整依赖及真实四 DLL；回放不会重新执行目标或编译器。原生载体、预算、平衡调度、八 A/A、父版保护与双 Rust 门槛不变。新候选只运行一个正式批次，不重采原失败批次。身份接入、拒绝控制、完整结果及采用边界见[短存储路径完整计时](../../docs/2026-12-30-短存储路径完整计时.md)。

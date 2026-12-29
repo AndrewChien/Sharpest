@@ -20,6 +20,20 @@ def processes():
 
 
 class Models(unittest.TestCase):
+    def test_store_policy_preserves_original_formal_gates(self):
+        original=M.policy();store=M.policy('store');self.assertNotIn('candidate_kind',original)
+        self.assertEqual(store.pop('candidate_kind'),'store');self.assertEqual(store,original)
+        with self.assertRaises(ValueError):M.policy('unknown')
+
+    def test_store_full_population_keeps_failures_and_never_adopts_automatically(self):
+        report=M.summarize(processes(),[],'store')
+        self.assertEqual(report['policy'],M.policy('store'))
+        self.assertEqual((report['timed_windows'],report['logical_results'],report['timed_snapshots']),(64512,189217222656,129045))
+        self.assertTrue(report['qualification']['qualified']);self.assertFalse(report['candidate_runtime_gate'])
+        self.assertAlmostEqual(report['families']['batch-candidate/internal']['all']['ratio'],1.875)
+        self.assertEqual(sum(len(f['cases'])+1 for f in report['families'].values()),888)
+        for key in ['adopted','production_change','performance_acceptance']:self.assertFalse(report[key])
+
     def test_policy_preserves_all_old_gates_and_profile(self):
         p=M.policy();self.assertEqual(p['base'],T.policy());self.assertEqual(p['processes'],7);self.assertEqual(p['profile'],'guarded')
         self.assertEqual(len(T.COMPARISONS),24);self.assertEqual(sum(n.endswith('-aa') for n in T.COMPARISONS),8)
