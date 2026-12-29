@@ -93,12 +93,14 @@ py -3 -X utf8 -O artifacts/scan-diagnostic/source/diagnose.py verify artifacts/s
 `guarded.py` **只做接入预检**，不会运行正式性能批次或授予资格。先固定四个原 DLL、源码依赖和实际 Rust 编译器，再运行原观察器的 42 个 busy／sleep／同核竞争控制；这组伴随控制使用原观察器可执行文件，不冒称扫描宿主自身的工作负载。随后在新扫描宿主运行七索引 × 两设置的完整预检，每进程 36 案例、两路径、八角色、两镜像样本、128 次调用，以及两个真实错误预期和一个非法设置拒绝控制。解析器检查实际模块／导出地址、身份、逐窗设置、原始计数、观察边界和真实恢复。原正式预算、调度、24 比较、八 A/A 和全部候选／Rust 保护保存在政策中，后续正式批次须另外冻结执行，不能以预检通过替代。
 
 ```powershell
-py -3 -X utf8 benchmarks/sequence-batches/test_guarded.py
-py -3 -X utf8 -O benchmarks/sequence-batches/test_guarded.py
-py -3 -X utf8 benchmarks/sequence-batches/guarded.py prepare <parent-archive> <candidate-archive> <new-prepared> --parent-sha256 <digest> --candidate-sha256 <digest>
-py -3 -X utf8 benchmarks/sequence-batches/guarded.py run <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
-py -3 -X utf8 benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
-py -3 -X utf8 -O <preflight>/prepared/source/benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/test_guarded.py
+py -3 -B -X utf8 -O benchmarks/sequence-batches/test_guarded.py
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py prepare <parent-archive> <candidate-archive> <new-prepared> --parent-sha256 <digest> --candidate-sha256 <digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py run <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
+py -3 -B -X utf8 -O <preflight>/prepared/source/benchmarks/sequence-batches/guarded.py verify <preflight> --manifest-sha256 <batch-digest>
 ```
 
 源码、输入与所有构建产品在准备包中完整冻结；回放会只读核验原始父版／候选清单，需要先恢复相应独立归档。不能仅凭旧文档中的提交号代替实际输入身份，不能重复采样到通过。
+
+第 273 轮完整预检与 42 个伴随控制通过，原始 16,128 窗口／2,064,384 返回值和 32,298 扫描快照复核一致。冻结测试时漏加 `-B` 的三份清单外缓存导致额外复核拒绝，已单独保留缓存并恢复原清单后重验；原采样没有重做。实际身份、只读与独立复核、失败边界和下一步正式资格见[扫描执行守卫接入](../../docs/2026-12-30-扫描执行守卫接入.md)。
