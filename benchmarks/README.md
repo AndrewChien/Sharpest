@@ -261,4 +261,4 @@ Windows 峰值工作集通过持有进程句柄并查询 K32GetProcessMemoryInfo
 
 用户方法可选参数的源码、Rust 原生对照及冻结重放入口见 [optional-arguments](optional-arguments/README.md)。
 
-[序列扫描逐次／批量对照](sequence-batches/README.md)复用六种扫描，新增普通 `.sp` 批量入口及独立 Rust 原生宿主，冻结四角色双路径、长窗口、四族 A/A、完整输出和目标模块资源协议；资格失败保持诊断，不替代 GC 或完整语言验收。
+[序列扫描逐次／批量对照](sequence-batches/README.md)复用六种扫描，新增普通 `.sp` 批量入口及独立 Rust 原生宿主，冻结双 Rust 基线的六角色双路径、长窗口、六族 A/A、完整输出和目标模块资源协议；资格失败保持诊断，不替代 GC 或完整语言验收。

@@ -7,6 +7,7 @@ ROOT=Path(__file__).resolve().parents[2]
 NAMES=['forward','reverse','countdown','span_reverse','span_countdown','control']
 METHODS=['Forward','Reverse','Countdown','SpanReverse','SpanCountdown','Control']
 LIMIT=64*1024*1024
+LIBRARIES=['sharpest-o0','rust_o0','rust_internal_o0','sharpest-o2','rust_o2','rust_internal_o2']
 
 
 def require(ok,message):
@@ -42,7 +43,7 @@ def bundle():
     return struct.pack('<i',36)+b''.join(struct.pack('<6i',c['export'],c['length'],c['seed'],0,c['calls'],c['expected']) for c in cases())
 
 def policy():
-    return dict(primary='Rust',timed=False,performance_acceptance=False,cases=36,calls=[0,1,7,64],
+    return dict(primary='Rust internal functions with inline hints; export reuse also retained',revision=2,timed=False,performance_acceptance=False,cases=36,calls=[0,1,7,64],
         paths=['scalar indirect calls','one batch call with normal optimization'],
         scope='Complete results and eight guards. Module-local IAT heap requests, not host allocations, stack or process memory. Scalar nonempty calls require one balanced allocation each; batch may legally reduce allocations, which must be disclosed. No GC or full-language acceptance.')
 
@@ -61,25 +62,36 @@ def build_args(folder,cli,level,helper):
     for name,method in zip(NAMES,METHODS):args+=['--export',f'{name}=Api.{method}','--export',f'{name}_batch=Batch.{method}']
     return args+['--profile','dev' if level==0 else 'release','-o',folder/f'sharpest-o{level}.dll']
 
-def rust_args(folder,level,helper):
-    return ['rustc',folder/'source/reference.rs','--edition=2024','--crate-type=cdylib','-C',f'opt-level={level}',
+def rust_args(folder,level,helper,internal=False):
+    return ['rustc',folder/'source/reference.rs','--edition=2024','--crate-type=cdylib',*(['--cfg','internal_kernels'] if internal else []),'-C',f'opt-level={level}',
         '-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','-C','target-feature='+helper.RUST_FEATURES,
-        '-C','save-temps','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_o{level}','--out-dir',folder]
+        '-C','save-temps','--emit=link,obj,llvm-ir,asm','--crate-name',f'rust_{"internal_" if internal else ""}o{level}','--out-dir',folder]
+
+def internal_source(original):
+    for name in NAMES:
+        header=f'#[unsafe(no_mangle)]\npub extern "C" fn {name}('
+        require(original.count(header)==1,'Single original Rust export header '+name)
+        original=original.replace(header,f'#[inline]\npub fn {name}(')
+    return original
 
 def build_contract(folder):
     helper=load('export_helper',folder/'source/export-helper.py');versions=read(folder/'versions.json');recorded=Path(versions['recorded_directory']);reports=[]
+    require((folder/'source/internal-kernels.rs').read_text(encoding='utf-8')==internal_source((folder/'source/kernels.rs').read_text(encoding='utf-8')),'Only Rust function boundary and inline hints change')
     for level in [0,2]:
         for name,args,env in [(f'sharpest-o{level}',build_args(recorded,versions['cli'],level,helper),{'SHARPEST_TARGET_CPU':'x86-64','SHARPEST_TARGET_FEATURES':helper.FEATURES}),
-                (f'rust_o{level}',rust_args(recorded,level,helper),{})]:
+                (f'rust_o{level}',rust_args(recorded,level,helper),{}),
+                (f'rust_internal_o{level}',rust_args(recorded,level,helper,True),{})]:
             launch=read(folder/(name+'.log.command.json'))
             require(launch['command']==list(map(str,args)) and launch['overrides']==env,'Explicit actual compilation command')
             require(launch['pid']>0 and launch['exit_code']==0 and launch['started_utc']<launch['completed_utc'],'Actual completed build')
-        before=list(folder.glob(f'rust_o{level}.*-cgu.0.rcgu.no-opt.bc'));require(len(before)==1,'One same-build Rust CGU')
-        prefix=before[0].name.removesuffix('.no-opt.bc');after=folder/(prefix+'.bc')
-        for path in [before[0],after]:require(path.read_bytes().startswith(b'BC\xc0\xde') and path.stat().st_size>100,'LLVM bitcode')
-        for suffix in ['.ll','.o','.s']:require((folder/(prefix+suffix)).read_bytes()==(folder/f'rust_o{level}{suffix}').read_bytes(),'Same-build optimized output')
-        helper.ir_features((folder/f'rust_o{level}.ll').read_text(encoding='utf-8'))
-        reports.append(dict(level=level,pre_sha256=sha(before[0]),post_sha256=sha(after)))
+        for internal in [False,True]:
+            name=f'rust_{"internal_" if internal else ""}o{level}'
+            before=list(folder.glob(name+'.*-cgu.0.rcgu.no-opt.bc'));require(len(before)==1,'One same-build Rust CGU')
+            prefix=before[0].name.removesuffix('.no-opt.bc');after=folder/(prefix+'.bc')
+            for path in [before[0],after]:require(path.read_bytes().startswith(b'BC\xc0\xde') and path.stat().st_size>100,'LLVM bitcode')
+            for suffix in ['.ll','.o','.s']:require((folder/(prefix+suffix)).read_bytes()==(folder/(name+suffix)).read_bytes(),'Same-build optimized output')
+            helper.ir_features((folder/(name+'.ll')).read_text(encoding='utf-8'))
+            reports.append(dict(name=name,pre_sha256=sha(before[0]),post_sha256=sha(after)))
     return reports
 
 def heap_check(heap,c,calls,mode,sharp):
@@ -96,7 +108,7 @@ def heap_check(heap,c,calls,mode,sharp):
 
 def verify_results(folder):
     reports=[];recorded=Path(read(folder/'versions.json')['recorded_directory'])
-    for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:
+    for name in LIBRARIES:
         report=read(folder/(name+'-heap.json'));require(report['Runtime']=='10.0.10' and report['LibrarySha256']==sha(folder/(name+'.dll')),'Actual runtime/DLL identity')
         control=report['Calibration']
         require([control[k] for k in ['Export','Count','Seed','Output','Allocations','Frees','TotalRequestedBytes','PeakLiveRequestedBytes','PeakLiveBlocks']]==['iat-control',17,0,0,1,1,17,17,1],'Actual 17B IAT positive control')
@@ -123,6 +135,7 @@ def prepare(cli,folder):
         'export-helper.py':ROOT/'benchmarks/writable-exports/study.py','image-helper.py':ROOT/'benchmarks/writable-exports/hot_timing.py',
         'HeapObservation.cs':ROOT/'benchmarks/retained-objects/host/HeapObservation.cs','Directory.Build.props':ROOT/'Directory.Build.props','global.json':ROOT/'global.json'})
     for name,path in files.items():shutil.copy2(path,source/name)
+    (source/'internal-kernels.rs').write_text(internal_source((source/'kernels.rs').read_text(encoding='utf-8')),encoding='utf-8',newline='\n')
     tracked=subprocess.check_output(['git','ls-files','src'],cwd=ROOT,encoding='utf-8').splitlines()
     for name in tracked:
         path=source/'compiler-source'/name;path.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(ROOT/name,path)
@@ -137,12 +150,13 @@ def prepare(cli,folder):
     for level in [0,2]:
         command(folder,build_args(folder,cli,level,helper),f'sharpest-o{level}.log',{'SHARPEST_TARGET_CPU':'x86-64','SHARPEST_TARGET_FEATURES':helper.FEATURES})
         command(folder,rust_args(folder,level,helper),f'rust_o{level}.log')
+        command(folder,rust_args(folder,level,helper,True),f'rust_internal_o{level}.log')
     command(folder,['rustc',source/'native-host.rs','--edition=2024','-C','opt-level=2','-C','panic=abort','-C','codegen-units=1','-C','target-cpu=x86-64','--emit=link,asm','--crate-name','scan_host','-o',folder/'native-host.exe'],'native-host-build.log')
     vswhere=Path('C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe')
     vs=Path(subprocess.check_output([vswhere,'-latest','-products','*','-requires','Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath'],encoding='utf-8').strip())
     msvc=max((vs/'VC/Tools/MSVC').iterdir(),key=lambda p:tuple(map(int,p.name.split('.'))));dumpbin=msvc/'bin/Hostx64/x64/dumpbin.exe'
     save(folder/'dumper.json',dict(path=str(dumpbin),sha256=sha(dumpbin)))
-    for name in ['sharpest-o0','rust_o0','sharpest-o2','rust_o2']:
+    for name in LIBRARIES:
         command(folder,['dotnet',folder/'host/Host.dll',folder/(name+'.dll'),folder/'inputs.bin',folder/(name+'-outputs.bin')],name+'-heap.json')
         command(folder,[dumpbin,'/nologo','/disasm','/symbols',folder/(name+('.obj' if name.startswith('sharpest') else '.o'))],name+'-object.txt')
         command(folder,[dumpbin,'/nologo','/disasm','/imports','/headers',folder/(name+'.dll')],name+'-image.txt')

@@ -41,10 +41,10 @@ fn shuffled(n:usize,state:&mut u32)->Vec<usize> {
     let mut v:Vec<_>=(0..n).collect();
     for i in (1..n).rev(){*state=state.wrapping_mul(1664525).wrapping_add(1013904223);v.swap(i,((*state as u64*(i+1) as u64)>>32) as usize);}v
 }
-fn orders(index:u32,case:usize)->[[usize;4];6] {
-    let basis=[[0,1,2,3],[0,2,3,1],[0,3,1,2],[1,0,3,2],[1,2,0,3],[2,0,1,3]];
-    let mut state=(0x2680AA10+index*36+case as u32)^0x9E3779B9;
-    let labels=shuffled(4,&mut state);let pairs=shuffled(6,&mut state);
+fn orders(index:u32,case:usize)->[[usize;6];6] {
+    let basis: [[usize;6];6]=std::array::from_fn(|r| [0,1,5,2,4,3].map(|v|(v+r)%6));
+    let mut state=(0x2690AA10+index*36+case as u32)^0x9E3779B9;
+    let labels=shuffled(6,&mut state);let pairs=shuffled(6,&mut state);
     std::array::from_fn(|i|{state=state.wrapping_mul(1664525).wrapping_add(1013904223);let mut v=basis[pairs[i]].map(|r|labels[r]);if state>>31!=0{v.reverse();}v})
 }
 #[derive(PartialEq,Eq)]
@@ -69,17 +69,17 @@ fn check(data:&[i32],c:&Input) {
 }
 fn main() {
     assert!(cfg!(target_os="windows")&&cfg!(target_arch="x86_64")&&cfg!(target_endian="little"));assert_eq!(clr(),[0;3]);
-    let args:Vec<_>=env::args().collect();assert_eq!(args.len(),9);let cases=inputs(&args[5]);
-    let index:u32=args[6].parse().unwrap();assert!(index<7);let testing=args[7]=="check";assert!(testing||args[7]=="time");
+    let args:Vec<_>=env::args().collect();assert_eq!(args.len(),11);let cases=inputs(&args[7]);
+    let index:u32=args[8].parse().unwrap();assert!(index<7);let testing=args[9]=="check";assert!(testing||args[9]=="time");
     let previous=unsafe{SetThreadAffinityMask(GetCurrentThread(),4)};assert_ne!(previous,0);assert_eq!(unsafe{GetCurrentProcessorNumber()},2);
     let warmups=if testing{0}else{2};let samples=if testing{2}else{12};
-    let load_orders=[[0,1,2,3],[3,2,1,0],[1,2,3,0],[0,3,2,1],[2,3,0,1],[1,0,3,2],[3,0,1,2]];
-    let mut modules=[0isize;4];for side in load_orders[index as usize]{let v:Vec<_>=args[side+1].encode_utf16().chain(Some(0)).collect();modules[side]=unsafe{LoadLibraryW(v.as_ptr())};assert_ne!(modules[side],0);}
+    let load_orders:[[usize;6];7]=std::array::from_fn(|i|if i<6{std::array::from_fn(|j|(i+j)%6)}else{[5,4,3,2,1,0]});
+    let mut modules=[0isize;6];for side in load_orders[index as usize]{let v:Vec<_>=args[side+1].encode_utf16().chain(Some(0)).collect();modules[side]=unsafe{LoadLibraryW(v.as_ptr())};assert_ne!(modules[side],0);}
     let names=["forward","reverse","countdown","span_reverse","span_countdown","control"];
     let scalars=modules.map(|m|names.map(|n|{let mut v=n.as_bytes().to_vec();v.push(0);let p=unsafe{GetProcAddress(m,v.as_ptr())};assert!(!p.is_null());unsafe{mem::transmute::<*mut (),Scalar>(p)}}));
     let batches=modules.map(|m|names.map(|n|{let v=format!("{n}_batch\0");let p=unsafe{GetProcAddress(m,v.as_ptr())};assert!(!p.is_null());unsafe{mem::transmute::<*mut (),Batch>(p)}}));
     let mut output=vec![0i32;cases.iter().map(|c|if testing{128}else{c.calls}).max().unwrap()+8];
-    for c in &cases {let calls=if testing{128}else{c.calls};for mode in 0..2{for side in 0..4{for _ in 0..warmups{
+    for c in &cases {let calls=if testing{128}else{c.calls};for mode in 0..2{for side in 0..6{for _ in 0..warmups{
         let data=&mut output[..calls+8];data.fill(0x5A5A5A5A);data[4..calls+4].fill(c.expected^i32::MIN);
         let run:Runner=if mode==0{scalar_loop}else{batch_loop};unsafe{run(scalars[side][c.export],batches[side][c.export],c,&mut data[4..calls+4])};check(data,c);
     }}}}
@@ -90,9 +90,9 @@ fn main() {
         "\"Affinity\":4,\"PreviousAffinity\":{},\"Warmups\":{},\"Samples\":{},\"LoadOrder\":{:?},\"Clr\":{:?},\"Host\":{},\"HostBase\":{},\"Loops\":{:?},\"Output\":{},\"Modules\":[{}]}}"),
         index,testing,unsafe{GetCurrentProcessId()},unsafe{GetCurrentThreadId()},cpu(false).1,frequency,start,previous,warmups,samples,load_orders[index as usize],clr(),js(&path(host)),host,
         [scalar_loop as *const () as usize,batch_loop as *const () as usize],output.as_ptr() as usize,entries);
-    let mut file=BufWriter::new(fs::OpenOptions::new().create_new(true).write(true).open(&args[8]).unwrap());
-    file.write_all(b"SCANB268").unwrap();file.write_all(&(meta.len() as u32).to_le_bytes()).unwrap();file.write_all(meta.as_bytes()).unwrap();
-    let mut state=0x2680AA10u32+index;let mut rows=0u32;
+    let mut file=BufWriter::new(fs::OpenOptions::new().create_new(true).write(true).open(&args[10]).unwrap());
+    file.write_all(b"SCANB269").unwrap();file.write_all(&(meta.len() as u32).to_le_bytes()).unwrap();file.write_all(meta.as_bytes()).unwrap();
+    let mut state=0x2690AA10u32+index;let mut rows=0u32;
     for pair in 0..samples/2 {for ci in shuffled(36,&mut state){let order=orders(index,ci)[pair];for mirror in 0..2{
         let modes=if (ci+pair+index as usize+mirror)%2==0{[0,1]}else{[1,0]};let mut sides=order;if mirror==1{sides.reverse();}
         for mode in modes{for side in sides{
@@ -109,7 +109,7 @@ fn main() {
             for &v in data[..4].iter().chain(&data[calls+4..]){file.write_all(&v.to_le_bytes()).unwrap();}rows+=1;
         }}
     }}}
-    assert!(cases==inputs(&args[5]));assert_eq!(clr(),[0;3]);for m in modules{assert_ne!(unsafe{FreeLibrary(m)},0);}
+    assert!(cases==inputs(&args[7]));assert_eq!(clr(),[0;3]);for m in modules{assert_ne!(unsafe{FreeLibrary(m)},0);}
     assert_eq!(unsafe{SetThreadAffinityMask(GetCurrentThread(),previous)},4);
-    file.write_all(b"ENDSB268").unwrap();file.write_all(&rows.to_le_bytes()).unwrap();file.write_all(&clock().to_le_bytes()).unwrap();file.write_all(&(previous as u64).to_le_bytes()).unwrap();file.flush().unwrap();
+    file.write_all(b"ENDSB269").unwrap();file.write_all(&rows.to_le_bytes()).unwrap();file.write_all(&clock().to_le_bytes()).unwrap();file.write_all(&(previous as u64).to_le_bytes()).unwrap();file.flush().unwrap();
 }

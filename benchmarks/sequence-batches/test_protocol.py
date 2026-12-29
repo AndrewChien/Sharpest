@@ -31,8 +31,8 @@ class Models(unittest.TestCase):
 
     def test_schedule_balance(self):
         for index in range(7):
-            self.assertEqual(T.schedule_check(list(T.sequence(index)))['windows'],3456)
-            check=list(T.sequence(index,True));self.assertEqual(len(check),576);self.assertEqual(len(set(check)),576)
+            self.assertEqual(T.schedule_check(list(T.sequence(index)))['windows'],5184)
+            check=list(T.sequence(index,True));self.assertEqual(len(check),864);self.assertEqual(len(set(check)),864)
 
     def test_schedule_omission_rejected(self):
         rows=list(T.sequence(0));rows[-1]=rows[0]
@@ -56,10 +56,31 @@ class Models(unittest.TestCase):
         families['batch-rust-aa']['cases'][0]['upper']=1.031
         result=T.qualify(families,[]);self.assertFalse(result['qualified']);self.assertEqual(result['aa_failed'][0]['comparison'],'batch-rust-aa')
 
+    def test_internal_reference_aa_also_blocks(self):
+        families={name:dict(cases=[dict(name='x',lower=.99,upper=1.01)],all=dict(lower=.99,upper=1.01)) for name in T.COMPARISONS}
+        families['batch-internal-aa']['all']['lower']=.96
+        self.assertFalse(T.qualify(families,[])['qualified'])
+
+    def test_internal_source_changes_only_boundaries(self):
+        source=Path(__file__).with_name('kernels.rs')
+        if not source.exists():source=Path(__file__).parents[1]/'sequence-loop-bounds/reference.rs'
+        original=source.read_text(encoding='utf-8');actual=S.internal_source(original)
+        for name in S.NAMES:
+            self.assertEqual(actual.count(f'#[inline]\npub fn {name}('),1)
+            actual=actual.replace(f'#[inline]\npub fn {name}(',f'#[unsafe(no_mangle)]\npub extern "C" fn {name}(')
+        self.assertEqual(actual,original);self.assertIn('#[inline(never)]\nfn read(',actual)
+        with self.assertRaises(ValueError):S.internal_source(original.replace('pub extern "C" fn forward(', 'pub extern "C" fn other('))
+
+    def test_cross_mode_mirror_break_is_rejected(self):
+        rows=list(T.sequence(0));rows[12:24]=rows[18:24]+rows[12:18]
+        with self.assertRaisesRegex(ValueError,'Mode order'):T.schedule_check(rows)
+
     def test_ratio_direction_and_mirrored_statistic(self):
-        values={(c,s,m,r):([2.,2.,1.,1.][r])*(.5 if m else 1.) for c,s,m,r in T.sequence(0)}
+        values={(c,s,m,r):([2.,2.,1.,1.,.8,.8][r])*(.5 if m else 1.) for c,s,m,r in T.sequence(0)}
         families=T.summarize([values]*7)
         self.assertAlmostEqual(families['scalar-sharp/rust']['all']['ratio'],2.)
+        self.assertAlmostEqual(families['scalar-sharp/internal']['all']['ratio'],2.5)
+        self.assertAlmostEqual(families['batch-internal/rust']['all']['ratio'],.8)
         self.assertAlmostEqual(families['sharp-batch/scalar']['all']['ratio'],.5)
         self.assertTrue(T.qualify(families,[])['qualified'])
 
@@ -77,27 +98,27 @@ class Streams(unittest.TestCase):
             Modules=[dict(Base=0x200000+i*0x10000,Path=str(self.inputs/(s+'.dll')),Scalars=[0x200000+i*0x10000+exports[n] for n in S.NAMES],Batches=[0x200000+i*0x10000+exports[n+'_batch'] for n in S.NAMES]) for i,s in enumerate(T.SIDES)])
 
     def write(self):
-        data=io.BytesIO();meta=json.dumps(self.meta).encode();data.write(b'SCANB268'+struct.pack('<I',len(meta))+meta);self.first=data.tell();last=100
+        data=io.BytesIO();meta=json.dumps(self.meta).encode();data.write(b'SCANB269'+struct.pack('<I',len(meta))+meta);self.first=data.tell();last=100
         checking=self.meta['Testing'];rows=list(T.sequence(0,checking))
         for ci,si,mi,ki in rows:
             c=S.cases()[ci];calls=128 if checking else c['calls'];start=last+10;last=start+20000;data.write(T.ROW.pack(ci,si,mi,ki,calls,start,last,20000,20000,2,2))
             data.write(struct.pack('<IiI8i',1,c['expected'],calls,*([0x5A5A5A5A]*8)))
-        data.write(b'ENDSB268'+struct.pack('<IqQ',len(rows),last+10,15));self.path.write_bytes(data.getvalue())
+        data.write(b'ENDSB269'+struct.pack('<IqQ',len(rows),last+10,15));self.path.write_bytes(data.getvalue())
 
     def parse(self):return T.parse(self.path,self.launch,self.inputs,0,pe=self.pe)
     def mutate(self,offset,fmt,value):
         data=bytearray(self.path.read_bytes());struct.pack_into(fmt,data,offset,value);self.path.write_bytes(data)
 
     def test_full_stream(self):
-        self.write();result=self.parse();self.assertEqual(len(result['times']),3456);self.assertEqual(result['short'],[])
-        self.assertEqual(result['total'],sum(c['calls'] for c in S.cases())*12*8)
+        self.write();result=self.parse();self.assertEqual(len(result['times']),5184);self.assertEqual(result['short'],[])
+        self.assertEqual(result['total'],sum(c['calls'] for c in S.cases())*12*12)
 
     def test_check_allows_subtick_but_time_rejects_zero(self):
         self.write();start=struct.unpack_from('<q',self.path.read_bytes(),self.first+20)[0];self.mutate(self.first+28,'q',start)
         with self.assertRaisesRegex(ValueError,'clocks'):self.parse()
-        self.meta.update(Testing=True,Warmups=0,Samples=2);self.path=self.folder/'check-0.bin';self.launch['command'][7:]=['check',str(self.path)]
+        self.meta.update(Testing=True,Warmups=0,Samples=2);self.path=self.folder/'check-0.bin';self.launch['command'][9:]=['check',str(self.path)]
         self.write();start=struct.unpack_from('<q',self.path.read_bytes(),self.first+20)[0];self.mutate(self.first+28,'q',start)
-        result=T.parse(self.path,self.launch,self.inputs,0,True,self.pe);self.assertEqual(len(result['times']),576);self.assertEqual(min(result['durations']),0.)
+        result=T.parse(self.path,self.launch,self.inputs,0,True,self.pe);self.assertEqual(len(result['times']),864);self.assertEqual(min(result['durations']),0.)
 
     def test_wrong_result(self):
         self.write();self.mutate(self.first+T.ROW.size+4,'i',123)
@@ -144,6 +165,14 @@ class Streams(unittest.TestCase):
     def test_wrong_export_address(self):
         self.meta['Modules'][0]['Batches'][0]+=1;self.write()
         with self.assertRaisesRegex(ValueError,'addresses'):self.parse()
+
+    def test_missing_internal_module_rejected(self):
+        self.meta['Modules']=self.meta['Modules'][:4];self.write()
+        with self.assertRaisesRegex(ValueError,'Six modules'):self.parse()
+
+    def test_wrong_load_order_rejected(self):
+        self.meta['LoadOrder']=self.meta['LoadOrder'][::-1];self.write()
+        with self.assertRaisesRegex(ValueError,'protocol'):self.parse()
 
     def test_clr_carrier_rejected(self):
         self.meta['Clr'][0]=1;self.write()
