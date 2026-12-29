@@ -123,3 +123,19 @@ py -3 -B -X utf8 -O <batch>/source/benchmarks/sequence-batches/guarded-timing.py
 ```
 
 第 274 轮唯一正式批次完成 64,512 窗口／189,217,222,656 完整返回值及 129,045 正式快照，所有成功进程恢复原设置。但 16 项 A/A 区间越界，scalar `span_countdown-0` 候选／父版上界 1.122491 超过保护，继续不采用。新鲜七进程预检和实际负控制通过；全部 888 终点、24 总体有序重采样和六份一致报告复核见[守卫扫描完整计时](../../docs/2026-12-30-守卫扫描完整计时.md)。同版预检兼容修正仅影响后续准备，原批次与门槛保持。
+
+## 守卫格式的离线诊断
+
+`guarded-diagnose.py` 对 SCANB273 完整正式批次做只读回放。它先复算全部原终点／门槛，再提取原窗口序号、槽位、QPC、CPU 与周期、窗外观察括号及 A/A 中央配对；另保留 scalar candidate/parent 和 batch candidate/internal 两个排查家族的全部案例镜像引用。原资格、父版保护与双 Rust 越界保持，不执行编译／资源宿主／目标 DLL，也不重新采样。普通模型测试不依赖历史归档。
+
+```powershell
+py -3 -B -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_guarded_diagnose.py
+py -3 -B -O -X utf8 -m unittest discover -s benchmarks/sequence-batches -p test_guarded_diagnose.py
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-diagnose.py run artifacts/round274/timing-01 artifacts/scan-guarded-diagnostic --manifest-sha256 318646aed505fba8d1f78f87a660ba7f9a422b5ab9557dc2a3151550b1b17334
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-diagnose.py verify artifacts/scan-guarded-diagnostic
+py -3 -B -O -X utf8 artifacts/scan-guarded-diagnostic/source/benchmarks/sequence-batches/guarded-diagnose.py verify artifacts/scan-guarded-diagnostic
+```
+
+历史回放须先恢复原批次及其政策／预检／载体引用的独立归档，保持记录路径关联；输入 manifest 在回放前后完整核对。输出目录须不存在，冻结源码操作始终使用 `-B`。CPU 差额与周期不用于修正墙钟，中央引用不等于根因。
+
+第 275 轮复现 888 终点、2,016 个 A/A 单元和 504 个跨实现单元，原 16 项资格失败及父版回退保持；实际 DLL 空路径也已核对。两处差距、原窗口、静态路径检查的失败修正和验证范围见[守卫扫描机器码与窗口诊断](../../docs/2026-12-30-守卫扫描机器码与窗口诊断.md)。
