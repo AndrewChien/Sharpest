@@ -71,3 +71,17 @@ py -3 -X utf8 -O artifacts/drop-guard-timing/source/candidate-timing.py verify a
 准备／候选包来自上节，输出目录须不存在。启动前重新验证父版／候选来源与实际候选产物复现；冻结新宿主源码、依赖、编译命令、版本、四 DLL 和输入，再运行七个完整正控制及一个实际错误预期负控制。每窗保留全量实际结果的无损 RLE、全部哨兵、真实模块／地址、进程身份、QPC、CPU 时间和亲和恢复；回放须恢复三个包及记录的工具路径。普通协议测试不依赖历史产物。原始产物只存本机忽略目录。
 
 第 271 轮唯一正式批次的 64,512 窗口／189,217,222,656 个完整结果通过，但同模块 A/A 仍有 130 个单项区间越界，另四个父版保护项越界，候选未采用。原分析漏列实际 `host.s`／`host.pdb` 导致全部采样完成后的清单拒绝，原包与失败保持；修正版只放在新包重放同一批数据，采样／政策／统计逐字核对保持，没有重采。已冻结旧失败包的修正回放使用 `replay <frozen-batch> <new-output>` 和 `verify-replay <output>`；正常新运行直接用上述已修正的 `run`。方法、双 Rust 全表、全部失败、实际身份及本轮历史回放命令见[八角色计时记录](../../docs/2026-12-30-释放守卫候选八角色计时.md)。
+
+## 原窗口只读诊断
+
+`diagnose.py` 离线重算原全部终点与门槛，核对同目标 A/A 的 CPU 记账、槽位、实际间隔和原中位数对应窗口。它读取 PE／原记录，不调用 `origins`、编译器、资源宿主或目标 DLL；原性能验收与全部失败保持，所有诊断始终不合格、不采用、不新增采样。CPU 差额不截零、不用于校正墙钟，槽位和位置摘要不作因果结论。普通测试只生成合成流，不依赖历史产物。
+
+```powershell
+py -3 -X utf8 benchmarks/sequence-batches/test_diagnose.py
+py -3 -X utf8 -O benchmarks/sequence-batches/test_diagnose.py
+py -3 -X utf8 benchmarks/sequence-batches/diagnose.py run artifacts/round271/timing-01 artifacts/round271/replay-01 artifacts/scan-diagnostic --batch-sha256 0a329cb8420c65b8fad11b8f3b50602d983e5c2321b49ecb884187406091182f --canonical-sha256 e84a8e266a6e6ef892c6b33e6035bbc690510a5d5af5f10dd3431117e330b238
+py -3 -X utf8 benchmarks/sequence-batches/diagnose.py verify artifacts/scan-diagnostic
+py -3 -X utf8 -O artifacts/scan-diagnostic/source/diagnose.py verify artifacts/scan-diagnostic
+```
+
+历史诊断须先恢复记录的原批次、修正包及其引用的准备／候选包和路径；整个输入包前后核对显式 manifest 指纹。正常成功的新批次可把同一目录同时用作 batch 与 canonical。第 272 轮完整读取 64,512 窗口，确认 CPU 非零记账步长公约数 15.625ms、37,776 个负差值、A/B 开始间隔中位 37.8706ms；最长窗也未直接进入该单元中央两对的取值。原 130 项资格失败和四个父版保护保持，详细范围、独立复核与下一步观察接入见[同目标计时诊断](../../docs/2026-12-30-扫描同目标计时诊断.md)。
