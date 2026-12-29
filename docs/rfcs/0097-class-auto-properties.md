@@ -4,7 +4,7 @@
 
 ## 声明和表示
 
-普通／泛型 class 可以声明无初始值、按值、仅含 `get;` 的实例自动属性，访问性支持 public／internal／private。属性按源码声明顺序占用一个具有其值类型的字段，不合成用户 getter 调用，不增加对象头、间接层、初始化位图、GC 或 RC。
+普通／泛型 class 可以声明按值、仅含 `get;` 的实例自动属性，访问性支持 public／internal／private。声明初值由 [RFC 0100](0100-member-initializers.md) 扩展。属性按源码声明顺序占用一个具有其值类型的字段，不合成用户 getter 调用，不增加对象头、间接层、初始化位图、GC 或 RC。
 
 ```csharp
 class Entry<T> {

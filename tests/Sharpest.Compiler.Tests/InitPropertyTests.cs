@@ -78,7 +78,7 @@ public sealed class InitPropertyTests
     {
         string[] declarations=[
             "class C{public int Value{get;set;init;}}", "class C{public int Value{init;}}",
-            "class C{public int Value{get;init;init;}}", "class C{public int Value{get;init;}=7;}",
+            "class C{public int Value{get;init;init;}}", "class C{public int Value{get;init;}=true;}",
             "class C{public static int Value{get;init;}}", "static class C{public int Value{get;init;}}",
             "class C{public ref int Value{get;init;}}", "class C{public int Value{get=>7;init;}}",
             "class C{public int Value{get;init{}}}", "class C{public int Value{get;public init;}}",

@@ -108,6 +108,7 @@ internal sealed partial class Frontend
             if(collectedConstructors.Add(owner))
                 foreach(var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor,owner);
         });
+        CollectMemberInitializers(owner);
         if(genericMembersReady) CheckInterfaceImplementation(owner);
         if(recordMembersReady && owner.IsReadOnlyRecord)
         {

@@ -4,7 +4,7 @@
 
 ## 声明和表示
 
-普通／泛型 class、普通／readonly struct 支持无声明初值、按值、同时带自动 get 和 init 的实例属性，访问器顺序任意。属性访问性支持 public／internal／private；init 可省略修饰符，或以 private 收窄 public／internal、以 internal 收窄 public。不接受与属性同级或更宽的显式修饰符、getter 修饰符、访问器属性标注、用户访问器体、静态／ref 属性与 get/set/init 混用。位置记录的显式属性与接口 init 契约仍需后续设计。
+普通／泛型 class、普通／readonly struct 支持按值、同时带自动 get 和 init 的实例属性，访问器顺序任意。声明初值由 [RFC 0100](0100-member-initializers.md) 扩展。属性访问性支持 public／internal／private；init 可省略修饰符，或以 private 收窄 public／internal、以 internal 收窄 public。不接受与属性同级或更宽的显式修饰符、getter 修饰符、访问器属性标注、用户访问器体、静态／ref 属性与 get/set/init 混用。位置记录的显式属性与接口 init 契约仍需后续设计。
 
 ```csharp
 readonly struct Settings {public int Scale{get;init;}}

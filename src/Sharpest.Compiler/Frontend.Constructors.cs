@@ -23,14 +23,14 @@ internal sealed partial class Frontend
         var setter = accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
         bool initOnly = setter?.IsKind(SyntaxKind.InitAccessorDeclaration) == true;
         BindMemberAttributes(syntax, isStatic: false);
-        if (owner.IsStatic || syntax.Initializer is not null ||
+        if (owner.IsStatic ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax ||
             accessors.Any(a => a.AttributeLists.Count != 0) || getter.Modifiers.Count != 0 ||
             setter is not null && (owner.IsReadOnly && !initOnly || setter.Modifiers.Count > 1 ||
                 setter.Modifiers.Count == 1 && !(setter.Modifiers[0].IsKind(SyntaxKind.PrivateKeyword) &&
                     syntax.Modifiers.Any(m => m.IsKind(SyntaxKind.PublicKeyword) || m.IsKind(SyntaxKind.InternalKeyword)) ||
                     setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))
-            Unsupported(syntax, "自动属性需要无初始值的按值实例 get、get/set 或 get/init；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
+            Unsupported(syntax, "自动属性需要按值实例 get、get/set 或 get/init；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
         var name = syntax.Identifier.ValueText;
         var members = ((TypeDeclarationSyntax)syntax.Parent!).Members;
         if (name == owner.Name || members.Count(m => m switch
@@ -53,6 +53,7 @@ internal sealed partial class Frontend
                 ? syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)
                 : setter.Modifiers.Any(SyntaxKind.InternalKeyword))
         });
+        if (syntax.Initializer is not null) memberInitializerSyntax.Add(fields[^1], syntax.Initializer.Value);
     }
 
     private void CollectConstructor(ConstructorDeclarationSyntax syntax, NamedTypeSymbol owner)
@@ -104,6 +105,11 @@ internal sealed partial class Frontend
                 ? new HirNewObject(owner, [], location) : null;
             var statements = new List<HirStatement> { new HirDeclare(constructorReceiver, allocation, location) };
             InitializeDefaults(receiver);
+            foreach (var field in ((NamedTypeSymbol)function.ReturnType).Fields)
+                if (frontend.memberInitializers.TryGetValue(field, out var initializer))
+                    statements.Add(new HirExpressionStatement(new HirAssign(
+                        new HirField(receiver, field, location, IsConstructorTarget: true),
+                        new HirCall(initializer, [], initializer.Location), initializer.Location), initializer.Location));
             if (syntax.Body is not null) statements.Add(BindBlock(syntax.Body, newScope: false));
             else statements.Add(new HirExpressionStatement(BindExpression(syntax.ExpressionBody!.Expression), location));
             statements.Add(new HirReturn(receiver, location));

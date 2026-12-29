@@ -168,6 +168,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
                         bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindConstructor(syntax))));
                 }
+                for (var index = 0; index < initializerDeclarations.Count; index++)
+                {
+                    var (symbol, syntax) = initializerDeclarations[index];
+                    if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
+                        bodies.Add(new(symbol, new BodyBinder(this, diagnostics, symbol).BindExpressionBody(syntax))));
+                }
                 for (var index = 0; index < recordFunctions.Count; index++)
                 {
                     var body = recordFunctions[index];
@@ -302,11 +308,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3013", "借用值只能存储在受检查的 readonly ref struct 中。", field);
             foreach (var item in field.Declaration.Variables)
             {
-                if (item.Initializer is not null) Unsupported(item, "声明处的字段初始值");
                 if (!names.Add(item.Identifier.ValueText)) diagnostics.Report("SHP1003", $"重复的成员 {item.Identifier.ValueText}。", item);
                 fields.Add(new(fields.Count, item.Identifier.ValueText, fieldType, symbol,
                     field.Modifiers.Any(SyntaxKind.PublicKeyword) || field.Modifiers.Any(SyntaxKind.InternalKeyword), SourceLocation.At(item),
                     IsReadOnly: field.Modifiers.Any(SyntaxKind.ReadOnlyKeyword)));
+                if (item.Initializer is not null) memberInitializerSyntax.Add(fields[^1], item.Initializer.Value);
             }
         }
         symbol.Fields = fields;
@@ -1647,6 +1653,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (named.IsRefLike && (constructor is null || initializer is not null))
                 diagnostics.Report("SHP3034", "借用聚合需要显式构造，不支持默认构造或对象初始化器。", syntax);
             var fields = new List<HirFieldInitializer>();
+            var declarationFields = new HashSet<int>();
+            if (constructor is null && !named.IsStruct)
+                foreach (var field in named.Fields)
+                    if (frontend.memberInitializers.TryGetValue(field, out var declaration))
+                    {
+                        fields.Add(new(field, new HirCall(declaration, [], declaration.Location)));
+                        declarationFields.Add(field.Index);
+                    }
             var initialized = new HashSet<int>();
             if (initializer is not null)
             {
@@ -1673,7 +1687,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     fields.Add(new(field, value));
                 }
             }
-            foreach (var field in named.Fields.Where(f => constructor is null && !f.Type.HasDefaultValue && !initialized.Contains(f.Index)))
+            foreach (var field in named.Fields.Where(f => constructor is null && !f.Type.HasDefaultValue && !initialized.Contains(f.Index) && !declarationFields.Contains(f.Index)))
                 diagnostics.Report("SHP3007", $"构造 {named} 必须显式初始化拥有字段 {field.Name}。", syntax);
             return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax), constructor)
                 : new HirNewObject(named, fields, SourceLocation.At(syntax), constructor);

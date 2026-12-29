@@ -912,10 +912,12 @@ internal sealed class Lowering
                 var allocated = creation.Constructor is null ? Temporary(creation.Type, expression.Location)
                     : LowerExpression(creation.Constructor).Slot!;
                 if (creation.Constructor is null) current.Instructions.Add(new LirAllocate(allocated, creation.ObjectType, expression.Location));
+                var initializedObjectFields = new HashSet<FieldSymbol>();
                 foreach (var initializer in creation.Initializers)
                 {
                     var value = LowerExpression(initializer.Value);
-                    current.Instructions.Add(new LirStore(new Place(allocated, [initializer.Field]), value, initializer.Value.Location, IsInitialization: creation.Constructor is null));
+                    current.Instructions.Add(new LirStore(new Place(allocated, [initializer.Field]), value, initializer.Value.Location,
+                        IsInitialization: creation.Constructor is null && initializedObjectFields.Add(initializer.Field)));
                 }
                 return Operand.From(allocated);
             case HirAssign assignment:

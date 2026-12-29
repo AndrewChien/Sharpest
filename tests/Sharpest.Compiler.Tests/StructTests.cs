@@ -47,7 +47,7 @@ public sealed class StructTests
     [InlineData("struct S { public S Value; }", "SHP3002")]
     [InlineData("struct S { public T Value; } struct T { public S Value; }", "SHP3002")]
     [InlineData("struct S { public static int Value; }", "SHP0002")]
-    [InlineData("struct S { public int Value=1; }", "SHP0002")]
+    [InlineData("struct S { public int Value=1; }", "SHP3052")]
     [InlineData("struct S { public int Value; public int Value; }", "SHP1003")]
     [InlineData("struct S { public int Value { get; set; init; } }", "SHP0002")]
     [InlineData("struct S { public S(int x) : this() {} }", "SHP0002")]
