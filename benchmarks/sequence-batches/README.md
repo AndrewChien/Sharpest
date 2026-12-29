@@ -139,3 +139,23 @@ py -3 -B -O -X utf8 artifacts/scan-guarded-diagnostic/source/benchmarks/sequence
 历史回放须先恢复原批次及其政策／预检／载体引用的独立归档，保持记录路径关联；输入 manifest 在回放前后完整核对。输出目录须不存在，冻结源码操作始终使用 `-B`。CPU 差额与周期不用于修正墙钟，中央引用不等于根因。
 
 第 275 轮复现 888 终点、2,016 个 A/A 单元和 504 个跨实现单元，原 16 项资格失败及父版回退保持；实际 DLL 空路径也已核对。两处差距、原窗口、静态路径检查的失败修正和验证范围见[守卫扫描机器码与窗口诊断](../../docs/2026-12-30-守卫扫描机器码与窗口诊断.md)。
+
+## 只复制短存储路径的隔离候选
+
+`store-paths.py` 在新的忽略目录复制真实父版编译输入，注入 `eng/candidates/NativeLlvm.StorePaths.cs`，按 CFG 和普通 store 选择、验证并复制一条短路径，保持非空工作臂一份。两个 C# 候选模板均不参与默认项目构建；测试模板用于独立源码快照的候选回归。脚本不修改工作区编译器，不计时，也不自动采用候选。
+
+在仓库根目录用 PowerShell 7，选择尚不存在的准备／候选目录：
+
+```powershell
+dotnet build src/Sharpest.Cli -c Release --no-restore
+py -3 -B -X utf8 benchmarks/sequence-batches/study.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/store-parent
+py -3 -B -X utf8 benchmarks/sequence-batches/test_store_paths.py
+py -3 -B -O -X utf8 benchmarks/sequence-batches/test_store_paths.py
+py -3 -B -X utf8 benchmarks/sequence-batches/store-paths.py run artifacts/store-parent artifacts/store-candidate
+py -3 -B -X utf8 benchmarks/sequence-batches/store-paths.py verify artifacts/store-candidate
+py -3 -B -O -X utf8 artifacts/store-candidate/source/store-paths.py verify artifacts/store-candidate
+```
+
+准备／候选包需一起归档。候选冻结 67 项编译输入、嵌入的 `Utf8.sp`、模板、宿主、完整产物及构建命令；验证会重新编译并逐字节核对 O0/O2 的 IR、优化后 IR、对象与 DLL，同时复核真实父版和双 Rust 的完整结果／模块堆。O0 对象须与父版完全一致；O2 只允许六个 batch IR 定义改变，每个非空工作臂及 control noinline reader 保持一份。标量 IR 不变仍可能改变机器码布局，必须另查实际 DLL。
+
+最终候选不使用 `loop-idiom`；较早的 memset 变体虽缩小对象，却增大 DLL，已放弃。第 276 轮实际候选、完整测试范围、字节相同的原观察关联、取消／失败、体积取舍及未计时边界见[短存储路径候选](../../docs/2026-12-30-短存储路径候选.md)。历史回放先恢复独立归档及记录路径，使用该包冻结的同版脚本；普通新准备不依赖旧批次。
