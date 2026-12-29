@@ -4,6 +4,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [Fastenshtein 逐任务进程内存](2026-12-29-Fastenshtein逐任务进程内存.md) | 完整46任务、Rust主对照、966独立进程与全部阶段内存分布 |
 | [自动属性 setter](rfcs/0098-auto-property-setters.md) | get/set、访问权限、覆盖清理与拥有赋值结果的只读投影 |
 | [自动 setter 验证](2026-12-29-自动属性setter.md) | CSV 实体集成、借用来源、Rust 机器码与完整回归 |
 | [class 仅 get 自动属性](rfcs/0097-class-auto-properties.md) | 构造初始化、深只读投影、Copy 接口静态分派与字段表示 |

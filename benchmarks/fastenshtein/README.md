@@ -51,3 +51,8 @@ py -X utf8 -O eng/analyze-fastenshtein-adoption.py artifacts/my-fastenshtein-ado
 Rust 84 项与 .NET 147 项家族分别校正；较快 .NET 在每块每案例选择三个直接 C# 配置中的最小批中位数，不删空输入或慢配置。普通/-O 检查逐项重算已保存报告，拒绝伪造达标。默认不会手动 GC；PGO 的环境和预热次数可验证，正式 worker 没有逐方法层级认证，因此不能将其自动视作稳定态证据。
 
 本机批次未通过 .NET 补充门槛，七项短/空调用较慢；GC 真实发生，完整失败和波动见 [Fastenshtein 采用成本](../../docs/2026-12-25-Fastenshtein采用成本.md)。冻结独立检查器在 `benchmarks/results/2026-12-25-fastenshtein-adoption-win-x64/sources/eng/`。该入口未测进程内存或 Sharpest/Rust 编译成本，未重跑完整编译器回归，也不验收全语言目标。
+
+
+## 逐任务原生进程内存
+
+[task-memory](task-memory/README.md) 从当前源码构建 Rust／Sharpest O0/O2 模块并验证完整功能与实际堆请求，再对全部46任务分别启动同一原生宿主的独立进程，记录加载、预热、工作和卸载阶段的内存分布。原始输入与结果按任务保留，空载control不用于跨进程相减。完整方法、只读记录审计与实际DLL重放命令见该协议；逐项结果和边界见[验证记录](../../docs/2026-12-29-Fastenshtein逐任务进程内存.md)。
