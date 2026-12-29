@@ -13,7 +13,7 @@ Pop-Location
 
 prepare 创建新目录，冻结源码、工具／编译器指纹、实际命令、O0/O2 DLL、IR、对象文件和反汇编；verify 先核对清单，再实际加载 DLL 重放所有返回值与 Rust 资源窗口。它依赖相邻 `named-arguments/probe.py` 的通用命令、PE 和清单工具，冻结后保存为 shared.py，独立归档无需查找旧批次。
 
-正常 Rust／Sharpest 机器码和带 allocator 观察的 Rust 构建分开。观察构建使用指针 black_box，保证资源请求可见，按构造后／插入后／最终三个阶段核对成功分配数、重分配数、释放数、初始请求字节、重分配请求字节、存活请求字节和峰值请求字节。Sharpest 原生资源路径由 `ListInsertTests.ResourceTraces` 的手写事件与强制搬迁测试独立覆盖；此探针不声称已在 DLL 上观察 Sharpest 请求。
+正常 Rust／Sharpest 机器码和带 allocator 观察的 Rust 构建分开。观察构建使用指针 black_box，保证资源请求可见，按构造后／插入后／最终三个阶段核对成功分配数、重分配数、释放数、初始请求字节、重分配请求字节、存活请求字节和峰值请求字节。Sharpest 原生资源路径由 `ListInsertTests.ResourceTraces` 的手写事件与强制搬迁测试独立覆盖；上述 probe.py 不声称已在 DLL 上观察 Sharpest 请求。
 
 容量增长差异保留：当前 Sharpest 由 0 起步到4，其后翻倍；Rust 对这些元素采用至少4项的非零容量，因此从精确容量1增长时 Rust 到4、Sharpest 到2。资源 oracle 不强迫二者容量相同。所有数字仅表示请求负载，排除 allocator 元数据、重分配临时双缓冲、栈与进程内存。
 
@@ -57,3 +57,19 @@ py -B -X utf8 benchmarks/list-insert/diagnose.py verify benchmarks/results/list-
 各输出目录必须全新；先构建和值检查，测量期间不并行构建或运行其他基准。每位置131,072完整调用、四个轮转输出缓冲共2MiB，组后验证全部i32并无损RLE。角色B/A、实际模块B/A、外侧／内侧位置比分开报告，全部样本保留，不因点估计偏离而重采。固定策略、实际映射／PID／QPC、完整输出、尾部及进程时长上界均被核对。
 
 历史回放先恢复独立归档，使用其中冻结源码，输出放在归档外。方法、全部12单元、未拒绝尾时间的开发失败及诊断边界见[有序插入时序诊断](../../docs/2026-12-29-集合有序插入时序诊断.md)。
+
+
+## 正常库堆请求
+
+`heap.py`／`heap-host`对正常O0/O2 Sharpest及Rust库的实际IAT临时转接HeapAlloc／HeapReAlloc／HeapFree，复用共享观察器。每库720个完整任务窗口和两个IAT分配／重分配正控制；覆盖四导出、容量0／1／2／3及大宽度、原始下标极值和两个seed，核对带观察／无观察完整i32、实际路径／库指纹／导出RVA、计数、请求直方图、HeapSize及最终零残留。
+
+```powershell
+py -B -X utf8 benchmarks/list-insert/probe.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/list-insert
+py -B -X utf8 benchmarks/list-insert/heap.py prepare artifacts/list-insert artifacts/list-insert-heap
+py -B -X utf8 benchmarks/list-insert/heap.py verify artifacts/list-insert-heap
+py -B -O -X utf8 artifacts/list-insert-heap/source/benchmarks/list-insert/heap.py verify artifacts/list-insert-heap
+```
+
+两个目录都必须全新；先按项目指南构建CLI。宿主SDK10.0.302、运行时10.0.10，prepare使用依赖锁文件恢复并显式Rebuild。verify会实际启动四个观察进程，并独立检查冻结协议源码；历史回放先恢复独立归档、使用其中冻结源码，报告写在归档外。
+
+容量1增长时Sharpest到2、Rust到4，资源模型分别检查，不强制相等。观察只包含目标DLL请求和HeapSize存活区间；CLR自身分配、分配器元数据／内部瞬时峰值、栈、RSS、私有提交、插入瞬间阶段和耗时均不在范围内。全部实际差异和验证边界见[正常堆请求记录](../../docs/2026-12-29-集合有序插入正常堆请求.md)。
