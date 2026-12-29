@@ -116,7 +116,7 @@ internal sealed partial class Frontend
         foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
         {
             if (required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
-                type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsInitOnlyProperty: true } field &&
+                type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsAutoProperty: true } field &&
                 field.Type == required.ReturnType && field.Type.IsCopy &&
                 (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&
                     d.Syntax.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))

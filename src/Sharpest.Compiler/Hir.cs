@@ -84,7 +84,10 @@ public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirE
     internal bool HasStableStringOperands { get; init; }
 }
 public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceLocation Location, bool IsConstructorTarget = false)
-    : HirExpression(Field.Type, Location);
+    : HirExpression(Field.Type, Location)
+{
+    internal bool IsPropertySetTarget { get; init; }
+}
 public sealed record HirNewArray(ArrayTypeSymbol ArrayType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
     SourceLocation Location) : HirExpression(ArrayType, Location);
 public sealed record HirStackAlloc(SpanTypeSymbol ViewType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,

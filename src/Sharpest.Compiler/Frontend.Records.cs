@@ -200,7 +200,7 @@ internal sealed partial class Frontend
         private static HirExpression ReadField(HirExpression receiver, FieldSymbol field, SourceLocation location)
         {
             var value = new HirField(receiver, field, location);
-            return field.IsInitOnlyProperty && field.Type.IsCopy ? new HirUnary(UnaryOperator.Identity, value, field.Type, location) : value;
+            return field.IsAutoProperty && field.Type.IsCopy ? new HirUnary(UnaryOperator.Identity, value, field.Type, location) : value;
         }
 
         private HirExpression BindRecordConstruction(NamedTypeSymbol type, ArgumentListSyntax? arguments,

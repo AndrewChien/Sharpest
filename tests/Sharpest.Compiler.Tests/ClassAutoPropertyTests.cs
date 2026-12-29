@@ -71,7 +71,7 @@ public sealed class ClassAutoPropertyTests
     public static IEnumerable<object[]> Invalid()
     {
         string[] declarations=[
-            "class C{public int Value{get;set;}}", "class C{public int Value{get;init;}}",
+            "class C{public int Value{get;set;}=7;}", "class C{public int Value{get;init;}}",
             "class C{public int Value{get;}=7;}", "class C{public static int Value{get;}}",
             "static class C{public int Value{get;}}", "class C{public ref int Value{get;}}",
             "class C{public int Value{private get;}}", "class C{public int Value{[Unknown]get;}}",

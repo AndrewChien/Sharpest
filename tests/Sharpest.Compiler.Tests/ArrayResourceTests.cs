@@ -225,6 +225,7 @@ public sealed class ArrayResourceTests
             .Concat(ConstructorArgumentTests.ResourceTraces())
             .Concat(ClassConstructorTests.ResourceTraces())
             .Concat(ClassAutoPropertyTests.ResourceTraces())
+            .Concat(AutoPropertySetterTests.ResourceTraces())
             .Concat(ListCapacityTests.ResourceTraces())
             .Concat(ListClearTests.ResourceTraces())
             .Concat(ListRemoveAtTests.ResourceTraces())

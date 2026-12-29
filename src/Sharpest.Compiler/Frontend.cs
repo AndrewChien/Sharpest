@@ -281,9 +281,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
-            if (member is PropertyDeclarationSyntax property && IsAutoGetter(property))
+            if (member is PropertyDeclarationSyntax property && IsAutoPropertySyntax(property))
             {
-                CollectAutoGetter(symbol, property, fields);
+                CollectAutoProperty(symbol, property, fields);
                 continue;
             }
             if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or ConstructorDeclarationSyntax) continue;
@@ -1409,7 +1409,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             var expression = BindConstructorTarget(syntax) ?? BindExpression(syntax, null);
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };
-            if (!constructorTarget && !IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
+            if (!constructorTarget) expression = BindAutoPropertyTarget(expression, syntax);
+            bool setterTarget = expression is HirField { IsPropertySetTarget: true };
+            if (!constructorTarget && !setterTarget && !IsPlace(expression)) diagnostics.Report("SHP3004", "赋值或增减需要可写局部位置，不能修改结构体临时值。", syntax);
             if (IsClassReceiver(expression))
                 diagnostics.Report("SHP3004", "class 的 this 不能重新赋值。", syntax);
             if (!constructorTarget && IsReadOnlyPlace(expression) || IsIterationStorage(expression))
@@ -1420,7 +1422,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsReadOnlyPlace(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
-            HirField field => field.Field.IsReadOnly || field.Field.IsInitOnlyProperty || IsReadOnlyPlace(field.Receiver),
+            HirField field => field.Field.IsReadOnly || !field.IsPropertySetTarget && field.Field.IsAutoProperty || IsReadOnlyPlace(field.Receiver),
+            HirAssign { Target: HirField { IsPropertySetTarget: true } } => true,
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),
@@ -1438,7 +1441,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
-            HirField field => !field.Field.IsInitOnlyProperty && IsPlace(field.Receiver),
+            HirField field => !field.Field.IsAutoProperty && IsPlace(field.Receiver),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
@@ -1448,7 +1451,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsBorrowPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
-            HirField field => !field.Field.IsInitOnlyProperty && (field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver)),
+            HirField field => !field.Field.IsAutoProperty && (field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver)),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
@@ -1662,6 +1665,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         continue;
                     }
                     CheckFieldAccessibility(field, item);
+                    if (field.HasSetter) CheckSetterAccessibility(field, item);
                     if (field.IsReadOnly) diagnostics.Report("SHP3006", "readonly 字段与仅有 get 的自动属性只能在本类型构造函数中赋值。", item);
                     if (!initialized.Add(field.Index)) diagnostics.Report("SHP1003", $"重复的字段初始值 {name}。", item);
                     var value = BindExpression(assignment.Right, field.Type);

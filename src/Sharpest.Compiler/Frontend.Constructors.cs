@@ -9,19 +9,27 @@ internal sealed partial class Frontend
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> constructors = [];
     private readonly List<(FunctionSymbol Symbol, ConstructorDeclarationSyntax Syntax)> constructorDeclarations = [];
 
-    private static bool IsAutoGetter(PropertyDeclarationSyntax property) =>
-        property.ExpressionBody is null && property.AccessorList?.Accessors is { Count: 1 } accessors &&
-        accessors[0].IsKind(SyntaxKind.GetAccessorDeclaration) && accessors[0].Body is null && accessors[0].ExpressionBody is null;
+    private static bool IsAutoPropertySyntax(PropertyDeclarationSyntax property) =>
+        property.ExpressionBody is null && property.AccessorList?.Accessors is { Count: 1 or 2 } accessors &&
+        accessors.All(a => a.Body is null && a.ExpressionBody is null) &&
+        accessors.Count(a => a.IsKind(SyntaxKind.GetAccessorDeclaration)) == 1 &&
+        (accessors.Count == 1 || accessors.Count(a => a.IsKind(SyntaxKind.SetAccessorDeclaration)) == 1);
 
-    private void CollectAutoGetter(NamedTypeSymbol owner, PropertyDeclarationSyntax syntax, List<FieldSymbol> fields)
+    private void CollectAutoProperty(NamedTypeSymbol owner, PropertyDeclarationSyntax syntax, List<FieldSymbol> fields)
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
-        var getter = syntax.AccessorList!.Accessors[0];
+        var accessors = syntax.AccessorList!.Accessors;
+        var getter = accessors.Single(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
+        var setter = accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration));
         BindMemberAttributes(syntax, isStatic: false);
         if (owner.IsStatic || syntax.Initializer is not null ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax ||
-            getter.AttributeLists.Count != 0 || getter.Modifiers.Count != 0)
-            Unsupported(syntax, "自动属性当前仅支持 class／struct 中无初始值、按值且仅有 get 的实例属性");
+            accessors.Any(a => a.AttributeLists.Count != 0) || getter.Modifiers.Count != 0 ||
+            setter is not null && (owner.IsReadOnly || setter.Modifiers.Count > 1 ||
+                setter.Modifiers.Count == 1 && !(setter.Modifiers[0].IsKind(SyntaxKind.PrivateKeyword) &&
+                    syntax.Modifiers.Any(m => m.IsKind(SyntaxKind.PublicKeyword) || m.IsKind(SyntaxKind.InternalKeyword)) ||
+                    setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))
+            Unsupported(syntax, "自动属性需要无初始值的按值实例 get 或 get/set；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
         var name = syntax.Identifier.ValueText;
         var members = ((TypeDeclarationSyntax)syntax.Parent!).Members;
         if (name == owner.Name || members.Count(m => m switch
@@ -36,7 +44,13 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3013", "非借用聚合的自动属性不能存储借用值。", syntax);
         fields.Add(new(fields.Count, name, type, owner,
             syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword),
-            SourceLocation.At(syntax), IsInitOnlyProperty: true, IsReadOnly: true));
+            SourceLocation.At(syntax), IsInitOnlyProperty: setter is null, IsReadOnly: setter is null)
+        {
+            HasSetter = setter is not null,
+            IsSetterAccessibleOutsideType = setter is not null && (setter.Modifiers.Count == 0
+                ? syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)
+                : setter.Modifiers.Any(SyntaxKind.InternalKeyword))
+        });
     }
 
     private void CollectConstructor(ConstructorDeclarationSyntax syntax, NamedTypeSymbol owner)
@@ -115,7 +129,7 @@ internal sealed partial class Frontend
                 _ => null
             };
             if (name is null || ImplicitField(name) is not { } field) return null;
-            return new HirField(new HirVariable(constructorReceiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true);
+            return new HirField(new HirVariable(constructorReceiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true) { IsPropertySetTarget = field.HasSetter };
         }
 
         private HirCall? BindConstructorCall(NamedTypeSymbol type, ArgumentListSyntax? arguments, SyntaxNode context)

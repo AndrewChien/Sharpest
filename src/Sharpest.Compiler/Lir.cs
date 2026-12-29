@@ -1490,7 +1490,8 @@ internal sealed class Lowering
             current.Instructions.Add(new LirBorrowActivate(appendLoan, assignment.Location));
             current.Instructions.Add(new LirStringAppend(target with { ThroughLoan = appendLoan }, snapshot, assignment.Location));
             current.Instructions.Add(new LirBorrowEnd(appendLoan, assignment.Location));
-            return target;
+            return assignment.Target is HirField { IsPropertySetTarget: true } && !assignment.Type.IsCopy
+                ? BorrowPropertyValue(target, assignment.Location) : target;
         }
         string? reservation = null;
         if (target.Sources.Any(p => p.HasElementSource || p.Fields.Count != 0 && !p.Root.Type.IsCopy))
@@ -1513,7 +1514,8 @@ internal sealed class Lowering
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
         if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null && target.AddressReference is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
-        return target;
+        return assignment.Target is HirField { IsPropertySetTarget: true } && !assignment.Type.IsCopy
+            ? BorrowPropertyValue(target, assignment.Location) : target;
     }
 
     private Place LowerIndex(HirIndex index)
@@ -1556,9 +1558,14 @@ internal sealed class Lowering
         if (field.IsConstructorTarget && field.Receiver is HirVariable { Type: NamedTypeSymbol { IsRefLike: true } } receiver)
             return new Place(variables[receiver.Variable.Id], [field.Field]);
         var place = LowerPlace(field.Receiver).Field(field.Field);
-        if (field.IsConstructorTarget || !field.Field.IsInitOnlyProperty && !field.Field.IsReadOnly || field.Type.IsCopy) return place;
+        if (field.IsConstructorTarget || field.IsPropertySetTarget || !field.Field.IsAutoProperty && !field.Field.IsReadOnly || field.Type.IsCopy) return place;
+        return BorrowPropertyValue(place, field.Location);
+    }
+
+    private Place BorrowPropertyValue(Place place, SourceLocation location)
+    {
         var id = $"property{loan++}";
-        current.Instructions.Add(new LirBorrowStart(id, place, field.Location));
+        current.Instructions.Add(new LirBorrowStart(id, place, location));
         return place with { ThroughLoan = id };
     }
 

@@ -177,7 +177,7 @@ public sealed class StructConstructorTests
     [InlineData("readonly struct R {public int Value;}")]
     [InlineData("struct R {public static int Value{get;}}")]
     [InlineData("struct R {public int Value{get;}=7;}")]
-    [InlineData("struct R {public int Value{get;set;}}")]
+    [InlineData("struct R {public int Value{get;set;}=7;}")]
     [InlineData("struct R {public int Value{private get;}}")]
     [InlineData("struct R {public int Value{get;}public int Value()=>7;}")]
     [InlineData("class R {public int Value{get;init;}}")]

@@ -4,6 +4,8 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [自动属性 setter](rfcs/0098-auto-property-setters.md) | get/set、访问权限、覆盖清理与拥有赋值结果的只读投影 |
+| [自动 setter 验证](2026-12-29-自动属性setter.md) | CSV 实体集成、借用来源、Rust 机器码与完整回归 |
 | [class 仅 get 自动属性](rfcs/0097-class-auto-properties.md) | 构造初始化、深只读投影、Copy 接口静态分派与字段表示 |
 | [class 自动属性验证](2026-12-29-class自动属性.md) | 构造安全、借用寿命、Rust 实际代码与布局、完整验收 |
 | [唯一 class 显式构造](rfcs/0096-class-constructors.md) | 构造入口分配、必需字段初始化、this 使用和私有／泛型／可选参数 |

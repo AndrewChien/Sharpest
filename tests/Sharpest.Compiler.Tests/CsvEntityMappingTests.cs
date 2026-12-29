@@ -56,6 +56,9 @@ public sealed class CsvEntityMappingTests
         yield return ["repeated-setter-order", Source(Seed+Id+"var mapping=CsvEntityMapping<Person>.Append(id,new CsvFieldMapping<Int32FieldConverter,int>(1,new()),new IdSetter());var r=CsvEntityMapping<Person>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Id;",setup:Setup.Replace("'T','r','u','e'","'7'").Replace("new(1,4,","new(1,1,"))];
         yield return ["missing-nullable", Source(Seed+"var mapping=CsvEntityMapping<Person>.Append(seed,new CsvFieldMapping<NullableInt32FieldConverter,int?>(99,new()),new NullableSetter());var r=CsvEntityMapping<Person>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Id;","readonly struct NullableSetter:ICsvMemberSetter<Person,int?>{public void Set(ref Person p,int? value){p.Id=value is null?7:0;}}")];
         yield return ["owning-class-entity", Source("var seed=CsvEntityMapping<Leaf>.Start(new LeafFactory());var mapping=CsvEntityMapping<Leaf>.Append(seed,new CsvFieldMapping<Int32FieldConverter,int>(0,new()),new LeafSetter());var r=CsvEntityMapping<Leaf>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Value;","class Leaf{public int Value;}readonly struct LeafFactory:ICsvEntityFactory<Leaf>{public Leaf Create()=>new();}readonly struct LeafSetter:ICsvMemberSetter<Leaf,int>{public void Set(ref Leaf p,int v){p.Value=v;}}")];
+        yield return ["auto-property-entity", Source(Seed+Id+Active+"var r=CsvEntityMapping<Person>.Map(in mapping,row,Span<char>.Empty);Person p=r.Unwrap();return p.Id==7&&p.Active?7:0;")
+            .Replace("struct Person { public int Id; public bool Active; }","struct Person { public int Id{get;set;} public bool Active{get;set;} }",StringComparison.Ordinal)];
+        yield return ["class-auto-property-entity", Source("var seed=CsvEntityMapping<Leaf>.Start(new LeafFactory());var mapping=CsvEntityMapping<Leaf>.Append(seed,new CsvFieldMapping<Int32FieldConverter,int>(0,new()),new LeafSetter());var r=CsvEntityMapping<Leaf>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Value;","class Leaf{public int Value{get;set;}}readonly struct LeafFactory:ICsvEntityFactory<Leaf>{public Leaf Create()=>new();}readonly struct LeafSetter:ICsvMemberSetter<Leaf,int>{public void Set(ref Leaf p,int v){p.Value=v;}}")];
         yield return ["escaped-fields-reuse-scratch",Source(Seed+Id+Active+"char[] scratch=new char[4];var r=CsvEntityMapping<Person>.Map(in mapping,row,scratch);Person p=r.Unwrap();return p.Id==7&&p.Active?7:0;",setup:"char[] input={'\"','7','\"','\"','T','r','u','e','\"'};CsvFieldRange[] ranges={new(0,3,true,true),new(3,6,true,true)};CsvRow row=new(input,ranges,CsvOptions.Default,17,23);")];
         yield return ["result-does-not-borrow-input",Source(Seed+Id+Active+"var r=CsvEntityMapping<Person>.Map(in mapping,row,Span<char>.Empty);input[0]='x';Person p=r.Unwrap();return p.Id;")];
         foreach(var item in Owned()) yield return [item.Name,item.Source];
@@ -71,6 +74,10 @@ public sealed class CsvEntityMappingTests
         yield return ("owned-replacement",Source(seed+first+"var mapping=CsvEntityMapping<Box>.Append(first,new CsvFieldMapping<Converter,Leaf>(1,new(true)),new Setter());var r=CsvEntityMapping<Box>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Child.Value;",OwnedTypes,EmptyRow),["a1:4","a2:4","d1","a3:4","d2","d3"]);
         yield return ("owned-factory-configuration",Source("var seed=CsvEntityMapping<Box>.Start(new OwnedFactory(new(){Value=1}));var mapping=CsvEntityMapping<Box>.Append(seed,new CsvFieldMapping<Converter,Leaf>(0,new(true)),new Setter());var r=CsvEntityMapping<Box>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Child.Value;",OwnedTypes+"readonly struct OwnedFactory:ICsvEntityFactory<Box>{private readonly Leaf _value;public OwnedFactory(Leaf value){_value=value;}public Box Create()=>new(){Child=new(){Value=_value.Value}};}",EmptyRow),["a1:4","a2:4","a3:4","d2","d3","d1"]);
         yield return ("low-level-owned-out-replacement",Source(seed+"var mapping=CsvEntityMapping<Box>.Append(seed,new CsvFieldMapping<Converter,Leaf>(0,new(false)),new Setter());Box entity=new(){Child=new(){Value=9}};int failed;bool ok=mapping.TryMap(row,Span<char>.Empty,out entity,out failed);return !ok&&failed==0&&entity.Child.Value==1?7:0;",OwnedTypes,EmptyRow),["a1:4","d1","a2:4","a3:4","d3","d2"]);
+        string propertyTypes=OwnedTypes.Replace("struct Box { public Leaf Child; }","struct Box { public Leaf Child{get;set;} }",StringComparison.Ordinal);
+        yield return ("property-owned-success",Source(seed+first+"var r=CsvEntityMapping<Box>.Map(in first,row,Span<char>.Empty);return r.Unwrap().Child.Value;",propertyTypes,EmptyRow),["a1:4","a2:4","d1","d2"]);
+        yield return ("property-owned-failure",Source(seed+"var mapping=CsvEntityMapping<Box>.Append(seed,new CsvFieldMapping<Converter,Leaf>(0,new(false)),new Setter());var r=CsvEntityMapping<Box>.Map(in mapping,row,Span<char>.Empty);return r.UnwrapErr().ColumnIndex==0?7:0;",propertyTypes,EmptyRow),["a1:4","a2:4","d2","d1"]);
+        yield return ("property-owned-replacement",Source(seed+first+"var mapping=CsvEntityMapping<Box>.Append(first,new CsvFieldMapping<Converter,Leaf>(1,new(true)),new Setter());var r=CsvEntityMapping<Box>.Map(in mapping,row,Span<char>.Empty);return r.Unwrap().Child.Value;",propertyTypes,EmptyRow),["a1:4","a2:4","d1","a3:4","d2","d3"]);
     }
     [Theory] [MemberData(nameof(Values))]
     public void Entities_match_csharp_hir_and_direct_calls(string name,string source)
@@ -98,6 +105,20 @@ public sealed class CsvEntityMappingTests
     }
     [WindowsTheory] [InlineData(false)] [InlineData(true)]
     public async Task Native_full_reader_example(bool optimize)=>await Native(Compile(Read("CsvEntityMappingProgram.sp").Text),optimize,0);
+
+    private static string PropertyReader()=>Read("CsvEntityMappingProgram.sp").Text.Replace(
+        "public int Id; public bool Active; public Utf16String Name;",
+        "public int Id{get;set;} public bool Active{get;set;} public Utf16String Name{get;set;}",StringComparison.Ordinal);
+    [Fact]
+    public void Full_reader_with_auto_properties_matches_csharp_and_releases_owned_names()
+    {
+        string source=PropertyReader();Assert.Contains("public Utf16String Name{get;set;}",source,StringComparison.Ordinal);
+        Assert.Equal(0,CSharpDifferentialTests.ExecuteCSharp(Combined(source)+VariantCases.CSharpAdapter+AttributeDefinition));
+        var c=Compile(source);Assert.True(c.Success,string.Join("\n",c.Diagnostics));var result=c.InterpretWithResources();
+        Assert.Equal(0,result.ExitCode);Assert.Equal(result.AllocationCount,result.DropCount);
+    }
+    [WindowsTheory] [InlineData(false)] [InlineData(true)]
+    public async Task Native_full_reader_with_auto_properties(bool optimize)=>await Native(Compile(PropertyReader()),optimize,0);
 
     [Theory]
     [InlineData("readonly struct Bad:ICsvMemberSetter<Box,Leaf>{public void Set(ref Box entity,Leaf value){Leaf old=entity.Child;}}")]

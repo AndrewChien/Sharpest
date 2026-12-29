@@ -116,6 +116,8 @@ internal static class BorrowReturns
                 case HirEmptyView: return [new(-1, [])];
                 case HirRange range: return Origins(range.Receiver, function, requireAll);
                 case HirView view: return Origins(view.Receiver, function, requireAll);
+                case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
+                    return Origins(assignment.Target, function, requireAll);
                 case HirNewStruct { Constructor: { } constructor }:
                     return Origins(constructor, function, requireAll);
                 case HirField field when field.Receiver.Type is NamedTypeSymbol { IsRefLike: true }:
@@ -145,6 +147,7 @@ internal static class BorrowReturns
             HirEmptyView or HirStackAlloc => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
+            HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirConditional choice when choice.Type.IsBorrowedValue => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirNewStruct { Constructor: { } constructor } => Stable(constructor),

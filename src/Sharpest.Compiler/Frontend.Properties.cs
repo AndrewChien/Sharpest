@@ -21,7 +21,7 @@ internal sealed partial class Frontend
 
     private void CollectGetter(BasePropertyDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
-        if (!owner.IsInterface && syntax is PropertyDeclarationSyntax auto && IsAutoGetter(auto))
+        if (!owner.IsInterface && syntax is PropertyDeclarationSyntax auto && IsAutoPropertySyntax(auto))
         {
             if (owner.IsReadOnlyRecord) Unsupported(syntax, "位置记录中的显式自动属性");
             return;
@@ -110,6 +110,25 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
+        private HirExpression BindAutoPropertyTarget(HirExpression expression, SyntaxNode syntax)
+        {
+            while (syntax is ParenthesizedExpressionSyntax parenthesized) syntax = parenthesized.Expression;
+            if (syntax is not (IdentifierNameSyntax or MemberAccessExpressionSyntax)) return expression;
+            var value = expression is HirUnary { Operator: UnaryOperator.Identity, Operand: HirField } snapshot
+                ? snapshot.Operand : expression;
+            if (value is not HirField { Field.HasSetter: true } field) return expression;
+            CheckSetterAccessibility(field.Field, syntax);
+            if (field.Receiver.Type is NamedTypeSymbol { IsStruct: true } && !IsPlace(field.Receiver))
+                diagnostics.Report("SHP3004", "结构体属性 setter 需要稳定可写接收者，不能修改结构体临时值。", syntax);
+            return field with { IsPropertySetTarget = true };
+        }
+
+        private void CheckSetterAccessibility(FieldSymbol field, SyntaxNode syntax)
+        {
+            if (!field.IsSetterAccessibleOutsideType && !frontend.SameTypeDefinition(field.DeclaringType.FullName, function.Container))
+                diagnostics.Report("SHP1006", $"无法访问属性 {field.DeclaringType}.{field.Name} 的私有 setter。", syntax);
+        }
+
         private HirExpression ReadStaticProperty(FunctionSymbol getter, SyntaxNode syntax)
         {
             if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)

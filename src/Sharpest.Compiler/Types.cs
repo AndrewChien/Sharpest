@@ -71,7 +71,12 @@ public sealed class EnumMemberSymbol(string name, EnumTypeSymbol declaringType, 
 }
 
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
-    bool IsAccessibleOutsideType, SourceLocation Location, bool IsInitOnlyProperty = false, bool IsReadOnly = false);
+    bool IsAccessibleOutsideType, SourceLocation Location, bool IsInitOnlyProperty = false, bool IsReadOnly = false)
+{
+    public bool HasSetter { get; init; }
+    public bool IsSetterAccessibleOutsideType { get; init; }
+    public bool IsAutoProperty => IsInitOnlyProperty || HasSetter;
+}
 
 public sealed class StringTypeSymbol() : TypeSymbol("string")
 {
