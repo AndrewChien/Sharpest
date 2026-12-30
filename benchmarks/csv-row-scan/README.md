@@ -15,6 +15,12 @@ py -3 -B -X utf8 -m unittest discover -s benchmarks/csv-row-scan -p 'test_index*
 
 准备步骤重新运行固定上游和C# oracle，原样复制已验证父版／索引候选／Rust的O2库，并保存原始清单、选定源码和构建记录。它不重新编译三个受测库，也不重新执行语言完整回归。预检调用未修改的42进程执行观察控制，再检查14个CSV进程和三个拒绝控制；正式批次另做七次检查及一个错误期望值控制。逐窗输出包含所有实际返回值的无损RLE、八哨兵、窗口外完整设置／计数快照和真实恢复后的footer。`verify`与独立标准库`index-audit.py`均只读回放；加`-O`不会关闭验证。独立审计器另有`test_index_audit.py`，不导入受测计时器重算函数。
 
+`index-diagnose.py`只读诊断已冻结的三模块批次及原CSV代码归档，先核对完整清单，再加载原验证器；不启动目标、不新增样本、不改变原门槛。它保留全部32项／七进程／六家族的镜像配对、原始计数与地址，对照实际COFF／PE代码；B角色结果只作事后描述。详细范围与结论见[直接索引参数回退诊断](../../docs/2026-12-30-直接索引参数回退诊断.md)。需要恢复两个原独立归档：
+
+```powershell
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-diagnose.py <计时批目录> <原CSV代码批目录> --batch-sha256 <计时清单SHA256> --code-sha256 <CSV清单SHA256>
+```
+
 对任意两个明确编译器版本做全新原生复核，可用 `recheck.py`。该入口不读取历史结果目录，需提供实际旧／新CLI：
 
 ```powershell
