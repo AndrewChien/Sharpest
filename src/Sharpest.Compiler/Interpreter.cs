@@ -483,7 +483,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirNewList creation:
                 var capacity = Evaluate(creation.Capacity, frame).Scalar;
                 if (capacity < 0) throw new SharpestPanicException("List 容量不能为负数。");
-                return new(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
+                var initializedList = new RuntimeValue(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
+                // Keep the initialized prefix owned while later elements are evaluated.
+                expressionRoots.Peek().Add(initializedList);
+                foreach (var initializer in creation.Initializers)
+                    AddToList(creation.ListType, initializedList.List!, Evaluate(initializer, frame));
+                return initializedList;
             case HirListCapacity listCapacity:
                 return new(TypeSymbol.Int, ListCapacity(BorrowPlace(listCapacity.Receiver, frame).Read().RequireInitialized().List!));
             case HirListInsert insert:

@@ -22,7 +22,6 @@ public sealed class ListTests
     [InlineData("List<int> a=new(); a.Add(); return 0;", "SHP3015")]
     [InlineData("List<int> a=new(); a.Add(ref a[0]); return 0;", "SHP3015")]
     [InlineData("List<int> a=new(1,2); return 0;", "SHP3015")]
-    [InlineData("List<int> a=new() { 1,2 }; return 0;", "SHP3015")]
     [InlineData("List<int> a=new(); a.Count=1; return 0;", "SHP3004")]
     [InlineData("List<int> a=new(); a.Capacity=1; return 0;", "SHP3004")]
     [InlineData("List<int> a=new(); return a.Length;", "SHP3003")]

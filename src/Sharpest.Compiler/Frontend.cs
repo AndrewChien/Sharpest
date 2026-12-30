@@ -1622,11 +1622,33 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (type is ListTypeSymbol list)
             {
                 var args = arguments?.Arguments ?? default;
-                if (initializer is not null || args.Count > 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
-                    diagnostics.Report("SHP3015", "List 构造当前只接受可选的 int 容量；集合初始化器尚未开放。", syntax);
+                if (args.Count > 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
+                    diagnostics.Report("SHP3015", "List 构造只接受可选的按值 int 容量。", syntax);
                 var capacity = args.Count == 0 ? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax)) : BindExpression(args[0].Expression, TypeSymbol.Int);
                 RequireType(capacity, TypeSymbol.Int, syntax);
-                return new HirNewList(list, capacity, SourceLocation.At(syntax));
+                var values = new List<HirExpression>();
+                if (initializer is not null)
+                {
+                    if (initializer.Expressions.Count != 0 && !initializer.IsKind(SyntaxKind.CollectionInitializerExpression))
+                        diagnostics.Report("SHP3015", "List 初始化器需要按值元素，不能设置集合成员。", initializer);
+                    else foreach (var item in initializer.Expressions)
+                    {
+                        var element = item;
+                        if (item is InitializerExpressionSyntax complex)
+                        {
+                            if (complex.Expressions.Count != 1)
+                            {
+                                diagnostics.Report("SHP3015", "List 初始化器的每项需要一个元素。", item);
+                                continue;
+                            }
+                            element = complex.Expressions[0];
+                        }
+                        var value = BindExpression(element, list.ElementType);
+                        RequireType(value, list.ElementType, element);
+                        values.Add(value);
+                    }
+                }
+                return new HirNewList(list, capacity, SourceLocation.At(syntax)) { Initializers=values };
             }
             if (type is SpanTypeSymbol span)
             {

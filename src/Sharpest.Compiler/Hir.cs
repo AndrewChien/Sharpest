@@ -93,7 +93,10 @@ public sealed record HirNewArray(ArrayTypeSymbol ArrayType, HirExpression Length
 public sealed record HirStackAlloc(SpanTypeSymbol ViewType, HirExpression Length, IReadOnlyList<HirExpression> Initializers,
     SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirNewList(ListTypeSymbol ListType, HirExpression Capacity, SourceLocation Location)
-    : HirExpression(ListType, Location);
+    : HirExpression(ListType, Location)
+{
+    public IReadOnlyList<HirExpression> Initializers { get; init; } = [];
+}
 public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListInsert(HirExpression Receiver, HirExpression Index, HirExpression Item, bool ItemFirst, SourceLocation Location)

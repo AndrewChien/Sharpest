@@ -797,6 +797,12 @@ internal sealed class Lowering
                 var capacity = LowerExpression(list.Capacity);
                 var listValue = Temporary(list.Type, expression.Location);
                 current.Instructions.Add(new LirNewList(listValue, capacity, expression.Location));
+                // The fresh list has no source-level alias before initialization completes.
+                foreach (var initializer in list.Initializers)
+                {
+                    var item = LowerExpression(initializer);
+                    current.Instructions.Add(new LirListAdd(new(listValue, []), item, initializer.Location));
+                }
                 return Operand.From(listValue);
             case HirListCapacity capacityExpression:
                 var listPlace = LowerBorrowPlace(capacityExpression.Receiver);
