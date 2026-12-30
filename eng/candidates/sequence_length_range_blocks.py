@@ -137,17 +137,40 @@ def verdict(families, short_slices, short_windows):
         candidate_gate=qualified and rust and parent, adopted=False, production_change=False, whole_language_acceptance=False)
 
 
-def parse(path, launch, recorded, rows, index, profile, checking):
+def role_files(implementation=None):
+    require(implementation in [None, *M.MODULES], "Known implementation or original six-library carrier")
+    return M.ROLE_FILES if implementation is None else [implementation+"-"+family+".dll" for _ in range(6) for family in ["lists", "arrays"]]
+
+
+def arguments(inputs, index, mode, output, profile, negative=False, implementation=None):
+    args = M.arguments(inputs, index, mode, output, profile, negative)
+    args[1:13] = [str(inputs/n) for n in role_files(implementation)]
+    return args
+
+
+def module_layout(modules, output, implementation=None):
+    files = role_files(implementation)
+    require(len(modules) == 6 and all(len(m) == 2 for m in modules) and
+        len({v["Base"] for m in modules for v in m}) == len(set(files)) and
+        output > 0 and output % 4 == 0 and all(modules[i] == modules[i+1] for i in [0, 2, 4]),
+        "Actual shared A/A modules and output")
+    if implementation is not None:
+        require(all(m == modules[0] for m in modules), "All six control roles share modules and exports")
+
+
+def parse(path, launch, recorded, rows, index, profile, checking, *, implementation=None):
     inputs = path.parent/"prepared/inputs"
-    args = M.arguments(recorded/"prepared/inputs", index, "check" if checking else "time", recorded/path.name, profile)
+    files = role_files(implementation)
+    labels = M.SIDES if implementation is None else [f"role-{i}" for i in range(6)]
+    args = arguments(recorded/"prepared/inputs", index, "check" if checking else "time", recorded/path.name, profile, implementation=implementation)
     require([launch[k] for k in ["index", "profile", "command", "exit_code"]] == [index, profile, args, 0], "Actual blocked invocation")
     begin, end = [datetime.datetime.fromisoformat(launch[k]) for k in ["started_utc", "completed_utc"]]
     require(begin < end and launch["elapsed_seconds"] > 0 and 0 < launch["qpc_before"] < launch["qpc_after"] and launch["frequency"] > 0, "Actual launch clocks")
-    images = {name: PE.image(inputs/name) for name in set(M.ROLE_FILES)}
+    images = {name: PE.image(inputs/name) for name in set(files)}
     host = PE.image(inputs/"host.exe")[0]
     records, short, total = [], [], 0
     with path.open("rb") as stream:
-        require(G.exact(stream, 8) == b"SEQR0297", "Blocked binary magic")
+        require(G.exact(stream, 8) == (b"SEQR0297" if implementation is None else b"SEQC0311"), "Blocked binary magic")
         meta = G.object_record(stream)
         require([meta[k] for k in ["Carrier", "Index", "Testing", "Warmups", "Samples", "Blocks", "LoadOrder"]] ==
             ["Native", index, checking, 0 if checking else 2, 2 if checking else 12, BLOCKS, M.LOADS[index]], "Exact blocked protocol")
@@ -164,13 +187,12 @@ def parse(path, launch, recorded, rows, index, profile, checking):
         require(meta["Host"] == args[0] and meta["HostBase"] > 0 and
             any(a <= meta["Loop"]-meta["HostBase"] < b for a, b in host), "Actual common blocked host loop")
         modules = meta["Modules"]
-        require(len(modules) == 6 and all(len(m) == 2 for m in modules) and len({v["Base"] for m in modules for v in m}) == 6 and
-            meta["Output"] > 0 and meta["Output"] % 4 == 0 and all(modules[i] == modules[i+1] for i in [0, 2, 4]), "Actual shared A/A modules and output")
+        module_layout(modules, meta["Output"], implementation)
         for side, pair in enumerate(modules):
             for family, library in enumerate(pair):
-                image = images[M.ROLE_FILES[2*side+family]]
+                image = images[files[2*side+family]]
                 names = M.NAMES[:2] if family == 0 else M.NAMES[2:]
-                require(library["Base"] > 0 and library["Path"] == str(recorded/"prepared/inputs"/M.ROLE_FILES[2*side+family]) and
+                require(library["Base"] > 0 and library["Path"] == str(recorded/"prepared/inputs"/files[2*side+family]) and
                     [a-library["Base"] for a in library["Exports"]] == [image[1][name] for name in names] and
                     all(any(a <= v-library["Base"] < b for a, b in image[0]) for v in library["Exports"]), "Actual loaded DLL and all export RVAs")
         previous, last = applied, meta["Start"]
@@ -190,16 +212,16 @@ def parse(path, launch, recorded, rows, index, profile, checking):
                 start=start, finish=finish, before_qpc=before["qpc"], after_qpc=after["qpc"], **accounting))
             total += calls
             if not checking and accounting["wall_ms"] < .05:
-                short.append(dict(process=index, name=c["name"], sample=sample, block=block, side=M.SIDES[side], ms=accounting["wall_ms"]))
+                short.append(dict(process=index, name=c["name"], sample=sample, block=block, side=labels[side], ms=accounting["wall_ms"]))
             previous, last = after, finish
-        require(G.exact(stream, 8) == b"ENDR0297", "Completed blocked footer")
+        require(G.exact(stream, 8) == (b"ENDR0297" if implementation is None else b"ENDC0311"), "Completed blocked footer")
         count, finish, mask = struct.unpack("<IqQ", G.exact(stream, 20))
         restored = G.object_record(stream)
         G.snapshot(restored, original, previous, launch)
         require(count == len(records) and last <= restored["qpc"][0] <= restored["qpc"][1] <= finish <= launch["qpc_after"] and
             mask == meta["PreviousAffinity"] and restored["settings"] == original["settings"] and not stream.read(1), "Complete blocked inventory,actual restoration,EOF")
     times = aggregate(records, rows, checking, meta["Frequency"])
-    short_windows = [dict(process=index, name=rows[ci]["name"], sample=s, side=M.SIDES[k], ms=t*1000)
+    short_windows = [dict(process=index, name=rows[ci]["name"], sample=s, side=labels[k], ms=t*1000)
         for (ci, s, k), t in times.items() if not checking and t < .001]
     stages = [dict(stage=j, per_role_seconds=[sum(r["finish"]-r["start"] for r in records if r["sample"]//2 == j and r["side"] == k)/meta["Frequency"]
         for k in range(6)]) for j in range(1 if checking else 6)]
