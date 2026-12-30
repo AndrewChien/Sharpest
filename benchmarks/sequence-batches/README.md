@@ -286,3 +286,23 @@ py -3 -B -O -X utf8 <new-batch>/source/benchmarks/sequence-batches/guarded-timin
 ```
 
 36 案例、预算、七进程、16 镜像样本、两预热、24 比较／888 终点及原全部 A/A／父版保护／双 Rust 门槛保持。预检不授予计时资格；资格失败时全部比值只作诊断，不删窗、校正或重采到通过。准备／候选／预检／政策须一起归档，历史回放先恢复独立归档及记录路径，始终使用 `-B`。实际完整批次、决定和复核边界见[组合候选完整计时](../../docs/2026-12-30-组合候选完整计时.md)。
+
+## 组合候选的独立前缀填充
+
+`prefix-padding.py` 在实际生产父版和 `guard-store.py` 组合编译器的隔离副本中，保留32B分支边界配置，仅允许最多一个前缀字节。私有复用双编译器构建器，不增加函数分节。新准备可以从当前源码建立全部输入：
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/test_prefix_padding.py
+py -3 -B -O -X utf8 benchmarks/sequence-batches/test_prefix_padding.py
+py -3 -B -X utf8 benchmarks/sequence-batches/study.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/prefix-parent
+py -3 -B -X utf8 benchmarks/sequence-batches/guard-store.py run artifacts/prefix-parent artifacts/prefix-composed
+py -3 -B -X utf8 benchmarks/sequence-batches/prefix-padding.py run artifacts/prefix-parent artifacts/prefix-composed artifacts/prefix-candidate
+py -3 -B -X utf8 benchmarks/sequence-batches/prefix-padding.py verify artifacts/prefix-candidate
+py -3 -B -O -X utf8 artifacts/prefix-candidate/source/prefix-padding.py verify artifacts/prefix-candidate
+```
+
+`run` 先实际重编验证组合输入，构建两份CLI及O0/O2四库，运行完整输出和模块堆宿主。原IR／codegen IR须与各自实际输入逐字节相同，代码节名称／对齐／COMDAT保持，新O0两控制对象彼此相同，O2组合对象须实际变化。O0本身也可能改变编码，不能要求它等于旧O0对象。`verify` 核对全部来源、工具、补丁和实际命令，并实际重编四库逐字节复现产物；它会执行编译器。
+
+输出的 `parent` 表示生产父版加prefix，`store` 表示 **guard-store组合加prefix**；同名DLL不能冒充旧store／guard-store计时输入。此新类型尚未接入现有计时协议，不自动采用。完整语言门禁还需对完整独立快照依次应用组合补丁及prefix选项，加入原候选测试并运行 `eng/verify.ps1`，再核对真实加载及产物身份。
+
+所有输出目录必须不存在；冻结包始终使用 `-B`。历史回放先恢复原父版、组合包和工具的独立归档及记录路径，原始产物只存Git外。实际Rust循环对照、正确性／资源、新门禁与未计时边界见[组合候选独立前缀填充](../../docs/2026-12-30-组合候选独立前缀填充.md)。

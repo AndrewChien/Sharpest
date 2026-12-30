@@ -226,7 +226,9 @@ public sealed class Int32BufferExportTests
                   unreachable
                 }
                 """;
-            string obj=Path.Combine(directory.Path,"driver.obj"),exe=Path.Combine(directory.Path,"driver.exe");
+            // Windows may briefly retain a just-exited image; never overwrite another probe's image.
+            string probe=$"driver-{entry}-{name}";
+            string obj=Path.Combine(directory.Path,probe+".obj"),exe=Path.Combine(directory.Path,probe+".exe");
             NativeLlvm.EmitObject(driver,obj,optimize);var toolchain=NativeToolchain.Discover();
             var linked=await ProcessRunner.RunAsync(toolchain.LinkerPath,["/nologo","/machine:x64","/entry:ffi_probe","/subsystem:console","/nodefaultlib",$"/out:{exe}",obj,build.ObjectPath,toolchain.Kernel32Path]);
             Assert.True(linked.ExitCode==0,linked.StandardOutput+linked.StandardError);
