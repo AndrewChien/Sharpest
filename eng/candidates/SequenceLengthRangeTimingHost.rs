@@ -1,0 +1,122 @@
+use std::{env,fs,io::{Read,Write,BufWriter},mem,ptr};
+#[path="../../benchmarks/fastenshtein/execution-observer/execution.rs"]
+#[allow(dead_code)]
+mod execution;
+
+type Kernel=unsafe extern "C" fn(i32,i32)->i32;
+const CASES:usize=60;
+const SEED:u32=0x2940AA10;
+#[link(name="kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryW(path:*const u16)->isize;
+    fn FreeLibrary(module:isize)->i32;
+    fn GetProcAddress(module:isize,name:*const u8)->*mut ();
+    fn GetModuleFileNameW(module:isize,path:*mut u16,count:u32)->u32;
+    fn GetModuleHandleW(name:*const u16)->isize;
+}
+fn clock()->i64 {execution::clock().unwrap()}
+fn observation(file:&mut impl Write,value:&execution::Snapshot) {
+    let text=value.json();file.write_all(&(text.len() as u32).to_le_bytes()).unwrap();file.write_all(text.as_bytes()).unwrap();
+}
+fn js(text:&str)->String {
+    let mut out=String::from("\"");
+    for c in text.chars(){match c{'"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),
+        c if c<' '=>out.push_str(&format!("\\u{:04x}",c as u32)),c=>out.push(c)}}out.push('"');out
+}
+fn path(module:isize)->String {
+    let mut v=vec![0u16;32768];let n=unsafe{GetModuleFileNameW(module,v.as_mut_ptr(),v.len() as u32)};
+    assert!(n>0&&(n as usize)<v.len());String::from_utf16(&v[..n as usize]).unwrap()
+}
+fn clr()->[isize;3] {
+    ["coreclr.dll","clr.dll","mscoree.dll"].map(|s|{let n:Vec<_>=s.encode_utf16().chain(Some(0)).collect();unsafe{GetModuleHandleW(n.as_ptr())}})
+}
+fn shuffled(n:usize,state:&mut u32)->Vec<usize> {
+    let mut v:Vec<_>=(0..n).collect();
+    for i in (1..n).rev(){*state=state.wrapping_mul(1664525).wrapping_add(1013904223);v.swap(i,((*state as u64*(i+1) as u64)>>32) as usize);}v
+}
+fn orders(index:u32,case:usize)->[[usize;6];6] {
+    let basis: [[usize;6];6]=std::array::from_fn(|r| [0,1,5,2,4,3].map(|v|(v+r)%6));
+    let mut state=(SEED+index*CASES as u32+case as u32)^0x9E3779B9;
+    let labels=shuffled(6,&mut state);let pairs=shuffled(6,&mut state);
+    std::array::from_fn(|i|{state=state.wrapping_mul(1664525).wrapping_add(1013904223);let mut v=basis[pairs[i]].map(|r|labels[r]);if state>>31!=0{v.reverse();}v})
+}
+#[derive(PartialEq,Eq)]
+struct Input {export:usize,count:i32,seed:i32,calls:usize,expected:i32}
+fn integer(r:&mut impl Read)->i32 {let mut v=[0;4];r.read_exact(&mut v).unwrap();i32::from_le_bytes(v)}
+fn inputs(file:&str)->Vec<Input> {
+    let bytes=fs::read(file).unwrap();let mut r=&bytes[..];assert_eq!(integer(&mut r),CASES as i32);
+    let cases=(0..CASES).map(|_|{
+        let export=usize::try_from(integer(&mut r)).unwrap();assert!(export<5);
+        let count=integer(&mut r);let seed=integer(&mut r);
+        let calls=usize::try_from(integer(&mut r)).unwrap();let expected=integer(&mut r);
+        assert!(calls>0&&(calls+8)*4<=64*1024*1024);
+        Input{export,count,seed,calls,expected}
+    }).collect();assert!(r.is_empty());cases
+}
+#[inline(never)]
+unsafe fn batch(kernel:Kernel,c:&Input,values:&mut [i32]) {
+    for v in values {*v=unsafe{kernel(c.count,c.seed)};}
+}
+fn check(data:&[i32],c:&Input) {
+    assert!(data[..4].iter().chain(&data[data.len()-4..]).all(|&v|v==0x5A5A5A5A));
+    assert!(data[4..data.len()-4].iter().all(|&v|v==c.expected),"Every logical result must match");
+}
+fn main() {
+    assert!(cfg!(target_os="windows")&&cfg!(target_arch="x86_64")&&cfg!(target_endian="little"));assert_eq!(clr(),[0;3]);
+    let args:Vec<_>=env::args().collect();assert_eq!(args.len(),18);let cases=inputs(&args[13]);
+    for i in [1,5,9]{assert_eq!(&args[i..i+2],&args[i+2..i+4],"A/A must use the same paths");}
+    let index:u32=args[14].parse().unwrap();assert!(index<7);let testing=args[15]=="check";assert!(testing||args[15]=="time");
+    let profile=execution::profile(&args[17]).unwrap();let guard=execution::Guard::enter(profile,true).unwrap();
+    let previous=guard.original.settings.affinity.mask;
+    let observed=||{let value=execution::snapshot().unwrap();assert!(execution::active(&value,profile));assert_eq!(value.settings,guard.applied.settings);value};
+    let warmups=if testing{0}else{2};let samples=if testing{2}else{12};
+    let load_order=if index==6{[5,4,3,2,1,0]}else{std::array::from_fn(|j|(index as usize+j)%6)};
+    let mut modules=[[0isize;2];6];
+    for side in load_order{for family in 0..2{
+        let v:Vec<_>=args[1+2*side+family].encode_utf16().chain(Some(0)).collect();
+        modules[side][family]=unsafe{LoadLibraryW(v.as_ptr())};assert_ne!(modules[side][family],0);
+    }}
+    let names=[c"prefix",c"grow",c"full",c"spare",c"entries"];
+    let kernels:[[Kernel;5];6]=std::array::from_fn(|side|std::array::from_fn(|export|{
+        let p=unsafe{GetProcAddress(modules[side][usize::from(export>=2)],names[export].as_ptr().cast())};
+        assert!(!p.is_null());unsafe{mem::transmute::<*mut (),Kernel>(p)}
+    }));
+    for i in [0,2,4]{assert_eq!(modules[i],modules[i+1]);assert_eq!(kernels[i].map(|k|k as usize),kernels[i+1].map(|k|k as usize));}
+    let unique:std::collections::BTreeSet<_>=modules.iter().flatten().copied().collect();assert_eq!(unique.len(),6);
+    let mut output=vec![0i32;cases.iter().map(|c|if testing{128}else{c.calls}).max().unwrap()+8];
+    for c in &cases {let calls=if testing{128}else{c.calls};for side in kernels{for _ in 0..warmups{
+        let data=&mut output[..calls+8];data.fill(0x5A5A5A5A);data[4..calls+4].fill(c.expected^i32::MIN);
+        unsafe{batch(side[c.export],c,&mut data[4..calls+4])};check(data,c);
+    }}}
+    let entries=(0..6).map(|side|{
+        let libraries=(0..2).map(|family|{
+            let exports:Vec<_>=(if family==0{0..2}else{2..5}).map(|i|kernels[side][i] as usize).collect();
+            format!("{{\"Base\":{},\"Path\":{},\"Exports\":{:?}}}",modules[side][family],js(&path(modules[side][family])),exports)
+        }).collect::<Vec<_>>().join(",");format!("[{}]",libraries)
+    }).collect::<Vec<_>>().join(",");
+    let host=unsafe{GetModuleHandleW(ptr::null())};let start=clock();
+    let meta=format!(concat!("{{\"Carrier\":\"Native\",\"Index\":{},\"Testing\":{},\"PID\":{},\"TID\":{},\"Creation\":{},\"Frequency\":{},\"Start\":{},",
+        "\"Affinity\":4,\"PreviousAffinity\":{},\"Warmups\":{},\"Samples\":{},\"LoadOrder\":{:?},\"Clr\":{:?},\"Host\":{},\"HostBase\":{},\"Loop\":{},\"Output\":{},\"Modules\":[{}],\"Execution\":{{\"Profile\":{},\"Original\":{},\"Applied\":{}}}}}"),
+        index,testing,guard.original.pid,guard.original.tid,guard.original.process_times[0],execution::frequency().unwrap(),start,previous,warmups,samples,load_order,clr(),js(&path(host)),host,
+        batch as *const () as usize,output.as_ptr() as usize,entries,js(&args[17]),guard.original.json(),guard.applied.json());
+    let mut file=BufWriter::new(fs::OpenOptions::new().create_new(true).write(true).open(&args[16]).unwrap());
+    file.write_all(b"SEQR0294").unwrap();file.write_all(&(meta.len() as u32).to_le_bytes()).unwrap();file.write_all(meta.as_bytes()).unwrap();
+    let mut state=SEED+index;let mut rows=0u32;
+    for pair in 0..samples/2 {for ci in shuffled(CASES,&mut state){let order=orders(index,ci)[pair];for mirror in 0..2{
+        let mut sides=order;if mirror==1{sides.reverse();}for side in sides{
+            let c=&cases[ci];let calls=if testing{128}else{c.calls};let data=&mut output[..calls+8];data.fill(0x5A5A5A5A);data[4..calls+4].fill(c.expected^i32::MIN);
+            let before=observed();let begin=clock();unsafe{batch(kernels[side][c.export],c,&mut data[4..calls+4])};let end=clock();let after=observed();
+            let thread_cpu=(after.thread_times[2]-before.thread_times[2])+(after.thread_times[3]-before.thread_times[3]);
+            let process_cpu=(after.process_times[2]-before.process_times[2])+(after.process_times[3]-before.process_times[3]);check(data,c);
+            for v in [ci as i32,(pair*2+mirror) as i32,side as i32,calls as i32]{file.write_all(&v.to_le_bytes()).unwrap();}
+            for v in [begin,end,thread_cpu as i64,process_cpu as i64]{file.write_all(&v.to_le_bytes()).unwrap();}
+            for v in [before.processor[1] as u32,after.processor[1] as u32]{file.write_all(&v.to_le_bytes()).unwrap();}
+            let mut runs=Vec::<(i32,u32)>::new();for &v in &data[4..calls+4]{if let Some(t)=runs.last_mut(){if t.0==v{t.1+=1;continue;}}runs.push((v,1));}
+            file.write_all(&(runs.len() as u32).to_le_bytes()).unwrap();for (v,n) in runs{file.write_all(&v.to_le_bytes()).unwrap();file.write_all(&n.to_le_bytes()).unwrap();}
+            for &v in data[..4].iter().chain(&data[calls+4..]){file.write_all(&v.to_le_bytes()).unwrap();}observation(&mut file,&before);observation(&mut file,&after);rows+=1;
+        }
+    }}}
+    assert!(cases==inputs(&args[13]));assert_eq!(clr(),[0;3]);for m in modules.into_iter().flatten(){assert_ne!(unsafe{FreeLibrary(m)},0);}
+    let restored=guard.finish().unwrap();file.write_all(b"ENDR0294").unwrap();file.write_all(&rows.to_le_bytes()).unwrap();
+    file.write_all(&clock().to_le_bytes()).unwrap();file.write_all(&(previous as u64).to_le_bytes()).unwrap();observation(&mut file,&restored);file.flush().unwrap();
+}
