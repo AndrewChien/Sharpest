@@ -16,7 +16,7 @@ def policy(kind='thread'):
         qualification='All original eight A/A families and 1ms minimum windows; all 24 comparisons, original bootstrap and candidate/parent/two-Rust gates. No filtering, correction, adaptive budgets or retry.',
         observations='Every raw per-window execution snapshot validated by guarded.py. CPU covers a wider bracket; signed differences and cycles remain observations, never corrections or exclusion criteria.',
         acceptance='Runtime gate only. No automatic compiler adoption, whole-language, GC, whole-process memory or build-time acceptance; old failed protocols remain valid for their original batches.')
-    if kind=='store':value['candidate_kind']='store'
+    if kind!='thread':value['candidate_kind']=kind
     return value
 
 

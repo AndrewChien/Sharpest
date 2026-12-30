@@ -71,6 +71,30 @@ class Models(unittest.TestCase):
         for bad in [data[:-1],data+b'\0',b'ENDSB273',b'prefix']:
             self.assertFalse(G.completed_suffix(bad))
 
+    def test_guard_store_has_explicit_identity_complete_sources_and_original_thresholds(self):
+        parent,candidate=Path('parent'),Path('candidate')
+        self.assertEqual(T.libraries(parent,candidate,'guard-store'),T.libraries(parent,candidate,'store'))
+        original=G.policy();composed=G.policy('guard-store')
+        self.assertEqual(composed.pop('candidate_kind'),'guard-store');self.assertEqual(composed,original)
+        names=G.source_names('guard-store');self.assertEqual(len(names),len(set(names)))
+        self.assertEqual(set(names)-set(G.source_names('store')),set(G.GUARD_STORE_SOURCES))
+        for name in G.GUARD_STORE_SOURCES:self.assertTrue((S.ROOT/name).is_file())
+        self.assertEqual(G.CANDIDATE_VERIFIERS['guard-store'],'guard-store.py')
+        for kind in ['guard_store','Guard-Store','../guard-store']:
+            with self.assertRaises(ValueError):G.source_names(kind)
+            with self.assertRaises(ValueError):T.libraries(parent,candidate,kind)
+
+    def test_guard_store_preparation_requires_its_actual_compiler_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);parent=root/'parent';candidate=root/'candidate';candidate.mkdir();output=root/'output'
+            (candidate/'origin.json').write_text(json.dumps(dict(prepared=str(parent),prepared_manifest_sha256='a'*64)))
+            verifier=types.SimpleNamespace(verify=mock.Mock(side_effect=ValueError('composed compiler replay refused')))
+            with mock.patch.object(G,'os',types.SimpleNamespace(name='nt')),mock.patch.object(G.O,'pinned'),mock.patch.object(S,'load',return_value=verifier) as loader:
+                with self.assertRaisesRegex(ValueError,'composed compiler replay refused'):
+                    G.prepare(parent,candidate,output,'a'*64,'b'*64,'guard-store')
+            loader.assert_called_once_with('guarded_compiler_candidate',G.HERE/'guard-store.py')
+            verifier.verify.assert_called_once_with(candidate);self.assertFalse(output.exists())
+
 
 class Streams(unittest.TestCase):
     def setUp(self):

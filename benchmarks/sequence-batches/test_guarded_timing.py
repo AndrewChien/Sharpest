@@ -67,6 +67,17 @@ class Models(unittest.TestCase):
     def test_current_preflight_parser_is_compatible_with_itself(self):
         text=Path(G.__file__).read_text(encoding='utf-8');M.parser_contract(text,text)
 
+    def test_guard_store_population_retains_rust_failures_original_gates_and_explicit_kind(self):
+        report=M.summarize(processes(),[],'guard-store')
+        policy=report['policy'].copy();self.assertEqual(policy.pop('candidate_kind'),'guard-store')
+        self.assertEqual(policy,M.policy());self.assertEqual(report['policy'],M.policy('guard-store'))
+        self.assertEqual((report['timed_windows'],report['logical_results'],report['timed_snapshots']),(64512,189217222656,129045))
+        self.assertEqual(sum(len(f['cases'])+1 for f in report['families'].values()),888)
+        self.assertTrue(report['qualification']['qualified']);self.assertFalse(report['candidate_runtime_gate'])
+        self.assertFalse(report['rust_aggregate_gate']['scalar']);self.assertFalse(report['rust_aggregate_gate']['batch'])
+        self.assertAlmostEqual(report['families']['batch-candidate/internal']['all']['ratio'],1.875)
+        for key in ['adopted','production_change','performance_acceptance']:self.assertFalse(report[key])
+
 
 class Streams(unittest.TestCase):
     setUp=Base.Streams.setUp

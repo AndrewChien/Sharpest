@@ -269,4 +269,18 @@ py -3 -B -X utf8 benchmarks/sequence-batches/empty-scalar.py artifacts/guard-sto
 
 准备／回放重编译实际 CLI 与 O0/O2 产物，保留实际生产父版、双 Rust 参考、完整值、八个哨兵和模块堆正控制。`empty-scalar.py` 核对 dumpbin 字节与实际 DLL，跟踪长度为零的有界标量路径；未知路径拒绝，计数不作为速度或内存结论。
 
-完整语言验收需把 `NativeLlvm.StorePaths.cs` 及两套 candidate 测试复制到独立完整仓库快照，按组合补丁构建并运行原 `eng/verify.ps1`，再核对实际加载编译器和产物身份；打包回放本身不能替代这一步。原生新增测试源随候选包冻结。当前组合包尚未接入正式计时，不自动采用。历史回放先恢复独立归档及记录路径，新准备可直接使用当前源码。实际双 Rust 路径、完整门禁与全部边界见[组合候选记录](../../docs/2026-12-30-释放守卫与短存储组合候选.md)。
+完整语言验收需把 `NativeLlvm.StorePaths.cs` 及两套 candidate 测试复制到独立完整仓库快照，按组合补丁构建并运行原 `eng/verify.ps1`，再核对实际加载编译器和产物身份；打包回放本身不能替代这一步。原生新增测试源随候选包冻结。组合包使用下述显式类型接入正式计时，不自动采用。历史回放先恢复独立归档及记录路径，新准备可直接使用当前源码。实际双 Rust 路径、完整门禁与全部边界见[组合候选记录](../../docs/2026-12-30-释放守卫与短存储组合候选.md)。
+
+
+组合计时沿用原四模块／八角色 `SCANB273` 协议。类型只在准备时声明，后续继承冻结政策；组合与 store-only 虽保留相同 DLL 文件名，准备前会调用各自实际验证器，回放也核对候选原政策、验证报告和声明类型一致，不能相互改标。旧 thread／store 的政策和结果保持。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py prepare <parent> <guard-store-composed> <new-prepared> --candidate-kind guard-store --parent-sha256 <parent-digest> --candidate-sha256 <composed-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded.py run <new-prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py prepare <new-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py run <new-protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/guarded-timing.py verify <new-batch> --manifest-sha256 <batch-digest>
+py -3 -B -O -X utf8 <new-batch>/source/benchmarks/sequence-batches/guarded-timing.py verify <new-batch> --manifest-sha256 <batch-digest>
+```
+
+36 案例、预算、七进程、16 镜像样本、两预热、24 比较／888 终点及原全部 A/A／父版保护／双 Rust 门槛保持。预检不授予计时资格；资格失败时全部比值只作诊断，不删窗、校正或重采到通过。准备／候选／预检／政策须一起归档，历史回放先恢复独立归档及记录路径，始终使用 `-B`。实际完整批次、决定和复核边界见[组合候选完整计时](../../docs/2026-12-30-组合候选完整计时.md)。

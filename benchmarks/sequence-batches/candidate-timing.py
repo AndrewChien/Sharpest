@@ -173,8 +173,9 @@ def host_args(source,output):
 
 
 def libraries(prepared,candidate,kind='thread'):
-    require(kind in ['thread','store'],'Explicit known compiler candidate kind')
-    return [candidate/'sharpest-parent-o2.dll',candidate/f'sharpest-{kind}-o2.dll',prepared/'rust_o2.dll',prepared/'rust_internal_o2.dll']
+    require(kind in ['thread','store','guard-store'],'Explicit known compiler candidate kind')
+    stem='thread' if kind=='thread' else 'store'
+    return [candidate/'sharpest-parent-o2.dll',candidate/f'sharpest-{stem}-o2.dll',prepared/'rust_o2.dll',prepared/'rust_internal_o2.dll']
 
 
 def run(prepared,candidate,output):

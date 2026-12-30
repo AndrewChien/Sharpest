@@ -16,10 +16,13 @@ STORE_SOURCES=[PREFIX+n for n in ['store-paths.py','test_store_paths.py','cleanu
     'eng/ablate-append-passes.py','eng/candidates/NativeLlvm.StorePaths.cs',
     'eng/candidates/StorePathCandidateTests.cs','lib/Sharpest.Text/Utf8.sp']
 
+GUARD_STORE_SOURCES=[PREFIX+n for n in ['guard-store.py','test_guard_store.py']]+['eng/candidates/GuardStoreCandidateTests.cs']
+CANDIDATE_VERIFIERS={'store':'store-paths.py','guard-store':'guard-store.py'}
+
 
 def source_names(kind='thread'):
-    require(kind in ['thread','store'],'Explicit known compiler candidate kind')
-    return SOURCES+[HELPER]+(STORE_SOURCES if kind=='store' else [])
+    require(kind in ['thread',*CANDIDATE_VERIFIERS],'Explicit known compiler candidate kind')
+    return SOURCES+[HELPER]+(STORE_SOURCES if kind in CANDIDATE_VERIFIERS else [])+(GUARD_STORE_SOURCES if kind=='guard-store' else [])
 
 
 def schedule():
@@ -34,7 +37,7 @@ def policy(kind='thread'):
         execution='Original byte-for-byte execution.rs. Both normal and guarded profiles, CPU2, boost disabled; owned dedicated process only. Active settings read before/after every call window; exact original settings read back before success footer.',
         observation='Length-prefixed full raw JSON snapshots outside QPC windows. FILETIME CPU deltas cover the wider observation bracket. Retain signed wall-minus-CPU and raw cycles; no cycle/time conversion, sample correction or ExitTime interpretation.',
         scope='Preflight only: fourteen complete scan checks, two actual wrong-expected controls and one invalid profile. Companion busy/sleep/competition controls use unchanged observer.rs and execution.rs, not the scan exe. Passing controls is not A/A qualification. No formal timing in this tool; a separate prospective batch must keep all original cases, budgets, statistics and regression gates.')
-    if kind=='store':value['candidate_kind']='store'
+    if kind in CANDIDATE_VERIFIERS:value['candidate_kind']=kind
     return value
 
 
@@ -169,8 +172,8 @@ def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='thread'
     origin=read(candidate/'origin.json')
     require(Path(origin['prepared'])==parent and origin['prepared_manifest_sha256']==parent_digest,'Same frozen parent and candidate origin')
     candidate_validation=None
-    if kind=='store':
-        verifier=S.load('guarded_store_candidate',HERE/'store-paths.py')
+    if kind in CANDIDATE_VERIFIERS:
+        verifier=S.load('guarded_compiler_candidate',HERE/CANDIDATE_VERIFIERS[kind])
         candidate_validation=verifier.verify(candidate)
     folder.mkdir(parents=True,exist_ok=False);(folder/'inputs').mkdir();source=folder/'source'
     for name in names:
@@ -186,7 +189,7 @@ def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='thread'
         origins=dict(parent=str(parent),candidate=str(candidate),parent_sha256=parent_digest,candidate_sha256=candidate_digest),
         sources=source_map(source),compiler=str(compiler),compiler_sha256=sha(compiler),rustc_version=version,
         controls_sha256=sha(folder/'controls-prepared/manifest.json'))
-    if kind=='store':plan.update(candidate_kind=kind,candidate_validation=candidate_validation)
+    if kind in CANDIDATE_VERIFIERS:plan.update(candidate_kind=kind,candidate_validation=candidate_validation)
     save(folder/'plan.json',plan)
     S.command(folder,build_args(compiler,folder),'host-build.log')
     require(sha(compiler)==read(folder/'plan.json')['compiler_sha256'],'Unchanged actual compiler')
@@ -209,7 +212,9 @@ def prepared(folder,digest,match_current=True):
     for path,key in [(parent,'parent_sha256'),(candidate,'candidate_sha256')]:O.pinned(path,origin[key])
     candidate_origin=read(candidate/'origin.json')
     require(Path(candidate_origin['prepared'])==parent and candidate_origin['prepared_manifest_sha256']==origin['parent_sha256'],'Same original parent/candidate preparation')
-    if kind=='store':
+    if kind in CANDIDATE_VERIFIERS:
+        verifier=S.load('guarded_candidate_policy',source/PREFIX/CANDIDATE_VERIFIERS[kind])
+        require(plan['candidate_validation']['policy']==verifier.policy()==candidate_origin['policy'],'Declared candidate kind matches frozen compiler policy')
         require(plan['candidate_validation']['manifest_sha256']==origin['candidate_sha256'] and
                 plan['candidate_validation']['policy']==candidate_origin['policy'] and
                 candidate_origin['compiler_source_after'].keys()-candidate_origin['compiler_source_before'].keys()=={'src/Sharpest.Compiler/NativeLlvm.StorePaths.cs'},'Actual store compiler verification and added source')
@@ -289,7 +294,7 @@ def verify(folder,digest):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','run','verify']);p.add_argument('paths',type=Path,nargs='+')
-    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['thread','store']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['thread','store','guard-store']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
     require(a.action=='prepare' or a.candidate_kind is None,'Candidate kind is declared only when preparing')
     if a.action=='prepare':
         require(len(paths)==3 and a.parent_sha256 and a.candidate_sha256 and not a.manifest_sha256,'prepare <parent> <candidate> <new> --parent-sha256 ... --candidate-sha256 ...')
