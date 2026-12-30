@@ -191,6 +191,7 @@ public sealed record HirSwitchSection(IReadOnlyList<ScalarPatternRange> Matches,
 public sealed record HirSwitchStatement(HirExpression Input, IReadOnlyList<HirSwitchSection> Sections,
     bool Exhaustive, SourceLocation Location) : HirStatement(Location);
 public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
+public sealed record HirDoWhile(HirStatement Body, HirExpression Condition, SourceLocation Location) : HirStatement(Location);
 public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
     IReadOnlyList<HirExpression> Incrementors, HirStatement Body, SourceLocation Location) : HirStatement(Location);
 public sealed record HirForEach(VariableSymbol Variable, HirExpression Source, HirStatement Body, SourceLocation Location)

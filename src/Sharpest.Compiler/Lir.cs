@@ -588,6 +588,9 @@ internal sealed class Lowering
             case HirWhile loop:
                 LowerLoop(null, loop.Condition, [], loop.Body, loop.Location);
                 break;
+            case HirDoWhile loop:
+                LowerLoop(null, loop.Condition, [], loop.Body, loop.Location, testAfterBody: true);
+                break;
             case HirFor loop:
                 LowerLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, loop.Location);
                 break;
@@ -644,7 +647,7 @@ internal sealed class Lowering
     }
 
     private void LowerLoop(HirStatement? initializer, HirExpression? condition,
-        IReadOnlyList<HirExpression> incrementors, HirStatement body, SourceLocation location)
+        IReadOnlyList<HirExpression> incrementors, HirStatement body, SourceLocation location, bool testAfterBody = false)
     {
         scopes.Add([]);
         if (initializer is not null) LowerStatement(initializer);
@@ -652,7 +655,7 @@ internal sealed class Lowering
         var bodyBlock = NewBlock();
         var increment = NewBlock();
         var after = NewBlock();
-        Goto(test, location);
+        Goto(testAfterBody ? bodyBlock : test, location);
         current = test;
         var predicate = condition is null ? Operand.Bool(true) : FullExpression(condition);
         current.Terminator = new LirBranch(predicate, bodyBlock.Id, after.Id, location);

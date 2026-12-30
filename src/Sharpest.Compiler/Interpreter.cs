@@ -185,6 +185,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return ExecuteSwitchStatement(selection, frame);
             case HirWhile loop:
                 return ExecuteLoop(null, loop.Condition, [], loop.Body, frame);
+            case HirDoWhile loop:
+                return ExecuteLoop(null, loop.Condition, [], loop.Body, frame, testAfterBody: true);
             case HirFor loop:
                 return ExecuteLoop(loop.Initializer, loop.Condition, loop.Incrementors, loop.Body, frame);
             case HirForEach loop: return ExecuteForEach(loop, frame);
@@ -204,14 +206,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     }
 
     private Completion ExecuteLoop(HirStatement? initializer, HirExpression? condition,
-        IReadOnlyList<HirExpression> incrementors, HirStatement body, Frame frame)
+        IReadOnlyList<HirExpression> incrementors, HirStatement body, Frame frame, bool testAfterBody = false)
     {
         frame.Scopes.Add([]);
         try
         {
         if (initializer is not null) Execute(initializer, frame);
-        while (condition is null || FullExpression(condition, frame).Scalar != 0)
+        var enterBody = testAfterBody;
+        while (enterBody || condition is null || FullExpression(condition, frame).Scalar != 0)
         {
+            enterBody = false;
             Step();
             var completion = Execute(body, frame);
             if (completion.Flow == Flow.Return) return completion;

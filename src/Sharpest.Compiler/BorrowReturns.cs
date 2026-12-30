@@ -183,6 +183,7 @@ internal static class BorrowReturns
                     break;
                 case HirForEach loop: Expression(loop.Source); Statement(loop.Body, result); break;
                 case HirWhile loop: Expression(loop.Condition); Statement(loop.Body, result); break;
+                case HirDoWhile loop: Statement(loop.Body, result); Expression(loop.Condition); break;
                 case HirFor loop:
                     if (loop.Initializer is not null) Statement(loop.Initializer, result);
                     if (loop.Condition is not null) Expression(loop.Condition);

@@ -614,6 +614,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirIf(BindCondition(branch.Condition), BindEmbedded(branch.Statement),
                         branch.Else is null ? null : BindEmbedded(branch.Else.Statement), location);
                 case WhileStatementSyntax loop: return BindWhile(loop);
+                case DoStatementSyntax loop: return BindDoWhile(loop);
                 case SwitchStatementSyntax selection: return BindSwitchStatement(selection);
                 case ForStatementSyntax loop: return BindFor(loop);
                 case ForEachStatementSyntax loop: return BindForEach(loop);
