@@ -1,5 +1,5 @@
 """One native batch with both Rust references, six roles and six A/A families."""
-import argparse,ctypes,datetime,importlib.util,json,math,os,shutil,statistics,struct,subprocess,sys,time
+import argparse,datetime,importlib.util,json,math,os,shutil,statistics,struct,subprocess,sys,time
 from functools import cache
 from pathlib import Path
 sys.dont_write_bytecode=True
@@ -149,9 +149,11 @@ def parse(path,launch,recorded,index,checking=False,pe=None):
     return dict(meta=meta,times=times,durations=durations,short=short,total=total)
 
 def qpc():
+    import ctypes
     v=ctypes.c_int64();require(ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(v))!=0,'Parent QPC');return v.value
 
 def frequency():
+    import ctypes
     v=ctypes.c_int64();require(ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(v))!=0,'Parent QPC frequency');return v.value
 
 def input_inventory(inputs):return {p.name:sha(p) for p in sorted(inputs.iterdir()) if p.is_file()}
