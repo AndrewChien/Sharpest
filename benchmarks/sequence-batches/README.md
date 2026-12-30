@@ -136,6 +136,8 @@ py -3 -B -X utf8 benchmarks/sequence-batches/guarded-diagnose.py verify artifact
 py -3 -B -O -X utf8 artifacts/scan-guarded-diagnostic/source/benchmarks/sequence-batches/guarded-diagnose.py verify artifacts/scan-guarded-diagnostic
 ```
 
+组合类型从原正式政策继承并在诊断 origin 中冻结，回放核对类型及完整 store／guard-store 来源依赖。thread／store 继续保留原两家族；guard-store 另保留 batch 候选／父版，全 36 案例与七进程合计 756 跨实现单元／24192 原窗引用。类型不能在诊断时覆盖，统计与原失败不变。完整原窗与实际代码对照见[组合候选回退与资格诊断](../../docs/2026-12-30-组合候选回退与资格诊断.md)。
+
 历史回放须先恢复原批次及其政策／预检／载体引用的独立归档，保持记录路径关联；输入 manifest 在回放前后完整核对。输出目录须不存在，冻结源码操作始终使用 `-B`。CPU 差额与周期不用于修正墙钟，中央引用不等于根因。
 
 第 275 轮复现 888 终点、2,016 个 A/A 单元和 504 个跨实现单元，原 16 项资格失败及父版回退保持；实际 DLL 空路径也已核对。两处差距、原窗口、静态路径检查的失败修正和验证范围见[守卫扫描机器码与窗口诊断](../../docs/2026-12-30-守卫扫描机器码与窗口诊断.md)。

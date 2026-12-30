@@ -72,6 +72,34 @@ class Models(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'original cross-implementation'):E.summarize(self.processes,original)
 
 
+    def test_composed_kind_keeps_all_three_families_and_original_failures(self):
+        original=copy.deepcopy(self.original);original['policy']=E.M.policy('guard-store')
+        report=E.summarize(self.processes,original)
+        self.assertEqual(report['candidate_kind'],'guard-store')
+        self.assertEqual(len(report['cross_comparison_cells']),756)
+        self.assertEqual(report['original_qualification'],original['qualification'])
+        self.assertEqual(report['original_parent_case_regressions'],original['parent_case_regressions'])
+        self.assertEqual({v['comparison'] for v in report['cross_comparison_cells'].values()},set(E.CROSS+['batch-candidate/parent']))
+        cells=[v for v in report['cross_comparison_cells'].values() if v['comparison']=='batch-candidate/parent']
+        self.assertEqual(len(cells),252)
+        for cell in cells:
+            self.assertAlmostEqual(cell['ratio'],.75)
+            self.assertEqual(len({part[role]['ordinal'] for pair in cell['mirrors'] for part in [pair['first'],pair['second']] for role in ['numerator','denominator']}),32)
+        for key in ['eligible','adopted','new_sampling','performance_acceptance']:self.assertFalse(report[key])
+        original['families']['batch-candidate/parent']['cases'][0]['process_logs'][0]+=1
+        with self.assertRaisesRegex(ValueError,'original cross-implementation'):E.summarize(self.processes,original)
+
+    def test_each_kind_freezes_complete_original_dependencies(self):
+        self.assertEqual(E.comparisons(),E.CROSS)
+        self.assertEqual(E.comparisons('store'),E.CROSS)
+        self.assertEqual(E.sources(),sorted(set(E.G.SOURCES+[E.G.HELPER]+E.M.EXTRA+E.EXTRA)))
+        for kind in ['thread','store','guard-store']:
+            self.assertEqual(set(E.sources(kind)),set(E.G.source_names(kind)+E.M.EXTRA+E.EXTRA))
+        for bad in ['guard_store','unknown','../guard-store']:
+            with self.assertRaises(ValueError):E.sources(bad)
+            with self.assertRaises(ValueError):E.comparisons(bad)
+
+
 class Streams(unittest.TestCase):
     def setUp(self):
         self.fixture=F.Streams(methodName='test_full_formal_stream_and_original_seconds');self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)

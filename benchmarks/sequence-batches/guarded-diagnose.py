@@ -12,6 +12,11 @@ CROSS=['scalar-candidate/parent','batch-candidate/internal']
 EXTRA=[G.PREFIX+n for n in ['guarded-diagnose.py','test_guarded_diagnose.py','diagnose.py','test_diagnose.py','cleanup.py']]
 
 
+def comparisons(kind='thread'):
+    G.source_names(kind)
+    return CROSS+(['batch-candidate/parent'] if kind=='guard-store' else [])
+
+
 def raw_rows(path,index,parsed):
     """Recover positions only after the complete canonical stream validation."""
     rows=[]
@@ -46,9 +51,9 @@ def reference(row):
         'seconds','wall_ms','thread_ticks','process_ticks','signed_wall_minus_thread_ms','raw_cycle_delta','before_qpc','after_qpc']}
 
 
-def comparison_cell(rows,comparison):
+def comparison_cell(rows,comparison,kind='thread'):
     """Keep the exact original statistic and its central raw-window references."""
-    require(comparison in CROSS,'Declared diagnostic comparison')
+    require(comparison in comparisons(kind),'Declared diagnostic comparison')
     nm,ns,dm,ds=T.COMPARISONS[comparison]
     require(nm==dm and len(rows)==32 and len({(r['process'],r['case']) for r in rows})==1,'Complete cross-implementation cell')
     indexed={(r['sample'],r['mode'],r['role']):r for r in rows}
@@ -69,17 +74,17 @@ def comparison_cell(rows,comparison):
 
 
 def summarize(processes,original):
-    report=D.summarize(processes,original);cross={}
+    report=D.summarize(processes,original);kind=original['policy'].get('candidate_kind','thread');cross={}
     for p in processes:
-        for comparison in CROSS:
+        for comparison in comparisons(kind):
             nm,ns,dm,ds=T.COMPARISONS[comparison]
             for case,c in enumerate(S.cases()):
                 rows=[r for r in p['rows'] if r['case']==case and (r['mode'],r['role']) in [(nm,ns),(dm,ds)]]
-                cell=comparison_cell(rows,comparison)
+                cell=comparison_cell(rows,comparison,kind)
                 require(cell['log_ratio']==original['families'][comparison]['cases'][case]['process_logs'][p['index']],
                         'Exact original cross-implementation process statistic')
                 cross[f"{p['index']}/{comparison}/{c['name']}"]=cell
-    require(len(cross)==504,'Both diagnostic families, all cases and processes')
+    require(len(cross)==len(comparisons(kind))*36*7,'All declared diagnostic families, cases and processes')
     rows=[r for p in processes for r in p['rows']]
     report.update(format='SCANB273',cross_comparison_cells=cross,
         guarded_observations=dict(snapshots=original['timed_snapshots'],all_settings_restored=original['all_settings_restored'],
@@ -89,6 +94,7 @@ def summarize(processes,original):
             'No cycle/time conversion, outlier removal, clock correction, new sampling, alternative gates or native execution. '
             'Central pair references explain the original statistic, not causality. Compiler/resource/full-language checks are not rerun; '
             'no Rust/GC/runtime/memory/build-speed acceptance.')
+    if kind!='thread':report['candidate_kind']=kind
     return report
 
 
@@ -108,23 +114,26 @@ def analyze(batch,digest):
     D.pin(batch,digest);return report
 
 
-def sources():return sorted(set(G.SOURCES+[G.HELPER]+M.EXTRA+EXTRA))
+def sources(kind='thread'):return sorted(set(G.source_names(kind)+M.EXTRA+EXTRA))
 
 
 def run(batch,output,digest):
-    report=analyze(batch,digest);output.mkdir(parents=True,exist_ok=False)
-    for name in sources():
+    report=analyze(batch,digest);kind=report.get('candidate_kind','thread');output.mkdir(parents=True,exist_ok=False)
+    for name in sources(kind):
         src=S.ROOT/name
         if name==G.HELPER:src=batch/'source'/name
         dest=output/'source'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(src,dest)
-    save(output/'origin.json',dict(batch=str(batch),batch_manifest_sha256=digest,sources=G.source_map(output/'source')))
+    origin=dict(batch=str(batch),batch_manifest_sha256=digest,sources=G.source_map(output/'source'))
+    if kind!='thread':origin['candidate_kind']=kind
+    save(output/'origin.json',origin)
     save(output/'report.json',report);save(output/'manifest.json',S.inventory(output))
 
 
 def verify(output):
-    S.check_inventory(output);origin=read(output/'origin.json')
-    require(set(origin['sources'])==set(sources()) and origin['sources']==G.source_map(output/'source'),'Complete frozen diagnostic sources')
-    for name in sources():
+    S.check_inventory(output);origin=read(output/'origin.json');kind=origin.get('candidate_kind','thread')
+    require(kind==read(Path(origin['batch'])/'plan.json')['policy'].get('candidate_kind','thread'),'Original frozen diagnostic candidate kind')
+    require(set(origin['sources'])==set(sources(kind)) and origin['sources']==G.source_map(output/'source'),'Complete frozen diagnostic sources')
+    for name in sources(kind):
         if name!=G.HELPER:require(sha(S.ROOT/name)==origin['sources'][name],'Exact current diagnostic sources')
     report=analyze(Path(origin['batch']),origin['batch_manifest_sha256'])
     require(report==read(output/'report.json'),'Every diagnostic value exactly reproduced');S.check_inventory(output);return report
