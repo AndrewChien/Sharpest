@@ -4,7 +4,7 @@ Requires caller-supplied before/after CLI paths; never reads historical result d
 """
 from pathlib import Path
 from collections import Counter
-import argparse,ctypes,datetime,gzip,hashlib,importlib.util,json,math,shutil,statistics,struct,subprocess,sys,time
+import argparse,datetime,gzip,hashlib,importlib.util,json,math,shutil,statistics,struct,subprocess,sys,time
 sys.dont_write_bytecode=True
 ROOT=Path(__file__).resolve().parents[2]
 def load(name,path):
@@ -54,6 +54,7 @@ def policy():
         excludes='Startup, loading, warmup, validation, heap observation and serialization. No process-memory, GC, build-speed or full-language claim.')
 
 def prepare(before,after,directory):
+    import ctypes
     directory.mkdir(parents=True,exist_ok=False);save(directory/'datasets.json',API.API['datasets']()+API.API['datasets'](memory=True))
     command(directory,['dotnet','run','--project','benchmarks/csv-row-scan/oracle-host/OracleHost.csproj','-c','Release','-p:RestoreLockedMode=true','--',directory/'datasets.json',directory/'original.json'],'oracle.log')
     original,cases,correct=matrices(directory);save(directory/'cases.json',cases);save(directory/'correctness-cases.json',correct)

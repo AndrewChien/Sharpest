@@ -27,6 +27,15 @@ def patch(original):
     return original.replace(anchor, anchor+addition)
 
 
+def patch_append_test(original):
+    # Keep both sides of the append-only isolation test on the same global CSE
+    # pipeline; its unmarked-function and attribute-restoration assertions stay.
+    anchor = b'optimize, "default<O2>");'
+    if original.count(anchor) != 2:
+        raise ValueError("Expected the two original append isolation baselines")
+    return original.replace(anchor, b'optimize, "default<O2>,function(early-cse<memssa>)");')
+
+
 if __name__ == "__main__":
     import argparse
 

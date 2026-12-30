@@ -1,5 +1,5 @@
 """Read-only CSV cost replay: original fields, full outputs, heap, native timing and memory."""
-import argparse,ctypes,gzip,hashlib,json,math,runpy,statistics,struct,sys
+import argparse,gzip,hashlib,json,math,runpy,statistics,struct,sys
 from collections import Counter
 from functools import cache
 from pathlib import Path
@@ -180,6 +180,7 @@ def verify(root,worktree=False,rerun_native=False):
             key=(row['Case'],row['Implementation']);require(key not in seen and key[1] in ['sharpest','rust'] and 0<=key[0]<348,'Duplicate/extra native result');seen.add(key)
             require(row['Actual']==row['Expected']==correct[key[0]]['Expected'],'Native correctness differs')
         if rerun_native:
+            import ctypes
             for impl in ['sharpest','rust']:
                 dll=ctypes.CDLL(str((root/f'native/{profile}/{impl}.dll').resolve()));fn=dll.csv_scan;fn.restype=ctypes.c_int;fn.argtypes=[ctypes.c_void_p]+[ctypes.c_int]*10
                 for c in correct:
