@@ -177,6 +177,7 @@ def prepare(folder):
     compiler_identity = {name: sha(cli.parent/"Sharpest.Compiler.dll") for name, cli in clis.items()}
     source = folder/"source"
     names = ["eng/candidates/sequence_length_range_values.py", "eng/candidates/test_sequence_length_range_values.py", "eng/candidates/SequenceLengthRangeValuesHost.cs",
+        "eng/candidates/SequenceLengthRangeValuesHeap.cs", "benchmarks/retained-objects/host/HeapObservation.cs",
         "eng/candidates/sequence-length-range.py", "eng/verify-stack-probes.py"]
     names += [f"benchmarks/{kind}/{name}" for kind in NAMES for name in ["Kernels.sp", "main.rs"]]
     for name in names:
@@ -195,6 +196,8 @@ def prepare(folder):
     host = folder/"host"
     host.mkdir()
     shutil.copy2(source/"eng/candidates/SequenceLengthRangeValuesHost.cs", host/"Program.cs")
+    shutil.copy2(source/"eng/candidates/SequenceLengthRangeValuesHeap.cs", host/"ValuesHeap.cs")
+    shutil.copy2(source/"benchmarks/retained-objects/host/HeapObservation.cs", host/"HeapObservation.cs")
     (host/"Host.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
         '<TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>'
         '<RuntimeFrameworkVersion>10.0.10</RuntimeFrameworkVersion><RollForward>Disable</RollForward></PropertyGroup></Project>', encoding="utf-8")
@@ -233,11 +236,12 @@ def prepare(folder):
     save(folder/"manifest.json", {p.relative_to(folder).as_posix(): sha(p) for p in sorted(folder.rglob("*")) if p.is_file()})
 
 
-def verify(folder, pin):
+def verify(folder, pin, reports=None):
     need(sha(folder/"manifest.json") == pin, "Pinned full-value archive")
     manifest = read(folder/"manifest.json")
     need(manifest == {p.relative_to(folder).as_posix(): sha(p) for p in folder.rglob("*") if p.is_file() and p != folder/"manifest.json"}, "Exact full-value archive inventory")
     pe = load("sequence_values_pe", folder/"source/eng/verify-stack-probes.py").PE
+    reports = folder if reports is None else reports
     totals = dict(calls=0, successful=0, short=0, value_fields=0)
     for level in [0, 2]:
         for kind in NAMES:
@@ -247,10 +251,10 @@ def verify(folder, pin):
                 "Only isolated internal length ranges differ in raw probe IR")
         for side in ["parent", "candidate", "rust"]:
             for kind in NAMES:
-                report = read(folder/f"{side}-{kind}-o{level}.json")
+                report = read(reports/f"{side}-{kind}-o{level}.json")
                 library = folder/(f"rust_o{level}.dll" if side == "rust" else f"{side}-{kind}-o{level}.dll")
                 need(report["Success"] and report["Runtime"] == "10.0.10" and report["PrimaryBaseline"] == "Rust", "Actual host runtime and primary reference")
-                launch = read(folder/f"{side}-{kind}-o{level}.json.command.json")
+                launch = read(reports/f"{side}-{kind}-o{level}.json.command.json")
                 need(launch["exit_code"] == 0 and launch["pid"] == report["Pid"], "Actual successful host process")
                 need(report["LibrarySha256"] == sha(library) and report["Path"] == str(Path(read(folder/"identity.json")["recorded_directory"])/library.name), "Actual loaded library identity")
                 image = pe(library)

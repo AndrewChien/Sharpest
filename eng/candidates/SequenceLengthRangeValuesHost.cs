@@ -31,15 +31,20 @@ if (args is ["self-test"])
     Console.WriteLine(JsonSerializer.Serialize(new { Success = true, Runtime = Environment.Version.ToString(), Rejected = rejected }));
     return 0;
 }
-if (args.Length != 3) throw new ArgumentException("<library> <cases.json> <lists|into-array>");
+bool observed = args.Length == 4 && args[3] == "heap";
+if (args.Length != 3 && !observed) throw new ArgumentException("<library> <cases.json> <lists|into-array> [heap]");
 string path = Path.GetFullPath(args[0]);
+string identity = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 Input[] inputs = JsonSerializer.Deserialize<Input[]>(File.ReadAllText(args[1]))!;
 nint module = NativeLibrary.Load(path);
 try
 {
+    string actualPath = HeapObservation.ValuesModulePath(module);
+    if (!string.Equals(actualPath, path, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Loaded module path differs.");
     string[] names = args[2] == "lists" ? ["prefix", "grow"] : args[2] == "into-array" ? ["full", "spare", "entries"] : throw new ArgumentException("kind");
     var addresses = names.ToDictionary(n => n, n => NativeLibrary.GetExport(module, n));
     var functions = addresses.ToDictionary(p => p.Key, p => Marshal.GetDelegateForFunctionPointer<Probe>(p.Value));
+    object? calibration = observed ? HeapObservation.ValuesCalibration(module) : null;
     var rows = new List<object>();
     for (int ci = 0; ci < inputs.Length; ci++)
     {
@@ -54,8 +59,15 @@ try
             int expectedReturn = enough ? Fold(c.Name, values) : -1;
             var pinned = GCHandle.Alloc(buffer, GCHandleType.Pinned);
             int actual;
+            object? heap = null;
             nint address = pinned.AddrOfPinnedObject() + 16;
-            try { actual = functions[c.Name](c.Count, c.Seed, address, capacity); }
+            try
+            {
+                if (observed)
+                    (actual, heap) = HeapObservation.ValuesCall(module, c.Name, c.Count, c.Seed,
+                        () => functions[c.Name](c.Count, c.Seed, address, capacity));
+                else actual = functions[c.Name](c.Count, c.Seed, address, capacity);
+            }
             finally { pinned.Free(); }
             string? failure = Error(actual, buffer, expectedReturn, expected);
             if (failure is not null)
@@ -68,13 +80,14 @@ try
                 }));
                 return 2;
             }
-            rows.Add(new { Case = ci, c.Name, c.Count, c.Seed, Capacity = capacity, Actual = actual, Address = (long)address, Buffer = buffer });
+            rows.Add(new { Case = ci, c.Name, c.Count, c.Seed, Capacity = capacity, Actual = actual, Address = (long)address, Buffer = buffer, Heap = heap });
         }
     }
+    if (identity != Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))) throw new InvalidOperationException("Module changed.");
     Console.WriteLine(JsonSerializer.Serialize(new
     {
         Success = true, PrimaryBaseline = "Rust", Runtime = Environment.Version.ToString(), Pid = Environment.ProcessId,
-        Path = path, LibrarySha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))), Base = (long)module,
+        Path = actualPath, LibrarySha256 = identity, Base = (long)module, Observed = observed, Calibration = calibration,
         Exports = addresses.ToDictionary(p => p.Key, p => (long)p.Value), Rows = rows
     }));
     return 0;
