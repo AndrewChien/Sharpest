@@ -24,6 +24,38 @@ def body(image, instructions, rva):
     return code, rows
 
 
+def split_codegen(folder, verified):
+    result = {}
+    for kind in C.V.NAMES:
+        raw = (folder/f"candidate-{kind}-o2.ll").read_text(encoding="utf-8-sig")
+        optimized = (folder/f"candidate-{kind}-o2.codegen.ll").read_text(encoding="utf-8-sig")
+        names = re.findall(r"^define internal \{ ptr, i32 \} @(sharpest_list_grow\d+)\(ptr %data, i32 %capacity\) noinline cold \{$", raw, re.MULTILINE)
+        functions = verified["static"][kind]["candidate"]["functions"]
+        C.V.need(set(names) == {n for n in functions if n.startswith("sharpest_list_grow")} and len(names) == 2,
+            "Exactly the two independent split-growth helpers")
+        image = C.I.PE(folder/f"candidate-{kind}-o2.dll")
+        instructions = C.I.D.disassembly((folder/f"candidate-{kind}.disasm.log").read_text(encoding="utf-8-sig"))
+        helpers = {}
+        for name in names:
+            helper = re.search(r"^define[^\n]*@"+re.escape(name)+r"\([^\n]*\n.*?^\}", optimized, re.MULTILINE | re.DOTALL)
+            C.V.need(helper is not None and "%list" not in helper[0] and "sret(" not in helper[0], "No list location or sret in optimized growth")
+            code, rows = body(image, instructions, functions[name]["rva"])
+            first_ret = next(i for i, r in enumerate(rows) if r["asm"] == "ret")
+            last_call = max(i for i in range(first_ret) if rows[i]["asm"].startswith("call "))
+            epilogue = [r["asm"] for r in rows[last_call+1:first_ret+1]]
+            C.V.need(sum(r.startswith("mov edx,") for r in epilogue) == 1 and all(
+                r.startswith(("mov edx,", "add rsp,", "pop ")) or r == "ret" for r in epilogue),
+                "Matched x64 helper returns allocator RAX and capacity EDX without an output-buffer write")
+            helpers[name] = dict(rva=functions[name]["rva"], bytes=len(code), records=len(rows), return_epilogue=epilogue)
+        result[kind] = dict(helpers=helpers)
+        if kind == "lists":
+            grow = re.search(r"^define[^\n]*@sharpest_export_grow\([^\n]*\n.*?^\}", optimized, re.MULTILINE | re.DOTALL)
+            C.V.need(grow is not None and "alloca " not in grow[0] and "%sharpest.list" not in grow[0],
+                "List grow task keeps its handle in SSA without a list stack slot")
+            result[kind]["grow_list_stack_slot"] = False
+    return result
+
+
 def inspect(folder, pin):
     # Complete semantic replay also fixes every source, image and disassembly.
     verified = C.verify(folder, pin)
@@ -94,7 +126,10 @@ def inspect(folder, pin):
     start, code = image.function(image.export("grow"))
     grow_calls = [r for r in instructions if base+start <= r["address"] < base+start+len(code) and r["code"][:1] == b"\xe8"]
     C.V.need(any(r["address"]-base+5+struct.unpack_from("<i", r["code"], 1)[0] == output["grow_one"]["rva"] for r in grow_calls), "Actual Rust grow export calls the matched Entry growth helper")
-    return dict(verified=verified, sharpest_exports=sharpest, rust_growth=output, timed=False, adopted=False)
+    result = dict(verified=verified, sharpest_exports=sharpest, rust_growth=output, timed=False, adopted=False)
+    if verified.get("growth_variant") == "split":
+        result["split_codegen"] = split_codegen(folder, verified)
+    return result
 
 
 if __name__ == "__main__":

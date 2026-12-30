@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -21,6 +22,8 @@ import inspect_sequence_length_range as I
 
 OWN = ["eng/candidates/list-add-cold-growth.py", "eng/candidates/list_add_cold_growth.py",
        "eng/candidates/ListAddColdGrowthCandidateTests.cs", "eng/candidates/test_list_add_cold_growth.py"]
+SPLIT = ["eng/candidates/list-add-split-growth.py", "eng/candidates/ListAddSplitGrowthCandidateTests.cs",
+         "eng/candidates/test_list_add_split_growth.py"]
 
 
 def dumpbin():
@@ -36,7 +39,32 @@ def dumpbin():
     return version/"bin/Hostx64/x64/dumpbin.exe"
 
 
-def prepare(folder):
+def full_gate(folder):
+    work = folder/"workspace"
+    result = work/"tests/Sharpest.Compiler.Tests/TestResults/sharpest.trx"
+    tree = ET.parse(result)
+    ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    counters = tree.find("t:ResultSummary/t:Counters", ns).attrib
+    V.need(counters["total"] == counters["executed"] == counters["passed"] and int(counters["total"]) > 0,
+        "Every complete-gate test executed and passed")
+    V.need(all(int(v) == 0 for k, v in counters.items() if k not in {"total", "executed", "passed"}), "No skipped or incomplete full-gate tests")
+    rows = tree.findall("t:Results/t:UnitTestResult", ns)
+    V.need(len(rows) == int(counters["total"]) and all(r.attrib["outcome"] == "Passed" for r in rows), "Every full TRX result")
+    V.need("64-bit .NET 10.0.10" in tree.find("t:ResultSummary/t:Output/t:StdOut", ns).text, "Actual full-gate runtime")
+    assemblies = ["Sharpest.Compiler.dll", "Sharpest.Ownership.dll"]
+    test_bin = result.parents[1]/"bin/Release/net10.0"
+    cli = work/"src/Sharpest.Cli/bin/Release/net10.0"
+    V.need(all(V.sha(test_bin/n) == V.sha(cli/n) for n in assemblies), "Full tests and CLI use the same assemblies")
+    examples = sorted(p.name for p in (work/"artifacts/verify").glob("*.exe"))
+    libraries = sorted(p.name for p in (work/"artifacts/verify").glob("*.dll"))
+    V.need(len(examples) == 81 and libraries == ["int32-buffer.dll", "utf-transcode-buffer.dll"], "Complete current examples and external libraries")
+    V.need(V.read(folder/"candidate-full-gate.log.command.json")["exit_code"] == 0 and
+        "验证通过：构建、回归套件与原生示例。" in (folder/"candidate-full-gate.log").read_text(encoding="utf-8-sig"), "Complete verify.ps1 exit and footer")
+    return dict(counters=counters, runtime="10.0.10", examples=examples, external_libraries=libraries,
+        compiler_assemblies={n: V.sha(cli/n) for n in assemblies}, verify_source_sha256=V.sha(work/"eng/verify.ps1"))
+
+
+def prepare(folder, split_growth=False, complete_gate=False):
     import os
 
     V.need(sys.platform == "win32" and not folder.exists(), "New Windows study directory")
@@ -46,19 +74,25 @@ def prepare(folder):
     names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").rstrip("\0").split("\0")
     production = {n: V.sha(ROOT/n) for n in names if n.startswith(("src/", "tests/"))}
     work = folder/"workspace"
-    for name in dict.fromkeys(names+OWN):
+    for name in dict.fromkeys(names+OWN+(SPLIT if split_growth else [])):
         target = work/name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT/name, target)
-    candidate = V.load("list_cold_patch", work/OWN[0])
+    patch_path = SPLIT[0] if split_growth else OWN[0]
+    test_path = SPLIT[1] if split_growth else OWN[2]
+    candidate = V.load("list_cold_patch", work/patch_path)
     emitter = work/"src/Sharpest.Compiler/LlvmEmitter.cs"
     shutil.copy2(emitter, folder/"parent-emitter.cs")
     emitter.write_bytes(candidate.patch(emitter.read_bytes()))
-    shutil.copy2(work/OWN[2], work/"tests/Sharpest.Compiler.Tests/ListAddColdGrowthCandidateTests.cs")
-    V.command(folder, ["dotnet", "restore", work/"Sharpest.sln", "--locked-mode"], "candidate-restore.log")
-    V.command(folder, ["dotnet", "test", work/"Sharpest.sln", "-c", "Release", "--no-restore",
-        "--filter", "FullyQualifiedName~List|FullyQualifiedName~IntoArray|FullyQualifiedName~Iteration|FullyQualifiedName~ZeroSized",
-        "--logger", "trx;LogFileName=cold-growth.trx", "--results-directory", folder/"tests"], "candidate-tests.log")
+    shutil.copy2(work/test_path, work/"tests/Sharpest.Compiler.Tests"/Path(test_path).name)
+    if complete_gate:
+        V.command(folder, ["pwsh", "-NoProfile", "-File", work/"eng/verify.ps1"], "candidate-full-gate.log")
+        V.save(folder/"full-gate-report.json", full_gate(folder))
+    else:
+        V.command(folder, ["dotnet", "restore", work/"Sharpest.sln", "--locked-mode"], "candidate-restore.log")
+        V.command(folder, ["dotnet", "test", work/"Sharpest.sln", "-c", "Release", "--no-restore",
+            "--filter", "FullyQualifiedName~List|FullyQualifiedName~IntoArray|FullyQualifiedName~Iteration|FullyQualifiedName~ZeroSized",
+            "--logger", "trx;LogFileName=cold-growth.trx", "--results-directory", folder/"tests"], "candidate-tests.log")
     V.command(folder, ["dotnet", "build", ROOT/"src/Sharpest.Cli", "-c", "Release", "--no-restore"], "parent-build.log")
     shutil.copytree(ROOT/"src/Sharpest.Cli/bin/Release/net10.0", folder/"parent-cli")
     clis = {"parent": folder/"parent-cli/sharpest.dll",
@@ -112,7 +146,8 @@ def prepare(folder):
     V.need(all(V.sha(ROOT/n) == pin for n, pin in production.items()), "Production src/tests unchanged")
     V.need(all(V.sha(cli.parent/"Sharpest.Compiler.dll") == compilers[side] for side, cli in clis.items()), "Actual compilers unchanged")
     V.save(folder/"identity.json", dict(head=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-        production=production, compilers=compilers, candidate_emitter_sha256=V.sha(emitter), recorded_directory=str(folder)))
+        production=production, compilers=compilers, candidate_emitter_sha256=V.sha(emitter), recorded_directory=str(folder),
+        growth_variant="split" if split_growth else "location", complete_gate=complete_gate))
     # Reuse the existing complete object-to-image and disassembly-byte verifier.
     for kind in V.NAMES:
         static = folder/("static-"+kind)
@@ -132,7 +167,9 @@ def verify(folder, pin):
     work = folder/"workspace"
     emitter = "src/Sharpest.Compiler/LlvmEmitter.cs"
     V.need(V.sha(folder/"parent-emitter.cs") == identity["production"][emitter], "Original production emitter")
-    candidate = V.load("archived_list_cold_patch", work/OWN[0])
+    variant = identity.get("growth_variant", "location")
+    V.need(variant in ["location", "split"], "Known archived growth variant")
+    candidate = V.load("archived_list_cold_patch", work/(SPLIT[0] if variant == "split" else OWN[0]))
     V.need((work/emitter).read_bytes() == candidate.patch((folder/"parent-emitter.cs").read_bytes())
         and V.sha(work/emitter) == identity["candidate_emitter_sha256"], "Only the independent Add-growth patch")
     V.need(all(V.sha(work/n) == digest for n, digest in identity["production"].items() if n != emitter), "All other production src/tests unchanged")
@@ -195,9 +232,16 @@ def verify(folder, pin):
                 cursor += len(row["code"])
             V.need(cursor == len(code), "Complete actual Rust export disassembly")
             rust[name] = dict(rva=rva, bytes=len(code), records=len(rows))
-    return dict(primary="Rust", production_change=False, adopted=False, timed=False, plain=counts, observed=counts,
+    result = dict(primary="Rust", production_change=False, adopted=False, timed=False, plain=counts, observed=counts,
         resources=summaries, static=static, rust=rust,
         scope="Complete values and calibrated target-module heap requests at O0/O2; static O2 code is not runtime or whole-process memory acceptance.")
+    if variant == "split":
+        result["growth_variant"] = variant
+    if identity.get("complete_gate", False):
+        gate = full_gate(folder)
+        V.need(gate == V.read(folder/"full-gate-report.json"), "Exact complete language gate replay")
+        result["full_gate"] = gate
+    return result
 
 
 if __name__ == "__main__":
@@ -205,9 +249,11 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["prepare", "verify"])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--manifest-sha256")
+    parser.add_argument("--split-growth", action="store_true", help="Prepare the independent data/capacity return candidate")
+    parser.add_argument("--full-gate", action="store_true", help="Run the unmodified complete language/example gate in the new workspace")
     args = parser.parse_args()
     if args.mode == "prepare":
-        prepare(args.folder.resolve())
+        prepare(args.folder.resolve(), args.split_growth, args.full_gate)
     else:
         V.need(args.manifest_sha256, "Explicit manifest required")
         print(json.dumps(verify(args.folder.resolve(), args.manifest_sha256), ensure_ascii=False, indent=2))
