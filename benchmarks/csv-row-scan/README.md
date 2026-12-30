@@ -1,5 +1,20 @@
 # 实际 CsvRow 的完整调用成本
 
+直接索引参数候选的三模块完整任务计时另见 `index-timing.py`，独立复核见 `index-audit.py`。本协议保留原28个任务，再加入两种规模×借用／拥有的四个注释任务，固定32项；三模块各两个角色，同一A/A对共用实际路径、HMODULE和导出地址。七个独立进程、十二样本、六镜像对，按全部A/A资格、Rust主门槛和父版保护判定。任何失败均保留，不自动采用候选。它不更改下文旧协议。结果与边界见[完整任务计时记录](../../docs/2026-12-30-直接索引参数完整任务计时.md)。
+
+复核历史批次前须恢复独立归档；普通构建和模型测试不依赖该归档。以下每步使用全新输出目录并传入上一步实际清单SHA-256，不修改原包：
+
+```powershell
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-timing.py prepare <已验证的CSV批目录> <新准备目录> --manifest-sha256 <CSV批清单SHA256>
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-timing.py preflight <准备目录> <新预检目录> --manifest-sha256 <准备清单SHA256>
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-timing.py time <预检目录> <新计时目录> --manifest-sha256 <预检清单SHA256>
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-timing.py verify <计时目录> --manifest-sha256 <计时清单SHA256>
+py -3 -B -X utf8 benchmarks/csv-row-scan/index-audit.py <计时目录> --manifest-sha256 <计时清单SHA256>
+py -3 -B -X utf8 -m unittest discover -s benchmarks/csv-row-scan -p 'test_index*.py'
+```
+
+准备步骤重新运行固定上游和C# oracle，原样复制已验证父版／索引候选／Rust的O2库，并保存原始清单、选定源码和构建记录。它不重新编译三个受测库，也不重新执行语言完整回归。预检调用未修改的42进程执行观察控制，再检查14个CSV进程和三个拒绝控制；正式批次另做七次检查及一个错误期望值控制。逐窗输出包含所有实际返回值的无损RLE、八哨兵、窗口外完整设置／计数快照和真实恢复后的footer。`verify`与独立标准库`index-audit.py`均只读回放；加`-O`不会关闭验证。独立审计器另有`test_index_audit.py`，不导入受测计时器重算函数。
+
 对任意两个明确编译器版本做全新原生复核，可用 `recheck.py`。该入口不读取历史结果目录，需提供实际旧／新CLI：
 
 ```powershell
