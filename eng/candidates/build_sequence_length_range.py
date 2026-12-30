@@ -44,7 +44,7 @@ def main(destination):
             shutil.copy2(path, target)
     work = destination / "workspace"
     work.mkdir()
-    tracked = subprocess.check_output(["git", "ls-files"], cwd=ROOT, encoding="utf-8").splitlines()
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf-8").rstrip("\0").split("\0")
     original = {}
     for name in tracked:
         source = ROOT / name

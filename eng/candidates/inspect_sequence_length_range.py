@@ -132,7 +132,7 @@ def rust(folder):
     return output
 
 
-def inspect(folder):
+def inspect(folder, array_conversion=False):
     fingerprints = json.loads((folder / "actual.json").read_text(encoding="utf-8-sig"))
     for name in ["parent", "candidate", "rust"]:
         for suffix, digest in fingerprints["libraries"][name].items():
@@ -141,9 +141,10 @@ def inspect(folder):
             require(sha(folder / (name + suffix)) == fingerprints[kind][name], "Exact inspected disassembly identity")
     before = (folder / "libraries/parent.ll").read_bytes()
     after = (folder / "libraries/candidate.ll").read_bytes()
-    require(after.count(b" range(i32 0, -2147483648)") == 4 and
+    expected_ranges = 2 if array_conversion else 4
+    require(after.count(b" range(i32 0, -2147483648)") == expected_ranges and
             after.replace(b" range(i32 0, -2147483648)", b"") == before,
-            "Only four internal split-list parameter range attributes differ in unoptimized IR")
+            "Only the expected internal sequence parameter range attributes differ in unoptimized IR")
     modules = {name: sharpest(folder, name) for name in ["parent", "candidate"]}
     require(modules["parent"]["functions"].keys() == modules["candidate"]["functions"].keys(), "Same complete Sharpest symbol set")
     unchanged = [name for name, a in modules["parent"]["functions"].items()
@@ -156,4 +157,6 @@ def inspect(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    print(json.dumps(inspect(parser.parse_args().folder.resolve()), indent=2))
+    parser.add_argument("--array-conversion", action="store_true", help="Inspect the two array-length ranges of the IntoArray study")
+    args = parser.parse_args()
+    print(json.dumps(inspect(args.folder.resolve(), args.array_conversion), indent=2))
