@@ -32,7 +32,59 @@ def selected(rows, num=1, den=0):
     return [r for r in rows if r["side"] in [num, den]]
 
 
+def work_processes(scale=1, frequency=1000):
+    rows = [r for ci in range(60) for r in records(ci)]
+    processes = [dict(metadata=dict(Frequency=1000), rows=rows) for _ in range(7)]
+    changed = [dict(r, finish=r["start"]+(r["finish"]-r["start"])*(scale if r["sample"]//2 == 1 else 1)) for r in rows]
+    processes[5] = dict(metadata=dict(Frequency=frequency), rows=changed)
+    return processes
+
+
 class BlockedDiagnosticTests(unittest.TestCase):
+    def test_equal_work_keeps_raw_ticks_and_exposes_a_shared_phase_change(self):
+        p = work_processes(scale=2)
+        result = D.phase_work(p)
+        stage = result["processes"][5]["stages"][1]
+        self.assertEqual(stage["per_role_ticks"], [5040]*6)
+        self.assertEqual(stage["per_role_calls"], [7560]*6)
+        self.assertEqual(stage["descriptive_role_ratios"], [2]*6)
+        self.assertEqual(stage["descriptive_common_scale"], 2)
+        self.assertEqual(stage["descriptive_residuals"], [1]*6)
+        self.assertEqual(p[5]["rows"][0]["finish"]-p[5]["rows"][0]["start"], 1)
+
+    def test_equal_work_uses_each_process_frequency_before_reference_scaling(self):
+        p = work_processes()
+        p[5] = dict(metadata=dict(Frequency=2000), rows=[dict(r, finish=r["start"]+2*(r["finish"]-r["start"])) for r in p[5]["rows"]])
+        result = D.phase_work(p)
+        self.assertEqual(result["processes"][5]["stages"][1]["descriptive_role_ratios"], [1]*6)
+        self.assertEqual(result["processes"][5]["stages"][1]["per_role_ticks"], [5040]*6)
+
+    def test_equal_work_refuses_missing_blocks_unequal_budgets_and_bad_clocks(self):
+        for key, value in [("calls", 999), ("sample", 12), ("side", 6), ("finish", 0)]:
+            p = work_processes()
+            p[5]["rows"][0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                D.phase_work(p)
+        p = work_processes()
+        p[5]["rows"].pop()
+        with self.assertRaises(ValueError):
+            D.phase_work(p)
+        p = work_processes(frequency=0)
+        with self.assertRaises(ValueError):
+            D.phase_work(p)
+        with self.assertRaises(ValueError):
+            D.phase_work(work_processes()[:-1])
+
+    def test_role_specific_change_is_preserved_in_residuals(self):
+        p = work_processes()
+        for r in p[5]["rows"]:
+            if r["sample"]//2 == 1 and r["side"] == 0:
+                r["finish"] = r["start"]+2*(r["finish"]-r["start"])
+        result = D.phase_work(p)["processes"][5]["stages"][1]
+        self.assertEqual(result["descriptive_role_ratios"], [2, 1, 1, 1, 1, 1])
+        self.assertAlmostEqual(result["descriptive_common_scale"], 2**(1/6))
+        self.assertAlmostEqual(result["descriptive_residuals"][0], 2**(5/6))
+
     def test_six_integer_sums_precede_log_ratios(self):
         rows = selected(records())
         for r in rows:

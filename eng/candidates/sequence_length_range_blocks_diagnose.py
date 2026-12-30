@@ -117,6 +117,45 @@ def relationships(output):
         for f in [False, True] for p in ["neither", "early", "late", "both"]])
 
 
+def phase_work(processes):
+    need(len(processes) == 7, "Seven complete processes for equal-work diagnosis")
+    grouped = []
+    for p in processes:
+        frequency = p["metadata"]["Frequency"]
+        need(frequency > 0 and len(p["rows"]) == 25920, "Complete positive-frequency raw work")
+        ticks = [[0]*6 for _ in range(6)]
+        calls = [[0]*6 for _ in range(6)]
+        counts = [[0]*6 for _ in range(6)]
+        for r in p["rows"]:
+            sample, side = r["sample"], r["side"]
+            need(sample in range(12) and side in range(6) and r["finish"] > r["start"] and r["calls"] > 0,
+                "Positive original work and legal roles")
+            stage = sample//2
+            ticks[stage][side] += r["finish"]-r["start"]
+            calls[stage][side] += r["calls"]
+            counts[stage][side] += 1
+        need(all(n == 720 for row in counts for n in row), "Every stage/role has all original blocks")
+        grouped.append(dict(frequency=frequency, ticks=ticks, calls=calls))
+    budget = grouped[0]["calls"][0][0]
+    need(all(n == budget for p in grouped for row in p["calls"] for n in row), "Same original call budget for every stage/role/process")
+    reference = [statistics.median(p["ticks"][stage][side]/p["frequency"] for p in grouped for stage in range(6)) for side in range(6)]
+    output = []
+    for i, p in enumerate(grouped):
+        stages = []
+        for stage in range(6):
+            seconds = [v/p["frequency"] for v in p["ticks"][stage]]
+            ratios = [v/b for v, b in zip(seconds, reference)]
+            common = math.exp(statistics.mean(math.log(v) for v in ratios))
+            stages.append(dict(stage=stage, per_role_ticks=p["ticks"][stage], per_role_calls=p["calls"][stage],
+                per_role_seconds=seconds, all_roles_seconds=sum(seconds), descriptive_role_ratios=ratios,
+                descriptive_common_scale=common, descriptive_residuals=[v/common for v in ratios]))
+        output.append(dict(process=i, frequency=p["frequency"], stages=stages))
+    return dict(reference_role_seconds=reference, calls_per_stage_role=budget, processes=output,
+        limitations="Same audited tasks and call budgets; sum original integer QPC ticks before converting with each process frequency. "
+            "References are per-role medians of all 42 process/stage totals. Equal-weight geometric common scales and residuals are descriptive only; "
+            "they do not identify frequency, scheduling, cache or allocator causes, correct clocks, remove observations, or alter any original gate.")
+
+
 def pinned_auditor(path, pin, helper_pin):
     helper = path.with_name("sequence_length_range_audit.py")
     need(digest(path) == pin and digest(helper) == helper_pin, "Explicit frozen auditor and helper identities before import")
@@ -166,7 +205,7 @@ def analyze(folder, pin, audit_source, audit_pin, helper_pin):
     need(all(refs == set(range(25920)) for refs in references.values()), "All original raw slices referenced")
     report = dict(format="SEQR0297", batch_manifest_sha256=pin, original_report_sha256=digest(folder/"report.json"),
         auditor_sha256=audit_pin, helper_sha256=helper_pin, original_audit=checked, original_verdict=original["verdict"],
-        cases=cases, families=output, relationships=relation, aa_case_failures=failures,
+        cases=cases, families=output, relationships=relation, aa_case_failures=failures, phase_work=phase_work(processes),
         processes=[dict(process=i, metadata=p["metadata"], stages=p["stages"],
             source_stream=f"time-{i}.bin", source_stream_sha256=digest(folder/f"time-{i}.bin"),
             central_failure_slices=[p["rows"][n] for n in sorted(central_ordinals[i])]) for i, p in enumerate(processes)],
