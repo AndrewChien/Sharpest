@@ -93,6 +93,7 @@ internal sealed partial class Frontend
     private void EnsureFields(NamedTypeSymbol owner, TypeDeclarationSyntax syntax)
     {
         if(!collectedFields.Add(owner)) return;
+        CollectMemberConstants(owner,syntax);
         EnsureTypeInterfaces(owner,syntax);
         InTypeContext(owner,()=>CollectFields(owner,syntax));
     }

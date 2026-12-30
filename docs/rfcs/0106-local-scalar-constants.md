@@ -28,6 +28,6 @@ const Kind Kind = Kind.Data;
 
 ## 当前边界
 
-本 RFC 不开放成员 const、string／null 引用常量、nullable／聚合／类型参数常量、nameof／sizeof 或完整 C# 常量表达式集合。现有受限常量求值规则继续适用；不把前端折叠或无局部槽视为整体 Rust 性能／内存验收。
+成员 const 另见 [RFC 0107](0107-scalar-member-constants.md)。本 RFC 不开放 string／null 引用常量、nullable／聚合／类型参数常量、nameof／sizeof 或完整 C# 常量表达式集合。现有受限常量求值规则继续适用；不把前端折叠或无局部槽视为整体 Rust 性能／内存验收。
 
 示例与命令见[局部常量示例](../../examples/local-constants/README.md)。

@@ -60,6 +60,7 @@ internal sealed partial class Frontend
     {
         var fields = new List<FieldSymbol>();
         var names = new HashSet<string>(RecordReservedNames, StringComparer.Ordinal);
+        names.UnionWith(memberConstants[type].Keys);
         if (syntax.Members.OfType<MethodDeclarationSyntax>().Any(IsRecordToString)) names.Remove("ToString");
         bool optional = false;
         foreach (var parameter in syntax.ParameterList?.Parameters ?? default)
@@ -77,6 +78,7 @@ internal sealed partial class Frontend
         }
         foreach (var member in syntax.Members)
         {
+            if (IsConstantField(member)) continue;
             var name = member switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
                 EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText,
                 PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null };

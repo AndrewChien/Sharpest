@@ -60,7 +60,8 @@ internal sealed partial class Frontend
             var syntax=argument.Expression;
             var declaration=syntax as DeclarationExpressionSyntax;
             var discard=declaration?.Designation is DiscardDesignationSyntax ||
-                syntax is IdentifierNameSyntax id && id.Identifier.ValueText=="_" && scope.Lookup("_") is null && ImplicitField("_") is null;
+                syntax is IdentifierNameSyntax id && id.Identifier.ValueText=="_" && scope.Lookup("_") is null && ImplicitField("_") is null &&
+                    frontend.FindMemberConstant("_",function.Container,syntax) is null;
             if (declaration is null && !discard) return BindExpression(syntax);
             var type=declaration is {Type.IsVar:false}?frontend.BindType(declaration.Type,false,function.Container):parameter?.Type??TypeSymbol.Int;
             if (type.IsBorrowedValue) diagnostics.Report("SHP3013","out 声明不能输出借用视图句柄。",argument);

@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- interpret example
 dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/local-constants/Program.sp --profile release
 ```
 
-当前支持 int、byte、char、bool 和已有枚举的局部 const；字符串／其他引用常量、成员 const 与完整 C# 常量表达式集合仍待实现。声明与模式中的常量运算默认检查溢出，可显式使用 unchecked。允许省略 in 的只读传参，显式 in/ref/out 和 ref 局部需要位置，因此不能对常量使用。完整范围见 [RFC 0106](../../docs/rfcs/0106-local-scalar-constants.md)。
+当前支持 int、byte、char、bool 和已有枚举的局部 const；字符串／其他引用常量与完整 C# 常量表达式集合仍待实现。声明与模式中的常量运算默认检查溢出，可显式使用 unchecked。允许省略 in 的只读传参，显式 in/ref/out 和 ref 局部需要位置，因此不能对常量使用。完整范围见 [RFC 0106](../../docs/rfcs/0106-local-scalar-constants.md)，类型成员 const 见[成员常量示例](../member-constants/README.md)。

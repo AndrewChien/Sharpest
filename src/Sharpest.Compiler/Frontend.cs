@@ -54,7 +54,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
+            for (var index = 0; index < typeDeclarations.Count; index++)
+                CollectMemberConstants(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
             BindEnumMembers();
+            BindMemberConstants();
             for (var index = 0; index < typeDeclarations.Count; index++)
             {
                 var (symbol, syntax) = typeDeclarations[index]; EnsureFields(symbol, syntax);
@@ -283,10 +286,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var fields = new List<FieldSymbol>();
         var names = syntax.Members.Select(m => m switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
             PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null }).Where(n => n is not null).ToHashSet(StringComparer.Ordinal);
+        names.UnionWith(memberConstants[symbol].Keys);
         foreach (var enumeration in syntax.Members.OfType<EnumDeclarationSyntax>())
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
         foreach (var member in syntax.Members)
         {
+            if (IsConstantField(member)) continue;
             if (member is PropertyDeclarationSyntax property && IsAutoPropertySyntax(property))
             {
                 CollectAutoProperty(symbol, property, fields);
@@ -2180,6 +2185,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private bool IsValueReceiver(ExpressionSyntax expression) => expression switch
         {
             IdentifierNameSyntax identifier => scope.Lookup(identifier.Identifier.ValueText) is not null ||
+                frontend.FindMemberConstant(identifier.Identifier.ValueText, function.Container, identifier) is not null ||
                 ImplicitField(identifier.Identifier.ValueText) is not null ||
                 frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
