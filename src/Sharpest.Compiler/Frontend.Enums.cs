@@ -122,9 +122,7 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true) => ScalarPatterns.Constant(syntax, checkOverflow,
-            expression => expression is MemberAccessExpressionSyntax access &&
-                (!IsValueReceiver(access.Expression) || access.Expression.ToString().StartsWith("global::", StringComparison.Ordinal))
-                ? frontend.ResolveEnumConstant(expression, function.Container, null) : null,
+            ResolveConstant,
             type => frontend.ResolveEnumType(type, function.Container));
 
         private static TypeSymbol ScalarStorage(TypeSymbol type) => type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;

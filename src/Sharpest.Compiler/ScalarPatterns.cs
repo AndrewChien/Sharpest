@@ -50,8 +50,15 @@ internal static class ScalarPatterns
         HirConstant? Evaluate(ExpressionSyntax child, bool overflow) => Constant(child, overflow, resolve, resolveType);
         var location = SourceLocation.At(syntax);
         if (resolve?.Invoke(syntax) is { } resolved) return resolved;
-        if (syntax is DefaultExpressionSyntax fallback && resolveType?.Invoke(fallback.Type) is { } defaultEnum)
-            return new(0, defaultEnum, location);
+        if (syntax is DefaultExpressionSyntax fallback)
+        {
+            var type = fallback.Type is PredefinedTypeSyntax primitive ? primitive.Keyword.Kind() switch
+            {
+                SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
+                SyntaxKind.CharKeyword => TypeSymbol.Char, SyntaxKind.BoolKeyword => TypeSymbol.Bool, _ => null
+            } : resolveType?.Invoke(fallback.Type);
+            return type is null ? null : new(0, type, location);
+        }
         if (syntax is LiteralExpressionSyntax literal)
         {
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);

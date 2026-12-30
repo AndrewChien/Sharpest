@@ -599,10 +599,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 case BlockSyntax block: return BindBlock(block);
                 case LocalDeclarationStatementSyntax local:
-                    if (local.Modifiers.Count != 0 || !local.UsingKeyword.IsKind(SyntaxKind.None) ||
+                    var isConstant = local.Modifiers.Any(SyntaxKind.ConstKeyword);
+                    if (local.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.ConstKeyword)) || !local.UsingKeyword.IsKind(SyntaxKind.None) ||
                         !local.AwaitKeyword.IsKind(SyntaxKind.None))
-                        frontend.Unsupported(local, "const、using、await 或局部修饰符");
-                    return BindDeclaration(local.Declaration);
+                        frontend.Unsupported(local, "using、await 或其他局部修饰符");
+                    return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
                     if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
@@ -1467,15 +1468,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
-            if (syntax.Expression is PredefinedTypeSyntax && Constant(syntax) is { } constant) return constant;
+            if (Constant(syntax) is { } constant) return constant;
             if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Empty" } && EmptyViewType(syntax.Expression) is { } emptyType)
                 return new HirEmptyView(emptyType, SourceLocation.At(syntax));
             if (!IsValueReceiver(syntax.Expression) && syntax.Name is IdentifierNameSyntax &&
                 frontend.ResolveType(syntax.Expression.ToString(), function.Container, syntax.Expression) is NamedTypeSymbol owner &&
                 frontend.staticProperties.TryGetValue(Join(owner.FullName, syntax.Name.Identifier.ValueText), out var getter))
                 return ReadStaticProperty(getter, syntax);
-            if ((!IsValueReceiver(syntax.Expression) || syntax.Expression.ToString().StartsWith("global::", StringComparison.Ordinal)) &&
-                frontend.ResolveEnumConstant(syntax, function.Container, null) is { } enumConstant) return enumConstant;
             if (VariantName(syntax.Expression) is { } generic)
             {
                 var type = frontend.BindVariant(generic, function.Container);
