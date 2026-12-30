@@ -20,6 +20,43 @@ def population():
 
 
 class Models(unittest.TestCase):
+    def test_prefix_kind_keeps_all_thresholds_roles_and_actual_controls(self):
+        old=M.policy();new=M.policy('prefix')
+        self.assertEqual(new.pop('candidate_kind'),'prefix')
+        self.assertIn('guard-store-composed',new.pop('layout_control'));self.assertEqual(new,old)
+        self.assertEqual(M.verifier_name('prefix'),'prefix-padding.py')
+        self.assertEqual(M.verifier_name('paired'),'paired-layout.py')
+        self.assertEqual(M.verifier_name('section'),'function-sections.py')
+        self.assertTrue(set(M.SOURCES)<=set(M.source_names('prefix')))
+        self.assertTrue(set(G.source_names('guard-store'))<=set(M.source_names('prefix')))
+        self.assertEqual(len(M.source_names('prefix')),len(set(M.source_names('prefix'))))
+        self.assertEqual(M.libraries(Path('production'),Path('prefix')),[Path(p) for p in ['production/sharpest-o2.dll','prefix/parent/sharpest-o2.dll','prefix/store/sharpest-store-o2.dll','production/rust_o2.dll','production/rust_internal_o2.dll']])
+
+    def test_frozen_candidate_policies_cannot_be_relabelled(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            for kind in ['section','paired','prefix']:
+                (folder/M.verifier_name(kind)).write_text('def policy():return '+repr(dict(candidate=kind)),encoding='utf-8')
+            values={kind:M.candidate_policy(folder,kind) for kind in ['section','paired','prefix']}
+            self.assertEqual(values,{kind:dict(candidate=kind) for kind in values})
+            with self.assertRaises(ValueError):M.candidate_policy(folder,'guard-store')
+            (folder/'prefix-padding.py').unlink()
+            with self.assertRaises(FileNotFoundError):M.candidate_policy(folder,'prefix')
+
+    def test_prefix_ancestry_preserves_original_production_parent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp);parent=folder/'production';candidate=folder/'prefix';candidate.mkdir();digest='a'*64
+            S.save(candidate/'origin.json',dict(prepared=str(parent),prepared_sha256=digest))
+            M.parent_contract(parent,candidate,digest,'prefix')
+            for other,other_digest in [(folder/'other',digest),(parent,'b'*64)]:
+                with self.assertRaisesRegex(ValueError,'Same actual production'):M.parent_contract(other,candidate,other_digest,'prefix')
+
+    def test_prefix_summary_preserves_every_original_statistic_and_gate(self):
+        rows=population();old=M.summarize(rows,[]);new=M.summarize(rows,[],'prefix')
+        self.assertEqual(new.pop('policy'),M.policy('prefix'));old.pop('policy');self.assertEqual(old,new)
+        self.assertEqual((new['timed_windows'],new['logical_results'],new['timed_snapshots']),(100800,295651910400,201621))
+        for key in ['adopted','production_change','performance_acceptance']:self.assertFalse(new[key])
+
     def test_paired_kind_is_explicit_and_preserves_every_original_threshold(self):
         old=M.policy();paired=M.policy('paired')
         self.assertNotIn('candidate_kind',old);self.assertEqual(paired.pop('candidate_kind'),'paired')

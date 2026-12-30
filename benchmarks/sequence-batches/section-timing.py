@@ -20,8 +20,17 @@ SOURCES=list(dict.fromkeys(G.source_names('store')+[G.PREFIX+n for n in ['sectio
 
 
 def source_names(kind='section'):
-    require(kind in ['section','paired'],'Explicit known section candidate kind')
-    return SOURCES
+    require(kind in ['section','paired','prefix'],'Explicit known section candidate kind')
+    return list(dict.fromkeys(SOURCES+G.source_names('guard-store'))) if kind=='prefix' else SOURCES
+
+
+def verifier_name(kind):
+    source_names(kind)
+    return {'section':'function-sections.py','paired':'paired-layout.py','prefix':'prefix-padding.py'}[kind]
+
+
+def candidate_policy(folder,kind):
+    return S.load('frozen_section_candidate_policy',folder/verifier_name(kind)).policy()
 
 
 def policy(kind='section'):
@@ -40,6 +49,7 @@ def policy(kind='section'):
         execution=G.policy()['execution'],observation=G.policy()['observation'],storage=T.policy()['storage'],scope=T.policy()['scope'],
         acceptance='Runtime gate only. No automatic compiler adoption, whole-language, GC, whole-process memory or build-time acceptance. Old failed batches remain unchanged.')
     if kind=='paired':value.update(candidate_kind='paired',layout_control='layout and candidate are the actual grouped parent/store DLLs. Preparation re-links and verifies every common function RVA, complete linked bytes and relocation targets. Original production parent and both Rust DLLs retained; no cross-DLL absolute-address claim.')
+    if kind=='prefix':value.update(candidate_kind='prefix',layout_control='layout is the actual production-parent compiler with the one-byte prefix option; candidate is the actual guard-store-composed compiler with the same option. Preparation rebuilds and verifies all four products, unchanged respective IR and code-section identities. Original production parent and both Rust DLLs retained; no function sections or cross-DLL absolute-address claim.')
     return value
 
 
@@ -157,7 +167,7 @@ def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='section
     names=source_names(kind)
     require(os.name=='nt','Native Windows batch');O.pinned(parent,parent_digest);O.pinned(candidate,candidate_digest)
     parent_contract(parent,candidate,parent_digest,kind)
-    verifier=S.load('section_candidate_check',HERE/('paired-layout.py' if kind=='paired' else 'function-sections.py'))
+    verifier=S.load('section_candidate_check',HERE/verifier_name(kind))
     validation=verifier.verify(candidate,candidate_digest) if kind=='paired' else verifier.verify(candidate)
     folder.mkdir(parents=True,exist_ok=False);(folder/'inputs').mkdir()
     for name in names:
@@ -171,7 +181,7 @@ def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='section
         origins=dict(parent=str(parent),candidate=str(candidate),parent_sha256=parent_digest,candidate_sha256=candidate_digest),
         candidate_verifier=G.source_map(folder/'candidate-verifier'),compiler=str(compiler),compiler_sha256=sha(compiler),rustc_version=version,
         controls_sha256=sha(folder/'controls-prepared/manifest.json'),schedules=[schedule_check(list(sequence(i))) for i in range(7)])
-    if kind=='paired':plan['candidate_kind']=kind
+    if kind!='section':plan['candidate_kind']=kind
     save(folder/'plan.json',plan)
     S.command(folder,build_args(compiler,folder),'host-build.log');require(sha(compiler)==read(folder/'plan.json')['compiler_sha256'],'Stable actual compiler')
     save(folder/'manifest.json',S.inventory(folder));prepared(folder,sha(folder/'manifest.json'));print('prepared_manifest_sha256',sha(folder/'manifest.json'),flush=True)
@@ -190,6 +200,7 @@ def prepared(folder,digest,match_current=True):
     parent_contract(parent,candidate,origin['parent_sha256'],kind)
     validation=read(folder/'candidate-validation.json')
     require(validation['manifest_sha256']==origin['candidate_sha256'] and validation['policy']==read(candidate/'origin.json')['policy'] and G.source_map(folder/'candidate-verifier')==plan['candidate_verifier']==G.source_map(candidate/'source'),'Actual compiler validation and all frozen verifier dependencies')
+    require(validation['policy']==candidate_policy(folder/'candidate-verifier',kind),'Declared candidate kind matches frozen compiler policy')
     require(all(sha(folder/'inputs'/(n+'.dll'))==sha(p) for n,p in zip(MODULES,libraries(parent,candidate))),'Exact actual five DLLs')
     wrong=bytearray(S.bundle());struct.pack_into('<i',wrong,24,S.cases()[0]['expected']^1)
     require((folder/'inputs/inputs.bin').read_bytes()==S.bundle() and (folder/'inputs/wrong.bin').read_bytes()==wrong and set(T.T.input_inventory(folder/'inputs'))=={n+'.dll' for n in MODULES}|{'host.exe','host.s','host.pdb','inputs.bin','wrong.bin'},'Exact full input and build products')
@@ -344,7 +355,7 @@ def verify(folder,digest):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','preflight','verify-preflight','freeze','run','verify']);p.add_argument('paths',nargs='+',type=Path)
-    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['section','paired']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['section','paired','prefix']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
     require(a.action=='prepare' or a.candidate_kind is None,'Candidate kind is declared only when preparing')
     if a.action=='prepare':
         require(len(paths)==3 and a.parent_sha256 and a.candidate_sha256 and not a.manifest_sha256,'prepare <parent> <section-candidate> <new> --parent-sha256 ... --candidate-sha256 ...');prepare(*paths,a.parent_sha256,a.candidate_sha256,a.candidate_kind or 'section')

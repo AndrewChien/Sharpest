@@ -303,6 +303,25 @@ py -3 -B -O -X utf8 artifacts/prefix-candidate/source/prefix-padding.py verify a
 
 `run` 先实际重编验证组合输入，构建两份CLI及O0/O2四库，运行完整输出和模块堆宿主。原IR／codegen IR须与各自实际输入逐字节相同，代码节名称／对齐／COMDAT保持，新O0两控制对象彼此相同，O2组合对象须实际变化。O0本身也可能改变编码，不能要求它等于旧O0对象。`verify` 核对全部来源、工具、补丁和实际命令，并实际重编四库逐字节复现产物；它会执行编译器。
 
-输出的 `parent` 表示生产父版加prefix，`store` 表示 **guard-store组合加prefix**；同名DLL不能冒充旧store／guard-store计时输入。此新类型尚未接入现有计时协议，不自动采用。完整语言门禁还需对完整独立快照依次应用组合补丁及prefix选项，加入原候选测试并运行 `eng/verify.ps1`，再核对真实加载及产物身份。
+输出的 `parent` 表示生产父版加prefix，`store` 表示 **guard-store组合加prefix**；同名DLL不能冒充旧store／guard-store计时输入。计时须显式使用下述prefix类型，不自动采用。完整语言门禁还需对完整独立快照依次应用组合补丁及prefix选项，加入原候选测试并运行 `eng/verify.ps1`，再核对真实加载及产物身份。
 
 所有输出目录必须不存在；冻结包始终使用 `-B`。历史回放先恢复原父版、组合包和工具的独立归档及记录路径，原始产物只存Git外。实际Rust循环对照、正确性／资源、新门禁与未计时边界见[组合候选独立前缀填充](../../docs/2026-12-30-组合候选独立前缀填充.md)。
+
+## 独立前缀候选的五模块计时
+
+`section-timing.py prepare --candidate-kind prefix` 对上节候选实际重新编译验证，冻结完整验证报告及验证器依赖。默认仍为section，paired保持原行为；类型只在准备时声明，后续从冻结政策继承，验证时还核对该类型对应的冻结编译器政策，不能把同路径形状的prefix包改标为section。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py prepare <production-parent> <prefix-candidate> <new-prepared> --parent-sha256 <parent-digest> --candidate-sha256 <prefix-digest> --candidate-kind prefix
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py preflight <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py freeze <passing-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py run <protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+```
+
+五模块依次是原生产父版、prefix父版、guard-store组合加prefix、Rust导出复用和Rust内部函数。既有 `layout` 角色在此类型中表示prefix父版，原生产保护仍单独保留。未增加函数分节，不要求不同DLL的绝对地址相同；每组A/A使用同一路径、HMODULE和十二个导出地址。
+
+沿用SCANB279、十角色、七进程、20样本、36案例、预算、35比较／1295终点，以及原全部A/A、生产父版、同配置父版和双Rust门槛。42伴随控制、14完整扫描和三个原生拒绝通过后才冻结；正式前另七个新鲜扫描和错误期望拒绝。只执行一个正式批次，资格失败则全部比例只作诊断，不删窗、校正、改预算或重采到通过。回放只读冻结数据，不执行候选编译器或原生载体。
+
+新准备按上节从当前源码建立全部输入；历史回放需先恢复独立归档及原记录路径。所有原始报告、DLL、窗口、IR和反汇编存Git外，完整结果与限制见[独立前缀候选完整计时](../../docs/2026-12-30-独立前缀候选完整计时.md)。
