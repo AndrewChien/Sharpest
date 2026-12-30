@@ -249,3 +249,24 @@ py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-
 原十角色、七进程、20 样本、全部 36 案例、预算、预检、资格与 35 家族／1,295 终点门槛保持。预检通过不等于计时资格通过，静态布局相同不等于速度相同。只执行一个正式批次，保留全部失败和非空工作臂；不自动采用候选。回放只重读冻结数据，实际重新链接只发生在准备阶段的配对验证中。
 
 新准备可从当前源码按前述工具顺序建立输入。历史回放先恢复生产父版、分节包、配对包及协议引用的独立归档与记录路径；原始 DLL、采样、日志、IR 和反汇编留在本机忽略目录。完整计时与验证边界见[配对链接候选完整计时](../../docs/2026-12-30-配对链接候选完整计时.md)。
+
+## 释放守卫与短存储组合候选
+
+`guard-store.py` 在独立源码副本中组合原 guard 线程化和 store 短臂特化，保留原纯循环清理及属性保护。复用私有 store 打包实例，旧工具、默认编译器和旧政策保持。冻结政策明确区分组合身份；兼容打包所保留的 `sharpest-store-o0/o2` 文件名不表示它是 store-only。不能把该包按旧 store 类型送入计时协议。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/test_guard_store.py
+py -3 -B -O -X utf8 benchmarks/sequence-batches/test_guard_store.py
+py -3 -B -X utf8 benchmarks/sequence-batches/test_empty_scalar.py
+py -3 -B -O -X utf8 benchmarks/sequence-batches/test_empty_scalar.py
+py -3 -B -X utf8 benchmarks/sequence-batches/study.py prepare src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll artifacts/guard-store-parent
+py -3 -B -X utf8 benchmarks/sequence-batches/guard-store.py run artifacts/guard-store-parent artifacts/guard-store-composed
+py -3 -B -X utf8 benchmarks/sequence-batches/guard-store.py verify artifacts/guard-store-composed
+py -3 -B -O -X utf8 artifacts/guard-store-composed/source/guard-store.py verify artifacts/guard-store-composed
+py -3 -B -X utf8 benchmarks/sequence-batches/empty-scalar.py artifacts/guard-store-parent/rust_internal_o2.dll artifacts/guard-store-parent/rust_internal_o2-image.txt
+py -3 -B -X utf8 benchmarks/sequence-batches/empty-scalar.py artifacts/guard-store-composed/sharpest-store-o2.dll artifacts/guard-store-composed/sharpest-store-o2-image.txt
+```
+
+准备／回放重编译实际 CLI 与 O0/O2 产物，保留实际生产父版、双 Rust 参考、完整值、八个哨兵和模块堆正控制。`empty-scalar.py` 核对 dumpbin 字节与实际 DLL，跟踪长度为零的有界标量路径；未知路径拒绝，计数不作为速度或内存结论。
+
+完整语言验收需把 `NativeLlvm.StorePaths.cs` 及两套 candidate 测试复制到独立完整仓库快照，按组合补丁构建并运行原 `eng/verify.ps1`，再核对实际加载编译器和产物身份；打包回放本身不能替代这一步。原生新增测试源随候选包冻结。当前组合包尚未接入正式计时，不自动采用。历史回放先恢复独立归档及记录路径，新准备可直接使用当前源码。实际双 Rust 路径、完整门禁与全部边界见[组合候选记录](../../docs/2026-12-30-释放守卫与短存储组合候选.md)。
