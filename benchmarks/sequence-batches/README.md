@@ -228,4 +228,24 @@ py -3 -B -O -X utf8 <paired-output>/source/paired-layout.py verify <paired-outpu
 
 `verify` 核对清单、依赖和命令，并在临时目录实际重新链接四库，逐字节复现DLL、重读完整布局／输出／模块堆流；它会执行链接器。冻结包及其源分节包、原父版／store和工具均需可用。历史回放先恢复独立归档与原记录路径，始终使用 `-B`。全部输出进入新目录，不覆盖已有证据。
 
-当前 `section-timing.py` 仍只接受原函数分节候选，没有接入新配对包。不要替换旧包的DLL或冒用其计时比例；后续计时需要显式新类型、完整验证报告及真实库身份，保留生产父版与双Rust。实际诊断、三十／九个共同函数证据、真实任务变化、失败控制和验证边界见[未改函数配对链接控制](../../docs/2026-12-30-未改函数配对链接控制.md)。
+配对包的计时须显式选择下述 `paired` 类型；默认仍为原函数分节候选。不要替换旧包的 DLL 或冒用旧计时比例。实际诊断、三十／九个共同函数证据、真实任务变化、失败控制和验证边界见[未改函数配对链接控制](../../docs/2026-12-30-未改函数配对链接控制.md)。
+
+
+## 配对链接候选的显式计时输入
+
+`section-timing.py prepare --candidate-kind paired` 接受上节 `paired-layout.py` 建立的配对包。默认 `section` 保留原行为与政策。类型只在准备时声明，后续预检、冻结、运行和回放均从冻结计划继承；不能在回放时覆盖。新旧共用原 `SCANB279` 格式与原生载体，格式相同不代表实际候选相同。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py prepare <production-parent> <paired-output> <new-prepared> --parent-sha256 <parent-digest> --candidate-sha256 <paired-digest> --candidate-kind paired
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py preflight <prepared> <new-preflight> --manifest-sha256 <prepared-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py freeze <passing-preflight> <new-protocol> --manifest-sha256 <preflight-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py run <protocol> <new-batch> --manifest-sha256 <protocol-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-timing.py verify <batch> --manifest-sha256 <batch-digest>
+```
+
+准备实际调用配对验证器，重新链接四库并复核共同函数的 RVA／完整链接字节／REL32 目标，沿配对包的冻结分节输入核对原生产父版。完整可执行验证器及依赖保存在 `candidate-verifier`，协议源码另行冻结。五模块依次是原生产父版、配对父版、配对 store、Rust 导出复用和 Rust 内部函数。既有 `layout` 名称在此类型下明确表示配对父版；没有跨 DLL 绝对地址相同的保证。
+
+原十角色、七进程、20 样本、全部 36 案例、预算、预检、资格与 35 家族／1,295 终点门槛保持。预检通过不等于计时资格通过，静态布局相同不等于速度相同。只执行一个正式批次，保留全部失败和非空工作臂；不自动采用候选。回放只重读冻结数据，实际重新链接只发生在准备阶段的配对验证中。
+
+新准备可从当前源码按前述工具顺序建立输入。历史回放先恢复生产父版、分节包、配对包及协议引用的独立归档与记录路径；原始 DLL、采样、日志、IR 和反汇编留在本机忽略目录。完整计时与验证边界见[配对链接候选完整计时](../../docs/2026-12-30-配对链接候选完整计时.md)。

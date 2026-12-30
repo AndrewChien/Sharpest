@@ -19,8 +19,14 @@ COMPARISONS.update({name+'-batch/scalar':(1,side,0,side) for name,side in zip(MO
 SOURCES=list(dict.fromkeys(G.source_names('store')+[G.PREFIX+n for n in ['section-timing.py','section-host.rs','test_section_timing.py']]))
 
 
-def policy():
-    return dict(revision=1,format='SCANB279',footer='ENDSB279',primary='Rust internal functions; Rust export reuse retained',
+def source_names(kind='section'):
+    require(kind in ['section','paired'],'Explicit known section candidate kind')
+    return SOURCES
+
+
+def policy(kind='section'):
+    source_names(kind)
+    value=dict(revision=1,format='SCANB279',footer='ENDSB279',primary='Rust internal functions; Rust export reuse retained',
         modules=MODULES,processes=7,samples=20,warmups=2,cases=36,family=37,comparisons=35,profile='guarded',seed=SEED,load_orders=LOADS,
         minimum_window_ms=1,aa_factor=1.03,maximum_result_buffer_bytes=S.LIMIT,calls=T.policy()['calls'],
         schedule='Ten rotations of [0,1,9,2,8,3,7,4,6,5], relabeled/reordered/reversed per case/process, each mirrored. Every role/position and directed adjacency twice; mode order mirrored. Seven load orders do not fully balance ten role positions.',
@@ -33,6 +39,8 @@ def policy():
         checking='42 unchanged companion controls, fourteen complete normal/guarded scans, two wrong-expected and one invalid-profile controls before freezing timing. Then seven fresh guarded checks and one wrong-expected refusal before the sole seven-process formal batch.',
         execution=G.policy()['execution'],observation=G.policy()['observation'],storage=T.policy()['storage'],scope=T.policy()['scope'],
         acceptance='Runtime gate only. No automatic compiler adoption, whole-language, GC, whole-process memory or build-time acceptance. Old failed batches remain unchanged.')
+    if kind=='paired':value.update(candidate_kind='paired',layout_control='layout and candidate are the actual grouped parent/store DLLs. Preparation re-links and verifies every common function RVA, complete linked bytes and relocation targets. Original production parent and both Rust DLLs retained; no cross-DLL absolute-address claim.')
+    return value
 
 
 def orders(index,case):
@@ -136,36 +144,50 @@ def build_args(compiler,folder):
     args=G.build_args(compiler,folder);args[1]=folder/'source'/G.PREFIX/'section-host.rs';args[-3]='scan_section_host';return args
 
 
-def prepare(parent,candidate,folder,parent_digest,candidate_digest):
+def parent_contract(parent,candidate,parent_digest,kind='section'):
+    source_names(kind);origin=read(candidate/'origin.json')
+    if kind=='paired':
+        require({'archive','archive_sha256'}<=origin.keys(),'Explicit paired-link input required')
+        archive=Path(origin['archive']);O.pinned(archive,origin['archive_sha256']);origin=read(archive/'origin.json')
+    require({'prepared','prepared_sha256'}<=origin.keys(),'Explicit section input required')
+    require(Path(origin['prepared'])==parent and origin['prepared_sha256']==parent_digest,'Same actual production parent')
+
+
+def prepare(parent,candidate,folder,parent_digest,candidate_digest,kind='section'):
+    names=source_names(kind)
     require(os.name=='nt','Native Windows batch');O.pinned(parent,parent_digest);O.pinned(candidate,candidate_digest)
-    verifier=S.load('section_candidate_check',HERE/'function-sections.py');validation=verifier.verify(candidate)
-    origin=read(candidate/'origin.json');require(Path(origin['prepared'])==parent and origin['prepared_sha256']==parent_digest,'Same actual production parent')
+    parent_contract(parent,candidate,parent_digest,kind)
+    verifier=S.load('section_candidate_check',HERE/('paired-layout.py' if kind=='paired' else 'function-sections.py'))
+    validation=verifier.verify(candidate,candidate_digest) if kind=='paired' else verifier.verify(candidate)
     folder.mkdir(parents=True,exist_ok=False);(folder/'inputs').mkdir()
-    for name in SOURCES:
+    for name in names:
         dest=folder/'source'/name;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(parent/'source/image-helper.py' if name==G.HELPER else S.ROOT/name,dest)
     shutil.copytree(candidate/'source',folder/'candidate-verifier');save(folder/'candidate-validation.json',validation)
     for name,src in zip(MODULES,libraries(parent,candidate)):shutil.copy2(src,folder/'inputs'/(name+'.dll'))
     (folder/'inputs/inputs.bin').write_bytes(S.bundle());wrong=bytearray(S.bundle());struct.pack_into('<i',wrong,24,S.cases()[0]['expected']^1);(folder/'inputs/wrong.bin').write_bytes(wrong)
     compiler=Path(subprocess.check_output(['rustup','which','rustc'],text=True).strip());version=subprocess.check_output([compiler,'-vV'],text=True)
     require('host: x86_64-pc-windows-msvc' in version,'Explicit Win64 Rust compiler');O.prepare(folder/'controls-prepared')
-    save(folder/'plan.json',dict(policy=policy(),cases=S.cases(),recorded_directory=str(folder),sources=G.source_map(folder/'source'),
+    plan=dict(policy=policy(kind),cases=S.cases(),recorded_directory=str(folder),sources=G.source_map(folder/'source'),
         origins=dict(parent=str(parent),candidate=str(candidate),parent_sha256=parent_digest,candidate_sha256=candidate_digest),
         candidate_verifier=G.source_map(folder/'candidate-verifier'),compiler=str(compiler),compiler_sha256=sha(compiler),rustc_version=version,
-        controls_sha256=sha(folder/'controls-prepared/manifest.json'),schedules=[schedule_check(list(sequence(i))) for i in range(7)]))
+        controls_sha256=sha(folder/'controls-prepared/manifest.json'),schedules=[schedule_check(list(sequence(i))) for i in range(7)])
+    if kind=='paired':plan['candidate_kind']=kind
+    save(folder/'plan.json',plan)
     S.command(folder,build_args(compiler,folder),'host-build.log');require(sha(compiler)==read(folder/'plan.json')['compiler_sha256'],'Stable actual compiler')
     save(folder/'manifest.json',S.inventory(folder));prepared(folder,sha(folder/'manifest.json'));print('prepared_manifest_sha256',sha(folder/'manifest.json'),flush=True)
 
 
 def prepared(folder,digest,match_current=True):
     O.pinned(folder,digest);plan=read(folder/'plan.json');source=folder/'source'
-    require(plan['policy']==policy() and plan['cases']==S.cases() and set(plan['sources'])==set(SOURCES) and G.source_map(source)==plan['sources'],'Complete frozen protocol')
-    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in SOURCES if n!=G.HELPER),'Exact current prospective sources')
+    kind=plan.get('candidate_kind','section');names=source_names(kind)
+    require(plan['policy']==policy(kind) and plan['cases']==S.cases() and set(plan['sources'])==set(names) and G.source_map(source)==plan['sources'],'Complete frozen protocol')
+    if match_current:require(all(sha(S.ROOT/n)==plan['sources'][n] for n in names if n!=G.HELPER),'Exact current prospective sources')
     require(plan['schedules']==[schedule_check(list(sequence(i))) for i in range(7)],'Balanced complete schedules')
     O.prepared(folder/'controls-prepared',plan['controls_sha256'],match_current)
     require(all(sha(source/'benchmarks/fastenshtein/execution-observer'/n)==sha(folder/'controls-prepared/source'/n) for n in O.SOURCES),'Unchanged execution guard and companion controls')
     origin=plan['origins'];parent,candidate=Path(origin['parent']),Path(origin['candidate'])
     O.pinned(parent,origin['parent_sha256']);O.pinned(candidate,origin['candidate_sha256'])
-    require(Path(read(candidate/'origin.json')['prepared'])==parent and read(candidate/'origin.json')['prepared_sha256']==origin['parent_sha256'],'Same original parent')
+    parent_contract(parent,candidate,origin['parent_sha256'],kind)
     validation=read(folder/'candidate-validation.json')
     require(validation['manifest_sha256']==origin['candidate_sha256'] and validation['policy']==read(candidate/'origin.json')['policy'] and G.source_map(folder/'candidate-verifier')==plan['candidate_verifier']==G.source_map(candidate/'source'),'Actual compiler validation and all frozen verifier dependencies')
     require(all(sha(folder/'inputs'/(n+'.dll'))==sha(p) for n,p in zip(MODULES,libraries(parent,candidate))),'Exact actual five DLLs')
@@ -197,7 +219,7 @@ def negatives(folder,recorded,inventory,formal=False):
 
 def preflight(preparation,folder,digest):
     plan=prepared(preparation,digest);folder.mkdir(parents=True,exist_ok=False);shutil.copytree(preparation,folder/'prepared')
-    save(folder/'plan.json',dict(policy=policy(),prepared_sha256=digest,recorded_directory=str(folder)));T.T.snapshot(folder,'before.json')
+    save(folder/'plan.json',dict(policy=plan['policy'],prepared_sha256=digest,recorded_directory=str(folder)));T.T.snapshot(folder,'before.json')
     O.run(folder/'prepared/controls-prepared',folder/'controls',plan['controls_sha256']);control_digest=sha(folder/'controls/manifest.json')
     save(folder/'controls-link.json',dict(manifest_sha256=control_digest));controls=O.verify(folder/'controls',control_digest);require(controls['controls_passed'],'Companion controls failed; preserve batch')
     inputs=folder/'prepared/inputs'
@@ -240,14 +262,14 @@ def verify_preflight(folder,digest):
 def freeze(preflight,folder,digest):
     verify_preflight(preflight,digest);old=preflight/'prepared';plan=prepared(old,read(preflight/'plan.json')['prepared_sha256'])
     folder.mkdir(parents=True,exist_ok=False);shutil.copytree(old,folder/'carrier')
-    save(folder/'plan.json',dict(policy=policy(),preflight=str(preflight),preflight_sha256=digest,carrier_sha256=sha(old/'manifest.json'),input_sha256=T.T.input_inventory(old/'inputs'),sources=plan['sources']))
+    save(folder/'plan.json',dict(policy=plan['policy'],preflight=str(preflight),preflight_sha256=digest,carrier_sha256=sha(old/'manifest.json'),input_sha256=T.T.input_inventory(old/'inputs'),sources=plan['sources']))
     save(folder/'manifest.json',S.inventory(folder));print('protocol_manifest_sha256',sha(folder/'manifest.json'),flush=True)
 
 
 def protocol(folder,digest,match_current=False):
-    O.pinned(folder,digest);plan=read(folder/'plan.json');require(plan['policy']==policy(),'Premeasurement formal policy')
+    O.pinned(folder,digest);plan=read(folder/'plan.json');require(plan['policy']==policy(plan['policy'].get('candidate_kind','section')),'Premeasurement formal policy')
     origin=prepared(folder/'carrier',plan['carrier_sha256'],match_current)
-    require(plan['sources']==origin['sources'] and plan['input_sha256']==T.T.input_inventory(folder/'carrier/inputs'),'Exact preflighted native inputs and sources')
+    require(plan['policy']==origin['policy'] and plan['sources']==origin['sources'] and plan['input_sha256']==T.T.input_inventory(folder/'carrier/inputs'),'Exact preflighted native inputs and sources')
     preflight=Path(plan['preflight']);verify_preflight(preflight,plan['preflight_sha256'])
     require(read(preflight/'plan.json')['prepared_sha256']==plan['carrier_sha256'],'Same passing preflight carrier');return plan
 
@@ -281,7 +303,7 @@ def gates(f,short):
     return dict(**old,layout_aggregate_gate=aggregate,layout_case_regressions=regressions)
 
 
-def summarize(processes,checks):
+def summarize(processes,checks,kind='section'):
     values=[{tuple(r[k] for k in ['case','sample','mode','side']):r['seconds'] for r in p['rows']} for p in processes]
     require(len(values)==7 and all(len(v)==len(processes[i]['rows'])==14400 and set(v)==set(sequence(i)) for i,v in enumerate(values)),'All complete formal windows enter statistics')
     require(all(math.isfinite(t) and t>0 for p in values for t in p.values()),'All finite positive formal seconds')
@@ -290,7 +312,7 @@ def summarize(processes,checks):
     f=families(values)
     def distribution(v):
         v=sorted(v);return dict(minimum=v[0],median=statistics.median(v),p95=v[math.ceil(.95*len(v))-1],maximum=v[-1])
-    return dict(policy=policy(),performance_acceptance=False,production_change=False,adopted=False,**gates(f,short),families=f,
+    return dict(policy=policy(kind),performance_acceptance=False,production_change=False,adopted=False,**gates(f,short),families=f,
         rust_over_1_25={path+'-'+n+'/'+ref:[r for r in f[path+'-'+n+'/'+ref]['cases'] if r['upper']>1.25] for path in ['scalar','batch'] for n in MODULES[:3] for ref in ['rust','internal']},
         timed_windows=len(rows),check_windows=sum(p['windows'] for p in checks),logical_results=sum(p['results'] for p in processes),check_results=sum(p['results'] for p in checks),timed_snapshots=sum(p['snapshots'] for p in processes),check_snapshots=sum(p['snapshots'] for p in checks),all_settings_restored=all(p['settings_restored'] for p in processes+checks),
         observed=dict(wall_ms=distribution([r['wall_ms'] for r in rows]),observation_ms=distribution([r['observation_ms'] for r in rows]),signed_wall_minus_thread_ms=distribution([r['signed_wall_minus_thread_ms'] for r in rows]),negative_wall_minus_thread=sum(r['signed_wall_minus_thread_ms']<0 for r in rows),thread_ticks_gcd=math.gcd(*(r['thread_ticks'] for r in rows)),process_ticks_gcd=math.gcd(*(r['process_ticks'] for r in rows)),raw_cycles=distribution([r['raw_cycle_delta'] for r in rows])),
@@ -299,7 +321,7 @@ def summarize(processes,checks):
 
 def run(preparation,folder,digest):
     origin=protocol(preparation,digest,True);folder.mkdir(parents=True,exist_ok=False);shutil.copytree(preparation/'carrier',folder/'prepared')
-    save(folder/'plan.json',dict(policy=policy(),protocol_directory=str(preparation),protocol_sha256=digest,recorded_directory=str(folder)));T.T.snapshot(folder,'before.json')
+    save(folder/'plan.json',dict(policy=origin['policy'],protocol_directory=str(preparation),protocol_sha256=digest,recorded_directory=str(folder)));T.T.snapshot(folder,'before.json')
     inputs=folder/'prepared/inputs'
     for index in range(7):
         path=folder/G.filename(index,'guarded');launch=invoke(inputs,index,'guarded',path);parse(path,launch,folder,index,'guarded');print('Completed fresh section check',index,flush=True)
@@ -313,7 +335,7 @@ def run(preparation,folder,digest):
 def analyze(folder):
     plan=read(folder/'plan.json');origin=protocol(Path(plan['protocol_directory']),plan['protocol_sha256'])
     require(plan['policy']==origin['policy'],'Same frozen formal policy');O.pinned(folder/'prepared',origin['carrier_sha256'])
-    checks,processes=scans(folder,Path(plan['recorded_directory']),True);return summarize(processes,checks)
+    checks,processes=scans(folder,Path(plan['recorded_directory']),True);return summarize(processes,checks,origin['policy'].get('candidate_kind','section'))
 
 
 def verify(folder,digest):
@@ -322,9 +344,10 @@ def verify(folder,digest):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['prepare','preflight','verify-preflight','freeze','run','verify']);p.add_argument('paths',nargs='+',type=Path)
-    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    p.add_argument('--parent-sha256');p.add_argument('--candidate-sha256');p.add_argument('--manifest-sha256');p.add_argument('--candidate-kind',choices=['section','paired']);a=p.parse_args();paths=[v.resolve() for v in a.paths]
+    require(a.action=='prepare' or a.candidate_kind is None,'Candidate kind is declared only when preparing')
     if a.action=='prepare':
-        require(len(paths)==3 and a.parent_sha256 and a.candidate_sha256 and not a.manifest_sha256,'prepare <parent> <section-candidate> <new> --parent-sha256 ... --candidate-sha256 ...');prepare(*paths,a.parent_sha256,a.candidate_sha256)
+        require(len(paths)==3 and a.parent_sha256 and a.candidate_sha256 and not a.manifest_sha256,'prepare <parent> <section-candidate> <new> --parent-sha256 ... --candidate-sha256 ...');prepare(*paths,a.parent_sha256,a.candidate_sha256,a.candidate_kind or 'section')
     else:
         require(a.manifest_sha256 and not a.parent_sha256 and not a.candidate_sha256,'Explicit manifest digest only')
         action={'preflight':preflight,'verify-preflight':verify_preflight,'freeze':freeze,'run':run,'verify':verify}[a.action]

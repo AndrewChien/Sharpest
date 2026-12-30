@@ -1,5 +1,5 @@
 """Generated protocol/statistic refusal tests; never measurement evidence."""
-import copy,importlib.util,io,itertools,json,math,statistics,struct,sys,unittest
+import copy,importlib.util,io,itertools,json,math,statistics,struct,sys,tempfile,unittest
 from pathlib import Path
 sys.dont_write_bytecode=True
 spec=importlib.util.spec_from_file_location('section_timing',Path(__file__).with_name('section-timing.py'));M=importlib.util.module_from_spec(spec);spec.loader.exec_module(M)
@@ -20,6 +20,37 @@ def population():
 
 
 class Models(unittest.TestCase):
+    def test_paired_kind_is_explicit_and_preserves_every_original_threshold(self):
+        old=M.policy();paired=M.policy('paired')
+        self.assertNotIn('candidate_kind',old);self.assertEqual(paired.pop('candidate_kind'),'paired')
+        self.assertIn('common function RVA',paired.pop('layout_control'));self.assertEqual(paired,old)
+        self.assertEqual(M.source_names(),M.SOURCES)
+        self.assertEqual(M.source_names('paired'),M.SOURCES)
+        self.assertEqual(M.libraries(Path('production'),Path('paired')),[Path(p) for p in ['production/sharpest-o2.dll','paired/parent/sharpest-o2.dll','paired/store/sharpest-store-o2.dll','production/rust_o2.dll','production/rust_internal_o2.dll']])
+        for kind in ['store','unknown','']:
+            with self.assertRaisesRegex(ValueError,'known section'):M.policy(kind)
+            with self.assertRaisesRegex(ValueError,'known section'):M.source_names(kind)
+
+    def test_paired_ancestry_requires_frozen_section_input_and_same_production_parent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp);section=folder/'section';paired=folder/'paired';section.mkdir();paired.mkdir()
+            parent=folder/'production';digest='1'*64
+            S.save(section/'origin.json',dict(prepared=str(parent),prepared_sha256=digest));S.save(section/'manifest.json',S.inventory(section))
+            S.save(paired/'origin.json',dict(archive=str(section),archive_sha256=M.sha(section/'manifest.json')))
+            M.parent_contract(parent,section,digest);M.parent_contract(parent,paired,digest,'paired')
+            with self.assertRaisesRegex(ValueError,'section input'):M.parent_contract(parent,paired,digest)
+            with self.assertRaisesRegex(ValueError,'paired-link input'):M.parent_contract(parent,section,digest,'paired')
+            with self.assertRaisesRegex(ValueError,'Same actual production'):M.parent_contract(parent,paired,'2'*64,'paired')
+            with self.assertRaisesRegex(ValueError,'Same actual production'):M.parent_contract(folder/'other',paired,digest,'paired')
+            (section/'extra').write_bytes(b'unexpected')
+            with self.assertRaises(ValueError):M.parent_contract(parent,paired,digest,'paired')
+
+    def test_paired_summary_keeps_all_results_statistics_and_no_adoption(self):
+        p=population();old=M.summarize(p,[]);paired=M.summarize(p,[],'paired')
+        self.assertEqual(paired.pop('policy'),M.policy('paired'));old.pop('policy');self.assertEqual(paired,old)
+        self.assertEqual(paired['timed_windows'],100800)
+        for key in ['adopted','production_change','performance_acceptance']:self.assertFalse(paired[key])
+
     def test_every_process_case_position_adjacency_and_mode_is_balanced(self):
         for i in range(7):
             self.assertEqual(M.schedule_check(list(M.sequence(i))),dict(windows=14400,role_position_count=2,directed_adjacency_count=2))
