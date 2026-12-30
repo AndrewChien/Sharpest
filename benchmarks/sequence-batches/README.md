@@ -325,3 +325,17 @@ py -3 -B -O -X utf8 <batch>/prepared/source/benchmarks/sequence-batches/section-
 沿用SCANB279、十角色、七进程、20样本、36案例、预算、35比较／1295终点，以及原全部A/A、生产父版、同配置父版和双Rust门槛。42伴随控制、14完整扫描和三个原生拒绝通过后才冻结；正式前另七个新鲜扫描和错误期望拒绝。只执行一个正式批次，资格失败则全部比例只作诊断，不删窗、校正、改预算或重采到通过。回放只读冻结数据，不执行候选编译器或原生载体。
 
 新准备按上节从当前源码建立全部输入；历史回放需先恢复独立归档及原记录路径。所有原始报告、DLL、窗口、IR和反汇编存Git外，完整结果与限制见[独立前缀候选完整计时](../../docs/2026-12-30-独立前缀候选完整计时.md)。
+
+## 五模块原窗口诊断
+
+`section-diagnose.py` 只读分析上述SCANB279五模块批次，类型从原政策继承，支持section／paired／prefix。先用原计时分析器核对完整结果、设置恢复和全部1295终点，再提取原窗口及镜像中位数引用；不会启动原生载体或重新编译。
+
+```powershell
+py -3 -B -X utf8 benchmarks/sequence-batches/section-diagnose.py run <frozen-five-module-batch> <new-diagnostic> --manifest-sha256 <batch-digest>
+py -3 -B -X utf8 benchmarks/sequence-batches/section-diagnose.py verify <diagnostic> --manifest-sha256 <diagnostic-digest>
+py -3 -B -O -X utf8 <diagnostic>/source/benchmarks/sequence-batches/section-diagnose.py verify <diagnostic> --manifest-sha256 <diagnostic-digest>
+```
+
+保留100800原窗、2520个A/A单元、50400个A/A配对，以及候选的scalar／batch分别对生产父版、同配置父版和内部Rust共1512个跨实现单元。每单元保留十组镜像的全部40个原窗口引用及原中央两组；引用在不同比较中可能重复，不代表新增采样。A/A间隔、槽位和CPU差值只作描述，不作校正、筛窗、替代资格或因果证明。
+
+输出目录必须不存在；回放须提供对应诊断清单指纹。诊断冻结完整候选类型依赖，校验原解析器身份及原两套父版保护、Rust越界和失败决定。运行树中的规范计时解析器须与原批次逐字节相同；历史回放先在独立工作树恢复对应版本、被引用的完整独立归档及原路径。普通模型测试只用生成夹具。原始大报告、窗口和实际DLL继续存Git外。实际原窗、双Rust机器码和验证范围见[独立前缀候选回退与资格诊断](../../docs/2026-12-30-独立前缀候选回退与资格诊断.md)。
