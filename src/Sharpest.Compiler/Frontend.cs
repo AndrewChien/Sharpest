@@ -47,9 +47,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
         {
-            var usesStrings = roots.Any(r => r.DescendantNodes().Any(n =>
+            // Attribute arguments are compile-time contracts, not runtime string uses.
+            var usesStrings = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).Any(n =>
                 n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax));
-            var constructsUtf8 = roots.Any(r => r.DescendantNodes().OfType<MemberAccessExpressionSyntax>().Any(m =>
+            var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
                 m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");

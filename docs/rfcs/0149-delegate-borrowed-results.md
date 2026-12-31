@@ -17,7 +17,7 @@ delegate ref int Reference(ref int value);
 
 用户声明的普通／泛型委托可返回按值 Span／ReadOnlySpan、已有 readonly ref struct，或 ref／ref readonly 的受支持类型。形参和结果的既有类型能力、访问及泛型约束继续生效。视图句柄自身的 ref 返回及 in/ref/out 参数仍拒绝。
 
-借用返回必须声明一次 return 目标的 BorrowedFrom，完整名称为 Sharpest.CompilerServices.BorrowedFrom／BorrowedFromAttribute；名称解析与接口契约一致。缺少时报 SHP3040。字符串字面量列出委托自己的形参名，允许 in/ref 输入或按值借用值；普通按值拥有／Copy 输入、out、未知或重复名称、错误属性目标、重复属性及非法参数报 SHP3043。空参数列表承诺独立静态来源。
+借用返回必须声明一次 return 目标的 BorrowedFrom，完整名称为 Sharpest.CompilerServices.BorrowedFrom／BorrowedFromAttribute；名称解析与接口契约一致。缺少时报 SHP3040。字符串字面量列出委托自己的形参名，允许 in/ref 输入或按值借用值；普通按值拥有／Copy 输入、out、未知或重复名称、错误属性目标、重复属性及非法参数报 SHP3043。空参数列表承诺独立静态来源。来源名只参与编译期绑定，不构造运行时字符串，也不单独触发文本运行库装载。
 
 方法组仍需 static、参数类型／模式、结果类型及返回模式完全一致，不生成转换适配器。目标方法形参可使用不同名称；泛型方法组仍只由目标形参证据推断，之后复用既有实例化。普通／static 无捕获 lambda 从目标继承结果和返回模式，也可显式写 ref／ref readonly 返回类型。捕获、实例方法组、多播与自然 lambda 类型不因此开放。
 
