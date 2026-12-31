@@ -30,7 +30,7 @@ and 的右侧使用左侧的静态收窄类型。例如 `value is >0 and var n` 
 
 ## HIR、LIR 与资源
 
-HirNullableIsPattern 保存输入、按活动标签分组的标量范围及 Copy 绑定；每个绑定说明复制整个可空值或非空负载。类型和模式绑定在编译期完成，复用既有声明收集路径和命名冲突检查。
+HirVariantIsPattern 保存输入、按活动标签分组的标量范围及 Copy 绑定；每个绑定说明复制整个可空值或非空负载。类型和模式绑定在编译期完成，复用既有声明收集路径和命名冲突检查。
 
 LIR 对输入建立短期共享借用，通过已有 LirVariantTest 分派状态，仅在活动分支使用 LirVariantPeek。负载范围匹配后写捕获；整个可空值的 var 捕获只允许 Copy 类型。成功和失败出口都结束查询借用，再沿既有条件控制流执行；没有新增 LIR 指令、模式堆对象、文本复制、引用计数或运行时借用表。使用已有 niche 表示时，先验证活动状态，再读取相应逻辑负载，不假设压缩标签总是有效负载。
 
@@ -40,6 +40,6 @@ LIR 对输入建立短期共享借用，通过已有 LirVariantTest 分派状态
 
 ## 当前边界
 
-拥有捕获、可空字符串内容模式、更广的递归／属性模式、跨不同底层类型的模式转换、完整 C# 类型测试／装箱、Option／Result 的 is 匹配仍待实现。其消费式 switch 语句见 [RFC 0117](0117-variant-switch-statements.md)。switch表达式现通过 [RFC 0115](0115-nullable-switch-patterns.md) 共用负载范围与静态收窄绑定，保留其独立的消费与拥有守卫契约。
+拥有捕获、可空字符串内容模式、更广的递归／属性模式、跨不同底层类型的模式转换、完整 C# 类型测试／装箱仍待实现。Option／Result 的非消费式 is 查询与 Copy 捕获见 [RFC 0118](0118-variant-is-patterns.md)，其消费式 switch 语句见 [RFC 0117](0117-variant-switch-statements.md)。switch表达式现通过 [RFC 0115](0115-nullable-switch-patterns.md) 共用负载范围与静态收窄绑定，保留其独立的消费与拥有守卫契约。
 
 示例见 [可空 is 模式](../../examples/nullable-is-patterns/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)，基础判断见 [RFC 0110](0110-is-pattern-tests.md)。

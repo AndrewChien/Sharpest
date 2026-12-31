@@ -11,11 +11,11 @@ internal sealed partial class Frontend
         private HirExpression BindIsPattern(IsPatternExpressionSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
-            if (input.Type is VariantTypeSymbol { IsNullable: true } nullable) return BindNullableIsPattern(syntax, input, nullable);
+            if (input.Type is VariantTypeSymbol variant) return BindVariantIsPattern(syntax, input, variant);
             var location = SourceLocation.At(syntax);
             if (!IsScalar(input.Type) && input.Type != TypeSymbol.String)
             {
-                diagnostics.Report("SHP3020", "is 模式判断支持 int、byte、char、bool、枚举、string 及已有可空检查。", syntax.Expression);
+                diagnostics.Report("SHP3020", "is 模式判断支持 int、byte、char、bool、枚举、string、显式可空值及 Option/Result。", syntax.Expression);
                 return new HirConstant(0, TypeSymbol.Bool, location);
             }
             if (syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any())
@@ -92,8 +92,8 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(syntax);
             // An unparenthesized name may denote a type or a constant. C# gives
             // a resolvable type precedence, even over a same-named local constant.
-            var target = syntax.Right is PredefinedTypeSyntax primitive
-                ? frontend.BindType(primitive, false, function.Container)
+            var target = VariantName(syntax.Right) is { } variantName ? frontend.BindVariant(variantName, function.Container)
+                : syntax.Right is PredefinedTypeSyntax primitive ? frontend.BindType(primitive, false, function.Container)
                 : frontend.ResolveType(syntax.Right.ToString(), function.Container, syntax.Right);
             if (input.Type is VariantTypeSymbol { IsNullable: true } nullable)
             {
@@ -108,7 +108,15 @@ internal sealed partial class Frontend
                 else if (IsScalar(nullable.ValueType) && ResolveConstantValue(syntax.Right) is HirConstant value && PatternConstantFits(value, nullable.ValueType))
                     cases = [new(1, [new(value.Value, value.Value)])];
                 else diagnostics.Report("SHP3029", "可空 is 判断需要受支持的负载类型或标量常量。", syntax.Right);
-                return new HirNullableIsPattern(input, cases, [], location);
+                return new HirVariantIsPattern(input, cases, [], location);
+            }
+            if (input.Type is VariantTypeSymbol variant)
+            {
+                if (target != variant)
+                    diagnostics.Report("SHP3023", "Option/Result is 类型判断需要相同的整个分支值类型；负载查询请使用状态与负载属性模式。", syntax.Right);
+                var tags = variant.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
+                return new HirVariantIsPattern(input, tags.Select(tag => new VariantPatternCase(tag,
+                    [VariantPatternDomain(variant, tag)])).ToArray(), [], location);
             }
             if (target is not null)
             {

@@ -778,16 +778,16 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return returnedValue;
             case HirVariantSwitch variantSelection:
                 return EvaluateVariantSwitch(variantSelection, frame);
-            case HirNullableIsPattern nullablePattern:
-                var nullableInput = BorrowPlace(nullablePattern.Input, frame).Read().RequireInitialized();
-                var nullableActive = nullableInput.Variant!;
-                var nullableScalar = nullableActive.Payload?.Scalar ?? 0;
-                var nullableMatched = nullablePattern.Cases.Any(item => item.Tag == nullableActive.Tag &&
-                    item.Matches.Any(range => nullableScalar >= range.Min && nullableScalar <= range.Max));
-                if (nullableMatched)
-                    foreach (var binding in nullablePattern.Bindings)
-                        frame[binding.Variable.Id] = binding.Tag == -1 ? nullableInput : nullableActive.Payload!;
-                return new(TypeSymbol.Bool, nullableMatched ? 1 : 0);
+            case HirVariantIsPattern variantPattern:
+                var variantInput = BorrowPlace(variantPattern.Input, frame).Read().RequireInitialized();
+                var variantActive = variantInput.Variant!;
+                var variantScalar = variantActive.Payload?.Scalar ?? 0;
+                var variantMatched = variantPattern.Cases.Any(item => item.Tag == variantActive.Tag &&
+                    item.Matches.Any(range => variantScalar >= range.Min && variantScalar <= range.Max));
+                if (variantMatched)
+                    foreach (var binding in variantPattern.Bindings)
+                        frame[binding.Variable.Id] = binding.Tag == -1 ? variantInput : variantActive.Payload!;
+                return new(TypeSymbol.Bool, variantMatched ? 1 : 0);
             case HirIsPattern pattern:
                 var patternValue = Evaluate(pattern.Input, frame).Scalar;
                 var patternMatched = pattern.Matches.Any(range => patternValue >= range.Min && patternValue <= range.Max);

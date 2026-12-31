@@ -24,6 +24,6 @@ Roslyn把某些无括号名称（如 `x is Limit`、`text is Words.A`）解析�
 
 ## 保持的边界
 
-可空值的null与状态判断见 [RFC 0048](0048-nullable-values.md)，标量负载与Copy捕获见 [RFC 0114](0114-nullable-is-patterns.md)。普通string仍不接受null模式。Copy标量捕获见 [RFC 0113](0113-scalar-is-captures.md)；拥有捕获、引用类型／接口测试、装箱、属性／递归／列表模式、枚举关系模式以及不受支持的输入类型另行实现。孤立UTF-16代理项不是有效UTF-8字符串，保持SHP3024；这些边界不能误写为C#本身不允许。
+可空值的null与状态判断见 [RFC 0048](0048-nullable-values.md)，标量负载与Copy捕获见 [RFC 0114](0114-nullable-is-patterns.md)。Option／Result 的状态与直接负载查询、Copy 捕获见 [RFC 0118](0118-variant-is-patterns.md)。普通string仍不接受null模式。Copy标量捕获见 [RFC 0113](0113-scalar-is-captures.md)；拥有捕获、引用类型／接口测试、装箱、属性／递归／列表模式、枚举关系模式以及不受支持的输入类型另行实现。孤立UTF-16代理项不是有效UTF-8字符串，保持SHP3024；这些边界不能误写为C#本身不允许。
 
 示例见 [is 模式判断](../../examples/is-patterns/README.md)。本特性优先减少已有C#条件判断的迁移改动，不据此宣称达到整体Rust运行性能、内存或编译速度目标。

@@ -5,7 +5,7 @@ internal sealed partial class Lowering
     private static bool HasPatternBindings(HirExpression expression) => expression switch
     {
         HirIsPattern => true,
-        HirNullableIsPattern => true,
+        HirVariantIsPattern => true,
         HirUnary { Operator: UnaryOperator.Not } unary => HasPatternBindings(unary.Operand),
         HirBinary { Operator: BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr } binary =>
             HasPatternBindings(binary.Left) || HasPatternBindings(binary.Right),
@@ -77,8 +77,8 @@ internal sealed partial class Lowering
                 foreach (var binding in pattern.Bindings) Transfer(variables[binding.Id], input, binding.Location);
                 Goto(whenTrue, location);
                 break;
-            case HirNullableIsPattern nullable:
-                LowerNullableCondition(nullable, whenTrue, whenFalse);
+            case HirVariantIsPattern variant:
+                LowerVariantCondition(variant, whenTrue, whenFalse);
                 break;
             case HirUnary unary:
                 LowerCondition(unary.Operand, whenFalse, whenTrue);
@@ -109,41 +109,31 @@ internal sealed partial class Lowering
         }
     }
 
-    private void LowerNullableCondition(HirNullableIsPattern pattern, LirBlock whenTrue, LirBlock whenFalse)
+    private void LowerVariantCondition(HirVariantIsPattern pattern, LirBlock whenTrue, LirBlock whenFalse)
     {
         var location = pattern.Location;
         var source = LowerBorrowPlace(pattern.Input);
-        var sourceLoan = $"nullable{loan++}";
+        var sourceLoan = $"variant{loan++}";
         current.Instructions.Add(new LirBorrowStart(sourceLoan, source, location));
         source = source with { ThroughLoan = sourceLoan };
         var matched = NewBlock();
         var rejected = NewBlock();
         var type = (VariantTypeSymbol)pattern.Input.Type;
-        var payloadDomain = type.ValueType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type.ValueType;
-        var fullDomain = payloadDomain == TypeSymbol.Bool ? new ScalarPatternRange(0, 1)
-            : payloadDomain == TypeSymbol.Byte ? new(0, 255) : payloadDomain == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
-        var exhaustive = pattern.Cases.Any(item => item.Tag == 0) &&
-            pattern.Cases.Any(item => item.Tag == 1 && item.Matches.Count == 1 && item.Matches[0] == fullDomain);
-        for (var index = 0; index < pattern.Cases.Count; index++)
+        ScalarPatternRange Domain(int tag)
         {
-            var item = pattern.Cases[index];
-            if (exhaustive && index == pattern.Cases.Count - 1) { Goto(matched, location); break; }
-            var next = NewBlock();
-            var active = Temporary(TypeSymbol.Bool, location);
-            current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
-            if (item.Tag == 1 && !(item.Matches.Count == 1 && item.Matches[0] == fullDomain))
-            {
-                var inspect = NewBlock();
-                current.Terminator = new LirBranch(Operand.From(active), inspect.Id, next.Id, location);
-                current = inspect;
-                var payload = Temporary(type.ValueType, location);
-                current.Instructions.Add(new LirVariantPeek(payload, source, 1, location));
-                current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(payload), item.Matches, location), matched.Id, next.Id, location);
-            }
-            else current.Terminator = new LirBranch(Operand.From(active), matched.Id, next.Id, location);
-            current = next;
+            if (tag == 0) return new(0, 0);
+            var payload = tag == 1 ? type.ValueType : type.ErrorType!;
+            if (payload is EnumTypeSymbol enumeration) payload = enumeration.UnderlyingType;
+            return payload == TypeSymbol.Bool ? new(0, 1) : payload == TypeSymbol.Byte ? new(0, 255)
+                : payload == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
         }
-        Goto(rejected, location);
+        var tags = type.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
+        var exhaustive = tags.All(tag => pattern.Cases.Any(item => item.Tag == tag &&
+            item.Matches.Count == 1 && item.Matches[0] == Domain(tag)));
+        // Valid initialized variants have no other source states. Omitting the
+        // last test also preserves assignment facts for irrefutable captures.
+        LowerVariantMembership(source, exhaustive ? pattern.Cases.Take(pattern.Cases.Count - 1).ToArray() : pattern.Cases,
+            matched, exhaustive ? matched : rejected, location);
         current = matched;
         foreach (var binding in pattern.Bindings)
             current.Instructions.Add(new LirVariantPeek(variables[binding.Variable.Id], source, binding.Tag, binding.Variable.Location));

@@ -45,6 +45,6 @@ Copy 输入与捕获复制快照。拥有输入在进入 switch 时消费整个�
 
 HirSwitchStatement 继续承载语句控制流，HirSwitchLabel 增加可空活动状态／负载范围及捕获元数据。前端复用 BindNullablePattern 与命名类型识别；LIR 语句和表达式复用活动状态／负载范围分派，沿现有 LirVariantTest／Peek／Unwrap 和作用域指令降低。SwitchInputBlock 继续只约束确定赋值，不改变运行时副作用或所有权流。HIR 参考执行器独立管理匹配、拥有快照和分支清理。
 
-不新增运行时模式对象、文本复制、引用计数或 LIR 指令。可空字符串内容、更广递归／属性／列表模式、Option／Result 的 is、跨分支共享裸声明和一般 goto 尚未开放。Option／Result 的消费式 switch 语句见 [RFC 0117](0117-variant-switch-statements.md)。示例见 [可空 switch 语句](../../examples/nullable-switch-statements/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)。
+不新增运行时模式对象、文本复制、引用计数或 LIR 指令。可空字符串内容、更广递归／属性／列表模式、跨分支共享裸声明和一般 goto 尚未开放。Option／Result 的非消费式 is 查询见 [RFC 0118](0118-variant-is-patterns.md)，消费式 switch 语句见 [RFC 0117](0117-variant-switch-statements.md)。示例见 [可空 switch 语句](../../examples/nullable-switch-statements/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)。
 
 C# 差分只核对共享子集的语义；短验证、HIR 资源事件和原生退出码不代替 Rust 性能、内存或编译速度验收。

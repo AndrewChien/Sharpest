@@ -12,9 +12,9 @@ internal sealed partial class Frontend
             : ScalarDomain(tag == 1 ? type.ValueType : type.ErrorType!);
 
         private IReadOnlyList<VariantPatternCase> BindVariantPattern(PatternSyntax syntax, VariantTypeSymbol type,
-            List<VariantPatternBinding> bindings)
+            List<VariantPatternBinding> bindings, bool allowOwnedCaptures = true)
         {
-            if (type.IsNullable) return BindNullablePattern(syntax, type, bindings, allowOwnedCaptures: true);
+            if (type.IsNullable) return BindNullablePattern(syntax, type, bindings, allowOwnedCaptures);
             var tags = type.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
             return Pattern(syntax, bindings, true);
 
@@ -138,6 +138,8 @@ internal sealed partial class Frontend
                     return;
                 }
                 if (!allowBinding) diagnostics.Report("SHP3020", "not/or 模式中不能声明变量。", named);
+                if (!capturedType.IsCopy && !allowOwnedCaptures)
+                    diagnostics.Report("SHP3029", "Option/Result is 捕获只复制 Copy 值；拥有负载请使用显式消费式匹配。", named);
                 var name = named.Identifier.ValueText;
                 if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"模式变量 {name} 与已有声明空间冲突。", named);

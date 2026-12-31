@@ -179,7 +179,7 @@ public sealed record HirSwitch(HirExpression Input, VariableSymbol Variable, IRe
 
 public sealed record VariantPatternCase(int Tag, IReadOnlyList<ScalarPatternRange> Matches);
 public sealed record VariantPatternBinding(VariableSymbol Variable, VariableSymbol? GuardVariable, int Tag);
-public sealed record HirNullableIsPattern(HirExpression Input, IReadOnlyList<VariantPatternCase> Cases,
+public sealed record HirVariantIsPattern(HirExpression Input, IReadOnlyList<VariantPatternCase> Cases,
     IReadOnlyList<VariantPatternBinding> Bindings, SourceLocation Location) : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirVariantSwitchArm(IReadOnlyList<VariantPatternCase> Cases, IReadOnlyList<VariantPatternBinding> Bindings,
     HirExpression? Guard, HirExpression Value)

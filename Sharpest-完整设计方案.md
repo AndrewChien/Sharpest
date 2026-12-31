@@ -362,6 +362,8 @@ switch语句的 goto case/default 只进入最近switch的无when编译期常量
 
 Option／Result的switch语句与表达式共用状态／负载模式及各活动分支的完整负载域；拥有输入消费，守卫只读、接受后转交。语句允许不穷尽，goto default沿分支清理后直接进入目标体；不能将null或底层常量当作分支值跳转目标，详见 [RFC 0117](docs/rfcs/0117-variant-switch-statements.md)。
 
+Option／Result的is复用状态与直接负载模式，单次求值后先测试活动标签再读取相应负载。查询不消费输入，只允许Copy命名捕获；整个值的捕获要求全部可能负载均Copy。捕获沿条件边参加确定赋值，查询借用在结束时释放，拥有临时值在完整条件结束时清理，详见 [RFC 0118](docs/rfcs/0118-variant-is-patterns.md)。
+
 标量与非空string的无捕获 is 判断复用既有模式范围和控制流；输入只求值一次，字符串不隐式移动，静态已知类型判断仍保留输入效果和有效性检查。无括号名称按类型优先、否则常量的规则绑定，保留导入与访问权限。Copy标量的同类型／var捕获、and及最外层not沿条件成功／失败边参加确定赋值；捕获复制单次输入快照，声明按块、循环或switch分支管理，完整条件在进入语句体前结束临时拥有者。条件ref可合并各路径选中标量地址的初始化证明，仍检查候选权限和来源生命周期，详见 [RFC 0113](docs/rfcs/0113-scalar-is-captures.md)。显式可空值的is先测试活动状态，再匹配标量负载或复制Copy捕获，不消费原输入；and右侧按左侧静态收窄类型绑定，完整可空值的var捕获保持null状态，详见 [RFC 0114](docs/rfcs/0114-nullable-is-patterns.md)。拥有捕获与引用类型测试另行定义，基础判断详见 [RFC 0110](docs/rfcs/0110-is-pattern-tests.md)。
 
 这些规则应写入兼容分析器，避免把“解析器能读懂 C#”误报为完整类型系统兼容。

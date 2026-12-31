@@ -45,4 +45,4 @@ Copy 选择值与捕获复制快照。拥有选择值在进入 switch 时整体�
 
 表达式与语句共用 BindVariantPattern 和各活动分支的 VariantPatternDomain；显式可空值继续路由到自己的模式规则。沿现有 HirSwitchStatement、标签元数据、LirVariantTest／Peek／Unwrap 和作用域清理降低；HIR 参考执行器独立执行。没有新增 HIR／LIR 节点、后端指令、运行时对象、文本复制或引用计数。
 
-Option／Result 的 is、更广递归／属性／列表模式、借用负载捕获、跨分支共享裸声明和一般 goto 仍未开放。示例见 [Option／Result switch 语句](../../examples/variant-switch-statements/README.md)。C# 仅作适配器子集的语义对照，短验证和原生退出码不代替 Rust 性能、内存或编译速度验收。
+Option／Result 的非消费式 is 查询与 Copy 捕获见 [RFC 0118](0118-variant-is-patterns.md)。更广递归／属性／列表模式、借用负载捕获、跨分支共享裸声明和一般 goto 仍未开放。示例见 [Option／Result switch 语句](../../examples/variant-switch-statements/README.md)。C# 仅作适配器子集的语义对照，短验证和原生退出码不代替 Rust 性能、内存或编译速度验收。

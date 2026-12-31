@@ -1076,7 +1076,7 @@ internal sealed partial class Lowering
                 return LowerVariantSwitch(variantSelection);
             case HirIsPattern pattern:
                 return LowerBoolean(pattern);
-            case HirNullableIsPattern pattern:
+            case HirVariantIsPattern pattern:
                 return LowerBoolean(pattern);
             case HirSwitch selection:
                 return LowerSwitch(selection);
