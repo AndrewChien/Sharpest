@@ -12,7 +12,7 @@ foreach (var ((left, right), tag) in nested) sum += left + right;
 foreach (var (_, tag) in owned.IntoIter()) sum += tag;
 ```
 
-来源沿用数组、List、Span／ReadOnlySpan 和显式 OwnedIterator。元素必须是项数、嵌套结构匹配的内建元组，支持长元组和丢弃。头部叶目标须是新变量声明或丢弃；不能给已有变量赋值，也不调用用户或记录的 Deconstruct。源表达式在声明这些变量之前绑定，运行时只求值一次。
+来源沿用数组、List、Span／ReadOnlySpan 和显式 OwnedIterator。内建元组按匹配的项数及嵌套结构展开，支持长元组和丢弃；用户、Copy记录及扩展Deconstruct的foreach由[RFC 0129](0129-deconstruct-foreach.md)接通。头部叶目标须是新变量声明或丢弃，不能给已有变量赋值。源表达式在声明这些变量之前绑定，运行时只求值一次。
 
 `var (_, tag)` 中的 `_` 是声明丢弃，外围同名局部不受影响。表达式形式的裸 `_` 仅在没有同名局部、隐式字段或常量时作为丢弃；存在同名目标时拒绝，不能借此向已有变量赋值。
 
@@ -36,7 +36,7 @@ foreach (var (_, tag) in owned.IntoIter()) sum += tag;
 
 前端把模式展开为编译器私有迭代变量、字段投影与循环体前置声明；消费拥有元素额外使用内部快照作用域。普通和解构 foreach 共用来源及借用模式选择。复用 HirForEach、现有声明／赋值／借用、LIR、HIR 解释器和清理路径，不新增迭代运行时、元组堆包装或分配辅助函数。
 
-当前不支持 await／ref 解构 foreach、已有目标头部、用户／记录 Deconstruct 或用户枚举器。元组显式 in／ref／out 及容器之间的直接转换仍要求相同元素类型与名称描述；本 RFC 不放宽这些限制，也不实现完整 C# 枚举协议；独立声明／赋值的 Deconstruct 语法另见 [RFC 0128](0128-deconstruct-patterns.md)，元组相等／不等比较另见 [RFC 0127](0127-tuple-equality.md)。
+本文的直接字段拥有叶维持原借用／消费规则；方法Deconstruct的out输出则独立拥有，混合模式的权限与循环体前清理见RFC 0129。当前不支持 await／ref 解构 foreach、已有目标头部或用户枚举器。元组显式 in／ref／out 及容器之间的直接转换仍要求相同元素类型与名称描述；本 RFC 不放宽这些限制，也不实现完整 C# 枚举协议；独立声明／赋值的 Deconstruct 语法另见 [RFC 0128](0128-deconstruct-patterns.md)，元组相等／不等比较另见 [RFC 0127](0127-tuple-equality.md)。
 
 验证使用共享 C# 值结果、独立 HIR 资源计数／事件、安全反例和少量 dev／release 原生退出码。C# 仅用于共享语义对照；这些检查不测量原生内存峰值，也不构成 Rust 性能、内存或生成代码质量验收。
 

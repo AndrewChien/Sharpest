@@ -47,26 +47,28 @@ internal sealed partial class Frontend
             scope = new(scope);
             var declarations = new List<HirStatement>();
             var initializations = new List<HirStatement>();
+            var borrowedDeclarations = new List<HirStatement>();
             var snapshot = mode == ParameterMode.Value && !element.IsCopy
                 ? new VariableSymbol(frontend.nextVariable++, "<deconstruct>", element, location) : current;
-            BindPattern(loop.Variable, new HirVariable(snapshot, location));
+            if (snapshot != current)
+                initializations.Add(new HirDeclare(snapshot, new HirVariable(current, location), location));
+            BindPattern(loop.Variable, new HirVariable(snapshot, location), mode == ParameterMode.In);
             loopDepth++;
             var body = BindEmbedded(loop.Statement);
             loopDepth--;
             PopScope();
-            if (snapshot != current)
-                declarations.Add(new HirBlock([new HirDeclare(snapshot, new HirVariable(current, location), location), .. initializations], location));
-            return new HirForEach(current, source, new HirBlock([.. declarations, body], location), location);
+            return new HirForEach(current, source, new HirBlock([.. declarations,
+                new HirBlock(initializations, location), .. borrowedDeclarations, body], location), location);
 
-            void BindPattern(ExpressionSyntax pattern, HirExpression value)
+            void BindPattern(ExpressionSyntax pattern, HirExpression value, bool borrowedInput)
             {
                 if (pattern is DeclarationExpressionSyntax declaration)
-                    BindDesignation(declaration.Designation, declaration.Type, value);
+                    BindDesignation(declaration.Designation, declaration.Type, value, borrowedInput);
                 else if (pattern is TupleExpressionSyntax tuple)
-                    BindElements(tuple.Arguments, value, (part, item) =>
+                    BindElements(tuple.Arguments, value, pattern, borrowedInput, (part, item, borrowed) =>
                     {
                         if (part.NameColon is not null) diagnostics.Report("SHP3052", "foreach 解构目标不能带元素名称。", part);
-                        BindPattern(part.Expression, item);
+                        BindPattern(part.Expression, item, borrowed);
                     });
                 else if (pattern is IdentifierNameSyntax { Identifier.ValueText: "_" } discard && scope.Lookup("_") is null &&
                     ImplicitField("_") is null && frontend.FindMemberConstant("_", function.Container, discard) is null)
@@ -74,26 +76,34 @@ internal sealed partial class Frontend
                 else diagnostics.Report("SHP3052", "foreach 解构需要新变量声明、嵌套或丢弃；不能赋给已有目标。", pattern);
             }
 
-            void BindElements<T>(IReadOnlyList<T> parts, HirExpression value, Action<T, HirExpression> bind)
+            void BindElements<T>(IReadOnlyList<T> parts, HirExpression value, SyntaxNode site, bool borrowedInput,
+                Action<T, HirExpression, bool> bind)
             {
+                if (value.Type is not NamedTypeSymbol { IsTuple: true } && BindDeconstructionCall(value, parts.Count, site) is { } expanded)
+                {
+                    var output = new VariableSymbol(frontend.nextVariable++, "<parts>", expanded.Type, location);
+                    initializations.Add(new HirDeclare(output, expanded, location));
+                    value = new HirVariable(output, location);
+                    borrowedInput = false;
+                }
                 if (value.Type is not NamedTypeSymbol { IsTuple: true } tuple || tuple.Fields.Count != parts.Count)
                 {
-                    diagnostics.Report("SHP3052", "foreach 解构需要数量匹配的元组元素；用户 Deconstruct 模式尚未开放。", loop.Variable);
+                    diagnostics.Report("SHP3052", "foreach 解构需要数量匹配的元组或 Deconstruct 展开结果。", site);
                     return;
                 }
-                for (var i = 0; i < parts.Count; i++) bind(parts[i], new HirField(value, tuple.Fields[i], location));
+                for (var i = 0; i < parts.Count; i++) bind(parts[i], new HirField(value, tuple.Fields[i], location), borrowedInput);
             }
 
-            void BindDesignation(VariableDesignationSyntax designation, TypeSyntax syntax, HirExpression value)
+            void BindDesignation(VariableDesignationSyntax designation, TypeSyntax syntax, HirExpression value, bool borrowedInput)
             {
                 if (designation is ParenthesizedVariableDesignationSyntax nested)
                 {
-                    BindElements(nested.Variables, value, (part, item) => BindDesignation(part, syntax, item));
+                    BindElements(nested.Variables, value, nested, borrowedInput, (part, item, borrowed) => BindDesignation(part, syntax, item, borrowed));
                     return;
                 }
                 if (designation is not SingleVariableDesignationSyntax name) return;
                 var type = syntax.IsVar ? value.Type : frontend.BindType(syntax, false, function.Container);
-                var borrowed = mode == ParameterMode.In && !type.IsCopy;
+                var borrowed = borrowedInput && !type.IsCopy;
                 var initializer = borrowed ? value : ConvertExpression(value, loop.Expression, type);
                 RequireType(initializer, type, syntax);
                 var identifier = name.Identifier.ValueText;
@@ -104,12 +114,13 @@ internal sealed partial class Frontend
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, type, SourceLocation.At(name),
                     Mode: borrowed ? ParameterMode.In : ParameterMode.Value, IsIterationVariable: true);
                 scope.Locals.TryAdd(identifier, variable);
-                if (snapshot != current)
+                if (!borrowed)
                 {
                     declarations.Add(new HirDeclare(variable, null, location));
                     initializations.Add(new HirExpressionStatement(new HirAssign(new HirVariable(variable, variable.Location), initializer, location), location));
                 }
-                else declarations.Add(new HirDeclare(variable, borrowed ? new HirBorrowArgument(initializer, ParameterMode.In, location) : initializer, location));
+                // Only original input fields may remain borrowed across the header's cleanup.
+                else borrowedDeclarations.Add(new HirDeclare(variable, new HirBorrowArgument(initializer, ParameterMode.In, location), location));
             }
         }
     }

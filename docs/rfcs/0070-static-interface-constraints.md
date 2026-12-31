@@ -33,7 +33,7 @@ static class Reader
 
 ## 成员、接收者与安全检查
 
-接口支持无函数体的非泛型实例方法，以及 [RFC 0072](0072-interface-getters-field-mapping.md) 的按值 getter／单 int 索引器。方法支持普通／拥有值返回和普通值、in／ref／out 参数。接口方法的默认接收者为 ref；标注 ReadOnlyReceiver 后为 in。实现必须为 public 实例方法，参数类型、参数模式、返回类型和返回模式精确匹配。只读实现可以满足可写接收者契约；需要可写接收者的实现不能满足只读契约。readonly struct 的既有只读接收者规则继续适用。
+接口支持无函数体的非泛型实例方法，以及 [RFC 0072](0072-interface-getters-field-mapping.md) 的按值 getter／单 int 索引器。方法支持普通／拥有值返回和普通值、in／ref／out 参数。接口方法的默认接收者为 ref；标注 ReadOnlyReceiver 后为 in。实现必须为 public 实例方法，参数类型、参数模式、返回类型和返回模式精确匹配。Copy 记录已有的 public 合成实例方法也参与相同检查，包含 Deconstruct；拥有记录不会因声明接口而合成解构，见 [RFC 0129](0129-deconstruct-foreach.md)。只读实现可以满足可写接收者契约；需要可写接收者的实现不能满足只读契约。readonly struct 的既有只读接收者规则继续适用。
 
 未使用的接口实现、泛型方法和泛型类型成员也检查。开放 T 只获得约束已证明的能力，接口约束或 struct 约束本身都不证明 Copy、合法 default 或重复消费安全。调用通过既有接收者借用、out 初始化、拥有值转交和作用域清理检查。
 

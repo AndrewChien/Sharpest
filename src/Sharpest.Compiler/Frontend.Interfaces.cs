@@ -112,6 +112,7 @@ internal sealed partial class Frontend
     private void CheckInterfaceImplementation(NamedTypeSymbol type)
     {
         if (type.IsInterface || type.Interfaces.Count == 0 || !checkedImplementations.Add(type)) return;
+        if (type.IsReadOnlyRecord) DeclareRecordMembers(type);
         foreach (var contract in InterfaceClosure(type.Interfaces))
         foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
         {
@@ -131,7 +132,8 @@ internal sealed partial class Frontend
                 actual.Parameters.Count == required.Parameters.Count &&
                 actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
                 (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
-                (declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+                (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
+                 declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
                  propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
             if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.Name} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
             else if (required.HasBorrowedResult) actual!.BorrowReturnContracts.Add(required);

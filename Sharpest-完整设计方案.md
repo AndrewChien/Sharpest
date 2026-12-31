@@ -237,7 +237,7 @@ Sharpest 源文件统一使用 **`.sp`** 后缀，由 Sharpest 项目显式纳�
 | `Shared<T>` / `LocalShared<T>` | 句柄赋值仍然移动；`.Clone()` 显式增加所有者 | 引用计数控制块和负载 | 计数归零释放 |
 | `Weak<T>` | 显式弱引用操作 | 控制块关联 | 不延长负载存活期 |
 
-元组值、按位置的名称／元素转换及声明式解构沿用内嵌 `struct` 的 Copy、拥有移动、字段借用与清理规则；元组本身不增加堆包装。拥有转换只转交一次，解构未转交字段在声明结束时清理。名称描述的借用／容器转换限制与泛型见 [RFC 0124](docs/rfcs/0124-tuples-and-declaration-deconstruction.md)。已有目标的赋值解构先保存全部位置、再求右侧并完成转换、最后逐项写入；Copy 结果为独立快照，拥有结果须丢弃，多地址失效保护与限制见 [RFC 0125](docs/rfcs/0125-tuple-assignment.md)。foreach 元组声明解构沿用普通借用或显式 IntoIter 消费：Copy 叶复制、借用拥有叶只读，消费拥有叶转交；消费丢弃字段在循环体前清理，见 [RFC 0126](docs/rfcs/0126-tuple-foreach.md)。元组相等／不等按位置绑定元素运算，全部操作数先求值，再短路比较；支持可空元组，Copy 输入保存快照，拥有输入只读借用，见 [RFC 0127](docs/rfcs/0127-tuple-equality.md)。声明与赋值解构可调用现有实例、Copy 记录或扩展 Deconstruct，并与元组嵌套组合；struct 按 Copy／移动建立值快照，泛型接收者效果先检查开放模板，输出及丢弃沿用拥有清理，见 [RFC 0128](docs/rfcs/0128-deconstruct-patterns.md)。
+元组值、按位置的名称／元素转换及声明式解构沿用内嵌 `struct` 的 Copy、拥有移动、字段借用与清理规则；元组本身不增加堆包装。拥有转换只转交一次，解构未转交字段在声明结束时清理。名称描述的借用／容器转换限制与泛型见 [RFC 0124](docs/rfcs/0124-tuples-and-declaration-deconstruction.md)。已有目标的赋值解构先保存全部位置、再求右侧并完成转换、最后逐项写入；Copy 结果为独立快照，拥有结果须丢弃，多地址失效保护与限制见 [RFC 0125](docs/rfcs/0125-tuple-assignment.md)。foreach 元组声明解构沿用普通借用或显式 IntoIter 消费：Copy 叶复制、借用拥有叶只读，消费拥有叶转交；消费丢弃字段在循环体前清理，见 [RFC 0126](docs/rfcs/0126-tuple-foreach.md)。元组相等／不等按位置绑定元素运算，全部操作数先求值，再短路比较；支持可空元组，Copy 输入保存快照，拥有输入只读借用，见 [RFC 0127](docs/rfcs/0127-tuple-equality.md)。声明与赋值解构可调用现有实例、Copy 记录或扩展 Deconstruct，并与元组嵌套组合；struct 按 Copy／移动建立值快照，泛型接收者效果先检查开放模板，输出及丢弃沿用拥有清理，见 [RFC 0128](docs/rfcs/0128-deconstruct-patterns.md)。foreach 头部也可调用这些方法并与元组嵌套：原来源拥有叶维持借用，方法 out 拥有输出交给循环变量，丢弃及头部临时量在循环体前清理；接收者权限和显式消费要求见 [RFC 0129](docs/rfcs/0129-deconstruct-foreach.md)。
 
 `Copy` 是受验证的能力：所有字段都可 Copy、没有资源析构钩子、没有独占借用字段，才可自动获得。`[Copy]` 只能要求编译器验证，不能强制把不安全的资源类型变成可复制类型。
 

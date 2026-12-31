@@ -15,4 +15,4 @@ struct 实例在值快照上解构，示例中 source.X 仍为 3。Copy 来源�
 
 赋值解构先选定全部左侧位置，再求右侧及调用 Deconstruct，完成转换后依次写入。泛型扩展只从接收者推断类型参数，接口约束调用与接收者效果先检查开放模板。
 
-自定义 Deconstruct 的 foreach、混合已有目标与新声明、位置模式、完整重载排序和拥有记录合成解构尚未开放；this ref／out 扩展不参与此模式。完整契约见 [RFC 0128](../../docs/rfcs/0128-deconstruct-patterns.md)，内建元组遍历见[foreach 示例](../tuple-foreach/README.md)。
+Deconstruct 的 foreach 及混合输入／输出权限见[遍历示例](../deconstruction-foreach/README.md)。混合已有目标与新声明、位置模式、完整重载排序和拥有记录合成解构尚未开放；this ref／out 扩展不参与此模式。完整契约见 [RFC 0128](../../docs/rfcs/0128-deconstruct-patterns.md)，内建元组遍历见[foreach 示例](../tuple-foreach/README.md)。
