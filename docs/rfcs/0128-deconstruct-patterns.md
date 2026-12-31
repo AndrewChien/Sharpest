@@ -38,6 +38,6 @@ class 接收者继续借用原对象，方法对负载的合法修改可见；�
 
 HirDeconstruction 保存私有局部、直接 HirCall 和输出元组构造。LIR 与独立 HIR 解释器分别建立作用域、执行调用、转交输出及清理；借用返回扫描遍历输入和结果。嵌套展开复用 HirTupleConvert 快照，所有权、out 验证及 LLVM 调用／struct 指令沿用现有路径。没有新增目标运行时、GC、引用计数或解构堆包装；输出自身的资源分配仍由原类型决定。
 
-自定义／Copy 记录 Deconstruct 的 foreach 已由 [RFC 0129](0129-deconstruct-foreach.md) 接通，原元组字段与方法输出分别保持来源借用或独立拥有；基础元组遍历见 [RFC 0126](0126-tuple-foreach.md)。混合已有目标与新声明、模式匹配／位置模式、完整重载解析、拥有记录合成 Deconstruct 及借用输出继续待实现。
+自定义／Copy 记录 Deconstruct 的 foreach 已由 [RFC 0129](0129-deconstruct-foreach.md) 接通，原元组字段与方法输出分别保持来源借用或独立拥有；基础元组遍历见 [RFC 0126](0126-tuple-foreach.md)。混合已有目标与新声明及for初始化语法见[RFC 0130](0130-mixed-deconstruction.md)。模式匹配／位置模式、完整重载解析、拥有记录合成 Deconstruct 及借用输出继续待实现。
 
 短验证覆盖 C# 共享值、独立 HIR 资源计数与清理顺序、开放模板／移动反例及少量 dev／release 原生退出码。C# 用于共享语义核对，Rust 仍是性能、内存及生成代码质量的主对照；这些验证不构成相应目标已经达标的结论。用法见[可运行示例](../../examples/deconstruction/README.md)，实际测试范围及保留失败见[进度](../进度.md)。

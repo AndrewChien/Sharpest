@@ -127,7 +127,7 @@ internal sealed partial class Frontend
         private HirStatement BindTupleDeclaration(AssignmentExpressionSyntax syntax)
         {
             var location = SourceLocation.At(syntax);
-            if (syntax.Ancestors().TakeWhile(n => n is not BlockSyntax).Any(n => n is SwitchSectionSyntax))
+            if (syntax.Ancestors().TakeWhile(n => n is not BlockSyntax and not ForStatementSyntax).Any(n => n is SwitchSectionSyntax))
                 diagnostics.Report("SHP3025", "switch 分支中的解构声明需要显式大括号。", syntax);
             if (!syntax.IsKind(SyntaxKind.SimpleAssignmentExpression)) diagnostics.Report("SHP3052", "解构声明需要简单赋值。", syntax);
             var input = ExpandDeconstruction(BindInput(syntax.Left, syntax.Right), syntax.Left);

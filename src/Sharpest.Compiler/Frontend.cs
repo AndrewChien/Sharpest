@@ -622,8 +622,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         frontend.Unsupported(local, "using、await 或其他局部修饰符");
                     return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
-                    if (expression.Expression is AssignmentExpressionSyntax deconstruction && IsTupleDeclaration(deconstruction.Left))
-                        return BindTupleDeclaration(deconstruction);
+                    if (expression.Expression is AssignmentExpressionSyntax deconstruction && HasTupleDeclarations(deconstruction.Left))
+                        return IsTupleDeclaration(deconstruction.Left) ? BindTupleDeclaration(deconstruction) : BindMixedTupleDeclaration(deconstruction);
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
@@ -661,7 +661,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirStatement BindEmbedded(StatementSyntax syntax)
         {
             if (syntax is LocalDeclarationStatementSyntax || syntax is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax declaration } &&
-                IsTupleDeclaration(declaration.Left))
+                HasTupleDeclarations(declaration.Left))
                 diagnostics.Report("SHP1004", "嵌入语句不能直接声明局部变量，请使用大括号。", syntax);
             scope = new(scope);
             var result = BindOutputStatement(() => BindStatementCore(syntax), createsScope: true);
@@ -767,7 +767,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             HirStatement? initializer = loop.Declaration is not null ? BindDeclaration(loop.Declaration) : null;
             if (loop.Initializers.Count != 0)
                 initializer = new HirBlock(loop.Initializers.Select(e =>
-                    BindOutputStatement(() => new HirExpressionStatement(BindExpression(e), SourceLocation.At(e)))).ToArray(),
+                    BindOutputStatement(() => e is AssignmentExpressionSyntax deconstruction && HasTupleDeclarations(deconstruction.Left)
+                        ? IsTupleDeclaration(deconstruction.Left) ? BindTupleDeclaration(deconstruction) : BindMixedTupleDeclaration(deconstruction)
+                        : new HirExpressionStatement(BindExpression(e), SourceLocation.At(e)))).ToArray(),
                     SourceLocation.At(loop), CreatesScope: false);
             var condition = BindOutputLocals(() => loop.Condition is null ? null : BindCondition(loop.Condition), out var conditionOutputs);
             var incrementors = BindOutputLocals(() => loop.Incrementors.Select(BindExpression).ToArray(), out var incrementOutputs);

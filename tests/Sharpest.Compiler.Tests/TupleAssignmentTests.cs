@@ -97,7 +97,7 @@ public sealed class TupleAssignmentTests
     [Theory]
     [InlineData("int a=0;int b=0;(a,b)=7;return 0;", "SHP3052")]
     [InlineData("int a=0;int b=0;(a,b)=(1,2,3);return 0;", "SHP3052")]
-    [InlineData("int a=0;(a,var b)=(1,2);return 0;", "SHP3052")]
+    [InlineData("int a=0;(a,var b)+=(1,2);return 0;", "SHP3052")]
     [InlineData("int a=0;int b=0;(a,b)=(X:3,X:4);return 0;", "SHP3052")]
     [InlineData("int a=0;int b=0;(a,b)=(Item2:3,Y:4);return 0;", "SHP3052")]
     [InlineData("int b=0;(3,b)=(1,2);return 0;", "SHP3004")]

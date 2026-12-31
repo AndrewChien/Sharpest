@@ -114,7 +114,7 @@ public sealed class DeconstructionTests
     [InlineData("Mutable value;var(a,b)=value;return 0;","","SHP2001")]
     [InlineData("Factory value=new();var(a,b)=value;Leaf moved=a;return a.Value;","","OWN2001")]
     [InlineData("Owner value=new(){Child=new Leaf{Value=3}};var(a,b)=value;return value.Child.Value;","","OWN2001")]
-    [InlineData("int a=0;(a,var b)=new Point(3,4);return 0;","","SHP3052")]
+    [InlineData("int a=0;(a,var b,var c)=new Point(3,4);return 0;","","SHP3052")]
     [InlineData("RefParts value=new(){Value=3};var(a,b)=value;return 0;","","SHP3052")]
     public void Invalid_patterns_signatures_and_moves_are_rejected(string body,string extra,string code)
     {
