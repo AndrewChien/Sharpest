@@ -499,6 +499,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, constant.Value);
+            case HirCollection collection: return EvaluateCollection(collection, frame);
             case HirStringLiteral literal:
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
             case HirStringInterpolation text: return Interpolate(text, frame);

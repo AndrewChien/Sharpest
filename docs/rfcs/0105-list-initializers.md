@@ -30,4 +30,4 @@ List<Leaf> owners = new() { new() { Value = 7 }, new() { Value = 11 } };
 
 panic 仍采用既有终止契约；本特性不引入异常展开、可恢复 OOM 或原子回滚。正常构造、移动、临时丢弃及返回使用原资源清理协议。
 
-示例与命令见 [List 初始化器示例](../../examples/list-initializers/README.md)。
+目标类型集合表达式 [first, ..source, last] 的完整长度预留另见 [RFC 0135](0135-collection-expressions.md)，不改写本 RFC 的请求容量和 Add 增长语义。示例与命令见 [List 初始化器示例](../../examples/list-initializers/README.md)。

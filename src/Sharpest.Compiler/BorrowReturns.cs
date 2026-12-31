@@ -146,7 +146,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
-            HirEmptyView or HirStackAlloc => true,
+            HirEmptyView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
             HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
@@ -218,6 +218,9 @@ internal static class BorrowReturns
                 case HirNewList list:
                     Expression(list.Capacity);
                     foreach (var initializer in list.Initializers) Expression(initializer);
+                    break;
+                case HirCollection collection:
+                    foreach (var element in collection.Elements) Expression(element.Value);
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListInsert insert:

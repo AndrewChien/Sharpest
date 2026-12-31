@@ -856,6 +856,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var location = SourceLocation.At(expression);
             switch (expression)
             {
+                case CollectionExpressionSyntax collection:
+                    return BindCollection(collection, expectedType);
                 case TupleExpressionSyntax tuple:
                     return BindTupleLiteral(tuple, expectedType);
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.NullLiteralExpression):
@@ -1029,6 +1031,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var location = SourceLocation.At(cast);
             var castType = frontend.BindType(cast.Type, false, function.Container);
             var castValue = BindExpression(cast.Expression, castType);
+            if (castType is SequenceTypeSymbol && castValue.Type == castType) return castValue;
             if (castType is NamedTypeSymbol { IsTuple: true } && castValue.Type == castType) return castValue;
             if (castType is VariantTypeSymbol { IsNullable: true } && castValue.Type == castType) return castValue;
             if (castValue.Type is VariantTypeSymbol { IsNullable: true } sourceNullable && sourceNullable.ValueType == castType)

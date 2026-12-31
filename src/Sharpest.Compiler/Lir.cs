@@ -246,7 +246,7 @@ public sealed record LirViewCopy(Slot Target, Operand Value, SourceLocation Loca
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Value];
 }
-// Array ranges construct each System.Index value before evaluating the next endpoint.
+// Check nonnegative i32 indices and accumulated collection lengths before use.
 public sealed record LirRangeEndpoint(Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -887,6 +887,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
+            case HirCollection collection: return Operand.From(LowerCollectionBuffer(collection));
             case HirStringLiteral literal:
                 var text = Temporary(TypeSymbol.String, literal.Location);
                 current.Instructions.Add(new LirStringLiteral(text, literal.Utf8, literal.Location));
@@ -1490,6 +1491,12 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     {
         switch (expression)
         {
+            case HirCollection collection:
+                var buffer = LowerCollectionBuffer(collection);
+                var collectionView = Temporary(collection.Type, collection.Location);
+                var collectionSource = new Place(buffer, []);
+                current.Instructions.Add(new LirNewView(collectionView, collectionSource, Operand.Int(0), null, collection.Location));
+                return BorrowView(collectionView, collectionSource, collection.Type, collection.Location);
             case HirUnary { Operator: UnaryOperator.Identity } snapshot:
                 return LowerView(snapshot.Operand);
             case HirNewStruct { Constructor: { } constructor }:

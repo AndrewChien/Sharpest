@@ -665,6 +665,8 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 内建 List 的集合初始化器 `new List<T>(capacity) { first, second }` 与目标类型形式 `new() { ... }` 按容量表达式、各元素的源码顺序求值，各元素求值后立即按 Add 规则加入；不按元素个数隐式预留容量。拥有元素逐项转交，后续求值保持已初始化前缀的所有权，正常清理只处理有效 Count 项；详见 [RFC 0105](docs/rfcs/0105-list-initializers.md)。
 
+集合表达式 [first, ..source, last] 以明确目标类型构造数组、List 或 unmanaged 栈视图；展开仅复制连续来源的 Copy 元素，按源码顺序保存值和只读来源，检查完整长度后创建独立目标。数组和 List 使用精确长度／容量，不产生中间集合；Span／ReadOnlySpan 使用新的函数内栈存储，不能把非空结果当作输入借用返回。List 的精确容量约定与原集合初始化器的 Add 增长分别定义，详见 [RFC 0135](docs/rfcs/0135-collection-expressions.md)。
+
 `List<T>` 不默认使用每元素堆盒子。若 T 本身是 `class`，元素仍是拥有对象的句柄；需要完全内嵌元素时使用适当的 struct。分配次数由数据模型决定，编译器不能替开发者消除所有对象层级。
 
 `foreach` 优先采用静态、无分配枚举器。遍历中不允许会使元素引用失效的修改。完整 `IEnumerable<T>` 与 LINQ 的延迟执行、闭包和共享生命周期要逐项实现，不能仅因方法名一致就宣称兼容。
