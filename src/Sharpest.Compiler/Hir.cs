@@ -114,6 +114,8 @@ public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, Sou
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListAddRange(HirExpression Receiver, HirExpression Source, bool Self, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirListInsertRange(HirExpression Receiver, HirExpression Index, HirExpression Source, bool SourceFirst, bool Self, SourceLocation Location)
+    : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListInsert(HirExpression Receiver, HirExpression Index, HirExpression Item, bool ItemFirst, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListRemoveRange(HirExpression Receiver, HirExpression Index, HirExpression Count, bool CountFirst, SourceLocation Location)

@@ -1038,6 +1038,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 current.Instructions.Add(new LirBorrowEnd(reserveLoan, reserve.Location));
                 return Operand.From(reservedCapacity);
             case HirListAddRange add: return LowerListAddRange(add);
+            case HirListInsertRange insert: return LowerListInsertRange(insert);
             case HirListAdd add:
                 var addedTo = LowerBorrowPlace(add.Receiver);
                 var addLoan = $"add{loan++}";

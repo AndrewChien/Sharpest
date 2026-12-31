@@ -226,6 +226,9 @@ internal static class RangeAnalysis
                 case LirListAddRange appended:
                     foreach (var candidate in appended.List.Sources) Write(candidate.Root, IntRange.Full);
                     break;
+                case LirListInsertRange insertedRange:
+                    foreach (var candidate in insertedRange.List.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirVariant variant:
                     if (variant.Payload is { Type.IsCopy: false, Slot: { } payload }) Write(payload, IntRange.Full);
                     Write(variant.Target, IntRange.Full);

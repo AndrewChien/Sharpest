@@ -227,6 +227,11 @@ internal static class BorrowReturns
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListAddRange add: Expression(add.Receiver); Expression(add.Source); break;
+                case HirListInsertRange insert:
+                    Expression(insert.Receiver);
+                    Expression(insert.SourceFirst ? insert.Source : insert.Index);
+                    Expression(insert.SourceFirst ? insert.Index : insert.Source);
+                    break;
                 case HirListInsert insert:
                     Expression(insert.Receiver);
                     Expression(insert.ItemFirst ? insert.Item : insert.Index);

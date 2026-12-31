@@ -629,6 +629,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 ReserveList((ListTypeSymbol)reserve.Receiver.Type, reserved, requested);
                 return new(TypeSymbol.Int, ListCapacity(reserved));
             case HirListAddRange add: return EvaluateListAddRange(add, frame);
+            case HirListInsertRange insert: return EvaluateListInsertRange(insert, frame);
             case HirListAdd add:
                 var destination = BorrowPlace(add.Receiver, frame).Read().RequireInitialized().List!;
                 var added = Evaluate(add.Value, frame);
