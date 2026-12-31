@@ -24,13 +24,22 @@ internal sealed partial class Frontend
             }
             if (pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()) CheckIsCaptureScope(syntax);
             var bindings = new List<VariantPatternBinding>();
-            IReadOnlyList<VariantPatternCase> cases = Pattern(pattern, type, allowBinding: true).Where(item => item.Matches.Count != 0).ToArray();
-            if ((negated ? Except(cases) : cases).Count == 0)
+            var cases = BindNullablePattern(pattern, type, bindings, allowOwnedCaptures: false);
+            var impossible = negated ? new[] { 0, 1 }.All(tag => ScalarPatterns.Except(
+                [tag == 0 ? new(0, 0) : ScalarDomain(type.ValueType)],
+                cases.Where(item => item.Tag == tag).SelectMany(item => item.Matches).ToArray()).Count == 0) : cases.Count == 0;
+            if (impossible)
                 diagnostics.Report("SHP3022", "is 模式不能匹配输入类型的任何值。", syntax.Pattern);
             outputLocals.AddRange(bindings.Select(binding => binding.Variable));
             var location = SourceLocation.At(syntax);
             HirExpression result = new HirNullableIsPattern(input, cases, bindings, location);
             return negated ? new HirUnary(UnaryOperator.Not, result, TypeSymbol.Bool, location) : result;
+        }
+
+        private IReadOnlyList<VariantPatternCase> BindNullablePattern(PatternSyntax pattern, VariantTypeSymbol type,
+            List<VariantPatternBinding> bindings, bool allowOwnedCaptures)
+        {
+            return Pattern(pattern, type, allowBinding: true).Where(item => item.Matches.Count != 0).ToArray();
 
             IReadOnlyList<ScalarPatternRange> Domain(int tag) => tag == 0 ? [new(0, 0)] : [ScalarDomain(type.ValueType)];
             IReadOnlyList<VariantPatternCase> All() => [new(0, Domain(0)), new(1, Domain(1))];
@@ -50,6 +59,12 @@ internal sealed partial class Frontend
                 switch (value)
                 {
                     case ConstantPatternSyntax constant when IsNull(constant.Expression): return [new(0, Domain(0))];
+                    case ConstantPatternSyntax constant when constant.Expression is NameSyntax or MemberAccessExpressionSyntax &&
+                        frontend.ResolveType(constant.Expression.ToString(), function.Container, constant.Expression) is { } resolved:
+                        if (resolved is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, constant.Expression);
+                        if (resolved != type.ValueType)
+                            diagnostics.Report("SHP3029", "可空模式的负载类型必须与底层类型相同。", constant);
+                        return [new(1, Domain(1))];
                     case DiscardPatternSyntax: return All();
                     case ParenthesizedPatternSyntax parentheses: return Pattern(parentheses.Pattern, inputType, allowBinding);
                     case UnaryPatternSyntax unary when unary.IsKind(SyntaxKind.NotPattern): return Except(Pattern(unary.Pattern, inputType, false));
@@ -75,7 +90,7 @@ internal sealed partial class Frontend
                     case ConstantPatternSyntax or RelationalPatternSyntax when IsScalar(type.ValueType):
                         return [new(1, BindScalarPattern(value, type.ValueType, [], allowBinding: false))];
                     default:
-                        diagnostics.Report("SHP3029", "可空 is 支持 null、标量负载模式、同类型／空属性／var 模式及 Copy 捕获；其他负载模式尚未开放。", value);
+                        diagnostics.Report("SHP3029", "可空匹配支持 null、标量负载、同类型／空属性／var 及逻辑模式；其他负载模式尚未开放。", value);
                         return [];
                 }
             }
@@ -94,7 +109,7 @@ internal sealed partial class Frontend
             void RequirePayloadType(TypeSyntax value)
             {
                 if (frontend.BindType(value, false, function.Container) != type.ValueType)
-                    diagnostics.Report("SHP3029", "可空 is 的负载类型模式必须与底层类型相同。", value);
+                    diagnostics.Report("SHP3029", "可空模式的负载类型必须与底层类型相同。", value);
             }
 
             void Capture(VariableDesignationSyntax designation, TypeSymbol capturedType, int tag, bool allowBinding)
@@ -102,17 +117,20 @@ internal sealed partial class Frontend
                 if (designation is DiscardDesignationSyntax) return;
                 if (designation is not SingleVariableDesignationSyntax name)
                 {
-                    diagnostics.Report("SHP3029", "可空 is 捕获需要单个变量名。", designation);
+                    diagnostics.Report("SHP3029", "可空模式捕获需要单个变量名。", designation);
                     return;
                 }
                 if (!allowBinding) diagnostics.Report("SHP3020", "内部 not/or 模式中不能声明变量。", name);
-                if (!capturedType.IsCopy) diagnostics.Report("SHP3029", "可空 is 捕获只复制 Copy 值；拥有负载请使用显式消费式匹配。", name);
+                if (!capturedType.IsCopy && !allowOwnedCaptures)
+                    diagnostics.Report("SHP3029", "可空 is 捕获只复制 Copy 值；拥有负载请使用显式消费式匹配。", name);
                 var identifier = name.Identifier.ValueText;
                 if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
                     diagnostics.Report("SHP1003", $"模式变量 {identifier} 与已有声明空间冲突。", name);
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, capturedType, SourceLocation.At(name));
                 scope.Locals.TryAdd(identifier, variable);
-                bindings.Add(new(variable, null, tag));
+                var guard = capturedType.IsCopy || !allowOwnedCaptures ? null
+                    : new VariableSymbol(frontend.nextVariable++, identifier, capturedType, variable.Location, ParameterMode.In);
+                bindings.Add(new(variable, guard, tag));
             }
         }
     }

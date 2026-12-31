@@ -1124,7 +1124,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 scope = new(scope);
                 var bindings = new List<VariantPatternBinding>();
-                var cases = Pattern(arm.Pattern, bindings, true);
+                var cases = type.IsNullable ? BindNullablePattern(arm.Pattern, type, bindings, allowOwnedCaptures: true)
+                    : Pattern(arm.Pattern, bindings, true);
                 if (cases.All(c => ScalarPatterns.Except(c.Matches, covered[c.Tag]).Count == 0))
                     diagnostics.Report("SHP3022", "switch 分支不可达，活动分支与负载模式没有剩余匹配值。", arm.Pattern);
                 if (bindings.Count(b => !b.Variable.Type.IsCopy) > 1 ||
@@ -1167,8 +1168,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 switch (pattern)
                 {
-                    case ConstantPatternSyntax constant when type.IsNullable && IsNull(constant.Expression):
-                        return [new(0, Domain(0))];
                     case DiscardPatternSyntax: return All();
                     case ParenthesizedPatternSyntax parentheses: return Pattern(parentheses.Pattern, bindings, allowBinding);
                     case UnaryPatternSyntax negated when negated.IsKind(SyntaxKind.NotPattern):
@@ -1182,17 +1181,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         Capture(capture.Designation, type, -1, bindings, allowBinding);
                         return All();
                     case DeclarationPatternSyntax declaration:
-                        RequirePatternType(declaration.Type, type.IsNullable ? type.ValueType : type);
-                        Capture(declaration.Designation, type.IsNullable ? type.ValueType : type, type.IsNullable ? 1 : -1, bindings, allowBinding);
-                        return type.IsNullable ? [new(1, Domain(1))] : All();
+                        RequirePatternType(declaration.Type, type);
+                        Capture(declaration.Designation, type, -1, bindings, allowBinding);
+                        return All();
                     case TypePatternSyntax typed:
-                        RequirePatternType(typed.Type, type.IsNullable ? type.ValueType : type);
-                        return type.IsNullable ? [new(1, Domain(1))] : All();
-                    case RecursivePatternSyntax recursive when type.IsNullable && recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is { Subpatterns.Count: 0 }:
-                        if (recursive.Type is not null) RequirePatternType(recursive.Type, type.ValueType);
-                        if (recursive.Designation is not null) Capture(recursive.Designation, type.ValueType, 1, bindings, allowBinding);
-                        return [new(1, Domain(1))];
-                    case RecursivePatternSyntax recursive when !type.IsNullable && recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is not null:
+                        RequirePatternType(typed.Type, type);
+                        return All();
+                    case RecursivePatternSyntax recursive when recursive.PositionalPatternClause is null && recursive.PropertyPatternClause is not null:
                         if (recursive.Type is not null) RequirePatternType(recursive.Type, type);
                         if (recursive.Designation is not null) Capture(recursive.Designation, type, -1, bindings, allowBinding);
                         var properties = recursive.PropertyPatternClause.Subpatterns;

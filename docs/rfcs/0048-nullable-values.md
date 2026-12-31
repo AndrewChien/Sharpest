@@ -32,7 +32,7 @@
 
 ## 模式与存储
 
-switch 表达式支持 null、底层类型捕获、`{ } name`、var/丢弃、逻辑模式与 when 守卫，沿用既有穷尽和不可达诊断。底层类型捕获仅匹配非空分支；var 捕获整个 T?。拥有负载在 guard 中只读，选中后才能转交。switch表达式当前不开放可空标量常量/关系负载模式、复杂嵌套属性模式或switch语句模式标签；is中的Copy负载查询按 [RFC 0114](0114-nullable-is-patterns.md) 独立定义，不隐式扩大消费式switch的模式范围。
+switch 表达式支持 null、标量常量／关系／逻辑负载模式、底层类型捕获、`{ } name`、var/丢弃及 when 守卫，检查空状态与完整负载域的穷尽和不可达。底层类型捕获仅匹配非空分支；var按进入模式的静态类型绑定，and右侧沿左侧收窄，not不收窄。拥有负载在guard中只读，选中后才能转交，详见 [RFC 0115](0115-nullable-switch-patterns.md)。复杂嵌套属性模式与可空switch语句模式标签仍未开放；is中的Copy负载查询见 [RFC 0114](0114-nullable-is-patterns.md)，查询与消费契约保持独立。
 
 字段、局部、参数/返回、in/ref/out、数组/List/Span、foreach 与 Copy 记录成员沿用既有初始化、借用、移动与 drop 规则。可空拥有元素数组允许默认全为空，随后可逐槽安装；正常清理只释放非空元素，再释放缓冲区。
 

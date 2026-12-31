@@ -64,6 +64,7 @@ public sealed class NullableIsPatternTests
         yield return ["borrowed", "int? value=7;return Select(in value) is int number?number:0;", 7, 0];
         yield return ["owned_query", "Leaf? value=Make();bool present=value is Leaf && value is not null;int result=Take(value);return present?result:0;", 7, 1];
         yield return ["owned_discard", "Leaf? value=Make();return value is Leaf _ && value is var _ && value is {}?7:0;", 7, 1];
+        yield return ["named_type_discard", "Leaf? value=Make();return value is (Leaf and var _) && value is not null?7:0;", 7, 1];
         yield return ["temporary_true", "if(Make() is Leaf && Pick() is int number){Leaf next=new(){Value=number};return next.Value;}return 0;", 7, 2];
         yield return ["temporary_false", "if(Make() is null && Pick() is int number)return number;Leaf next=new(){Value=7};return next.Value;", 7, 2];
         yield return ["owned_short_circuit", "int? value=null;if(value is int number && Output(out var leaf))return leaf.Value+number;return 7;", 7, 0];
