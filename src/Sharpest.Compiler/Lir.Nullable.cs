@@ -2,6 +2,42 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
+    private Operand LowerNullableDefault(HirNullableDefault operation)
+    {
+        var location = operation.Location;
+        var result = Temporary(operation.Type, location);
+        scopes.Add([]);
+        var source = LowerBorrowPlace(operation.Receiver);
+        // Receiver initialization is checked before arguments; its value is read after them.
+        var observation = $"nullable{loan++}";
+        current.Instructions.Add(new LirBorrowStart(observation, source, location));
+        current.Instructions.Add(new LirBorrowEnd(observation, location));
+        string? reservation = null;
+        if (source.Sources.Any(place => place.HasElementSource || place.Fields.Count != 0 && !place.Root.Type.IsCopy))
+        {
+            reservation = $"nullable{loan++}";
+            current.Instructions.Add(new LirBorrowStart(reservation, source, location, AddressOnly: !source.HasElementSource));
+        }
+        var fallback = CopyToTemporary(LowerExpression(operation.Fallback), location);
+        if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, location));
+        var receiver = Load(source, location);
+        var active = Temporary(TypeSymbol.Bool, location);
+        current.Instructions.Add(new LirVariantTest(active, new Place(receiver.Slot!, []), 1, location));
+        var present = NewBlock();
+        var missing = NewBlock();
+        var join = NewBlock();
+        current.Terminator = new LirBranch(Operand.From(active), present.Id, missing.Id, location);
+        current = present;
+        current.Instructions.Add(new LirVariantUnwrap(result, receiver, 1, location));
+        Goto(join, location);
+        current = missing;
+        Transfer(result, fallback, location);
+        Goto(join, location);
+        current = join;
+        EndScope(location);
+        return Operand.From(result);
+    }
+
     private Operand LowerNullableUpdate(HirNullableUpdate update)
     {
         var location = update.Location;

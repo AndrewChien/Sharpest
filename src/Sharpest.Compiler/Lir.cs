@@ -1129,6 +1129,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return LowerTupleComparison(comparison);
             case HirLiftedOperation lifted:
                 return LowerLiftedOperation(lifted);
+            case HirNullableDefault nullableDefault:
+                return LowerNullableDefault(nullableDefault);
             case HirNullableUpdate update:
                 return LowerNullableUpdate(update);
             case HirIncrement increment:

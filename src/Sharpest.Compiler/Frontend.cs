@@ -709,7 +709,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1981,6 +1981,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var otherReceiver = calledMember!.Identifier.ValueText switch
                 {
                     "AsBytes" => instanceReceiver.Type != TypeSymbol.String,
+                    "GetValueOrDefault" => !IsNullableDefaultReceiver(instanceReceiver.Type),
                     "Unwrap" => instanceReceiver.Type is not VariantTypeSymbol { IsNullable: false },
                     "UnwrapErr" => instanceReceiver.Type is not VariantTypeSymbol { IsNullable: false, IsOption: false },
                     "IntoIter" => instanceReceiver.Type is not (ArrayTypeSymbol or ListTypeSymbol),
@@ -1992,6 +1993,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (otherReceiver && ResolveExtensionMethods(invocation, instanceReceiver.Type) is { Count: > 0 } extensionCandidates)
                     return BindUserCall(invocation, instanceReceiver, extensionCandidates);
             }
+            if (BindNullableDefaultCall(invocation, instanceReceiver) is { } nullableDefault) return nullableDefault;
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;

@@ -800,6 +800,15 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return coalescing.Type == coalescing.Target.Type ? coalesced : coalesced.Variant!.Payload!;
             case HirConditionalAccess access:
                 return EvaluateConditionalAccess(access, frame);
+            case HirNullableDefault nullableDefault:
+                var defaultSource = BorrowPlace(nullableDefault.Receiver, frame);
+                defaultSource.Read().RequireInitialized();
+                var defaultValue = Evaluate(nullableDefault.Fallback, frame);
+                var defaultReceiver = defaultSource.Read().RequireInitialized();
+                if (!nullableDefault.Receiver.Type.IsCopy) defaultSource.Write(RuntimeValue.Uninitialized(nullableDefault.Receiver.Type));
+                if (defaultReceiver.Variant!.Tag == 0) return defaultValue;
+                Adopt(defaultReceiver);
+                return defaultReceiver.Variant.Payload!;
             case HirNullableUpdate update:
                 var updatePlace = BorrowPlace(update.Target, frame);
                 var previous = updatePlace.Read().RequireInitialized();

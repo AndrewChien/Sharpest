@@ -204,6 +204,8 @@ public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfi
 {
     public bool IsChecked { get; init; }
 }
+public sealed record HirNullableDefault(HirExpression Receiver, HirExpression Fallback, SourceLocation Location)
+    : HirExpression(((VariantTypeSymbol)Receiver.Type).ValueType, Location);
 public sealed record HirNullableUpdate(HirExpression Target, VariableSymbol Previous, HirExpression Value,
     bool IsPostfix, SourceLocation Location) : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)

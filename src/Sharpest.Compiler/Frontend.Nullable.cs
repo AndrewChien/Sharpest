@@ -109,6 +109,27 @@ internal sealed partial class Frontend
             return new HirVariant(type, 1, payload, SourceLocation.At(syntax));
         }
 
+        private static bool IsNullableDefaultReceiver(TypeSymbol type) =>
+            type is VariantTypeSymbol { IsNullable: true } nullable && ConversionValueType(nullable.ValueType);
+
+        private HirExpression? BindNullableDefaultCall(InvocationExpressionSyntax syntax, HirExpression? receiver)
+        {
+            if (receiver is null || !IsNullableDefaultReceiver(receiver.Type) ||
+                CalledMember(syntax)?.Identifier.ValueText != "GetValueOrDefault") return null;
+            var args = syntax.ArgumentList.Arguments;
+            if (CalledMember(syntax) is not IdentifierNameSyntax || args.Count > 1 ||
+                args.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) ||
+                    argument.NameColon is { Name.Identifier.ValueText: not "defaultValue" }))
+            {
+                diagnostics.Report("SHP3029", "GetValueOrDefault 仅支持零个实参，或一个按值 defaultValue 实参。", syntax);
+                return receiver;
+            }
+            var payload = ((VariantTypeSymbol)receiver.Type).ValueType;
+            var fallback = args.Count == 0 ? BindDefault(payload, syntax) : BindExpression(args[0].Expression, payload);
+            RequireType(fallback, payload, syntax);
+            return new HirNullableDefault(receiver, fallback, SourceLocation.At(syntax));
+        }
+
         private HirExpression BindNullableMember(HirExpression value, VariantTypeSymbol type, SimpleNameSyntax memberName, SyntaxNode syntax)
         {
             if (memberName is IdentifierNameSyntax { Identifier.ValueText: "HasValue" })
