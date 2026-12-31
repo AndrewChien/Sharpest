@@ -169,7 +169,7 @@ public sealed class BuildTimingsTests
         byte[] Text(PEReader pe) => pe.GetSectionData(pe.PEHeaders.SectionHeaders.Single(s => s.Name == ".text").VirtualAddress).GetContent().ToArray();
         Assert.Equal(Text(first), Text(second));
         Assert.Equal(optimize, timings.Entries.Any(e => e.Phase == "llvm.optimize"));
-        foreach (var phase in new[] { "llvm.initialize", "llvm.parse-verify", "llvm.target-layout", "llvm.function-sections", "llvm.snapshot", "llvm.object", "native.toolchain", "native.startup", "native.link" })
+        foreach (var phase in new[] { "llvm.initialize", "llvm.parse-verify", "llvm.target-layout", "llvm.function-sections", "llvm.data-sections", "llvm.snapshot", "llvm.object", "native.toolchain", "native.startup", "native.link" })
             Assert.Contains(timings.Entries, e => e.Phase == phase);
         AssertTree(timings.Entries);
     }

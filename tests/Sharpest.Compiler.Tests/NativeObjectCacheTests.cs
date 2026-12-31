@@ -17,13 +17,20 @@ public sealed class NativeObjectCacheTests
     [InlineData(true, true)]
     public async Task Cached_builds_preserve_objects_snapshots_and_executable_behavior(bool optimize, bool library)
     {
+        const string dataSource = """
+            using System;
+            static class Program {
+                public static int Read(int value) { ReadOnlySpan<int> data=[9,1,7]; return value+data[value%3]; }
+                static int Main()=>Read(22);
+            }
+            """;
         using var directory = new TestDirectory();
         var cache = new NativeObjectCache(Path.Combine(directory.Path, "cache"));
         var paths = new List<string>();
         for (var index = 0; index < 3; index++)
         {
             var timings = new BuildTimings();
-            SourceFile[] sources = [new("main.sp", Source)];
+            SourceFile[] sources = [new("main.sp", dataSource)];
             var compilation = library ? Compilation.CreateLibraryWithTimings(timings, sources) : Compilation.CreateWithTimings(timings, sources);
             var path = Path.Combine(directory.Path, index.ToString(), library ? "program.dll" : "program.exe");
             if (library)
@@ -43,6 +50,7 @@ public sealed class NativeObjectCacheTests
             Assert.Contains(timings.Entries, e => e.Phase == "native.link");
             Assert.Equal(index != 2, timings.Entries.Any(e => e.Phase == "llvm.object"));
             Assert.Equal(index != 2, timings.Entries.Any(e => e.Phase == "llvm.function-sections"));
+            Assert.Equal(index != 2, timings.Entries.Any(e => e.Phase == "llvm.data-sections"));
             Assert.Equal(index == 1, timings.Cache.Stored);
             Assert.Equal(index == 2 ? 1 : 0, timings.Cache.Hits);
         }

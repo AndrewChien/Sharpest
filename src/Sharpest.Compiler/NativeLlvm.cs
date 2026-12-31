@@ -108,6 +108,25 @@ public static partial class NativeLlvm
                     LLVMSetComdat(function, comdat);
                 }
             }
+            using (timings?.Measure("llvm.data-sections"))
+            {
+                const int internalLinkage = 8, privateLinkage = 9, noDuplicatesSelection = 3;
+                for (var global = LLVMGetFirstGlobal(module); global != 0; global = LLVMGetNextGlobal(global))
+                {
+                    var linkage = LLVMGetLinkage(global);
+                    if (linkage is not (internalLinkage or privateLinkage) || LLVMGetInitializer(global) == 0 ||
+                        LLVMGetComdat(global) != 0 || LLVMIsThreadLocal(global) != 0 ||
+                        !string.IsNullOrEmpty(Marshal.PtrToStringUTF8(LLVMGetSection(global)))) continue;
+                    var name = LLVMGetValueName2(global, out var length);
+                    var key = Marshal.PtrToStringUTF8(name, checked((int)length))!;
+                    if (key.StartsWith("llvm.", StringComparison.Ordinal)) continue;
+                    // COFF needs a non-private key symbol; internal linkage keeps it module-local.
+                    if (linkage == privateLinkage) LLVMSetLinkage(global, internalLinkage);
+                    var comdat = LLVMGetOrInsertComdat(module, key);
+                    LLVMSetComdatSelectionKind(comdat, noDuplicatesSelection);
+                    LLVMSetComdat(global, comdat);
+                }
+            }
             // Snapshot the actual module after the pass pipeline, before instruction selection.
             byte[]? snapshot = null;
             if (codegenIrPath is not null || cache?.CanStore == true)
@@ -346,6 +365,13 @@ public static partial class NativeLlvm
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMDisposePassBuilderOptions(nint options);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMGetMDKindIDInContext(nint context, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint length);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstFunction(nint module);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstGlobal(nint module);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextGlobal(nint global);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetInitializer(nint global);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMGetLinkage(nint global);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMSetLinkage(nint global, int linkage);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetSection(nint global);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern int LLVMIsThreadLocal(nint global);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextFunction(nint function);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetValueName2(nint value, out nuint length);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetComdat(nint value);
