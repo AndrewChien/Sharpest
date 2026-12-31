@@ -4,7 +4,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly Dictionary<FunctionSymbol,BaseMethodDeclarationSyntax> optionalMethods = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FunctionSymbol,(ParameterListSyntax Parameters, LocalFunctionContext? Local)> optionalMethods = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FunctionSymbol,HirExpression?[]> methodDefaults = new(ReferenceEqualityComparer.Instance);
     // An interface contract can differ from the implementation selected during concrete rebinding.
     private readonly Dictionary<InvocationExpressionSyntax,HirExpression?[]> callDefaults = [];
@@ -21,27 +21,34 @@ internal sealed partial class Frontend
         if(methodDefaults.TryGetValue(symbol,out var existing)) return existing;
         var values=new HirExpression?[symbol.Parameters.Count];
         methodDefaults.Add(symbol,values);
-        var syntax=optionalMethods.GetValueOrDefault(symbol) ??
-            (symbol.GenericTemplate is { } template?optionalMethods.GetValueOrDefault(template):null);
-        if(syntax is null) return values;
+        if(!optionalMethods.TryGetValue(symbol,out var declaration) &&
+            !(symbol.GenericTemplate is { } template && optionalMethods.TryGetValue(template,out declaration))) return values;
+        var (parameters,local)=declaration;
         var previous=activeTypeArguments;
         activeTypeArguments=null;
         try
         {
             InFunctionContext(symbol,()=>
             {
-                if(syntax is MethodDeclarationSyntax method && genericBindings.TryGetValue(symbol,out var binding))
+                if(local is not null) activeTypeArguments=local.TypeArguments;
+                var typeParameters=parameters.Parent switch
+                {
+                    MethodDeclarationSyntax method=>method.TypeParameterList,
+                    LocalFunctionStatementSyntax function=>function.TypeParameterList,
+                    _=>null
+                };
+                if(typeParameters is not null && genericBindings.TryGetValue(symbol,out var binding))
                 {
                     var map=activeTypeArguments is null?new Dictionary<string,TypeSymbol>():new(activeTypeArguments);
-                    foreach(var pair in method.TypeParameterList!.Parameters.Zip(binding.Arguments))
+                    foreach(var pair in typeParameters.Parameters.Zip(binding.Arguments))
                         map[pair.First.Identifier.ValueText]=pair.Second;
                     activeTypeArguments=map;
                 }
                 var context=new FunctionSymbol(-1,"<defaults>",symbol.Container,TypeSymbol.Void,[],symbol.Location);
-                var binder=new BodyBinder(this,diagnostics,context);
+                var binder=local is null?new BodyBinder(this,diagnostics,context):local.Binder.CreateLocalDefaultBinder(local,context);
                 int offset=symbol.Receiver is null?0:1;
-                for(int index=0;index<syntax.ParameterList.Parameters.Count;index++)
-                    if(syntax.ParameterList.Parameters[index].Default is { } fallback)
+                for(int index=0;index<parameters.Parameters.Count;index++)
+                    if(parameters.Parameters[index].Default is { } fallback)
                         values[index+offset]=binder.BindParameterDefault(symbol.Parameters[index+offset].Type,fallback.Value);
             });
         }

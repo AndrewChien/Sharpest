@@ -423,7 +423,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         else
         {
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
-            if (optionalSeen) optionalMethods.Add(symbol, method);
+            if (optionalSeen) optionalMethods.Add(symbol, (method.ParameterList, null));
             LinkTypeMember(symbol, declaringType);
             if (extension && genericBinding?.Definition is null) RegisterExtensionMethod(symbol, method);
             if (genericBinding is not null) genericBindings.Add(symbol, genericBinding);

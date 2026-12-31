@@ -6,7 +6,8 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 
 & dotnet build (Join-Path $repo 'src/Sharpest.Cli/Sharpest.Cli.csproj') -c Release --no-restore --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Sharpest CLI build failed.' }
-foreach ($kernel in @(@('Kernels.sp', 'sharpest'), @('GenericKernels.sp', 'sharpest-generic'))) {
+foreach ($kernel in @(@('Kernels.sp', 'sharpest'), @('GenericKernels.sp', 'sharpest-generic'),
+    @('OptionalKernels.sp', 'sharpest-optional'), @('GenericOptionalKernels.sp', 'sharpest-generic-optional'))) {
     & dotnet $cli build-library (Join-Path $PSScriptRoot $kernel[0]) --export fold=Kernels.Fold --profile release -o (Join-Path $output ($kernel[1] + '.dll'))
     if ($LASTEXITCODE -ne 0) { throw "$($kernel[1]) kernel build failed." }
 }
@@ -17,7 +18,7 @@ foreach ($kernel in @(@('rust.rs', 'rust'), @('generic.rs', 'rust-generic'))) {
     if ($LASTEXITCODE -ne 0) { throw "$($kernel[1]) probe library build failed." }
 }
 if (!('LocalFunctionCodegenProbe' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'Probe.cs') }
-foreach ($name in @('sharpest', 'rust', 'sharpest-generic', 'rust-generic')) {
+foreach ($name in @('sharpest', 'rust', 'sharpest-generic', 'rust-generic', 'sharpest-optional', 'sharpest-generic-optional')) {
     [LocalFunctionCodegenProbe]::Verify((Join-Path $output "$name.dll"))
 }
 
@@ -27,7 +28,7 @@ if ($LASTEXITCODE -ne 0 -or !$installation) { throw 'MSVC x64 tools not found.' 
 $toolset = Get-ChildItem -LiteralPath (Join-Path $installation 'VC/Tools/MSVC') -Directory |
     Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 $dumpbin = Join-Path $toolset.FullName 'bin/Hostx64/x64/dumpbin.exe'
-foreach ($name in @('sharpest', 'rust', 'sharpest-generic', 'rust-generic')) {
+foreach ($name in @('sharpest', 'rust', 'sharpest-generic', 'rust-generic', 'sharpest-optional', 'sharpest-generic-optional')) {
     & $dumpbin /nologo /disasm /relocations /symbols (Join-Path $output "$name.obj") |
         Set-Content -LiteralPath (Join-Path $output "$name.asm") -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "$name disassembly failed." }

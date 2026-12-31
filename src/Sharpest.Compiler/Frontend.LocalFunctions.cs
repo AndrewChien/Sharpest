@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     // Deferred instances bind in the declaration's lexical and type environment.
     private sealed record LocalFunctionContext(LocalFunctionStatementSyntax Syntax, Scope Scope,
-        IReadOnlyDictionary<string, TypeSymbol>? TypeArguments);
+        IReadOnlyDictionary<string, TypeSymbol>? TypeArguments, BodyBinder Binder);
     private readonly List<(FunctionSymbol Symbol, LocalFunctionContext Context)> localFunctionInstances = [];
 
     private HirFunction BindLocalFunctionBody(FunctionSymbol symbol, LocalFunctionContext context)
@@ -30,7 +30,7 @@ internal sealed partial class Frontend
         var measured = context.Syntax.TypeParameterList is not null && binding is { IsOpen: false };
         using var timing = measured ? timings?.Measure($"frontend.generic-instance:{symbol.FullName}") : null;
         var start = measured && timings is not null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        try { return new(symbol, new BodyBinder(this, diagnostics, symbol).BindLocalBody(context.Syntax, context.Scope)); }
+        try { return new(symbol, new BodyBinder(this, diagnostics, symbol).BindLocalBody(context)); }
         finally
         {
             if (measured && timings is not null)
@@ -42,6 +42,7 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private Scope? captureScope;
+        private LocalFunctionContext? declarationContext;
 
         private List<(FunctionSymbol Symbol, LocalFunctionStatementSyntax Syntax)> CollectLocalFunctions(BlockSyntax block)
         {
@@ -74,13 +75,22 @@ internal sealed partial class Frontend
                     if (returnType.IsBorrowedValue && mode != ParameterMode.Value)
                         diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", syntax.ReturnType);
                     var parameters = new List<VariableSymbol>();
+                    var optionalSeen = false;
                     foreach (var parameter in syntax.ParameterList.Parameters)
                     {
                         var parameterMode = DelegateParameterMode(parameter);
                         var type = frontend.BindType(parameter.Type!, false, function.Container);
-                        if (parameter.Default is not null || parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count > 1 ||
+                        if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count > 1 ||
                             parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)))
-                            diagnostics.Report("SHP3059", "局部函数形参支持按值和 in/ref/out，不支持可选参数、属性或其他修饰符。", parameter);
+                            diagnostics.Report("SHP3059", "局部函数形参支持按值和 in/ref/out，不支持属性或其他修饰符。", parameter);
+                        if (parameter.Default is not null)
+                        {
+                            optionalSeen = true;
+                            if (parameterMode is ParameterMode.Ref or ParameterMode.Out)
+                                diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
+                        }
+                        else if (optionalSeen)
+                            diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
                         if (type.IsBorrowedValue && parameterMode != ParameterMode.Value)
                             diagnostics.Report("SHP3013", "视图形参按值重借用，不支持 in/ref/out 视图句柄。", parameter);
                         if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
@@ -91,9 +101,10 @@ internal sealed partial class Frontend
                         function.Container, returnType, parameters, SourceLocation.At(syntax), ReturnMode: mode)
                         { TypeArguments = typeParameters };
                     frontend.functions.Add(symbol.FullName, symbol);
+                    var context = new LocalFunctionContext(syntax, scope, previous, this);
+                    if (optionalSeen) frontend.optionalMethods.Add(symbol, (syntax.ParameterList, context));
                     if (typeParameters.Count != 0)
                     {
-                        var context = new LocalFunctionContext(syntax, scope, previous);
                         var definition = new GenericMethod(symbol, syntax, typeParameters, context);
                         frontend.genericMethods.Add(symbol, definition);
                         frontend.genericBindings.Add(symbol, new(definition, typeParameters, symbol.Name, frontend.activeGenericDepth));
@@ -109,18 +120,58 @@ internal sealed partial class Frontend
 
         private void BindLocalFunction(FunctionSymbol symbol, LocalFunctionStatementSyntax syntax)
         {
-            frontend.nestedFunctions.Add(frontend.BindLocalFunctionBody(symbol, new(syntax, scope, frontend.activeTypeArguments)));
+            frontend.nestedFunctions.Add(frontend.BindLocalFunctionBody(symbol, new(syntax, scope, frontend.activeTypeArguments, this)));
         }
 
-        public HirBlock BindLocalBody(LocalFunctionStatementSyntax syntax, Scope declarationScope)
+        public HirBlock BindLocalBody(LocalFunctionContext context)
         {
-            scope = new Scope(declarationScope);
-            captureScope = declarationScope;
+            var syntax = context.Syntax;
+            scope = new Scope(context.Scope);
+            captureScope = context.Scope;
+            declarationContext = context;
             foreach (var parameter in function.Parameters) scope.Locals.TryAdd(parameter.Name, parameter);
             return syntax.Body is { } block ? BindBlock(block, false)
                 : syntax.ExpressionBody is { } arrow ? function.ReturnType == TypeSymbol.Void
                     ? BindVoidExpressionBody(arrow.Expression) : BindExpressionBody(arrow.Expression)
                 : new HirBlock([], SourceLocation.At(syntax));
+        }
+
+        public BodyBinder CreateLocalDefaultBinder(LocalFunctionContext context, FunctionSymbol symbol)
+        {
+            var binder = new BodyBinder(frontend, diagnostics, symbol) { scope = new Scope(context.Scope) };
+            // Defaults use their declaration position, even when called before a preceding const.
+            var location = SourceLocation.At(context.Syntax);
+            for (BodyBinder? source = this; source is not null; source = source.declarationContext?.Binder)
+                foreach (var (variable, value) in source.localConstants)
+                    if (variable.Location.Line < location.Line || variable.Location.Line == location.Line && variable.Location.Column < location.Column)
+                        binder.localConstants.TryAdd(variable, value);
+            var block = (BlockSyntax)context.Syntax.Parent!;
+            var declarations = block.Statements.OfType<LocalDeclarationStatementSyntax>().ToArray();
+            foreach (var local in block.Statements.OfType<LocalFunctionStatementSyntax>())
+                binder.scope.Locals.TryAdd(local.Identifier.ValueText, new(frontend.nextVariable++, local.Identifier.ValueText,
+                    TypeSymbol.Int, SourceLocation.At(local)));
+            foreach (var declaration in declarations)
+                foreach (var item in declaration.Declaration.Variables)
+                    binder.scope.Locals.TryAdd(item.Identifier.ValueText, new(frontend.nextVariable++, item.Identifier.ValueText,
+                        TypeSymbol.Int, SourceLocation.At(item)));
+            foreach (var designation in block.DescendantNodes(node => node is not BlockSyntax and not LocalFunctionStatementSyntax and not AnonymousFunctionExpressionSyntax)
+                .OfType<SingleVariableDesignationSyntax>().Where(node => !node.Ancestors().TakeWhile(parent => parent != block)
+                    .Any(parent => parent is ForStatementSyntax or ForEachStatementSyntax or ForEachVariableStatementSyntax or WhileStatementSyntax or DoStatementSyntax or
+                        SwitchExpressionArmSyntax or SwitchSectionSyntax or UsingStatementSyntax)))
+                binder.scope.Locals.TryAdd(designation.Identifier.ValueText, new(frontend.nextVariable++, designation.Identifier.ValueText,
+                    TypeSymbol.Int, SourceLocation.At(designation)));
+            foreach (var declaration in declarations.Where(d => d.IsConst && d.SpanStart < context.Syntax.SpanStart))
+            {
+                var type = frontend.BindType(declaration.Declaration.Type, false, function.Container);
+                foreach (var item in declaration.Declaration.Variables)
+                    if (binder.BindConstantValue(type, item) is { } value)
+                    {
+                        var variable = binder.scope.Locals[item.Identifier.ValueText];
+                        binder.scope.Locals[variable.Name] = variable with { Type = type };
+                        binder.localConstants[binder.scope.Locals[variable.Name]] = value;
+                    }
+            }
+            return binder;
         }
 
         private HirBlock BindVoidExpressionBody(ExpressionSyntax expression) => (HirBlock)BindOutputStatement(() =>

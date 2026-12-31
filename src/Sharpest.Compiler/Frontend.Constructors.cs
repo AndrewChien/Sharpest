@@ -89,7 +89,7 @@ internal sealed partial class Frontend
             functions.Add(function.FullName, function);
             LinkTypeMember(function, owner);
             constructorDeclarations.Add((function, syntax));
-            if (optionalSeen) optionalMethods.Add(function, syntax);
+            if (optionalSeen) optionalMethods.Add(function, (syntax.ParameterList, null));
         }
     }
 
