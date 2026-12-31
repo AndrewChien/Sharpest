@@ -564,7 +564,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 }
                 var variable = AddVariable(declaration.Variable);
                 current.Instructions.Add(new LirStorageLive(variable, statement.Location));
-                if (variable.IsConstructingObject)
+                if (variable.IsConstructingObject && declaration.Initializer is HirNewObject)
                     current.Instructions.Add(new LirAllocate(variable, (NamedTypeSymbol)variable.Type, statement.Location));
                 else if (declaration.Initializer is not null)
                 {

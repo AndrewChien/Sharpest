@@ -8,6 +8,7 @@ internal sealed partial class Frontend
 {
     private readonly Dictionary<NamedTypeSymbol, List<FunctionSymbol>> constructors = [];
     private readonly List<(FunctionSymbol Symbol, ConstructorDeclarationSyntax Syntax)> constructorDeclarations = [];
+    private readonly Dictionary<FunctionSymbol, FunctionSymbol> constructorChains = new(ReferenceEqualityComparer.Instance);
 
     private static bool IsAutoPropertySyntax(PropertyDeclarationSyntax property) =>
         property.ExpressionBody is null && property.AccessorList?.Accessors is { Count: 1 or 2 } accessors &&
@@ -60,9 +61,10 @@ internal sealed partial class Frontend
     {
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword);
         if (owner.IsStatic || owner.IsInterface || owner.IsReadOnlyRecord || syntax.Identifier.ValueText != owner.Name ||
-            syntax.AttributeLists.Count != 0 || syntax.Initializer is not null || syntax.Body is null && syntax.ExpressionBody is null)
+            syntax.AttributeLists.Count != 0 || syntax.Initializer is { } initializer && !initializer.IsKind(SyntaxKind.ThisConstructorInitializer) ||
+            syntax.Body is null && syntax.ExpressionBody is null)
         {
-            Unsupported(syntax, "显式构造函数当前支持普通 class／struct；静态类型、接口、记录、构造链、属性与无方法体形式尚未开放");
+            Unsupported(syntax, "显式构造函数当前支持普通 class／struct；静态类型、接口、记录、base 构造链、属性与无方法体形式尚未开放");
             return;
         }
         var parameters = new List<VariableSymbol>();
@@ -139,18 +141,41 @@ internal sealed partial class Frontend
         public HirBlock BindConstructor(ConstructorDeclarationSyntax syntax)
         {
             var location = SourceLocation.At(syntax);
-            constructorReceiver = new(frontend.nextVariable++, "this", function.ReturnType, location);
+            var owner = (NamedTypeSymbol)function.ReturnType;
+            var statements = new List<HirStatement>();
+            HirCall? chained = null;
+            // The current instance is unavailable while binding initializer arguments.
+            if (syntax.Initializer is { } initializer)
+            {
+                chained = BindOutputLocals(() => BindConstructorCall(owner, initializer.ArgumentList, initializer), out var outputs);
+                statements.AddRange(outputs.Select(OutputDeclaration));
+                if (chained is not null)
+                {
+                    frontend.constructorChains[function] = chained.Function;
+                    var seen = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+                    for (var target = function; frontend.constructorChains.TryGetValue(target, out var next); target = next)
+                        if (!seen.Add(target))
+                        {
+                            diagnostics.Report("SHP3061", "this 构造链不能直接或间接调用自身。", initializer);
+                            break;
+                        }
+                }
+            }
+            constructorReceiver = new(frontend.nextVariable++, "this", owner, location);
             function.ConstructorReceiver = constructorReceiver;
             var receiver = new HirVariable(constructorReceiver, location);
-            var allocation = function.ReturnType is NamedTypeSymbol { IsStruct: false } owner
-                ? new HirNewObject(owner, [], location) : null;
-            var statements = new List<HirStatement> { new HirDeclare(constructorReceiver, allocation, location) };
-            InitializeDefaults(receiver);
-            foreach (var field in ((NamedTypeSymbol)function.ReturnType).Fields)
-                if (frontend.memberInitializers.TryGetValue(field, out var initializer))
-                    statements.Add(new HirExpressionStatement(new HirAssign(
-                        new HirField(receiver, field, location, IsConstructorTarget: true),
-                        new HirCall(initializer, [], initializer.Location), initializer.Location), initializer.Location));
+            HirExpression? allocation = chained;
+            if (allocation is null && !owner.IsStruct) allocation = new HirNewObject(owner, [], location);
+            statements.Add(new HirDeclare(constructorReceiver, allocation, location));
+            if (chained is null)
+            {
+                InitializeDefaults(receiver);
+                foreach (var field in owner.Fields)
+                    if (frontend.memberInitializers.TryGetValue(field, out var fieldInitializer))
+                        statements.Add(new HirExpressionStatement(new HirAssign(
+                            new HirField(receiver, field, location, IsConstructorTarget: true),
+                            new HirCall(fieldInitializer, [], fieldInitializer.Location), fieldInitializer.Location), fieldInitializer.Location));
+            }
             if (syntax.Body is not null) statements.Add(BindBlock(syntax.Body, newScope: false));
             else statements.Add(BindOutputStatement(() => new HirExpressionStatement(BindExpression(syntax.ExpressionBody!.Expression), location)));
             statements.Add(new HirReturn(receiver, location));

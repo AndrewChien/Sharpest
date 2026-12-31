@@ -4,7 +4,7 @@
 
 ## 表面语法与布局
 
-普通 struct 可声明多个显式实例构造函数，按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，已有类型转换排序由 [RFC 0155](0155-constructor-overload-conversions.md) 扩展，支持语句体、表达式体、public/internal/private 与按值／in／ref／out 参数；引用模式与输出契约见 [RFC 0153](0153-constructor-reference-parameters.md)，具名实参和受限默认值由 [RFC 0092](0092-constructor-arguments.md) 扩展。显式无参数构造必须为 public。构造可以使用普通分支、循环、局部值、调用、this 赋值和无表达式的 return。class 显式构造由 [RFC 0096](0096-class-constructors.md) 接续。不支持完整上下文重载推断、构造链、记录显式构造、主构造、构造属性及 in/ref/out 之外的参数修饰符。
+普通 struct 可声明多个显式实例构造函数，按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，已有类型转换排序由 [RFC 0155](0155-constructor-overload-conversions.md) 扩展，支持语句体、表达式体、public/internal/private 与按值／in／ref／out 参数；引用模式与输出契约见 [RFC 0153](0153-constructor-reference-parameters.md)，具名实参和受限默认值由 [RFC 0092](0092-constructor-arguments.md) 扩展。显式无参数构造必须为 public。构造可以使用普通分支、循环、局部值、调用、this 赋值和无表达式的 return。class 显式构造由 [RFC 0096](0096-class-constructors.md) 接续。同类型 this 构造链见 [RFC 0157](0157-this-constructor-chains.md)。不支持完整上下文重载推断、base 构造链、记录显式构造、主构造、构造属性及 in/ref/out 之外的参数修饰符。
 
 支持 readonly struct、readonly 字段、仅有 get 的实例自动属性，以及普通 struct 的 readonly 实例方法。readonly struct 的实例字段必须声明 readonly，全部实例方法和 getter 使用 in this。自动属性保存为按源码声明顺序排列的字段；不增加对象头、隐藏堆对象、共享计数或虚分派。Copy 和默认值能力仍由所有字段递归决定。
 
