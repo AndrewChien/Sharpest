@@ -79,9 +79,8 @@ internal sealed partial class Frontend
             return new HirVariantTest(value, syntax.IsKind(SyntaxKind.EqualsExpression) ? 0 : 1, SourceLocation.At(syntax));
         }
 
-        private HirExpression BindNullPattern(IsPatternExpressionSyntax syntax)
+        private HirExpression BindNullPattern(IsPatternExpressionSyntax syntax, HirExpression value)
         {
-            var value = BindExpression(syntax.Expression);
             var pattern = syntax.Pattern;
             bool negated = false;
             while (pattern is ParenthesizedPatternSyntax or UnaryPatternSyntax { RawKind: (int)SyntaxKind.NotPattern })

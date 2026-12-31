@@ -963,7 +963,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     RequireType(operand, required, prefix);
                     return new HirUnary(unary.Value, operand, required, location);
                 case IsPatternExpressionSyntax pattern:
-                    return BindNullPattern(pattern);
+                    return BindIsPattern(pattern);
+                case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression):
+                    return BindIsType(binary);
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression):
                     return BindCoalesce(binary);
                 case BinaryExpressionSyntax binary when IsNull(binary.Left) || IsNull(binary.Right):
@@ -2200,6 +2202,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.ResolveMemberConstant(member, function.Container) is not null ||
                 frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner &&
                 frontend.staticProperties.ContainsKey(Join(owner.FullName, member.Name.Identifier.ValueText)),
+            QualifiedNameSyntax qualified => IsValueReceiver(qualified.Left) ||
+                frontend.ResolveMemberConstant(qualified, function.Container) is not null ||
+                frontend.ResolveType(qualified.Left.ToString(), function.Container, qualified.Left) is NamedTypeSymbol owner &&
+                frontend.staticProperties.ContainsKey(Join(owner.FullName, qualified.Right.Identifier.ValueText)),
             _ => true
         };
 

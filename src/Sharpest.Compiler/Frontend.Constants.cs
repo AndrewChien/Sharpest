@@ -21,10 +21,16 @@ internal sealed partial class Frontend
                         ? constant with { Location = SourceLocation.At(syntax) } : null;
                 return frontend.ResolveMemberConstant(syntax, function.Container);
             }
-            if (syntax is MemberAccessExpressionSyntax access)
+            var receiver = syntax switch
             {
-                if (IsValueReceiver(access.Expression) && !access.Expression.ToString().StartsWith("global::", StringComparison.Ordinal) &&
-                    !(access.Expression is IdentifierNameSyntax name && ConstantReceiverType(name) is { } type &&
+                MemberAccessExpressionSyntax access => access.Expression,
+                QualifiedNameSyntax name => name.Left,
+                _ => null
+            };
+            if (receiver is not null)
+            {
+                if (IsValueReceiver(receiver) && !receiver.ToString().StartsWith("global::", StringComparison.Ordinal) &&
+                    !(receiver is IdentifierNameSyntax name && ConstantReceiverType(name) is { } type &&
                         frontend.ResolveType(name.ToString(), function.Container, name) == type)) return null;
                 return (HirExpression?)frontend.ResolveEnumConstant(syntax, function.Container, null) ?? frontend.ResolveMemberConstant(syntax, function.Container);
             }

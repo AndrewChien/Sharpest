@@ -12,4 +12,4 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/stri
 
 字符串按完整 UTF-8 字节内容匹配，不做文化比较或规范化。选择值只求值一次，不隐式移动；守卫即使改写源字符串，后续分支仍针对初始内容。表达式支持常量、not／and／or、无捕获兜底及 when，必须穷尽；语句支持常量标签、合并标签和可选 default，沿用 break／continue／return 与作用域规则。
 
-字符串捕获、关系模式、null 标签、语句模式／when、goto case 及字符串 is 模式仍未开放。实现先以只读内容比较分类成整数再复用现有控制流，不复制输入文本或分配模式对象；当前分类使用线性比较链。详细契约见 [RFC 0109](../../docs/rfcs/0109-string-switches.md)。
+字符串捕获、关系模式、null 标签、语句模式／when、goto case 仍未开放；无捕获is判断见 [RFC 0110](../../docs/rfcs/0110-is-pattern-tests.md)。实现先以只读内容比较分类成整数再复用现有控制流，不复制输入文本或分配模式对象；当前分类使用线性比较链。详细契约见 [RFC 0109](../../docs/rfcs/0109-string-switches.md)。

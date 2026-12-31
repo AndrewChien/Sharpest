@@ -112,6 +112,8 @@ internal sealed partial class Frontend
             IdentifierNameSyntax name => FindMemberConstant(name.Identifier.ValueText, container, name),
             MemberAccessExpressionSyntax access when ResolveType(access.Expression.ToString(), container, access) is NamedTypeSymbol owner &&
                 memberConstants.TryGetValue(owner, out var constants) => constants.GetValueOrDefault(access.Name.Identifier.ValueText),
+            QualifiedNameSyntax name when ResolveType(name.Left.ToString(), container, name) is NamedTypeSymbol owner &&
+                memberConstants.TryGetValue(owner, out var constants) => constants.GetValueOrDefault(name.Right.Identifier.ValueText),
             _ => null
         };
         if (constant is null) return null;

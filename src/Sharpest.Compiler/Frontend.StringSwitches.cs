@@ -57,7 +57,7 @@ internal sealed partial class Frontend
                     frontend.BindType(declaration.Type, false, function.Container) == TypeSymbol.String:
                     return domain;
                 default:
-                    diagnostics.Report("SHP3020", "字符串 switch 支持常量、兜底及 not/and/or 模式；字符串捕获和其他模式尚未开放。", pattern);
+                    diagnostics.Report("SHP3020", "字符串匹配支持常量、兜底及 not/and/or 模式；字符串捕获和其他模式尚未开放。", pattern);
                     return [];
             }
         }

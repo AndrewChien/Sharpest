@@ -108,6 +108,11 @@ internal sealed partial class Frontend
             CheckEnumAccess(type, container, access);
             member = type.Members.FirstOrDefault(m => m.Name == access.Name.Identifier.ValueText);
         }
+        else if (syntax is QualifiedNameSyntax qualified && ResolveType(qualified.Left.ToString(), container, qualified) is EnumTypeSymbol enumeration)
+        {
+            CheckEnumAccess(enumeration, container, qualified);
+            member = enumeration.Members.FirstOrDefault(m => m.Name == qualified.Right.Identifier.ValueText);
+        }
         if (member is null) return null;
         var value = EvaluateEnumMember(member);
         return new(value.Value, member.DeclaringType == declaration ? declaration.UnderlyingType : member.DeclaringType, SourceLocation.At(syntax));
