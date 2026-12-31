@@ -182,6 +182,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                             ? new BodyBinder(this, diagnostics, symbol).BindBlock(syntax.Body, newScope: false)
                             : new BodyBinder(this, diagnostics, symbol).BindExpressionBody(syntax.ExpressionBody!.Expression))));
                 }
+                for (var index = 0; index < conversionDeclarations.Count; index++)
+                {
+                    var (symbol, syntax) = conversionDeclarations[index];
+                    if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
+                        bodies.Add(new(symbol, syntax.Body is not null
+                            ? new BodyBinder(this, diagnostics, symbol).BindBlock(syntax.Body, newScope: false)
+                            : new BodyBinder(this, diagnostics, symbol).BindExpressionBody(syntax.ExpressionBody!.Expression))));
+                }
                 for (var index = 0; index < constructorDeclarations.Count; index++)
                 {
                     var (symbol, syntax) = constructorDeclarations[index];
@@ -323,7 +331,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectAutoProperty(symbol, property, fields);
                 continue;
             }
-            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or DelegateDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or DelegateDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -889,7 +897,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindCondition(ExpressionSyntax expression)
         {
-            var value = BindExpression(expression);
+            var value = BindExpression(expression, TypeSymbol.Bool);
             RequireType(value, TypeSymbol.Bool, expression);
             return value;
         }
@@ -899,12 +907,18 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindExpression(ExpressionSyntax expression, TypeSymbol? expectedType) =>
             ConvertExpression(BindExpressionCore(expression, expectedType), expression, expectedType);
 
-        private HirExpression ConvertExpression(HirExpression value, ExpressionSyntax expression, TypeSymbol? expectedType)
+        private HirExpression ConvertExpression(HirExpression value, ExpressionSyntax expression, TypeSymbol? expectedType,
+            string conversionPath = "", bool userConversions = true)
         {
+            if (userConversions && expectedType is not null && (PreserveUserConversion(value, expression, conversionPath) ||
+                !HasStandardArgumentConversion(value.Type, expectedType, expression)) &&
+                BindUserConversion(value, expectedType, expression, path: conversionPath) is { } converted) return converted;
             if (value.Type is NamedTypeSymbol { IsTuple: true } && expectedType is NamedTypeSymbol { IsTuple: true } target && value.Type != target)
-                return ConvertTuple(value, target, expression);
+                return ConvertTuple(value, target, expression, conversionPath);
             if (expectedType is VariantTypeSymbol { IsNullable: true } nullable && value.Type != nullable)
-                return LiftNullable(value, nullable, expression);
+                return value.Type is VariantTypeSymbol { IsNullable: true }
+                    ? MapNullableConversion(value, nullable, expression, payload => ConvertExpression(payload, expression, nullable.ValueType, conversionPath, userConversions: false))
+                    : LiftNullable(value, nullable, expression);
             if (expectedType is EnumTypeSymbol && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte) && EnumOperations.IsZero(Constant(expression)))
                 value = ConvertScalar(value, expectedType, value.Location);
             if (expectedType == TypeSymbol.Int) value = PromoteByte(value);
@@ -1109,38 +1123,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindCast(CastExpressionSyntax cast)
         {
-            var location = SourceLocation.At(cast);
-            var castType = frontend.BindType(cast.Type, false, function.Container);
-            var castValue = BindExpression(cast.Expression, castType);
-            if (castType is SequenceTypeSymbol && castValue.Type == castType) return castValue;
-            if (castType is NamedTypeSymbol { IsTuple: true } && castValue.Type == castType) return castValue;
-            if (castType is VariantTypeSymbol { IsNullable: true } && castValue.Type == castType) return castValue;
-            if (castValue.Type is VariantTypeSymbol { IsNullable: true } sourceNullable && sourceNullable.ValueType == castType)
-                return new HirVariantUnwrap(castValue, 1, location);
-            if ((castType is EnumTypeSymbol || castValue.Type is EnumTypeSymbol) &&
-                (IsInteger(castType) || castType is EnumTypeSymbol) && (IsInteger(castValue.Type) || castValue.Type is EnumTypeSymbol))
-            {
-                var storage = ScalarStorage(castType);
-                if (!IsUnchecked(cast) && Constant(cast.Expression) is { } source &&
-                    (storage == TypeSymbol.Byte && source.Value is < 0 or > 255 || storage == TypeSymbol.Char && source.Value is < 0 or > 65535))
-                    diagnostics.Report("SHP1004", "枚举数值常量转换超出目标底层范围；需要显式 unchecked。", cast);
-                return ConvertScalar(castValue, castType, location);
-            }
-            if (IsInteger(castType) && IsInteger(castValue.Type))
-            {
-                if (castType == TypeSymbol.Byte && !IsUnchecked(cast) &&
-                    Constant(cast.Expression) is { Value: < 0 or > 255 })
-                    diagnostics.Report("SHP1004", "常量转换到 byte 超出 0..255；需要显式 unchecked。", cast);
-                if (castType == TypeSymbol.Char && !IsUnchecked(cast) &&
-                    Constant(cast.Expression) is { Value: < 0 or > 65535 })
-                    diagnostics.Report("SHP1004", "常量转换到 char 超出 0..65535；需要显式 unchecked。", cast);
-                if (castType == castValue.Type) return new HirUnary(UnaryOperator.Identity, castValue, castType, location);
-                castValue = PromoteByte(castValue);
-                return castType == TypeSymbol.Int ? castValue : new HirUnary(
-                    castType == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, castValue, castType, location);
-            }
-            diagnostics.Report("SHP1004", $"不支持从 {castValue.Type} 转换为 {castType}。", cast);
-            return castValue;
+            var target = frontend.BindType(cast.Type, false, function.Container);
+            var value = BindExpressionCore(cast.Expression, target);
+            if (!PreserveUserConversion(value, cast.Expression, explicitCast: true) && HasStandardCast(value.Type, target, cast.Expression))
+                return ConvertStandardCast(value, target, cast.Expression);
+            if (BindUserConversion(value, target, cast.Expression, explicitCast: true) is { } converted) return converted;
+            diagnostics.Report("SHP1004", $"不支持从 {value.Type} 转换为 {target}。", cast);
+            return value;
         }
 
         private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType)
@@ -1769,7 +1758,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
 
         private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
-            SyntaxNode node, SourceLocation? location = null)
+            SyntaxNode node, SourceLocation? location = null, string conversionPath = "")
         {
             if (BindUserOperator(token, [left, right], node) is { } userOperator) return userOperator;
             var op = token switch
@@ -1835,6 +1824,18 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var comparison = op is BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual;
             var logical = op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr;
             var bitwise = op is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor;
+            if (node is BinaryExpressionSyntax binary && (!IsScalar(left.Type) || !IsScalar(right.Type)))
+            {
+                TypeSymbol[] targets = logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.Bool] : [TypeSymbol.Int];
+                var applicable = targets.Where(target => HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
+                    HasConstructorArgumentConversion(right.Type, target, binary.Right)).ToArray();
+                if (applicable.Length == 1)
+                {
+                    left = ConvertExpression(left, binary.Left, applicable[0], conversionPath + "/left");
+                    right = ConvertExpression(right, binary.Right, applicable[0], conversionPath + "/right");
+                }
+                else if (applicable.Length > 1) diagnostics.Report("SHP3066", "隐式转换后存在多个适用的内建运算符。", node);
+            }
             left = PromoteByte(left);
             right = PromoteByte(right);
             if (left.Type != right.Type || (left.Type != TypeSymbol.Int && left.Type != TypeSymbol.Bool) ||

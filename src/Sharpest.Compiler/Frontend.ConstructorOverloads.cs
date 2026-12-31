@@ -139,10 +139,20 @@ internal sealed partial class Frontend
 
         private bool HasConstructorArgumentConversion(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax, bool reference = false)
         {
+            if (HasStandardArgumentConversion(source, target, syntax, reference)) return true;
+            if (reference) return false;
+            if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)
+                return tuple.Fields.Count == result.Fields.Count && tuple.Fields.Zip(result.Fields).All(pair =>
+                    HasConstructorArgumentConversion(pair.First.Type, pair.Second.Type, null));
+            return SelectUserConversion(source, target, syntax, explicitCast: false) is not null;
+        }
+
+        private bool HasStandardArgumentConversion(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax, bool reference = false)
+        {
             if (source == target) return true;
             if (reference) return false;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
-                return source is not VariantTypeSymbol { IsNullable: true } && HasConstructorArgumentConversion(source, nullable.ValueType, syntax);
+                return HasStandardArgumentConversion(ConversionUnderlying(source), nullable.ValueType, source is VariantTypeSymbol ? null : syntax);
             if (target == TypeSymbol.Int && (source == TypeSymbol.Byte || source == TypeSymbol.Char)) return true;
             if (target == TypeSymbol.Byte && source == TypeSymbol.Int && syntax is not null &&
                 Constant(syntax, !IsUnchecked(syntax)) is { Value: >= 0 and <= 255 }) return true;
@@ -152,11 +162,11 @@ internal sealed partial class Frontend
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)
                 return tuple.Fields.Count == result.Fields.Count && tuple.Fields.Zip(result.Fields).All(pair =>
-                    HasConstructorArgumentConversion(pair.First.Type, pair.Second.Type, null));
+                    HasStandardArgumentConversion(pair.First.Type, pair.Second.Type, null));
             return false;
         }
 
-        private static bool BetterConstructorTarget(TypeSymbol source, TypeSymbol target)
+        private bool BetterConstructorTarget(TypeSymbol source, TypeSymbol target)
         {
             if (source == target) return true;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
@@ -166,7 +176,7 @@ internal sealed partial class Frontend
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)
                 return tuple.Fields.Count == result.Fields.Count && tuple.Fields.Zip(result.Fields).All(pair => BetterConstructorTarget(pair.First.Type, pair.Second.Type));
-            return false;
+            return SelectUserConversion(source, target, null, explicitCast: false) is not null;
         }
 
         private bool BetterConstructor(OverloadCandidate left, OverloadCandidate right, SeparatedSyntaxList<ArgumentSyntax> supplied,

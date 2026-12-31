@@ -104,7 +104,7 @@ internal sealed partial class Frontend
                     RequireType(userOperator, TypeSymbol.Bool, syntax);
                     return userOperator;
                 }
-                return BindBinary(first.Value!, token, second.Value!, syntax, location);
+                return BindBinary(first.Value!, token, second.Value!, syntax, location, path);
             }
 
             HirExpression Present(TupleComparisonInput input) => input.Value?.Type is VariantTypeSymbol { IsNullable: true }

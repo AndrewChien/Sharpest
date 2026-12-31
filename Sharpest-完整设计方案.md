@@ -327,7 +327,7 @@ RFC 0067 接通 int/byte/char/bool 视图的 SequenceEqual：按长度和完整�
 
 RFC 0077 与 RFC 0089 接通 int/byte/char/bool 视图的 IndexOfAny(value0,value1) 和 IndexOf(value)：返回视图内首匹配下标，空或未匹配返回 -1；按源码顺序各求值一次，来源在参数求值和搜索期间保持只读借用，不新增拥有存储。当前不支持值序列、自定义比较器和用户相等接口。
 
-普通／泛型 class、struct 及只读位置记录可按 [RFC 0172](docs/rfcs/0172-user-defined-operators.md) 声明普通一元／二元运算符，按操作数声明类型收集候选并复用已有转换排序；泛型具体化保持开放体已选声明，生成普通直接调用。按值拥有输入沿移动语义，in 输入保持只读借用；比较与位运算也不豁免所有权检查。受约束类型参数的一元／二元表达式按 [RFC 0173](docs/rfcs/0173-static-abstract-interface-operators.md) 绑定静态抽象接口运算符，按完整签名匹配实现，并保留泛型定义时的声明目标。记录合成相等、用户运算符的复合赋值、可空提升、转换／checked 运算符、true/false 与 ++/-- 的扩大范围另行定义。
+普通／泛型 class、struct 及只读位置记录可按 [RFC 0172](docs/rfcs/0172-user-defined-operators.md) 声明普通一元／二元运算符，按操作数声明类型收集候选并复用已有转换排序；泛型具体化保持开放体已选声明，生成普通直接调用。按值拥有输入沿移动语义，in 输入保持只读借用；比较与位运算也不豁免所有权检查。受约束类型参数的一元／二元表达式按 [RFC 0173](docs/rfcs/0173-static-abstract-interface-operators.md) 绑定静态抽象接口运算符，按完整签名匹配实现，并保留泛型定义时的声明目标。用户隐式／显式转换按 [RFC 0174](docs/rfcs/0174-user-defined-conversions.md) 使用普通 public static implicit／explicit operator，参与现有赋值、参数、返回与元组转换，支持值类型转换的可空提升；开放体保存所选声明，具体化后即使出现恒等转换也不绕过原调用。拥有输入按值移动，in 输入及借用结果沿普通函数规则；一次转换不串联两个用户函数。记录合成相等、用户运算符的复合赋值、普通一元／二元运算符的可空提升、静态抽象接口转换、checked 声明、true/false 与 ++/-- 的扩大范围另行定义。
 
 ### 5.6 对象标识、相等与哈希
 

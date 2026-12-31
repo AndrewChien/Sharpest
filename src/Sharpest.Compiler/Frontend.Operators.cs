@@ -29,6 +29,7 @@ internal sealed partial class Frontend
         InTypeContext(owner, () =>
         {
             foreach (var syntax in declaration.Members.OfType<OperatorDeclarationSyntax>()) CollectOperator(owner, syntax);
+            foreach (var syntax in declaration.Members.OfType<ConversionOperatorDeclarationSyntax>()) CollectConversion(owner, syntax);
         });
         foreach (var ((type, token, arity), group) in operators.Where(entry => entry.Key.Owner == owner))
         {
@@ -176,6 +177,7 @@ internal sealed partial class Frontend
                 var applicable = candidates.Where(candidate => operands.Select((operand, index) =>
                     HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid))
                     .Select(candidate => new OverloadCandidate(candidate, positions)).ToArray();
+                if (applicable.Length == 0) return null;
                 var best = applicable.Where(candidate => applicable.All(other => ReferenceEquals(candidate, other) ||
                     BetterConstructor(candidate, other, supplied, inputs, []))).ToArray();
                 if (best.Length != 1)

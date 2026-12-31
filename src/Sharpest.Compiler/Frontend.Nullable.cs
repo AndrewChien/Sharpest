@@ -158,6 +158,7 @@ internal sealed partial class Frontend
             if (operand.Type is EnumTypeSymbol && op == UnaryOperator.Complement)
                 return ConvertScalar(new HirUnary(op, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
             var required = op == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
+            if (syntax is PrefixUnaryExpressionSyntax unarySyntax) operand = ConvertExpression(operand, unarySyntax.Operand, required);
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);
             RequireType(operand, required, syntax);
             return new HirUnary(op, operand, required, location);

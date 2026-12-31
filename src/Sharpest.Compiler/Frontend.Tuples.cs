@@ -97,7 +97,7 @@ internal sealed partial class Frontend
             return new HirNewStruct(type, values.Select((v, i) => new HirFieldInitializer(type.Fields[i], v)).ToArray(), SourceLocation.At(syntax));
         }
 
-        private HirExpression ConvertTuple(HirExpression input, NamedTypeSymbol target, ExpressionSyntax syntax)
+        private HirExpression ConvertTuple(HirExpression input, NamedTypeSymbol target, ExpressionSyntax syntax, string path = "")
         {
             var source = (NamedTypeSymbol)input.Type;
             if (source.Fields.Count != target.Fields.Count)
@@ -109,7 +109,7 @@ internal sealed partial class Frontend
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<tuple>", input.Type, location);
             var fields = source.Fields.Select((field, i) =>
             {
-                var value = ConvertExpression(new HirField(new HirVariable(snapshot, location), field, location), syntax, target.Fields[i].Type);
+                var value = ConvertExpression(new HirField(new HirVariable(snapshot, location), field, location), syntax, target.Fields[i].Type, path + "/" + i);
                 RequireType(value, target.Fields[i].Type, syntax);
                 return new HirFieldInitializer(target.Fields[i], value);
             }).ToArray();
@@ -193,7 +193,7 @@ internal sealed partial class Frontend
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, type, SourceLocation.At(name));
                 scope.Locals.TryAdd(identifier, variable);
                 declarations.Add(new HirDeclare(variable, null, variable.Location));
-                var converted = ConvertExpression(value, syntax.Right, type);
+                var converted = ConvertExpression(value, syntax.Right, type, "/declaration/" + name.SpanStart);
                 RequireType(converted, type, syntax);
                 assignments.Add(new HirExpressionStatement(new HirAssign(new HirVariable(variable, variable.Location), converted, location), location));
             }

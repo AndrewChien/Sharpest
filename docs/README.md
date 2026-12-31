@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [用户定义类型转换](rfcs/0174-user-defined-conversions.md) | implicit／explicit、可空提升、泛型声明保持及拥有／借用规则 |
 | [静态抽象接口运算符](rfcs/0173-static-abstract-interface-operators.md) | 自身约束、泛型表达式、完整签名与原始声明保持、拥有／借用规则 |
 | [用户定义运算符](rfcs/0172-user-defined-operators.md) | 一元／二元重载、泛型目标保持、直接调用及拥有／借用规则 |
 | [静态抽象接口属性](rfcs/0171-static-abstract-interface-properties.md) | 类型参数 getter、拥有工厂、委托属性调用及静态借用来源 |

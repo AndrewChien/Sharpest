@@ -88,7 +88,7 @@ internal sealed partial class Frontend
                 return BindExpression(right, expected);
             }
 
-            HirNewStruct BuildResult(SyntaxNode patternNode, HirExpression value)
+            HirNewStruct BuildResult(SyntaxNode patternNode, HirExpression value, string path = "")
             {
                 var parts = DeconstructionParts(patternNode)!;
                 if (value.Type is not NamedTypeSymbol { IsTuple: true } type || type.Fields.Count != parts.Count)
@@ -102,7 +102,7 @@ internal sealed partial class Frontend
                 {
                     var expression = parts[i];
                     var field = new HirField(value, type.Fields[i], location);
-                    if (DeconstructionParts(expression) is not null) { elements.Add(BuildResult(expression, field)); continue; }
+                    if (DeconstructionParts(expression) is not null) { elements.Add(BuildResult(expression, field, path + "/" + i)); continue; }
                     var target = places[expression];
                     var targetType = target?.Type;
                     if (declaredTargets.TryGetValue(expression, out var declared))
@@ -120,7 +120,7 @@ internal sealed partial class Frontend
                             target = places[expression] = new HirVariable(local, local.Location);
                         }
                     }
-                    var converted = targetType is null ? field : ConvertExpression(field, syntax.Right, targetType);
+                    var converted = targetType is null ? field : ConvertExpression(field, syntax.Right, targetType, path + "/" + i);
                     if (targetType is not null) RequireType(converted, targetType, expression);
                     var variable = new VariableSymbol(frontend.nextVariable++, "<element>", converted.Type, location);
                     targets.Add(target);
