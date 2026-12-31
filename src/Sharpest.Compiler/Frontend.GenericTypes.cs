@@ -104,6 +104,7 @@ internal sealed partial class Frontend
         {
             if(collectedMethods.Add(owner))
                 foreach(var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method,owner);
+            CollectOperators(owner,syntax);
             if(collectedGetters.Add(owner))
                 foreach(var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property,owner);
             if(collectedConstructors.Add(owner))

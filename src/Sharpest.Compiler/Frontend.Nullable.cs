@@ -133,6 +133,13 @@ internal sealed partial class Frontend
         private HirExpression BindUnary(HirExpression operand, UnaryOperator op, SyntaxNode syntax)
         {
             var location = SourceLocation.At(syntax);
+            var token = op switch
+            {
+                UnaryOperator.Identity => SyntaxKind.PlusToken, UnaryOperator.Negate => SyntaxKind.MinusToken,
+                UnaryOperator.Not => SyntaxKind.ExclamationToken, UnaryOperator.Complement => SyntaxKind.TildeToken,
+                _ => SyntaxKind.None
+            };
+            if (BindUserOperator(token, [operand], syntax) is { } userOperator) return userOperator;
             if (operand.Type is VariantTypeSymbol { IsNullable: true } type)
             {
                 if (!IsScalar(type.ValueType))

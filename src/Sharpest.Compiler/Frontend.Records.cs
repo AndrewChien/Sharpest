@@ -98,7 +98,8 @@ internal sealed partial class Frontend
             var name = member switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
                 EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText,
                 PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null };
-            if (name is null) Unsupported(member, "位置记录中的显式字段、属性、构造函数或运算符");
+            if (member is OperatorDeclarationSyntax) continue;
+            if (name is null) Unsupported(member, "位置记录中的显式字段、属性或构造函数");
             else if (member is MethodDeclarationSyntax)
             {
                 if (methodNames.Add(name) && !RecordReservedNames.Contains(name) && !names.Add(name))

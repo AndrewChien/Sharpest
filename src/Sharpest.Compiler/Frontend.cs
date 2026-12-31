@@ -90,6 +90,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (collectedConstructors.Add(symbol)) InTypeContext(symbol, () =>
                 { foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol); });
             }
+            for (var index = 0; index < typeDeclarations.Count; index++)
+                CollectOperators(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
             genericMembersReady = true;
             for (var index = 0; index < typeDeclarations.Count; index++)
             { var (symbol, syntax) = typeDeclarations[index]; EnsureMembers(symbol, syntax); }
@@ -171,6 +173,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                             : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
                         bodies.Add(new(symbol, body));
                     });
+                }
+                for (var index = 0; index < operatorDeclarations.Count; index++)
+                {
+                    var (symbol, syntax) = operatorDeclarations[index];
+                    if (ShouldBind(symbol)) InFunctionContext(symbol, () =>
+                        bodies.Add(new(symbol, syntax.Body is not null
+                            ? new BodyBinder(this, diagnostics, symbol).BindBlock(syntax.Body, newScope: false)
+                            : new BodyBinder(this, diagnostics, symbol).BindExpressionBody(syntax.ExpressionBody!.Expression))));
                 }
                 for (var index = 0; index < constructorDeclarations.Count; index++)
                 {
@@ -313,7 +323,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectAutoProperty(symbol, property, fields);
                 continue;
             }
-            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or DelegateDeclarationSyntax or ConstructorDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or DelegateDeclarationSyntax or ConstructorDeclarationSyntax or OperatorDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -1761,6 +1771,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
             SyntaxNode node, SourceLocation? location = null)
         {
+            if (BindUserOperator(token, [left, right], node) is { } userOperator) return userOperator;
             var op = token switch
             {
                 SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
