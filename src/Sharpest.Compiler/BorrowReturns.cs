@@ -13,7 +13,7 @@ internal static class BorrowReturns
         var calls = new List<HirCall>();
         var views = new List<HirDeclare>();
         var choices = new List<HirConditionalReference>();
-        var viewChoices = new List<HirConditional>();
+        var viewChoices = new List<HirExpression>();
         var borrowedAssignments = new List<(FunctionSymbol Function, HirAssign Assignment)>();
         FunctionSymbol visiting = null!;
         foreach (var function in program.Functions)
@@ -86,7 +86,7 @@ internal static class BorrowReturns
 
         foreach (var choice in viewChoices)
             if (!Stable(choice))
-                diagnostics.Report("SHP3013", "条件视图的所有候选都必须有稳定的拥有者，不能依赖临时存储。", choice.Location);
+                diagnostics.Report("SHP3013", "分支借用值的所有候选都必须有稳定的拥有者，不能依赖临时存储。", choice.Location);
 
         static HirExpression Input(HirCall call, int index) => call.Arguments[index] is HirBorrowArgument borrowed ? borrowed.Value : call.Arguments[index];
 
@@ -111,6 +111,10 @@ internal static class BorrowReturns
                     var trueSources = Origins(choice.WhenTrue, function, requireAll);
                     var falseSources = Origins(choice.WhenFalse, function, requireAll);
                     return requireAll && (trueSources.Count == 0 || falseSources.Count == 0) ? [] : Normalize(trueSources.Concat(falseSources));
+                case HirSwitch selection when selection.Type.IsBorrowedValue:
+                    return ArmOrigins(selection.Arms.Select(arm => arm.Value), function, requireAll);
+                case HirVariantSwitch selection when selection.Type.IsBorrowedValue:
+                    return ArmOrigins(selection.Arms.Select(arm => arm.Value), function, requireAll);
                 case HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue:
                     return Origins(snapshot.Operand, function, requireAll);
                 case HirEmptyView or HirStaticView: return [new(-1, [])];
@@ -142,6 +146,12 @@ internal static class BorrowReturns
             }
         }
 
+        IReadOnlyList<BorrowReturnSource> ArmOrigins(IEnumerable<HirExpression> values, FunctionSymbol function, bool requireAll)
+        {
+            var sources = values.Select(value => Origins(value, function, requireAll)).ToArray();
+            return requireAll && sources.Any(source => source.Count == 0) ? [] : Normalize(sources.SelectMany(source => source));
+        }
+
         bool Stable(HirExpression expression) => expression switch
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
@@ -153,6 +163,8 @@ internal static class BorrowReturns
             HirCoalesceAssign assignment => Stable(assignment.Target),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirConditional choice when choice.Type.IsBorrowedValue => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
+            HirSwitch selection when selection.Type.IsBorrowedValue => selection.Arms.All(arm => Stable(arm.Value)),
+            HirVariantSwitch selection when selection.Type.IsBorrowedValue => selection.Arms.All(arm => Stable(arm.Value)),
             HirNewStruct { Constructor: { } constructor } => Stable(constructor),
             HirField field => Stable(field.Receiver),
             HirIndex index => Stable(index.Receiver),
@@ -315,6 +327,7 @@ internal static class BorrowReturns
                     if (conditional.Type.IsBorrowedValue) viewChoices.Add(conditional);
                     Expression(conditional.Condition); Expression(conditional.WhenTrue); Expression(conditional.WhenFalse); break;
                 case HirVariantSwitch variantSelection:
+                    if (variantSelection.Type.IsBorrowedValue) viewChoices.Add(variantSelection);
                     Expression(variantSelection.Input);
                     foreach (var arm in variantSelection.Arms)
                     {
@@ -323,6 +336,7 @@ internal static class BorrowReturns
                     }
                     break;
                 case HirSwitch selection:
+                    if (selection.Type.IsBorrowedValue) viewChoices.Add(selection);
                     Expression(selection.Input);
                     aliases.TryAdd(selection.Variable.Id, selection.Input);
                     foreach (var arm in selection.Arms)

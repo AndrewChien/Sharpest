@@ -34,10 +34,7 @@ internal sealed partial class Frontend
                 var test = BindPositionalPattern(arm.Pattern, new HirVariable(snapshot, location));
                 var guard = BindPatternGuard(arm.WhenClause);
                 AddPatternCoverage(coverage, arm.Pattern, input.Type, test, guard);
-                var value = BindExpression(arm.Expression, resultType);
-                resultType ??= value.Type;
-                RequireType(value, resultType, arm.Expression);
-                if (value.Type.IsBorrowedValue) diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
                 if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
                 arms.Add(new([], [], guard, value) { Test = test, OutputLocals = outputLocals.ToArray() });
                 outputLocals = previous;
@@ -45,6 +42,9 @@ internal sealed partial class Frontend
             }
             if (!coverage.Exhaustive)
                 diagnostics.Report("SHP3021", "switch 位置分支必须覆盖所有选择值；无法证明时请增加无守卫兜底。", syntax);
+            for (var index = 0; index < arms.Count; index++)
+                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
+                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
             return new HirSwitch(input, snapshot, arms, resultType ?? TypeSymbol.Int, location) { PreservesCopyReceiver = PreserveSwitchReceiver(input) };
         }
 

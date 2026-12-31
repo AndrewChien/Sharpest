@@ -38,7 +38,7 @@ HIR 使用已有 `HirConditional`，独立解释器保留惰性分支执行。LI
 
 ## 边界与验证
 
-本 RFC 不开放视图句柄重新绑定、default、普通拥有字段中的视图、ref/in/out 视图句柄、条件 ref 视图句柄、switch 视图值、ref struct 或区间不相交证明。它不新增分配失败恢复、用户析构或展开保证。
+本 RFC 不开放视图句柄重新绑定、default、普通拥有字段中的视图、ref/in/out 视图句柄、条件 ref 视图句柄或区间不相交证明。switch 借用结果由 [RFC 0148](0148-switch-borrowed-results.md) 沿用并扩展本文件的来源合并规则；只读借用聚合由 [RFC 0059](0059-readonly-ref-structs.md) 定义。这里不新增分配失败恢复、用户析构或展开保证。
 
 验证须覆盖两种分支、条件和分支调用的单次执行、未选中越界分支、嵌套/递归/字段来源、只读合并、父借用恢复、最后使用、循环、元素引用和拥有元素限制，并保留资源事件。C# 值语义对照、独立 HIR、native dev/release 及 Rust 主对照分别说明实际配置和范围。
 

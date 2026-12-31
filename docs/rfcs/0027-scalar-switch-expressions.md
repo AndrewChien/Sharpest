@@ -8,7 +8,7 @@
 
 首批模式为 `_`、常量、关系 `< <= > >=`、括号、`not`／`and`／`or`、`var name`／`var _`、同类型 `int name`／`bool name` 与类型模式。关系模式仅支持 int。常量支持现有 int/bool 字面量、`int.MinValue/MaxValue`、整型/布尔的一元与二元常量运算，以及显式 `checked`／`unchecked` 常量子表达式。默认检查常量溢出；除零、非法类型和非常量表达式拒绝编译。常量模式没有运行时求值。
 
-此轮不引入 switch 语句、字符串/枚举模式、属性/递归/列表/解构模式或对 Option/Result 的直接负载绑定。可先对 `value.IsOk` 或 `value.IsSome` 匹配 bool，在结果中通过现有 `Unwrap` 消费相应负载。借用视图结果的动态来源合并尚未开放，Span/ReadOnlySpan 结果报 SHP3013；void 结果报 SHP1004。
+此轮不引入 switch 语句、字符串/枚举模式、属性/递归/列表/解构模式或对 Option/Result 的直接负载绑定。可先对 `value.IsOk` 或 `value.IsSome` 匹配 bool，在结果中通过现有 `Unwrap` 消费相应负载。借用视图及受支持的只读借用聚合结果现按 [RFC 0148](0148-switch-borrowed-results.md) 合并静态来源，保留全部候选的权限和寿命检查；void 结果报 SHP1004。
 
 ## 求值、覆盖与作用域
 

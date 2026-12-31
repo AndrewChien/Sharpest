@@ -1130,11 +1130,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
                 if (guard is null or HirConstant { Value: not 0 }) covered = ScalarPatterns.Union(covered.Concat(matches));
-                var value = BindExpression(arm.Expression, resultType);
-                resultType ??= value.Type;
-                RequireType(value, resultType, arm.Expression);
-                if (value.Type.IsBorrowedValue)
-                    diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
                 if (value.Type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
                 arms.Add(new(matches, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
@@ -1143,6 +1139,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (ScalarPatterns.Except(domain, covered).Count != 0)
                 diagnostics.Report("SHP3021", "switch 表达式必须覆盖所有选择值；守卫不保证匹配，请补充无守卫的兜底模式。", syntax);
+            for (var index = 0; index < arms.Count; index++)
+                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
+                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
             return new HirSwitch(input, variable, arms, resultType ?? TypeSymbol.Int, SourceLocation.At(syntax));
         }
 
@@ -1174,10 +1173,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 foreach (var binding in bindings) scope.Locals[binding.Variable.Name] = binding.Variable;
                 if (guard is null or HirConstant { Value: not 0 })
                     foreach (var item in cases) covered[item.Tag] = ScalarPatterns.Union(covered[item.Tag].Concat(item.Matches));
-                var value = BindExpression(arm.Expression, resultType);
-                resultType ??= value.Type;
-                RequireType(value, resultType, arm.Expression);
-                if (value.Type.IsBorrowedValue) diagnostics.Report("SHP3013", "switch 借用值结果的动态来源合并尚未开放。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
                 if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
                 arms.Add(new(cases, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
                 outputLocals = previousOutputs;
@@ -1185,7 +1181,26 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (tags.Any(tag => ScalarPatterns.Except([VariantPatternDomain(type, tag)], covered[tag]).Count != 0))
                 diagnostics.Report("SHP3021", "switch 必须覆盖所有活动分支和负载值；守卫不保证匹配。", syntax);
+            for (var index = 0; index < arms.Count; index++)
+                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
+                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
             return new HirVariantSwitch(input, snapshot, arms, resultType ?? TypeSymbol.Int, location);
+        }
+
+        private HirExpression BindSwitchArmValue(ExpressionSyntax syntax, ref TypeSymbol? resultType, TypeSymbol? expectedType)
+        {
+            var value = BindExpression(syntax, resultType);
+            if (expectedType is null && (resultType is SpanTypeSymbol || value.Type is SpanTypeSymbol))
+            {
+                var view = resultType as SpanTypeSymbol ?? (SpanTypeSymbol)value.Type;
+                if (resultType is SpanTypeSymbol { ReadOnly: true } || value.Type is SpanTypeSymbol { ReadOnly: true })
+                    view = frontend.SpanOf(view.ElementType, true);
+                resultType = view;
+            }
+            resultType ??= value.Type;
+            if (resultType is SpanTypeSymbol span && value.Type != span) value = ConvertView(value, span, syntax);
+            RequireType(value, resultType, syntax);
+            return value;
         }
 
         private IReadOnlyList<ScalarPatternRange> BindScalarPattern(PatternSyntax pattern, TypeSymbol inputType, List<VariableSymbol> bindings, bool allowBinding)

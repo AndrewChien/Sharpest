@@ -1234,7 +1234,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         return value!.Value;
     }
 
-    private Operand LowerVariantSwitch(HirVariantSwitch selection)
+    private Operand LowerVariantSwitch(HirVariantSwitch selection, List<Place>? viewSources = null)
     {
         var location = selection.Location;
         scopes.Add([]);
@@ -1283,7 +1283,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 if (binding.Tag == -1) Transfer(capture, Operand.From(snapshot), location);
                 else current.Instructions.Add(new LirVariantUnwrap(capture, Operand.From(snapshot), binding.Tag, location));
             }
-            Transfer(result, LowerExpression(arm.Value), arm.Value.Location);
+            StoreSwitchResult(result, arm.Value, viewSources);
             EndScope(location);
             Goto(join, location);
             if (next is not null) current = next;
@@ -1357,9 +1357,9 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         return Operand.From(result);
     }
 
-    private Operand LowerSwitch(HirSwitch selection)
+    private Operand LowerSwitch(HirSwitch selection, List<Place>? viewSources = null)
     {
-        if (selection.Arms.Any(arm => arm.Test is not null)) return LowerPositionalSwitch(selection);
+        if (selection.Arms.Any(arm => arm.Test is not null)) return LowerPositionalSwitch(selection, viewSources);
         var location = selection.Location;
         scopes.Add([]);
         var input = LowerExpression(selection.Input);
@@ -1399,7 +1399,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 Goto(next, location);
                 current = accepted;
             }
-            Transfer(result, LowerExpression(arm.Value), arm.Value.Location);
+            StoreSwitchResult(result, arm.Value, viewSources);
             EndScope(location);
             Goto(join, location);
             if (next is not null) current = next;
@@ -1601,7 +1601,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 LowerCondition(choice.Condition, whenTrue, whenFalse);
                 var first = Branch(whenTrue, choice.WhenTrue);
                 var second = Branch(whenFalse, choice.WhenFalse);
-                var sources = ConditionalSources(first.Source, second.Source, whenTrue.Id);
+                var sources = ConditionalSources([first.Source, second.Source], whenTrue.Id);
                 current = join;
                 return BorrowView(selected, first.Source with { ThroughLoan = null, Alternatives = sources },
                     choice.Type, choice.Location);
@@ -1614,6 +1614,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                     Goto(join, choice.Location);
                     return value;
                 }
+            case HirSwitch or HirVariantSwitch:
+                return LowerSwitchView(expression);
             default: throw new InvalidOperationException("没有已验证来源的视图表达式。");
         }
     }
@@ -1680,7 +1682,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         LowerCondition(choice.Condition, whenTrue, whenFalse);
         var first = Branch(whenTrue, choice.WhenTrue);
         var second = Branch(whenFalse, choice.WhenFalse);
-        var sources = ConditionalSources(first.Place, second.Place, whenTrue.Id);
+        var sources = ConditionalSources([first.Place, second.Place], whenTrue.Id);
         current = join;
         var pointer = new ReferenceValue(reference++, choice.Type);
         current.Instructions.Add(new LirReferencePhi(pointer, first.Pointer, first.Block, second.Pointer, second.Block, choice.Location));
@@ -1714,11 +1716,11 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     }
 
-    private Place[] ConditionalSources(Place first, Place second, int firstBlock)
+    private Place[] ConditionalSources(IEnumerable<Place> choices, int firstBlock)
     {
         var branchLoans = blocks.Skip(firstBlock).SelectMany(b => b.Instructions)
             .OfType<LirBorrowStart>().ToDictionary(b => b.Loan);
-        return first.Sources.Concat(second.Sources).SelectMany(ExternalSources)
+        return choices.SelectMany(choice => choice.Sources).SelectMany(ExternalSources)
             .DistinctBy(p => (p.Root.Id, string.Join('.', p.Fields.Select(f => f.Index)), p.ThroughLoan, p.HasElementSource)).ToArray();
 
         IEnumerable<Place> ExternalSources(Place source)

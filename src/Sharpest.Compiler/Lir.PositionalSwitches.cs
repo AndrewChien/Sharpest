@@ -2,7 +2,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
-    private Operand LowerPositionalSwitch(HirSwitch selection)
+    private Operand LowerPositionalSwitch(HirSwitch selection, List<Place>? viewSources = null)
     {
         var location = selection.Location;
         var enclosingOwners = expressionOwners.ToArray();
@@ -43,7 +43,7 @@ internal sealed partial class Lowering
                 LowerFullCondition(arm.Guard, accepted, rejected);
                 current = accepted;
             }
-            Transfer(result, LowerExpression(arm.Value), arm.Value.Location);
+            StoreSwitchResult(result, arm.Value, viewSources);
             EndExpression(location);
             EmitScopeExits(scopes.Count - 1, location);
             Goto(join, location);
