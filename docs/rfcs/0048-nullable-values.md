@@ -28,6 +28,8 @@
 
 `left ?? right` 先求值并保存 left 一次，只有 null 时才求值 right。右侧可为负载 T、同一个 T? 或 null，决定结果为 T 或 T?。拥有 left 按值消费，非空负载仅转交一次；未选中的右侧没有副作用、分配或清理。选中右侧期间 left 已保存，不能重读或重新求值来源。
 
+可写位置的 `??=` 支持条件安装、按右侧确定结果类型及拥有结果移动／只读观察，见 [RFC 0120](0120-null-coalescing-assignment.md)。它在独立语句中保留目标的拥有负载，按值使用拥有结果时仍执行移动。
+
 采用现有 HIR variant-switch 表达两分支，复用已验证的正常路径清理。Copy 输入保存值快照；拥有输入转交活动分支，并清理剩余仍有的值。数组/List/视图元素不能直接移出拥有可空值，继续使用正常返回前恢复来源的 ref 替换函数。
 
 ## 模式与存储
@@ -38,7 +40,7 @@ switch 表达式支持 null、标量常量／关系／逻辑负载模式、底�
 
 ## 范围与实际采用
 
-本 RFC 不宣称完整 C# 可空运算兼容。提升后的算术/比较（两个可空操作数）、可空相等、GetValueOrDefault、??=、?.、null-forgiving、nullable 注解流分析、可空数值跨类型转换及用户运算符尚未开放。错误的或不支持的类型/操作必须给诊断，不能通过未验证的 LLVM 假设默认非空。
+本 RFC 不宣称完整 C# 可空运算兼容。提升后的算术/比较（两个可空操作数）、可空相等、GetValueOrDefault、?.、null-forgiving、nullable 注解流分析、可空数值跨类型转换及用户运算符尚未开放。错误的或不支持的类型/操作必须给诊断，不能通过未验证的 LLVM 假设默认非空。
 
 CSV 探针将错误码与位置两个 out 值合为 `out CsvParseError? error`，并恢复显式 recordIndex、lineNumber 入参。错误记录保存 record/line/column/code/position；无错为 null，原始溢出和行尾未闭合引号行为不变。原始 `CsvMappingError` 仍含拥有 string 与自定义格式化，本轮不将它伪装成已完整迁移；消息文本、原始错误类型名、实例选项和外层泛型读取器仍有适配。
 

@@ -65,6 +65,7 @@
 | [switch 模式标签与守卫](rfcs/0112-switch-label-patterns.md) | 标量捕获、when 输出局部、标签入口确定赋值与拥有清理 |
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
+| [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
 | [Option／Result is 查询](rfcs/0118-variant-is-patterns.md) | 状态与直接负载、Copy 捕获、条件赋值与非消费查询 |
 | [Option／Result switch 语句](rfcs/0117-variant-switch-statements.md) | 状态与负载标签、分支完整域、守卫捕获和消费式控制流 |
 | [可空 switch 语句](rfcs/0116-nullable-switch-statements.md) | 可空标签、捕获守卫、全域赋值、null 跳转与拥有清理 |

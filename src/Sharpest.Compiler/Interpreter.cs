@@ -762,6 +762,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 if (consume && !assignment.Type.IsCopy)
                     assignedPlace.Write(RuntimeValue.Uninitialized(assignment.Type));
                 return assigned;
+            case HirCoalesceAssign coalescing:
+                var coalescedPlace = CoalesceAssign(coalescing, frame);
+                var coalesced = coalescedPlace.Read().RequireInitialized();
+                if (consume && !coalescing.Type.IsCopy)
+                    coalescedPlace.Write(RuntimeValue.Uninitialized(coalescing.Target.Type));
+                return coalescing.Type == coalescing.Target.Type ? coalesced : coalesced.Variant!.Payload!;
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
@@ -946,6 +952,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         HirConditionalReference choice => BorrowPlace(Evaluate(choice.Condition, frame).Scalar != 0 ? choice.WhenTrue : choice.WhenFalse, frame),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => Invoke(call, frame).Reference!,
         HirAssign { Type.IsCopy: false } assignment => Assign(assignment, frame),
+        HirCoalesceAssign { Type.IsCopy: false } assignment => CoalesceResultPlace(assignment, frame),
         _ => new(new Cell(Evaluate(expression, frame, consume: false)), [])
     };
 
@@ -1037,6 +1044,21 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         var value = new RuntimeValue(type, Object: resource);
         expressionRoots.Peek().Add(value);
         return value;
+    }
+
+    private RuntimePlace CoalesceAssign(HirCoalesceAssign assignment, Frame frame)
+    {
+        var place = BorrowPlace(assignment.Target, frame);
+        if (place.Read().RequireInitialized().Variant!.Tag == 0)
+            Assign(place, Evaluate(assignment.Value, frame));
+        return place;
+    }
+
+    private RuntimePlace CoalesceResultPlace(HirCoalesceAssign assignment, Frame frame)
+    {
+        var place = CoalesceAssign(assignment, frame);
+        return assignment.Type == assignment.Target.Type ? place
+            : new(new Cell(place.Read().RequireInitialized().Variant!.Payload!), []);
     }
 
     private RuntimePlace Assign(HirAssign assignment, Frame frame)

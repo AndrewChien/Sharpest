@@ -152,6 +152,8 @@ public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirF
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)
     : HirExpression(Target.Type, Location);
+public sealed record HirCoalesceAssign(HirExpression Target, HirExpression Value, TypeSymbol ResultType,
+    SourceLocation Location) : HirExpression(ResultType, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
     : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)

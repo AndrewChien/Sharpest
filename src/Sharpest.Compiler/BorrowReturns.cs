@@ -118,6 +118,8 @@ internal static class BorrowReturns
                 case HirView view: return Origins(view.Receiver, function, requireAll);
                 case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
                     return Origins(assignment.Target, function, requireAll);
+                case HirCoalesceAssign assignment:
+                    return Origins(assignment.Target, function, requireAll);
                 case HirNewStruct { Constructor: { } constructor }:
                     return Origins(constructor, function, requireAll);
                 case HirField field when field.Receiver.Type is NamedTypeSymbol { IsRefLike: true }:
@@ -148,6 +150,7 @@ internal static class BorrowReturns
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
             HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
+            HirCoalesceAssign assignment => Stable(assignment.Target),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirConditional choice when choice.Type.IsBorrowedValue => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirNewStruct { Constructor: { } constructor } => Stable(constructor),
@@ -252,6 +255,7 @@ internal static class BorrowReturns
                         borrowedAssignments.Add((visiting, assign));
                     Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
+                case HirCoalesceAssign assign: Expression(assign.Target); Expression(assign.Value); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
                 case HirConditionalReference choice: choices.Add(choice); Expression(choice.Condition); Expression(choice.WhenTrue); Expression(choice.WhenFalse); break;

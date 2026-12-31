@@ -458,6 +458,11 @@ internal sealed partial class Lowering
             LowerAssignment(assignment);
             value = new(TypeSymbol.Void, null, 0);
         }
+        else if (discard && expression is HirCoalesceAssign coalescing)
+        {
+            LowerCoalesceAssignment(coalescing);
+            value = new(TypeSymbol.Void, null, 0);
+        }
         else if (discard && expression is HirConditionalReference choice)
         {
             LowerConditionalReference(choice);
@@ -1028,6 +1033,15 @@ internal sealed partial class Lowering
                 return Operand.From(allocated);
             case HirAssign assignment:
                 return Load(LowerAssignment(assignment), expression.Location);
+            case HirCoalesceAssign coalescing:
+                var coalescedPlace = LowerCoalesceAssignment(coalescing);
+                if (coalescing.Target is HirField { IsPropertySetTarget: true } && !coalescing.Type.IsCopy)
+                    coalescedPlace = BorrowPropertyValue(coalescedPlace, coalescing.Location);
+                var coalesced = Load(coalescedPlace, coalescing.Location);
+                if (coalescing.Type == coalescing.Target.Type) return coalesced;
+                var extracted = Temporary(coalescing.Type, coalescing.Location);
+                current.Instructions.Add(new LirVariantUnwrap(extracted, coalesced, 1, coalescing.Location));
+                return Operand.From(extracted);
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);
@@ -1698,6 +1712,7 @@ internal sealed partial class Lowering
         HirConditionalReference choice => LowerConditionalReference(choice),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
         HirAssign { Type.IsCopy: false } assignment => LowerAssignment(assignment),
+        HirCoalesceAssign { Type.IsCopy: false } assignment => LowerCoalesceResultPlace(assignment),
         _ => new(LowerExpression(expression).Slot ?? throw new InvalidOperationException("需要值的临时位置。"), [])
     };
 
@@ -1720,7 +1735,7 @@ internal sealed partial class Lowering
     private Place LowerBorrowPlace(HirExpression expression)
     {
         if (expression.Type is SpanTypeSymbol) return ViewPlace(LowerView(expression));
-        if (expression is HirVariable or HirField or HirIndex or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirIndex or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCoalesceAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

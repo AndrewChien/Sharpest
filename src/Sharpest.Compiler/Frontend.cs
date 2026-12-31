@@ -622,7 +622,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -985,6 +985,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindNullComparison(binary);
                 case BinaryExpressionSyntax binary:
                     return BindBinary(binary.Left, binary.OperatorToken.Kind(), binary.Right, location);
+                case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression):
+                    return BindCoalesceAssignment(assignment);
                 case AssignmentExpressionSyntax assignment:
                     return BindAssignment(assignment);
                 case InvocationExpressionSyntax invocation:
@@ -1328,6 +1330,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
             HirField field => field.Field.IsReadOnly || !field.IsPropertySetTarget && field.Field.IsAutoProperty || IsReadOnlyPlace(field.Receiver),
             HirAssign { Target: HirField { IsPropertySetTarget: true } } => true,
+            HirCoalesceAssign { Type.IsCopy: false } => true,
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),

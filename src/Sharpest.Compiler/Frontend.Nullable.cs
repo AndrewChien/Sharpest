@@ -79,6 +79,21 @@ internal sealed partial class Frontend
             return new HirVariantTest(value, syntax.IsKind(SyntaxKind.EqualsExpression) ? 0 : 1, SourceLocation.At(syntax));
         }
 
+        private HirExpression BindCoalesceAssignment(AssignmentExpressionSyntax syntax)
+        {
+            var target = BindPlace(syntax.Left);
+            if (target.Type is not VariantTypeSymbol { IsNullable: true } type)
+            {
+                diagnostics.Report("SHP3029", "??= 左侧需要可写的 T? 位置。", syntax.Left);
+                return target;
+            }
+            var value = BindExpression(syntax.Right, IsNull(syntax.Right) ? type : type.ValueType);
+            var resultType = value.Type == type ? type : type.ValueType;
+            RequireType(value, resultType, syntax.Right);
+            if (value.Type != type) value = LiftNullable(value, type, syntax.Right);
+            return new HirCoalesceAssign(target, value, resultType, SourceLocation.At(syntax));
+        }
+
         private HirExpression BindCoalesce(BinaryExpressionSyntax syntax)
         {
             var source = BindExpression(syntax.Left);
