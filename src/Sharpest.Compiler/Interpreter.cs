@@ -713,6 +713,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return EvaluateVariantSwitch(variantSelection, frame);
             case HirSwitch selection:
                 return EvaluateSwitch(selection, frame);
+            case HirStringDiscriminant text:
+                var selectedText = BorrowPlace(text.Input, frame).Read().RequireInitialized();
+                var selectedBytes = (selectedText.Object?.Fields ?? selectedText.Fields!).Take(SequenceLength(selectedText)).Select(value => (byte)value.Scalar).ToArray();
+                for (var index = 0; index < text.Values.Count; index++)
+                    if (selectedBytes.AsSpan().SequenceEqual(text.Values[index].Utf8)) return new(TypeSymbol.Int, index + 1);
+                return new(TypeSymbol.Int, 0);
             case HirConditionalReference choice:
                 var selectedPlace = BorrowPlace(choice, frame);
                 var selectedValue = selectedPlace.Read().RequireInitialized();

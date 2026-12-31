@@ -164,6 +164,8 @@ public sealed record HirConditional(HirExpression Condition, HirExpression WhenT
 public sealed record HirConditionalReference(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,
     SourceLocation Location, bool ReadOnly = false) : HirExpression(WhenTrue.Type, Location);
 public readonly record struct ScalarPatternRange(int Min, int Max);
+public sealed record HirStringDiscriminant(HirExpression Input, IReadOnlyList<HirStringLiteral> Values,
+    FunctionSymbol Equal, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings,
     HirExpression? Guard, HirExpression Value)
 {

@@ -32,4 +32,4 @@ const bool Matches = Name == "Sharpest";
 
 ## 当前边界
 
-接口常量、其他引用／nullable／聚合常量、字符串 case／常量模式、跨包常量导入、运行期静态字段和完整 C# 常量表达式集合继续独立实现。编译期折叠和只读字面量复用不构成整体 Rust 性能／内存验收。示例见[字符串常量](../../examples/string-constants/README.md)。
+字符串 switch 的常量标签／模式见 [RFC 0109](0109-string-switches.md)。接口常量、其他引用／nullable／聚合常量、跨包常量导入、运行期静态字段和完整 C# 常量表达式集合继续独立实现。编译期折叠和只读字面量复用不构成整体 Rust 性能／内存验收。示例见[字符串常量](../../examples/string-constants/README.md)。

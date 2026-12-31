@@ -9,6 +9,10 @@ internal sealed partial class Frontend
         private HirStatement BindSwitchStatement(SwitchStatementSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
+            IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
+            if (input.Type == TypeSymbol.String)
+                input = BindStringDiscriminant(input, syntax.Sections.SelectMany(section => section.Labels)
+                    .OfType<CaseSwitchLabelSyntax>().Select(label => label.Value), out stringLabels);
             if (!IsScalar(input.Type))
                 diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为 int、byte、char、bool 或枚举。", syntax.Expression);
             var sections = new List<HirSwitchSection>();
@@ -29,7 +33,15 @@ internal sealed partial class Frontend
                     }
                     else if (label is CaseSwitchLabelSyntax constant)
                     {
-                        if (Constant(constant.Value) is not { } value || !PatternConstantFits(value, input.Type))
+                        if (stringLabels is not null)
+                        {
+                            if (stringLabels.TryGetValue(constant.Value, out var code))
+                            {
+                                if (!constants.Add(code)) diagnostics.Report("SHP3025", "switch 语句不能重复声明相同内容的字符串 case 标签。", label);
+                                matches.Add(new(code, code));
+                            }
+                        }
+                        else if (Constant(constant.Value) is not { } value || !PatternConstantFits(value, input.Type))
                             diagnostics.Report("SHP3020", "case 需要可转换到选择值类型的有效编译期常量；常量运算默认检查溢出。", constant);
                         else
                         {

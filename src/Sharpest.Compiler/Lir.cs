@@ -1011,6 +1011,8 @@ internal sealed class Lowering
                 return LowerVariantSwitch(variantSelection);
             case HirSwitch selection:
                 return LowerSwitch(selection);
+            case HirStringDiscriminant stringDiscriminant:
+                return LowerStringDiscriminant(stringDiscriminant);
             case HirConditionalReference choice:
                 return Load(LowerConditionalReference(choice), choice.Location);
             case HirConditional conditional:
@@ -1140,6 +1142,38 @@ internal sealed class Lowering
         }
         current = join;
         EndScope(location);
+        return Operand.From(result);
+    }
+
+    private Operand LowerStringDiscriminant(HirStringDiscriminant text)
+    {
+        var location = text.Location;
+        var source = LowerBorrowPlace(text.Input);
+        var sourceLoan = $"match{loan++}";
+        current.Instructions.Add(new LirBorrowStart(sourceLoan, source, location));
+        var result = Temporary(TypeSymbol.Int, location);
+        var join = NewBlock();
+        for (var index = 0; index < text.Values.Count; index++)
+        {
+            var literal = LowerBorrowPlace(text.Values[index]);
+            var literalLoan = $"match{loan++}";
+            current.Instructions.Add(new LirBorrowStart(literalLoan, literal, location));
+            var equal = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirCall(equal, text.Equal,
+                [new(null, source, sourceLoan), new(null, literal, literalLoan)], location));
+            current.Instructions.Add(new LirBorrowEnd(literalLoan, location));
+            var matched = NewBlock();
+            var next = NewBlock();
+            current.Terminator = new LirBranch(Operand.From(equal), matched.Id, next.Id, location);
+            current = matched;
+            Transfer(result, new(TypeSymbol.Int, null, index + 1), location);
+            Goto(join, location);
+            current = next;
+        }
+        Transfer(result, new(TypeSymbol.Int, null, 0), location);
+        Goto(join, location);
+        current = join;
+        current.Instructions.Add(new LirBorrowEnd(sourceLoan, location));
         return Operand.From(result);
     }
 

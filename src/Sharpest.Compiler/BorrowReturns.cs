@@ -240,6 +240,7 @@ internal static class BorrowReturns
                 case HirStackAlloc stack: Expression(stack.Length); foreach (var value in stack.Initializers) Expression(value); break;
                 case HirStringInterpolation text: foreach (var part in text.Parts) Expression(part); break;
                 case HirStringFromUtf8 text: Expression(text.Bytes); break;
+                case HirStringDiscriminant text: Expression(text.Input); break;
                 case HirAssign assign:
                     if (assign.Target is HirField { IsConstructorTarget: true, Field.DeclaringType.IsRefLike: true } && assign.Type.IsBorrowedValue)
                         borrowedAssignments.Add((visiting, assign));

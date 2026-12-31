@@ -1068,9 +1068,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             var input = BindExpression(syntax.GoverningExpression);
             if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
+            IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
+            if (input.Type == TypeSymbol.String)
+                input = BindStringDiscriminant(input, syntax.Arms.SelectMany(arm => arm.Pattern.DescendantNodesAndSelf()
+                    .OfType<ConstantPatternSyntax>()).Select(pattern => pattern.Expression), out stringLabels);
             if (!IsScalar(input.Type))
                 diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、char、bool、枚举或 Option/Result。", syntax.GoverningExpression);
-            ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
+            ScalarPatternRange[] domain = input is HirStringDiscriminant text ? [new(0, text.Values.Count)] : [ScalarDomain(input.Type)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
             IReadOnlyList<ScalarPatternRange> covered = [];
@@ -1079,7 +1083,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 scope = new(scope);
                 var bindings = new List<VariableSymbol>();
-                var matches = BindScalarPattern(arm.Pattern, input.Type, bindings, allowBinding: true);
+                var matches = stringLabels is null ? BindScalarPattern(arm.Pattern, input.Type, bindings, allowBinding: true)
+                    : BindStringPattern(arm.Pattern, stringLabels, domain);
                 if (ScalarPatterns.Except(matches, covered).Count == 0)
                     diagnostics.Report("SHP3022", "switch 分支不可达，模式没有剩余可匹配的选择值。", arm.Pattern);
                 var previousOutputs = outputLocals; outputLocals = [];
