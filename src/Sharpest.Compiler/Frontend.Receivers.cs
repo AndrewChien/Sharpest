@@ -280,7 +280,10 @@ internal sealed partial class Frontend
             var value = inferred is not null ? ConvertExpression(inferred, argument.Expression, expected)
                 : mode == ParameterMode.Out && modifier == SyntaxKind.OutKeyword
                     ? BindOutputArgument(argument, parameter) : BindExpression(argument.Expression, expected);
-            if (explicitReference && !IsBorrowPlace(value))
+            var source = argument.Expression;
+            while (source is ParenthesizedExpressionSyntax or CheckedExpressionSyntax)
+                source = source is ParenthesizedExpressionSyntax parentheses ? parentheses.Expression : ((CheckedExpressionSyntax)source).Expression;
+            if (explicitReference && (source is CastExpressionSyntax || !IsBorrowPlace(value)))
                 diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
             if (mode is ParameterMode.Ref or ParameterMode.Out &&
                 (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value)))

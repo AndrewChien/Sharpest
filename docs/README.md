@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [内建 checked 算术](rfcs/0180-checked-arithmetic.md) | 最近溢出上下文、算术与窄化、枚举／可空更新和 panic |
 | [用户真假与短路逻辑](rfcs/0179-user-logical-operators.md) | 配对真假、左值单次求值、泛型目标保持及拥有／借用结果 |
 | [用户前后置增减](rfcs/0178-user-increment-operators.md) | 普通／可空／接口调用、单次目标、Copy 快照和拥有旧值转交 |
 | [用户运算符复合赋值](rfcs/0177-user-compound-assignments.md) | 目标单次求值、隐式结果转换、泛型保持和拥有／借用更新 |

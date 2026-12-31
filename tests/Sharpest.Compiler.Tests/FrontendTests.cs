@@ -37,7 +37,6 @@ public sealed class FrontendTests
     [InlineData("var x = Noop(); return 0;", "SHP1004")]
     [InlineData("return new object();", "SHP0002")]
     [InlineData("throw new Exception();", "SHP0002")]
-    [InlineData("checked { return 1; }", "SHP0002")]
     [InlineData("int x = 3L; return x;", "SHP0002")]
     [InlineData("return 1 >>> 1;", "SHP0002")]
     public void Invalid_programs_are_rejected(string body, string code)

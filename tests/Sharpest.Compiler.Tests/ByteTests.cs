@@ -60,7 +60,6 @@ public sealed class ByteTests
     [InlineData("byte b=1; return b switch { < -1=>1, _=>0 };", "SHP3020")]
     [InlineData("byte b=1; return b switch { int n=>n };", "SHP3020")]
     [InlineData("var b=Option<byte>.Some(1); return b switch { {IsSome:true,Value:<255}=>1, {IsNone:true}=>0 };", "SHP3021")]
-    [InlineData("byte b=1; checked { b++; } return b;", "SHP0002")]
     [InlineData("bool flag=true; byte b=flag ? 128 : 255; return b;", "SHP1004")]
     [InlineData("byte b=128; bool flag=true; var n=flag ? b : 1; return Echo(n);", "SHP1004")]
     public void Invalid_conversions_and_byte_access_are_rejected(string body, string code)

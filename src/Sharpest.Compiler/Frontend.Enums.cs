@@ -132,7 +132,7 @@ internal sealed partial class Frontend
 
         private static TypeSymbol ScalarStorage(TypeSymbol type) => type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
         private static bool IsScalar(TypeSymbol type) => IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol;
-        private static HirExpression ConvertScalar(HirExpression value, TypeSymbol type, SourceLocation location)
+        private static HirExpression ConvertScalar(HirExpression value, TypeSymbol type, SourceLocation location, bool checkOverflow = false)
         {
             var source = ScalarStorage(value.Type);
             var target = ScalarStorage(type);
@@ -140,7 +140,7 @@ internal sealed partial class Frontend
             if (source == TypeSymbol.Byte || source == TypeSymbol.Char)
                 value = new HirUnary(source == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar, value, TypeSymbol.Int, location);
             return target == TypeSymbol.Int ? value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location)
-                : new HirUnary(target == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, type, location);
+                : new HirUnary(target == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, type, location) { IsChecked = checkOverflow };
         }
 
         private HirExpression BindEnumBinary(HirExpression left, BinaryOperator op, HirExpression right, SyntaxNode context, SourceLocation location)
@@ -175,8 +175,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "枚举常量运算超出底层范围；需要显式 unchecked。", context);
             }
             var binary = new HirBinary(ConvertScalar(left, TypeSymbol.Int, location), op,
-                ConvertScalar(right, TypeSymbol.Int, location), result == TypeSymbol.Bool ? TypeSymbol.Bool : TypeSymbol.Int, location);
-            return result == TypeSymbol.Bool ? binary : ConvertScalar(binary, result, location);
+                ConvertScalar(right, TypeSymbol.Int, location), result == TypeSymbol.Bool ? TypeSymbol.Bool : TypeSymbol.Int, location) { IsChecked = IsChecked(context) };
+            return result == TypeSymbol.Bool ? binary : ConvertScalar(binary, result, location, IsChecked(context));
         }
     }
 }

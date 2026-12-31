@@ -819,7 +819,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
-                var nextScalar = unchecked(old.Scalar + increment.Delta);
+                var nextScalar = increment.IsChecked ? CheckedScalar((long)old.Scalar + increment.Delta, increment.Type) : unchecked(old.Scalar + increment.Delta);
                 var next = new RuntimeValue(increment.Type, (increment.Type == TypeSymbol.Byte || increment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? nextScalar & 255
                     : increment.Type == TypeSymbol.Char ? nextScalar & 65535 : nextScalar);
                 Assign(incrementedPlace, next);
@@ -872,10 +872,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var operand = Evaluate(unary.Operand, frame).Scalar;
                 var unaryResult = unary.Operator switch
                 {
-                    UnaryOperator.Identity => operand, UnaryOperator.Negate => unchecked(-operand),
+                    UnaryOperator.Identity => operand, UnaryOperator.Negate => unary.IsChecked ? CheckedScalar(-(long)operand, TypeSymbol.Int) : unchecked(-operand),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
-                    UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => operand & 255,
-                    UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => operand & 65535,
+                    UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Byte) : operand & 255,
+                    UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Char) : operand & 65535,
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
@@ -903,7 +903,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 if (binary.Operator == BinaryOperator.LogicalAnd && left == 0) return new(TypeSymbol.Bool, 0);
                 if (binary.Operator == BinaryOperator.LogicalOr && left != 0) return new(TypeSymbol.Bool, 1);
                 var right = Evaluate(binary.Right, frame).Scalar;
-                return new(binary.Type, EvaluateBinary(left, binary.Operator, right));
+                return new(binary.Type, EvaluateBinary(left, binary.Operator, right, binary.IsChecked));
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
     }
@@ -1183,7 +1183,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         }
         if (assignment.CompoundOperator is { } op)
         {
-            var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);
+            var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar, assignment.IsChecked);
+            if (assignment.IsChecked) scalar = CheckedScalar(scalar, assignment.Type);
             value = new RuntimeValue(assignment.Type, (assignment.Type == TypeSymbol.Byte || assignment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? scalar & 255
                 : assignment.Type == TypeSymbol.Char ? scalar & 65535 : scalar);
         }
@@ -1296,8 +1297,23 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             throw new InvalidOperationException("参考执行器检测到未初始化值读取。");
     }
 
-    private static int EvaluateBinary(int left, BinaryOperator op, int right)
+    private static int CheckedScalar(long value, TypeSymbol type)
     {
+        var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
+        var minimum = storage == TypeSymbol.Byte || storage == TypeSymbol.Char ? 0 : int.MinValue;
+        var maximum = storage == TypeSymbol.Byte ? 255 : storage == TypeSymbol.Char ? 65535 : int.MaxValue;
+        if (value < minimum || value > maximum) throw new SharpestPanicException("整数运算或转换溢出。");
+        return (int)value;
+    }
+
+    private static int EvaluateBinary(int left, BinaryOperator op, int right, bool checkOverflow = false)
+    {
+        if (checkOverflow && op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
+            return CheckedScalar(op switch
+            {
+                BinaryOperator.Add => (long)left + right, BinaryOperator.Subtract => (long)left - right,
+                _ => (long)left * right
+            }, TypeSymbol.Int);
         if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && right == 0)
             throw new SharpestPanicException("整数除数为零。");
         if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && left == int.MinValue && right == -1)

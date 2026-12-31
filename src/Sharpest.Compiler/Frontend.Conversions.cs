@@ -246,10 +246,11 @@ internal sealed partial class Frontend
             if ((IsInteger(value.Type) || value.Type is EnumTypeSymbol) && (IsInteger(target) || target is EnumTypeSymbol))
             {
                 var storage = ScalarStorage(target);
-                if (checkConstant && !IsUnchecked(syntax) && Constant(syntax) is { } source &&
+                var context = syntax.Parent is CastExpressionSyntax cast ? (SyntaxNode)cast : syntax;
+                if (checkConstant && !IsUnchecked(context) && Constant(syntax, !IsUnchecked(context)) is { } source &&
                     (storage == TypeSymbol.Byte && source.Value is < 0 or > 255 || storage == TypeSymbol.Char && source.Value is < 0 or > 65535))
                     diagnostics.Report("SHP1004", "数值常量转换超出目标底层范围；需要显式 unchecked。", syntax);
-                return ConvertScalar(value, target, SourceLocation.At(syntax));
+                return ConvertScalar(value, target, SourceLocation.At(syntax), IsChecked(context));
             }
             return value;
         }

@@ -90,7 +90,10 @@ public sealed record HirPatternBinding(VariableSymbol Variable, HirExpression Va
 public sealed record HirPatternQuery(IReadOnlyList<HirDeclare> Locals, HirExpression Test,
     IReadOnlyList<HirPatternBinding> Bindings, SourceLocation Location) : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)
-    : HirExpression(ResultType, Location);
+    : HirExpression(ResultType, Location)
+{
+    public bool IsChecked { get; init; }
+}
 public sealed record HirLiftedOperation(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)
     : HirExpression(Result.Type, Location);
 public sealed record HirTupleComparison(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)
@@ -98,6 +101,7 @@ public sealed record HirTupleComparison(IReadOnlyList<HirDeclare> Snapshots, Hir
 public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location)
 {
+    public bool IsChecked { get; init; }
     internal bool HasStableStringOperands { get; init; }
 }
 public sealed record HirField(HirExpression Receiver, FieldSymbol Field, SourceLocation Location, bool IsConstructorTarget = false)
@@ -186,6 +190,7 @@ public sealed record HirAssign(HirExpression Target, HirExpression Value, Source
     BinaryOperator? CompoundOperator = null)
     : HirExpression(Target.Type, Location)
 {
+    public bool IsChecked { get; init; }
     public VariableSymbol? Previous { get; init; }
     public bool IsPostfix { get; init; }
 }
@@ -194,7 +199,10 @@ public sealed record HirCoalesceAssign(HirExpression Target, HirExpression Value
 public sealed record HirConditionalAccess(HirExpression Input, VariableSymbol Receiver, HirExpression Access,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
-    : HirExpression(Target.Type, Location);
+    : HirExpression(Target.Type, Location)
+{
+    public bool IsChecked { get; init; }
+}
 public sealed record HirNullableUpdate(HirExpression Target, VariableSymbol Previous, HirExpression Value,
     bool IsPostfix, SourceLocation Location) : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)

@@ -170,7 +170,8 @@ internal sealed partial class Frontend
             if (syntax is PrefixUnaryExpressionSyntax unarySyntax) operand = ConvertExpression(operand, unarySyntax.Operand, required);
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);
             RequireType(operand, required, syntax);
-            return new HirUnary(op, operand, required, location);
+            if (op == UnaryOperator.Negate) CheckConstantArithmetic(syntax);
+            return new HirUnary(op, operand, required, location) { IsChecked = IsChecked(syntax) };
         }
 
         private HirExpression BindLiftedBinary(HirExpression left, SyntaxKind token, HirExpression right,
@@ -285,7 +286,7 @@ internal sealed partial class Frontend
             var input = new HirVariable(snapshot, location);
             return new HirLiftedOperation([new(snapshot, value, location)],
                 new HirConditional(new HirVariantTest(input, 1, location), new HirVariant(target, 1,
-                    ConvertScalar(new HirVariantUnwrap(input, 1, location), target.ValueType, location), location),
+                    ConvertScalar(new HirVariantUnwrap(input, 1, location), target.ValueType, location, IsChecked(syntax)), location),
                     new HirVariant(target, 0, null, location), location), location);
         }
 

@@ -165,6 +165,7 @@ internal sealed partial class LlvmEmitter
             emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
+        emitter.EmitCheckedDeclarations(program);
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -913,6 +914,13 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirUnary unary:
                 var operand = Read(unary.Operand);
+                if (unary.IsChecked && unary.Operator == UnaryOperator.Negate)
+                {
+                    EmitCheckedArithmetic(unary.Target, BinaryOperator.Subtract, "0", operand);
+                    break;
+                }
+                if (unary.IsChecked && unary.Operator is UnaryOperator.NarrowByte or UnaryOperator.NarrowChar)
+                    EmitOverflowGuard(Register($"icmp ugt i32 {operand}, {(unary.Operator == UnaryOperator.NarrowByte ? 255 : 65535)}"));
                 var value = unary.Operator switch
                 {
                     UnaryOperator.Identity => operand,
@@ -1254,6 +1262,11 @@ internal sealed partial class LlvmEmitter
     {
         var left = Read(binary.Left);
         var right = Read(binary.Right);
+        if (binary.IsChecked && binary.Operator is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
+        {
+            EmitCheckedArithmetic(binary.Target, binary.Operator, left, right);
+            return;
+        }
         if (binary.Operator is BinaryOperator.Divide or BinaryOperator.Remainder)
         {
             var divisorIsConstant = binary.Right.Slot is null;

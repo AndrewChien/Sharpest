@@ -311,12 +311,14 @@ public sealed record LirStore(Place Target, Operand Value, SourceLocation Locati
 public sealed record LirUnary(Slot Target, UnaryOperator Operator, Operand Operand, SourceLocation Location)
     : LirInstruction(Location)
 {
+    public bool IsChecked { get; init; }
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Operand];
 }
 public sealed record LirBinary(Slot Target, Operand Left, BinaryOperator Operator, Operand Right, SourceLocation Location)
     : LirInstruction(Location)
 {
+    public bool IsChecked { get; init; }
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Left, Right];
 }
@@ -1134,14 +1136,14 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var old = Load(incrementedPlace, expression.Location);
                 var next = Temporary(TypeSymbol.Int, expression.Location);
                 var promoted = ConvertInteger(old, TypeSymbol.Int, expression.Location);
-                current.Instructions.Add(new LirBinary(next, promoted, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location));
-                var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location);
+                current.Instructions.Add(new LirBinary(next, promoted, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location) { IsChecked = increment.IsChecked });
+                var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location, increment.IsChecked);
                 current.Instructions.Add(new LirStore(incrementedPlace, incrementValue, expression.Location));
                 return increment.IsPostfix ? old : incrementValue;
             case HirUnary unary:
                 var operand = LowerExpression(unary.Operand);
                 var unaryResult = Temporary(unary.Type, expression.Location);
-                current.Instructions.Add(new LirUnary(unaryResult, unary.Operator, operand, expression.Location));
+                current.Instructions.Add(new LirUnary(unaryResult, unary.Operator, operand, expression.Location) { IsChecked = unary.IsChecked });
                 return Operand.From(unaryResult);
             case HirBinary { Type: StringTypeSymbol } binary when StringConcatenation.Chain(binary) is { } chain:
                 return LowerStringAssembly(chain, binary.Location);
@@ -1164,7 +1166,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var left = LowerExpression(binary.Left);
                 var right = LowerExpression(binary.Right);
                 var result = Temporary(binary.Type, expression.Location);
-                current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location));
+                current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location) { IsChecked = binary.IsChecked });
                 return Operand.From(result);
             case HirCall call:
                 if (call.Function.ReturnMode != ParameterMode.Value) return Load(LowerReferenceCall(call), call.Location);
@@ -1785,8 +1787,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
             var combined = Temporary(arithmeticType, assignment.Location);
             var promoted = ConvertInteger(previous!.Value, arithmeticType, assignment.Location);
-            current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location));
-            value = ConvertInteger(Operand.From(combined), target.Type, assignment.Location);
+            current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location) { IsChecked = assignment.IsChecked });
+            value = ConvertInteger(Operand.From(combined), target.Type, assignment.Location, assignment.IsChecked);
         }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
         if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null && target.AddressReference is null) Transfer(target.Root, value, assignment.Location);
@@ -1873,7 +1875,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         return Operand.From(target);
     }
 
-    private Operand ConvertInteger(Operand value, TypeSymbol type, SourceLocation location)
+    private Operand ConvertInteger(Operand value, TypeSymbol type, SourceLocation location, bool checkOverflow = false)
     {
         if (value.Type == type) return value;
         if (value.Type is EnumTypeSymbol source)
@@ -1884,7 +1886,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         }
         if (type is EnumTypeSymbol target)
         {
-            value = ConvertInteger(value, target.UnderlyingType, location);
+            value = ConvertInteger(value, target.UnderlyingType, location, checkOverflow);
             var nominal = Temporary(target, location);
             current.Instructions.Add(new LirUnary(nominal, UnaryOperator.Identity, value, location));
             return Operand.From(nominal);
@@ -1900,7 +1902,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         }
         var result = Temporary(type, location);
         current.Instructions.Add(new LirUnary(result, type == TypeSymbol.Byte
-            ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, location));
+            ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, location) { IsChecked = checkOverflow });
         return Operand.From(result);
     }
 

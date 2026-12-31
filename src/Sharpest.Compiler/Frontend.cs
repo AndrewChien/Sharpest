@@ -732,7 +732,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     if (loopDepth == 0) diagnostics.Report("SHP1005", "continue 只能用于循环内。", statement);
                     return new HirContinue(location);
                 case EmptyStatementSyntax: return new HirEmpty(location);
-                case CheckedStatementSyntax check when check.IsKind(SyntaxKind.UncheckedStatement):
+                case CheckedStatementSyntax check:
                     return BindBlock(check.Block);
                 default:
                     frontend.Unsupported(statement, statement.Kind().ToString());
@@ -936,8 +936,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static HirExpression PromoteByte(HirExpression value) => value.Type == TypeSymbol.Byte || value.Type == TypeSymbol.Char
             ? new HirUnary(value.Type == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar,
                 value, TypeSymbol.Int, value.Location) : value;
-        private static bool IsUnchecked(SyntaxNode node) => node.Ancestors().Any(a =>
-            a.IsKind(SyntaxKind.UncheckedExpression) || a.IsKind(SyntaxKind.UncheckedStatement));
         private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType) : type == TypeSymbol.Bool ? new(0, 1)
             : type == TypeSymbol.Byte ? new(0, 255) : type == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
         private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
@@ -1118,7 +1116,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
                     if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
                     return new HirConditional(condition, whenTrue, whenFalse, location);
-                case CheckedExpressionSyntax check when check.IsKind(SyntaxKind.UncheckedExpression):
+                case CheckedExpressionSyntax check:
                     return BindExpressionCore(check.Expression, expectedType);
             }
             frontend.Unsupported(expression, expression.Kind().ToString());
@@ -1326,7 +1324,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
                 return BindNullableIncrement(target, nullable, delta, postfix, expression);
             if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", expression);
-            return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
+            return new HirIncrement(target, delta, postfix, SourceLocation.At(expression)) { IsChecked = IsChecked(syntax) };
         }
 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
@@ -1384,7 +1382,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         rhs = ConvertScalar(rhs, enumeration, rhs.Location);
                     if (EnumOperations.Result(target.Type, enumOp.Value, rhs.Type) is null)
                         diagnostics.Report("SHP1004", "枚举复合赋值的右侧类型不匹配。", assignment);
-                    return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp);
+                    return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
                 }
                 var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
@@ -1402,7 +1400,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 target.Type != TypeSymbol.Byte && target.Type != TypeSymbol.Char || value.Type != TypeSymbol.Int)
                 RequireType(value, target.Type, assignment);
             return !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && value is HirBinary binary
-                ? new HirAssign(target, binary.Right, location, binary.Operator) : new HirAssign(target, value, location);
+                ? new HirAssign(target, binary.Right, location, binary.Operator) { IsChecked = IsChecked(assignment) } : new HirAssign(target, value, location);
         }
 
         private HirExpression BindPlace(ExpressionSyntax syntax)
@@ -1859,8 +1857,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP1004", $"运算符 {token} 不适用于 {left.Type} 与 {right.Type}。", node);
             if (logical && left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool && frontend.IsOpenFunction(function))
                 frontend.booleanLogicalBindings.Add(node);
+            if (op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply) CheckConstantArithmetic(node);
             return new HirBinary(left, op.Value, right,
-                equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node));
+                equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node)) { IsChecked = IsChecked(node) };
         }
 
         private HirExpression? BindTextCall(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
