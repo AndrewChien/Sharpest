@@ -66,6 +66,7 @@
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
 | [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
+| [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |
 | [集合表达式](rfcs/0135-collection-expressions.md) | 目标类型构造、连续来源展开、精确容量与视图存储 |
 | [列表模式与切片捕获](rfcs/0134-list-patterns.md) | 长度优先查询、Copy 元素拥有副本、Span 子视图及成功边转交 |

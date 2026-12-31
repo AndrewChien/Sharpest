@@ -213,6 +213,12 @@ internal static class RangeAnalysis
                     foreach (var candidate in insert.List.Sources) Write(candidate.Root, IntRange.Full);
                     if (!insert.Item.Type.IsCopy && insert.Item.Slot is { } inserted) Write(inserted, IntRange.Full);
                     break;
+                case LirCollectionCopy copy:
+                    foreach (var candidate in copy.Target.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
+                case LirListInitializeCount count:
+                    foreach (var candidate in count.List.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirListAdd add:
                     foreach (var candidate in add.List.Sources) Write(candidate.Root, IntRange.Full);
                     if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Write(added, IntRange.Full);

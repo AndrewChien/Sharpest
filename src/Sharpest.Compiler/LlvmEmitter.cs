@@ -835,6 +835,11 @@ internal sealed partial class LlvmEmitter
                 Line($"  call void @sharpest_list_insert{lists[(ListTypeSymbol)insert.List.Type]}(ptr {Address(insert.List)}, i32 {Read(insert.Index)}, {Type(insert.Item.Type)} {Read(insert.Item)})");
                 if (!insert.Item.Type.IsCopy && insert.Item.Slot is { } inserted) Clear(inserted);
                 break;
+            case LirCollectionCopy copy: EmitCollectionCopy(copy); break;
+            case LirListInitializeCount initialized:
+                var initializedLength = Register($"getelementptr %sharpest.list, ptr {Address(initialized.List)}, i32 0, i32 1");
+                Line($"  store i32 {Read(initialized.Count)}, ptr {initializedLength}");
+                break;
             case LirListAdd add:
                 Line($"  call void @sharpest_list_add{lists[(ListTypeSymbol)add.List.Type]}(ptr {Address(add.List)}, {Type(add.Value.Type)} {Read(add.Value)})");
                 if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Clear(added);
@@ -1067,7 +1072,7 @@ internal sealed partial class LlvmEmitter
         var bytes = Register($"mul i64 {wide}, {size}");
         var allocation = Register($"call ptr @{(target.Type is ListTypeSymbol || initializationOverwritten ? "sharpest_alloc_uninit" : "sharpest_alloc")}(i64 {bytes})");
         var element = ((SequenceTypeSymbol)target.Type).ElementType;
-        if (target.Type is ArrayTypeSymbol && HasNonzeroDefault(element))
+        if (target.Type is ArrayTypeSymbol && !initializationOverwritten && HasNonzeroDefault(element))
         {
             Line($"  br label %array_init{id}");
             Line($"array_init{id}:");
@@ -1080,7 +1085,7 @@ internal sealed partial class LlvmEmitter
         }
         else Line($"  br label %array_done{id}");
         Line($"array_done{id}:");
-        var allocatedBlock = target.Type is ArrayTypeSymbol && HasNonzeroDefault(element) ? $"array_init{id}" : $"array_alloc{id}";
+        var allocatedBlock = target.Type is ArrayTypeSymbol && !initializationOverwritten && HasNonzeroDefault(element) ? $"array_init{id}" : $"array_alloc{id}";
         var data = Register($"phi ptr [ null, %array_empty{id} ], [ {allocation}, %{allocatedBlock} ]");
         var handleType = Type(target.Type);
         var handle = Register($"insertvalue {handleType} poison, ptr {data}, 0");

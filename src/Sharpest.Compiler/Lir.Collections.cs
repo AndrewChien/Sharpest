@@ -1,5 +1,20 @@
 namespace Sharpest.Compiler;
 
+// Only for a fresh collection whose checked final extent covers this copy.
+// Source and target have the same Copy element type and cannot overlap.
+public sealed record LirCollectionCopy(Place Target, Operand Offset, Place Source, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Offset];
+}
+
+// Publish the initialized prefix only after all fresh List elements are written.
+public sealed record LirListInitializeCount(Place List, Operand Count, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Count];
+}
+
 internal sealed partial class Lowering
 {
     private Slot LowerCollectionBuffer(HirCollection collection)
@@ -51,6 +66,13 @@ internal sealed partial class Lowering
                 continue;
             }
             var view = element.Spread!;
+            var sourceType = ((SpanTypeSymbol)view.Value.Type).ElementType;
+            if (sourceType == collection.CollectionType.ElementType)
+            {
+                current.Instructions.Add(new LirCollectionCopy(new(result, []), Operand.From(offset), ViewPlace(view), element.Location));
+                current.Instructions.Add(new LirBinary(offset, Operand.From(offset), BinaryOperator.Add, element.Length, element.Location));
+                continue;
+            }
             var index = Temporary(TypeSymbol.Int, element.Location);
             current.Instructions.Add(new LirDefault(index, element.Location));
             var test = NewBlock();
@@ -63,7 +85,6 @@ internal sealed partial class Lowering
             current.Terminator = new LirBranch(Operand.From(more), body.Id, after.Id, element.Location);
             current = body;
             var source = ViewPlace(view);
-            var sourceType = ((SpanTypeSymbol)view.Value.Type).ElementType;
             var address = new ReferenceValue(reference++, sourceType);
             current.Instructions.Add(new LirElementAddress(address, source, Operand.From(index), element.Location, BoundsProven: true));
             var value = Load(source with { AddressReference = address, ReferenceDepth = 0, ElementDepth = 0 }, element.Location);
@@ -78,20 +99,17 @@ internal sealed partial class Lowering
             Goto(test, element.Location);
             current = after;
         }
+        if (collection.Type is ListTypeSymbol)
+            current.Instructions.Add(new LirListInitializeCount(new(result, []), count, location));
         return result;
 
         void Append(Operand value, SourceLocation site)
         {
-            if (collection.Type is ListTypeSymbol)
-                current.Instructions.Add(new LirListAdd(new(result, []), value, site));
-            else
-            {
-                var target = new Place(result, []);
-                var address = new ReferenceValue(reference++, collection.CollectionType.ElementType);
-                current.Instructions.Add(new LirElementAddress(address, target, Operand.From(offset), site, BoundsProven: true));
-                current.Instructions.Add(new LirStore(target with { AddressReference = address, ElementDepth = 0 }, value, site, IsInitialization: true));
-                current.Instructions.Add(new LirBinary(offset, Operand.From(offset), BinaryOperator.Add, Operand.Int(1), site));
-            }
+            var target = new Place(result, []);
+            var address = new ReferenceValue(reference++, collection.CollectionType.ElementType);
+            current.Instructions.Add(new LirElementAddress(address, target, Operand.From(offset), site, BoundsProven: true));
+            current.Instructions.Add(new LirStore(target with { AddressReference = address, ElementDepth = 0 }, value, site, IsInitialization: true));
+            current.Instructions.Add(new LirBinary(offset, Operand.From(offset), BinaryOperator.Add, Operand.Int(1), site));
         }
     }
 }
