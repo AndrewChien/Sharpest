@@ -17,7 +17,7 @@ return result switch
 
 Option 状态为 IsSome/IsNone，Result 状态为 IsOk/IsErr，只接受 bool 编译期常量。Value 对应 Some/Ok，Error 对应 Err。负载属性必须在同一个属性模式内明确唯一且相符的活动状态；属性书写顺序不影响这个要求。`{ IsNone: false, Value: var item }` 合法，`{ Value: var item }`、未知属性、重复属性、错误状态或负载名均拒绝。只识别内建纯状态与负载，没有用户 getter 求值。Value/Error 目前只是模式内的内建属性，普通表达式继续使用消费式 Unwrap/UnwrapErr。
 
-int/bool 负载复用常量、关系、逻辑与同类型捕获。聚合负载允许 `_`、var 和精确同类型模式/绑定；支持整个 Option/Result 的同类型捕获、空属性模式、括号和 not/and/or。not/or 内不允许声明变量。嵌套属性、位置、列表、解构、类型转换与 switch 语句继续建设；需要嵌套匹配时先捕获负载，再写一个 switch 表达式。
+int/bool 负载复用常量、关系、逻辑与同类型捕获。聚合负载允许 `_`、var 和精确同类型模式/绑定；支持整个 Option/Result 的同类型捕获、空属性模式、括号和 not/and/or。not/or 内不允许声明变量。嵌套属性、位置、列表、解构与类型转换继续建设；switch 语句按 [RFC 0117](0117-variant-switch-statements.md) 接入相同状态／负载绑定，另行管理不穷尽出口与分支跳转。需要嵌套匹配时先捕获负载，再写一个 switch 语句或表达式。
 
 ## 匹配、覆盖与所有权
 

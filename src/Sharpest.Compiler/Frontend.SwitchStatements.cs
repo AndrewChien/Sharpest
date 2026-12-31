@@ -16,6 +16,7 @@ internal sealed partial class Frontend
         {
             var input = BindExpression(syntax.Expression);
             var inputType = input.Type;
+            var variant = inputType as VariantTypeSymbol;
             var nullable = inputType is VariantTypeSymbol { IsNullable: true } nullableType ? nullableType : null;
             IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
             if (input.Type == TypeSymbol.String)
@@ -27,8 +28,8 @@ internal sealed partial class Frontend
                             .OfType<ConstantPatternSyntax>().Select(constant => constant.Expression),
                         _ => []
                     }), out stringLabels);
-            if (!IsScalar(input.Type) && nullable is null)
-                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string 或显式可空值。", syntax.Expression);
+            if (!IsScalar(input.Type) && variant is null)
+                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string、显式可空值或 Option/Result。", syntax.Expression);
             var constantMatches = new Dictionary<SwitchLabelSyntax, IReadOnlyList<ScalarPatternRange>>();
             var targets = new Dictionary<int, int>();
             var defaultSection = -1;
@@ -81,7 +82,8 @@ internal sealed partial class Frontend
             ScalarPatternRange[] domain = input is HirStringDiscriminant discriminant
                 ? [new(0, discriminant.Values.Count)] : [ScalarDomain(nullable?.ValueType ?? input.Type)];
             IReadOnlyList<ScalarPatternRange> covered = [];
-            IReadOnlyList<ScalarPatternRange>[] nullableCovered = [[], []];
+            var tags = variant is null ? [] : variant.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
+            var variantCovered = tags.ToDictionary(tag => tag, _ => (IReadOnlyList<ScalarPatternRange>)[]);
             scope = new(scope);
             switchDepth++;
             for (var index = 0; index < syntax.Sections.Count; index++)
@@ -95,20 +97,21 @@ internal sealed partial class Frontend
                     var bindings = new List<VariableSymbol>();
                     var variantBindings = new List<VariantPatternBinding>();
                     IReadOnlyList<VariantPatternCase> cases = [];
-                    var matches = nullable is not null ? [] : constantMatches.TryGetValue(label, out var constants) ? constants
+                    var matches = variant is not null ? [] : constantMatches.TryGetValue(label, out var constants) ? constants
                         : label is CasePatternSwitchLabelSyntax pattern
                             ? stringLabels is null ? BindScalarPattern(pattern.Pattern, input.Type, bindings, allowBinding: true)
                                 : BindStringPattern(pattern.Pattern, stringLabels, domain)
                             : [];
-                    if (nullable is not null)
-                        cases = constantMatches.TryGetValue(label, out var values)
+                    if (variant is not null)
+                        cases = nullable is not null && constantMatches.TryGetValue(label, out var values)
                             ? values.Count == 0 ? [] : [new(IsNull(ConstantLabel(label)!) ? 0 : 1, values)]
-                            : BindNullablePattern(((CasePatternSwitchLabelSyntax)label).Pattern, nullable, variantBindings, allowOwnedCaptures: true);
-                    if (nullable is null ? ScalarPatterns.Except(matches, covered).Count == 0
-                        : cases.All(item => ScalarPatterns.Except(item.Matches, nullableCovered[item.Tag]).Count == 0))
+                            : label is CasePatternSwitchLabelSyntax variantPattern
+                                ? BindVariantPattern(variantPattern.Pattern, variant, variantBindings) : [];
+                    if (variant is null ? ScalarPatterns.Except(matches, covered).Count == 0
+                        : cases.All(item => ScalarPatterns.Except(item.Matches, variantCovered[item.Tag]).Count == 0))
                         diagnostics.Report("SHP3022", "switch 标签不可达，模式没有剩余可匹配的选择值。", label);
                     if (variantBindings.Count(binding => !binding.Variable.Type.IsCopy) > 1 ||
-                        nullable is { IsCopy: false } && variantBindings.Any(binding => binding.Tag == -1) && variantBindings.Count > 1)
+                        variant is { IsCopy: false } && variantBindings.Any(binding => binding.Tag == -1) && variantBindings.Count > 1)
                         diagnostics.Report("SHP3023", "同一拥有负载不能在一个模式中绑定多个拥有者。", label);
                     foreach (var binding in variantBindings.Where(binding => binding.GuardVariable is not null))
                         scope.Locals[binding.Variable.Name] = binding.GuardVariable!;
@@ -121,7 +124,7 @@ internal sealed partial class Frontend
                     {
                         covered = ScalarPatterns.Union(covered.Concat(matches));
                         foreach (var item in cases)
-                            nullableCovered[item.Tag] = ScalarPatterns.Union(nullableCovered[item.Tag].Concat(item.Matches));
+                            variantCovered[item.Tag] = ScalarPatterns.Union(variantCovered[item.Tag].Concat(item.Matches));
                     }
                     locals.AddRange(bindings);
                     foreach (var binding in variantBindings)
@@ -143,8 +146,8 @@ internal sealed partial class Frontend
             switchDepth--;
             PopScope();
             switchJumps.Pop();
-            var exhaustive = defaultSection >= 0 || (nullable is null ? ScalarPatterns.Except(domain, covered).Count == 0
-                : nullableCovered[0].Count != 0 && ScalarPatterns.Except(domain, nullableCovered[1]).Count == 0);
+            var exhaustive = defaultSection >= 0 || (variant is null ? ScalarPatterns.Except(domain, covered).Count == 0
+                : tags.All(tag => ScalarPatterns.Except([VariantPatternDomain(variant, tag)], variantCovered[tag]).Count == 0));
             return new HirSwitchStatement(input, sections, exhaustive, SourceLocation.At(syntax));
 
             static ExpressionSyntax? ConstantLabel(SwitchLabelSyntax label)

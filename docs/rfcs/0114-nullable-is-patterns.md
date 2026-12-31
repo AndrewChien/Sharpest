@@ -40,6 +40,6 @@ LIR 对输入建立短期共享借用，通过已有 LirVariantTest 分派状态
 
 ## 当前边界
 
-拥有捕获、可空字符串内容模式、更广的递归／属性模式、跨不同底层类型的模式转换、完整 C# 类型测试／装箱、Option／Result 的 is 或 switch 语句匹配仍待实现。switch表达式现通过 [RFC 0115](0115-nullable-switch-patterns.md) 共用负载范围与静态收窄绑定，保留其独立的消费与拥有守卫契约。
+拥有捕获、可空字符串内容模式、更广的递归／属性模式、跨不同底层类型的模式转换、完整 C# 类型测试／装箱、Option／Result 的 is 匹配仍待实现。其消费式 switch 语句见 [RFC 0117](0117-variant-switch-statements.md)。switch表达式现通过 [RFC 0115](0115-nullable-switch-patterns.md) 共用负载范围与静态收窄绑定，保留其独立的消费与拥有守卫契约。
 
 示例见 [可空 is 模式](../../examples/nullable-is-patterns/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)，基础判断见 [RFC 0110](0110-is-pattern-tests.md)。

@@ -41,7 +41,7 @@ switch (state)
 ## 明确的迁移限制
 
 - 当前分支内的局部声明必须放进显式 `{ ... }`。C# 的裸声明可涉及整个 switch 的声明空间，当前未实现这类跨分支局部变量寿命；报告 `SHP3025`，不偷偷改为各分支独立裸作用域。
-- 语句的标量模式标签、捕获、when 及守卫 out 局部见 [RFC 0112](0112-switch-label-patterns.md)，字符串内容分类见 [RFC 0109](0109-string-switches.md)。Option/Result 语句选择仍未开放；switch 表达式继续按 RFC 0027/0028 工作，其模式能力不自动全部扩展至语句。
+- 语句的标量模式标签、捕获、when 及守卫 out 局部见 [RFC 0112](0112-switch-label-patterns.md)，字符串内容分类见 [RFC 0109](0109-string-switches.md)。可空与 Option/Result 语句选择分别见 [RFC 0116](0116-nullable-switch-statements.md) 与 [0117](0117-variant-switch-statements.md)；switch 表达式继续按 RFC 0027/0028 工作，各子集按各自契约扩展。
 - `SHP3020` 用于无效的选择值或标签常量；`SHP3025` 用于重复或缺失目标标签及未开放的声明作用域；`SHP3026` 用于可达分支末尾。普通 goto 继续通过通用不支持语法诊断拒绝。
 - 某些依赖常量传播或来源相关性的合法程序仍可能被确定赋值/所有权检查保守拒绝。当前实现不承诺完整 C# 控制流可接受性。
 

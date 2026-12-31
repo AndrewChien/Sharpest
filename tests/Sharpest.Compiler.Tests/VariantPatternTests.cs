@@ -180,6 +180,7 @@ public static class VariantPatternCases
         yield return Case("whole_owned_guard", "return Find(7) switch { var x when x.IsNone=>99, var y=>y.Unwrap().Value };", 7, 1);
         yield return Case("empty_property", "return Find(7) switch { {}=>7 };", 7, 1);
         yield return Case("typed_pattern", "return Find(7) switch { Option<Leaf> {IsSome:true,Value:Leaf x}=>x.Value, _=>0 };", 7, 1);
+        yield return Case("payload_type_only", "return Find(7) switch { {IsSome:true,Value:Leaf}=>7, _=>0 };", 7, 1);
         yield return Case("whole_typed", "return Find(7) switch { Option<Leaf> x=>x.Unwrap().Value };", 7, 1);
         yield return Case("copy_whole_and_payload", "return Option<int>.Some(3) switch { {IsSome:true,Value:var n} all=>n+all.Unwrap(), _=>0 };", 6);
         yield return Case("nested_match", "return Option<Option<Leaf>>.Some(Find(7)) switch { {IsSome:true,Value:var x}=>x switch { {IsSome:true,Value:var y}=>y.Value, _=>0 }, _=>0 };", 7, 1);
