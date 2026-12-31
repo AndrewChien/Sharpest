@@ -31,9 +31,9 @@ internal sealed partial class Frontend
 
     private void CollectDelegate(DelegateDeclarationSyntax syntax, string container)
     {
-        if (syntax.AttributeLists.Count != 0 ||
+        if (syntax.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => !IsBorrowedFromAttribute(syntax, attribute)) ||
             syntax.Parent is TypeDeclarationSyntax { TypeParameterList: not null })
-            diagnostics.Report("SHP3058", "委托属性和泛型类型内的委托声明尚未开放。", syntax);
+            diagnostics.Report("SHP3058", "委托仅支持 BorrowedFrom 来源属性，泛型类型内的委托声明尚未开放。", syntax);
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.PrivateKeyword);
         if (syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0)
             diagnostics.Report("SHP3038", "非泛型委托不能声明类型参数约束。", syntax);
@@ -86,9 +86,12 @@ internal sealed partial class Frontend
         }
         try
         {
-            var result = BindType((syntax.ReturnType as RefTypeSyntax)?.Type ?? syntax.ReturnType, true, container);
-            if (syntax.ReturnType is RefTypeSyntax || result.IsBorrowedValue)
-                diagnostics.Report("SHP3058", "委托的借用返回需要独立来源契约，当前仅支持非借用的按值返回。", syntax.ReturnType);
+            var reference = syntax.ReturnType as RefTypeSyntax;
+            var returnMode = reference is null ? ParameterMode.Value : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword)
+                ? ParameterMode.In : ParameterMode.Ref;
+            var result = BindType(reference?.Type ?? syntax.ReturnType, reference is null, container);
+            if (result.IsBorrowedValue && returnMode != ParameterMode.Value)
+                diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", syntax.ReturnType);
             var parameters = new List<VariableSymbol>();
             foreach (var parameter in syntax.ParameterList.Parameters)
             {
@@ -101,7 +104,9 @@ internal sealed partial class Frontend
                 if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "委托形参名称重复。", parameter);
                 parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode));
             }
-            type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true);
+            type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true, returnMode)
+                { IsDelegateInvoke = true };
+            BindBorrowContract(type.Invoke, syntax);
             functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         }
         finally { activeTypeArguments = previous; }
@@ -150,9 +155,10 @@ internal sealed partial class Frontend
         var parameterTypes = action ? arguments : arguments.Take(arguments.Count - 1).ToArray();
         var result = action ? TypeSymbol.Void : arguments[^1];
         if (result.IsBorrowedValue)
-            diagnostics.Report("SHP3058", "Func 的借用返回尚未开放，请使用具有明确来源契约的普通方法。", location);
+            diagnostics.Report("SHP3058", "Func 的借用返回尚未开放，请使用声明 BorrowedFrom 来源契约的用户委托。", location);
         type.Invoke = new(functions.Count, "Invoke", type.FullName, result,
-            parameterTypes.Select((p, i) => new VariableSymbol(nextVariable++, "arg" + (i + 1), p, location)).ToArray(), location, true);
+            parameterTypes.Select((p, i) => new VariableSymbol(nextVariable++, "arg" + (i + 1), p, location)).ToArray(), location, true)
+            { IsDelegateInvoke = true };
         functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         builtinDelegates.Add(type);
         return type;
@@ -200,9 +206,14 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "lambda 参数个数与委托签名不同。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType } &&
-                frontend.BindType(returnType, true, function.Container) != type.Invoke.ReturnType)
-                diagnostics.Report("SHP1004", "lambda 返回类型与委托签名不同。", returnType);
+            if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType })
+            {
+                var reference = returnType as RefTypeSyntax;
+                var returnMode = reference is null ? ParameterMode.Value : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword)
+                    ? ParameterMode.In : ParameterMode.Ref;
+                if (frontend.BindType(reference?.Type ?? returnType, reference is null, function.Container) != type.Invoke.ReturnType || returnMode != type.Invoke.ReturnMode)
+                    diagnostics.Report("SHP1004", "lambda 返回类型或传递方式与委托签名不同。", returnType);
+            }
             var floor = frontend.nextVariable;
             var parameters = supplied.Select((p, i) =>
             {
@@ -217,7 +228,8 @@ internal sealed partial class Frontend
                 return new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
             }).ToArray();
             var symbol = new FunctionSymbol(frontend.functions.Count, "<lambda" + frontend.functions.Count + ">", function.Container,
-                type.Invoke.ReturnType, parameters, location);
+                type.Invoke.ReturnType, parameters, location, ReturnMode: type.Invoke.ReturnMode);
+            symbol.BorrowReturnContracts.Add(type.Invoke);
             frontend.functions.Add(symbol.FullName, symbol);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(symbol, binding);
             var binder = new BodyBinder(frontend, diagnostics, symbol) { captureFloor = floor, scope = new Scope(scope) };
@@ -275,9 +287,10 @@ internal sealed partial class Frontend
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;
             }
             else if (explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
-            if (target.Receiver is not null || target.HasBorrowedResult || target.ReturnType != type.Invoke.ReturnType ||
+            if (target.Receiver is not null || target.ReturnMode != type.Invoke.ReturnMode || target.ReturnType != type.Invoke.ReturnType ||
                 !target.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode))))
-                diagnostics.Report("SHP3058", "方法组需要签名完全相同的 static 方法；实例捕获、变体及借用返回尚未开放。", syntax);
+                diagnostics.Report("SHP3058", "方法组需要签名及返回方式完全相同的 static 方法；实例捕获与变体尚未开放。", syntax);
+            if (!target.BorrowReturnContracts.Contains(type.Invoke)) target.BorrowReturnContracts.Add(type.Invoke);
             if (!target.IsAccessibleOutsideContainer && target.Container != function.Container)
                 diagnostics.Report("SHP1006", "不能取得不可访问的方法组。", syntax);
             return new HirFunctionAddress(type, target, SourceLocation.At(syntax));

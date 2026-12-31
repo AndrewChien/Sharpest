@@ -417,7 +417,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
             { Receiver = receiver, NoInlining = noInlining,
                 TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol };
-        if (declaringType.IsInterface) BindInterfaceBorrowContract(symbol, method);
+        if (declaringType.IsInterface) BindBorrowContract(symbol, method);
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
         else

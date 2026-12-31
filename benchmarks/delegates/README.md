@@ -8,7 +8,7 @@
 ./benchmarks/delegates/Compare-Codegen.ps1
 ```
 
-需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、三种 Sharpest 导出库、两种 Rust 优化对象和可调用库；Probe.cs 对各自任务核对 selector 为 0／1／-1、value 为 int.MinValue／-7／0／4／int.MaxValue 的全部 15 组整数结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/delegates/`，不依赖历史产物。
+需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、四种 Sharpest 导出库、三种 Rust 优化对象和可调用库；Probe.cs 对原有普通／泛型／方法组推断任务核对 selector 为 0／1／-1、value 为 int.MinValue／-7／0／4／int.MaxValue 的全部 15 组整数结果，借用返回任务核对下文的 40 组结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/delegates/`，不依赖历史产物。
 
 最初共用代码节的2026-12-31本机对照使用 Sharpest release profile（LLVM 20.1.2，默认 x86-64）与 rustc 1.98.1、opt-level=2、panic=abort、target-cpu=x86-64。该批实际对象文件显示：
 
@@ -48,3 +48,21 @@
 原共用节Sharpest三个对象的.text长度均为73字节，最终DLL代码区也为73字节；独立节消除了对象中的跨函数填充，但链接器按各节对齐重新插入间隔，使本例最终代码区增加16字节。DLL文件大小和映像范围在前后保持不变，没有测量吞吐、实际工作集或峰值内存，不声称本例最终程序缩小或运行加速。
 
 Sharpest现有32字节分支设置及函数对齐保持；Rust两个cdylib的最终PE还包含其链接／运行库内容。上表报告实际产物组成，不据此宣称完整语言内存或部署体积已经优于Rust。真正未引用函数的裁剪效果由RFC中的Dev／Release EXE／DLL专项验证，批次与旧／新比较保留在[进度](../../docs/进度.md)。
+
+## 带来源契约的借用返回
+
+BorrowedKernels.sp 与原创 borrowed.rs 从静态整数视图中选择 First 或 Tail，Apply 通过函数指针借用返回切片。三个辅助函数均禁止内联，避免常量折叠掩盖间接调用和结果表示。Sharpest 用户委托声明 BorrowedFrom(input)，Rust 使用 fn(&[i32])->&[i32]；两侧索引非法均返回-1，辅助切片保留各自安全边界检查。
+
+同一Compare-Codegen.ps1新增sharpest-borrowed与rust-borrowed构建。Probe.cs分别核对selector为int.MinValue／-1／0／1／int.MaxValue、index为int.MinValue／-1／0／1／2／3／4／int.MaxValue的40组完整结果，不计时。实际对象生成代码如下：
+
+| 函数 | Sharpest字节 | Rust字节 | 所见差异 |
+| --- | ---: | ---: | --- |
+| First | 33 | 46 | i32／usize长度检查、寄存器次序及失败处理不同 |
+| Tail | 34 | 48 | 相同指针前移，长度位宽和失败路径不同 |
+| Apply | 18 | 18 | 有效字节一致，加载相同表与长度后间接尾跳 |
+| 导出选择入口 | 64 | 62 | Sharpest合并符号／长度条件，Rust先检查负数再作无符号比较 |
+| 对象.text合计 | 149 | 174 | 不含链接进来的标准库代码，不代表实际吞吐 |
+
+双方Apply均以jmp rax保留真正间接调用，借用结果使用指针／长度寄存器返回，不需要环境或委托包装。Sharpest长度为i32，Rust为usize；失败路径分别使用ExitProcess(70)与Rust slice_index_fail，不把较少失败代码等同于正常路径更快。完整产物与运行库组成不同；本次最终DLL代码区分别224／81208字节，文件3072／114176字节，PE SizeOfImage16384／126976。这些不是等运行库配置下的体积或进程内存比较。
+
+2026-12-31本机使用LLVM20.1.2与rustc1.98.1，Sharpest release profile，Rust opt-level=2／panic=abort，双方目标x86-64。原有普通／泛型／方法组推断内核仍各通过15组结果，代码节合计保持41／39字节。原始产物只留在忽略的artifacts/delegates。没有运行时间、峰值内存、GC或编译速度校准；契约见 [RFC 0149](../../docs/rfcs/0149-delegate-borrowed-results.md)，失败及实际验证边界见[进度](../../docs/进度.md)。

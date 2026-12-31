@@ -16,11 +16,11 @@ Update update = (ref int value) => value++;
 
 `D?` 使用显式可空值契约，零指针表示空，布局仍为 8 字节。支持既有 HasValue、Value、?? 和可空控制流；读取空 Value 沿用 panic70。**这与 C# 的可空委托引用注解不同**：迁移时需要显式检查／提取负载。D 不提供相等性、多播操作或 GetInvocationList；可空值的空性查询沿用既有规则。
 
-用户委托可声明在顶层、命名空间或非泛型 class／struct 内；支持 public／internal／private 及既有访问检查。用户泛型委托与回调推断见 [RFC 0141](0141-generic-delegates.md)；泛型拥有类型内声明、属性、可选参数和 params 尚未开放。内建 `System.Func`／`Func` 接受 1 至 17 个类型实参，`System.Action`／`Action` 接受 0 至 16 个类型实参，并参与既有泛型替换。按实际类型身份缓存构造类型，不通过类型名称混合同名开放参数。
+用户委托可声明在顶层、命名空间或非泛型 class／struct 内；支持 public／internal／private 及既有访问检查。用户泛型委托与回调推断见 [RFC 0141](0141-generic-delegates.md)；泛型拥有类型内声明、一般属性、可选参数和 params 尚未开放；借用返回的 BorrowedFrom 属性由 [RFC 0149](0149-delegate-borrowed-results.md) 定义。内建 `System.Func`／`Func` 接受 1 至 17 个类型实参，`System.Action`／`Action` 接受 0 至 16 个类型实参，并参与既有泛型替换。按实际类型身份缓存构造类型，不通过类型名称混合同名开放参数。
 
 ## 方法组与 lambda
 
-方法组仅转换签名完全相同的 static 方法，形参类型、in／ref／out 模式和按值结果必须一致；没有变体转换、转换适配器或实例接收者捕获。泛型 static 方法组支持显式类型实参，例如 `Identity<int>`，也可按 [RFC 0144](0144-method-group-inference.md) 从目标委托形参类型推断，并复用既有实例化检查；不从目标返回类型补足缺失推断。重载解析仍遵守当前原型边界。
+方法组仅转换签名完全相同的 static 方法，形参类型、in／ref／out 模式及结果类型／返回方式必须一致；没有变体转换、转换适配器或实例接收者捕获。泛型 static 方法组支持显式类型实参，例如 `Identity<int>`，也可按 [RFC 0144](0144-method-group-inference.md) 从目标委托形参类型推断，并复用既有实例化检查；不从目标返回类型补足缺失推断。重载解析仍遵守当前原型边界。
 
 普通及 static lambda 均需要明确的委托目标类型，支持隐式／显式形参、表达式体和块体。void 表达式体必须是合法语句表达式；可显式写 in／ref／out 形参。`var f = x => ...` 的自然类型推断、async、匿名方法 `delegate { ... }` 尚未开放。
 
@@ -32,7 +32,7 @@ lambda 降低成普通静态函数。绑定保留外部词法名称以检查遮�
 
 调用复用普通方法的类型检查、确定赋值、按值移动和借用检查：拥有实参按值转移，in 只读借用、ref 独占借用、out 初始化调用者位置；重叠独占实参拒绝。按值 Span／ReadOnlySpan 参数支持既有视图借用。按值结果可以拥有对象或其他资源，返回后仍由唯一拥有者释放。
 
-抽象委托签名暂不表达借用返回来源，因此 ref／ref readonly、Span 和其他借用结果拒绝；视图句柄自身的 in／ref／out 参数也暂不开放。不能通过回调掩盖借用来源或延长栈视图寿命。
+用户委托可按 [RFC 0149](0149-delegate-borrowed-results.md) 声明显式来源契约并返回 ref／ref readonly、Span 或只读借用聚合。静态目标和 lambda 的实际来源必须符合声明，调用方保护全部声明来源；Func 的借用结果和视图句柄自身的 in／ref／out 参数仍拒绝。不能通过回调掩盖借用来源或延长栈视图寿命。
 
 HIR 使用函数地址和附带 Callable 的普通调用；LIR 先加载函数指针再降低参数。LLVM 使用 ptr 和间接 call，目标已知时可由正常优化内联或直接调用。间接调用的返回表示、拥有 out 按值返回、变体 sret 和视图参数均按签名采用既有内部 ABI，与实际 static 目标一致。函数地址不是裸 C 回调互操作接口，也不承诺跨编译单元稳定 ABI。
 

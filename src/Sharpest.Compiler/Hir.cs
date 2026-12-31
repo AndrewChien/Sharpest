@@ -30,6 +30,9 @@ public sealed record FunctionSymbol(
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
     internal FunctionSymbol? GenericTemplate { get; set; }
     internal List<FunctionSymbol> BorrowReturnContracts { get; } = [];
+    internal bool IsDelegateInvoke { get; init; }
+    // A target may refine a declared source set; its indirect ABI must remain identical.
+    private bool UsesDelegateAbi => IsDelegateInvoke || BorrowReturnContracts.Any(contract => contract.IsDelegateInvoke);
     private IReadOnlyList<BorrowReturnSource> borrowReturnSources = [];
     public IReadOnlyList<BorrowReturnSource> BorrowReturnSources
     {
@@ -57,11 +60,11 @@ public sealed record FunctionSymbol(
     public BorrowReturnSource? BorrowReturn => BorrowReturnSources.Count == 1 ? BorrowReturnSources[0] : null;
     public bool MayReturnFrom(int index) => BorrowReturnSources.Any(source => source.ParameterIndex == index);
     public bool HasBorrowedResult => ReturnMode != ParameterMode.Value || ReturnType.IsBorrowedValue;
-    public bool PassesArrayParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
+    public bool PassesArrayParts(int index) => !UsesDelegateAbi && Parameters[index] is { Mode: ParameterMode.In, Type: ArrayTypeSymbol } &&
         !MayReturnFrom(index);
-    public bool PassesListParts(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: ListTypeSymbol } &&
+    public bool PassesListParts(int index) => !UsesDelegateAbi && Parameters[index] is { Mode: ParameterMode.In, Type: ListTypeSymbol } &&
         !MayReturnFrom(index);
-    public bool PassesObjectPayload(int index) => Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
+    public bool PassesObjectPayload(int index) => !UsesDelegateAbi && Parameters[index] is { Mode: ParameterMode.In, Type: NamedTypeSymbol { IsStruct: false } } &&
         !BorrowReturnSources.Any(source => source.ParameterIndex == index && source.Fields.Count == 0);
 }
 

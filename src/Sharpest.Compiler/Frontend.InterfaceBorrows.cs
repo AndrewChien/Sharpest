@@ -21,22 +21,22 @@ internal sealed partial class Frontend
             .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices";
     }
 
-    private void BindInterfaceBorrowContract(FunctionSymbol symbol, MemberDeclarationSyntax member)
+    private void BindBorrowContract(FunctionSymbol symbol, MemberDeclarationSyntax member)
     {
         var attributes = member.AttributeLists.SelectMany(list => list.Attributes
             .Where(attribute => IsBorrowedFromAttribute(member, attribute)).Select(attribute => (list, attribute))).ToArray();
         if (attributes.Length == 0)
         {
             if (symbol.HasBorrowedResult)
-                diagnostics.Report("SHP3040", "接口借用返回需要显式的 [return: Sharpest.CompilerServices.BorrowedFrom(...)] 来源契约。", member);
+                diagnostics.Report("SHP3040", "接口或委托借用返回需要显式的 [return: Sharpest.CompilerServices.BorrowedFrom(...)] 来源契约。", member);
             return;
         }
         if (!symbol.HasBorrowedResult || attributes.Length != 1 ||
-            (member is MethodDeclarationSyntax
+            (member is MethodDeclarationSyntax or DelegateDeclarationSyntax
                 ? attributes[0].list.Target?.Identifier.IsKind(SyntaxKind.ReturnKeyword) != true
                 : attributes[0].list.Target is not null))
         {
-            diagnostics.Report("SHP3043", "BorrowedFrom 仅在接口借用返回上使用一次；方法使用 return 目标，属性或索引器不写目标。", member);
+            diagnostics.Report("SHP3043", "BorrowedFrom 仅在接口或委托借用返回上使用一次；方法和委托使用 return 目标，属性或索引器不写目标。", member);
             return;
         }
         var sources = new List<BorrowReturnSource>();
@@ -59,8 +59,8 @@ internal sealed partial class Frontend
         }
         if (sources.Count > 64)
             diagnostics.Report("SHP3043", "BorrowedFrom 最多声明64个来源。", member);
-        // No named inputs promises independent static empty storage. A nonempty
-        // list is a conservative lifetime bound; static empty implementations
+        // No named inputs promises independent static storage. A nonempty
+        // list is a conservative lifetime bound; static implementations
         // are valid refinements and do not require borrowing another input.
         symbol.BorrowReturnSources = sources.Count == 0 ? [new(-1, [])] : sources.OrderBy(s => s.ParameterIndex).ToArray();
     }

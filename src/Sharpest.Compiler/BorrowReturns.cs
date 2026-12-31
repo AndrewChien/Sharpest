@@ -11,6 +11,7 @@ internal static class BorrowReturns
         var aliases = new Dictionary<int, HirExpression>();
         var returns = new Dictionary<int, List<HirReturn>>();
         var calls = new List<HirCall>();
+        var contractTargets = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
         var views = new List<HirDeclare>();
         var choices = new List<HirConditionalReference>();
         var viewChoices = new List<HirExpression>();
@@ -19,6 +20,7 @@ internal static class BorrowReturns
         foreach (var function in program.Functions)
         {
             visiting = function.Symbol;
+            contractTargets.Add(function.Symbol);
             returns[function.Symbol.Id] = [];
             Statement(function.Body, returns[function.Symbol.Id]);
         }
@@ -56,11 +58,11 @@ internal static class BorrowReturns
                         diagnostics.Report("SHP3010", "返回地址必须来自借用输入、它的固定字段路径或独立静态视图，不能返回本函数拥有的存储。", ret.Location);
                 }
         }
-        foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
-        foreach (var contract in function.Symbol.BorrowReturnContracts)
-            if (function.Symbol.BorrowReturnSources.Any(source => !source.IsStatic &&
+        foreach (var function in contractTargets.Where(function => function.HasBorrowedResult))
+        foreach (var contract in function.BorrowReturnContracts)
+            if (function.BorrowReturnSources.Any(source => !source.IsStatic &&
                 !contract.BorrowReturnSources.Any(allowed => allowed.ParameterIndex == source.ParameterIndex)))
-                diagnostics.Report("SHP3044", $"{function.Symbol.FullName} 的借用返回超出接口 {contract.FullName} 声明的来源。", function.Symbol.Location);
+                diagnostics.Report("SHP3044", $"{function.FullName} 的借用返回超出 {contract.FullName} 声明的来源。", function.Location);
 
         foreach (var call in calls.Where(c => c.Function.HasBorrowedResult))
         {
@@ -220,6 +222,7 @@ internal static class BorrowReturns
         {
             switch (expression)
             {
+                case HirFunctionAddress address: contractTargets.Add(address.Function); break;
                 case HirCall call:
                     calls.Add(call);
                     if (call.Callable is { } callable) Expression(callable);

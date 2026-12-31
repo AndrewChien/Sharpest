@@ -80,7 +80,7 @@ internal sealed partial class Frontend
         }
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
             owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
-        if (owner.IsInterface) BindInterfaceBorrowContract(symbol, syntax);
+        if (owner.IsInterface) BindBorrowContract(symbol, syntax);
         functions.Add(symbol.FullName, symbol);
         LinkTypeMember(symbol, owner);
         if (indexer is not null) indexers.Add(owner, symbol);

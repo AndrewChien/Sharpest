@@ -1587,9 +1587,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 current.Instructions.Add(new LirBorrowEnd(reservation, slice.Location));
                 return BorrowView(target, source, slice.ViewType, slice.Location);
             case HirCall call:
+                Operand? callable = call.Callable is null ? null : LowerExpression(call.Callable);
                 var arguments = LowerArguments(call);
                 var result = Temporary(call.Type, call.Location);
-                current.Instructions.Add(new LirCall(result, call.Function, arguments, call.Location));
+                current.Instructions.Add(new LirCall(result, call.Function, arguments, call.Location, Callable: callable));
                 EndArguments(arguments, call.Location);
                 var origin = ReturnedSources(call, arguments);
                 return BorrowView(result, origin, call.Type, call.Location);
@@ -1622,9 +1623,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Place LowerReferenceCall(HirCall call)
     {
+        Operand? callable = call.Callable is null ? null : LowerExpression(call.Callable);
         var arguments = LowerArguments(call);
         var result = new ReferenceValue(reference++, call.Type);
-        current.Instructions.Add(new LirCall(null, call.Function, arguments, call.Location, result));
+        current.Instructions.Add(new LirCall(null, call.Function, arguments, call.Location, result, callable));
         EndArguments(arguments, call.Location);
         var source = ReturnedSources(call, arguments);
         // The pointer comes from the actual call; the canonical path is only its checked provenance.
