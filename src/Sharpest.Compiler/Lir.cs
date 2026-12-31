@@ -1773,7 +1773,9 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         var previous = assignment.CompoundOperator is null ? (Operand?)null :
             target.Fields.Count == 0 && target.ThroughLoan is null && target.ElementDepth is null && target.AddressReference is null
                 ? CopyToTemporary(Operand.From(target.Root), assignment.Location) : Load(target, assignment.Location);
+        if (assignment.Previous is { } input) references.Add(input.Id, target);
         var value = LowerExpression(assignment.Value);
+        if (assignment.Previous is { } saved) references.Remove(saved.Id);
         if (assignment.CompoundOperator is { } op)
         {
             var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;

@@ -1353,6 +1353,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     SyntaxKind.CaretEqualsToken => SyntaxKind.CaretToken,
                     SyntaxKind.LessThanLessThanEqualsToken => SyntaxKind.LessThanLessThanToken,
                     SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
+                    SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
                     _ => SyntaxKind.None
                 };
                 if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
@@ -1360,6 +1361,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (target.Type is EnumTypeSymbol enumeration)
                 {
                     var rhs = BindExpression(assignment.Right);
+                    if (BindUserCompound(target, op, rhs, assignment) is { } enumUserCompound) return enumUserCompound;
                     if (Constant(assignment.Right) is { } constant) rhs = constant;
                     if (enumeration.UnderlyingType == TypeSymbol.Int) rhs = PromoteByte(rhs);
                     var enumOp = op switch { SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
@@ -1381,8 +1383,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
-                var right = BindExpression(assignment.Right, byteAssignment ? target.Type : null);
-                if (byteAssignment) RequireType(right, target.Type, assignment.Right);
+                var right = BindExpression(assignment.Right, IsNull(assignment.Right)
+                    ? target.Type is VariantTypeSymbol { IsNullable: true } ? target.Type : frontend.VariantOf(target.Type, null, nullable: true) : null);
+                if (BindUserCompound(target, op, right, assignment) is { } userCompound) return userCompound;
+                if (byteAssignment)
+                {
+                    right = ConvertExpression(right, assignment.Right, target.Type);
+                    RequireType(right, target.Type, assignment.Right);
+                }
                 value = BindBinary(target, op, right, assignment);
             }
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||

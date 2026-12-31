@@ -305,6 +305,7 @@ internal static class BorrowReturns
                     foreach (var binding in query.Bindings) Expression(binding.Value);
                     break;
                 case HirAssign assign:
+                    if (assign.Previous is { } previous) aliases.TryAdd(previous.Id, assign.Target);
                     if (assign.Target is HirField { IsConstructorTarget: true, Field.DeclaringType.IsRefLike: true } && assign.Type.IsBorrowedValue)
                         borrowedAssignments.Add((visiting, assign));
                     Expression(assign.Target); Expression(assign.Value); break;

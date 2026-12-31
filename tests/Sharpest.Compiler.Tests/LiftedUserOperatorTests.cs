@@ -89,7 +89,6 @@ public sealed class LiftedUserOperatorTests
     [InlineData("struct N{public static int operator <(N a,N b)=>7;public static int operator >(N a,N b)=>0;}", "", "N? a=new N();N? b=new N();return a<b;", "SHP1004")]
     [InlineData("struct N{public Leaf Value;public static int operator +(N a,N b)=>7;}", "", "N? a=new N(){Value=new(){Value=7}};N? b=null;int? result=a+b;return a.HasValue?7:0;", "OWN2001")]
     [InlineData("struct N{public Leaf Value;public static bool operator ==(N a,N b)=>true;public static bool operator !=(N a,N b)=>false;}", "", "N? a=new N(){Value=new(){Value=7}};N? b=new N(){Value=new(){Value=7}};return (a,0)==(b,0)?7:0;", "OWN2003")]
-    [InlineData(Pair, "", "N? a=new N();N? b=new N();a+=b;return 0;", "SHP1004")]
     [InlineData("interface I<T>where T:I<T>{static abstract T operator +(T a,T b);}", "static T? Bad<T>(T? a,T? b)where T:I<T> =>a+b;", "return 0;", "SHP1004")]
     public void Invalid_lifting_and_ownership_are_rejected(string types, string methods, string body, string code)
     {

@@ -82,7 +82,6 @@ public sealed class InterfaceOperatorTests
     [Theory]
     [InlineData("", "static int Bad<T>(T a)=>a+7;", "return 0;", "SHP1004")]
     [InlineData(Addition, "static T Bad<T>(T a,T b)where T:I<T>{T result=a+b;return a;}", "return 0;", "OWN2001")]
-    [InlineData(Addition, "static int Bad<T>(T a,T b)where T:I<T>{a+=b;return 0;}", "return 0;", "SHP0002")]
     [InlineData("interface I<T>where T:I<T>{static abstract int operator +(T a,byte b);}", "static int Bad<T>(T a,int b)where T:I<T> =>a+b;", "return 0;", "SHP1004")]
     [InlineData("interface I<T>where T:I<T>{static abstract int operator +(T a,int b);}interface J<T>where T:J<T>{static abstract int operator +(T a,int b);}", "static int Bad<T>(T a)where T:I<T>,J<T> =>a+7;", "return 0;", "SHP3042")]
     [InlineData(View, "static ReadOnlySpan<int> Read<T>(in T a)where T:I<T> =>a+0;", "N value=new(){Values=new[]{7}};var view=Read(in value);value=new(){Values=new[]{3}};return view[0];", "OWN2002")]

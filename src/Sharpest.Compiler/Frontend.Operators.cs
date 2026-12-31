@@ -147,14 +147,10 @@ internal sealed partial class Frontend
                 }
             }
             if (candidates.Count == 0) return null;
-            if (syntax is AssignmentExpressionSyntax)
-            {
-                frontend.Unsupported(syntax, "用户运算符的复合赋值需要独立的位置及拥有更新协议，当前请显式赋值");
-                return operands[0];
-            }
             var expressions = syntax switch
             {
                 BinaryExpressionSyntax binary => new[] { binary.Left, binary.Right },
+                AssignmentExpressionSyntax assignment => [assignment.Left, assignment.Right],
                 PrefixUnaryExpressionSyntax unary => [unary.Operand],
                 _ => []
             };

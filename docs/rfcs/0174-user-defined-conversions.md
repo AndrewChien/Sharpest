@@ -54,7 +54,7 @@ Read(new N<int>() { Value = 0 }) 的 Value 为 7。元组及解构通过源码�
 
 ## 当前边界与验证
 
-静态抽象接口转换由 [RFC 0175](0175-static-abstract-interface-conversions.md) 接续，按受约束类型参数保留契约并直接分派；checked 转换、显式接口转换及引用返回转换仍未开放。普通运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；true/false、++/-- 和用户复合赋值另行定义。类型范围及标准前后转换限于当前编译器已实现的子集，不承诺完整 C# 转换解析或 BCL 兼容。
+静态抽象接口转换由 [RFC 0175](0175-static-abstract-interface-conversions.md) 接续，按受约束类型参数保留契约并直接分派；checked 转换、显式接口转换及引用返回转换仍未开放。普通运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；复合赋值的隐式结果转换见 [RFC 0177](0177-user-compound-assignments.md)，true/false 和 ++/-- 另行定义。类型范围及标准前后转换限于当前编译器已实现的子集，不承诺完整 C# 转换解析或 BCL 兼容。
 
 UserConversionTests 用固定 Roslyn C# 12 检查共同值语义，用独立 HIR 检查结果及分配／释放计数，并验证 LLVM 生成。覆盖泛型目标保持及恒等重合、可空传播和声明可空签名、候选排序、元组与解构路径、内建运算回退、单次求值、拥有输入／结果、in 借用、视图及借用聚合。负例覆盖未使用声明、歧义、连续用户转换、精确参数模式、未调用模板和来源失效；少量 Dev／Release 原生执行检查关键资源路径。
 

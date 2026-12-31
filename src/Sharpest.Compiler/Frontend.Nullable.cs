@@ -223,11 +223,6 @@ internal sealed partial class Frontend
         private HirExpression BindNullableCompound(HirExpression target, VariantTypeSymbol type, SyntaxKind token,
             AssignmentExpressionSyntax syntax)
         {
-            if (!IsScalar(type.ValueType))
-            {
-                diagnostics.Report("SHP1004", "可空复合赋值需要当前支持的标量负载。", syntax);
-                return target;
-            }
             var location = SourceLocation.At(syntax);
             var previous = new VariableSymbol(frontend.nextVariable++, "<previous>", type, location);
             var rightSyntax = syntax.Right;
@@ -242,6 +237,12 @@ internal sealed partial class Frontend
                 rightType = type.ValueType is EnumTypeSymbol enumeration && token == SyntaxKind.PlusToken
                     ? frontend.VariantOf(enumeration.UnderlyingType, null, nullable: true) : type;
             var right = BindExpression(syntax.Right, rightType);
+            if (BindUserCompound(target, token, right, syntax) is { } userCompound) return userCompound;
+            if (!IsScalar(type.ValueType))
+            {
+                diagnostics.Report("SHP1004", "可空复合赋值需要当前支持的标量负载或适用的用户运算符。", syntax);
+                return target;
+            }
             var value = BindBinary(new HirVariable(previous, location), token, right, syntax, location);
             if (value.Type != type && token is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken))
             {

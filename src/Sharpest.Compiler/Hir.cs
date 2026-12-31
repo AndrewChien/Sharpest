@@ -184,7 +184,10 @@ public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirF
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)
-    : HirExpression(Target.Type, Location);
+    : HirExpression(Target.Type, Location)
+{
+    public VariableSymbol? Previous { get; init; }
+}
 public sealed record HirCoalesceAssign(HirExpression Target, HirExpression Value, TypeSymbol ResultType,
     SourceLocation Location) : HirExpression(ResultType, Location);
 public sealed record HirConditionalAccess(HirExpression Input, VariableSymbol Receiver, HirExpression Access,

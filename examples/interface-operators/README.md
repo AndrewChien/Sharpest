@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/interface-opera
 
 成功退出码为 0。Distance 仅包含 int，是可复制值；此例没有堆分配。非 Copy 输入的按值运算符会消费输入，in 参数用于只读借用；借用结果还需要在接口声明返回来源契约。
 
-普通用户转换及其可空提升见[用户转换示例](../user-conversions/README.md)；静态抽象接口转换见[接口转换示例](../interface-conversions/README.md)；满足值类型资格的可空提升见[可空运算符示例](../lifted-user-operators/README.md)；checked 运算符、用户复合赋值及 ++/-- 等形式仍未开放。完整契约见 [RFC 0173](../../docs/rfcs/0173-static-abstract-interface-operators.md)。
+普通用户转换及其可空提升见[用户转换示例](../user-conversions/README.md)；静态抽象接口转换见[接口转换示例](../interface-conversions/README.md)；满足值类型资格的可空提升见[可空运算符示例](../lifted-user-operators/README.md)；接口泛型复合赋值见[用户更新示例](../user-compound-assignments/README.md)；checked 运算符及 ++/-- 等形式仍未开放。完整契约见 [RFC 0173](../../docs/rfcs/0173-static-abstract-interface-operators.md)。

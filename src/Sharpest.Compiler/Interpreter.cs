@@ -1166,7 +1166,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             return place;
         }
         var previous = assignment.CompoundOperator is null ? null : place.Read().RequireInitialized();
-        var value = Evaluate(assignment.Value, frame);
+        if (assignment.Previous is { } input)
+            frame.Places.Add(input.Id, place);
+        RuntimeValue value;
+        try { value = Evaluate(assignment.Value, frame); }
+        finally { if (assignment.Previous is { } saved) frame.Places.Remove(saved.Id); }
         if (assignment.CompoundOperator is { } op)
         {
             var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);

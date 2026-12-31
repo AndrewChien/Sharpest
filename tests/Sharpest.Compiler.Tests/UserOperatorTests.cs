@@ -80,7 +80,6 @@ public sealed class UserOperatorTests
     [Theory]
     [InlineData("class N{public int Value;public static int operator +(N a,N b)=>a.Value+b.Value;}", "", "N a=new(){Value=3};N b=new(){Value=4};int sum=a+b;return a.Value;", "OWN2001")]
     [InlineData("struct N<T>{public T Value;public static T operator +(N<T> a,N<T> b){T saved=a.Value;T other=saved;return saved;}}", "", "return 0;", "OWN2001")]
-    [InlineData("struct N{public int Value;public static N operator +(N a,N b)=>a;}", "", "N a=new();N b=new();a+=b;return 0;", "SHP0002")]
     [InlineData("struct N{public static int operator +(N a,int b)=>7;}", "", "N a=new();return a+true;", "SHP1004")]
     [InlineData("struct A{public static int operator +(A a,B b)=>3;}struct B{public static int operator +(A a,B b)=>4;}", "", "return new A()+new B();", "SHP3063")]
     [InlineData("using System;struct N{public int[] Values;public static ReadOnlySpan<int> operator +(in N a,int ignored)=>a.Values;}", "", "N value=new(){Values=new[]{7}};var view=value+0;value=new(){Values=new[]{3}};return view[0];", "OWN2002")]
