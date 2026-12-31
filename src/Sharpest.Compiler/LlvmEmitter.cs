@@ -835,6 +835,7 @@ internal sealed partial class LlvmEmitter
                 Line($"  call void @sharpest_list_insert{lists[(ListTypeSymbol)insert.List.Type]}(ptr {Address(insert.List)}, i32 {Read(insert.Index)}, {Type(insert.Item.Type)} {Read(insert.Item)})");
                 if (!insert.Item.Type.IsCopy && insert.Item.Slot is { } inserted) Clear(inserted);
                 break;
+            case LirListAddRange add: EmitListAddRange(add); break;
             case LirCollectionCopy copy: EmitCollectionCopy(copy); break;
             case LirListInitializeCount initialized:
                 var initializedLength = Register($"getelementptr %sharpest.list, ptr {Address(initialized.List)}, i32 0, i32 1");

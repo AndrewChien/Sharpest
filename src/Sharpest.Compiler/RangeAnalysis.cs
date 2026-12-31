@@ -223,6 +223,9 @@ internal static class RangeAnalysis
                     foreach (var candidate in add.List.Sources) Write(candidate.Root, IntRange.Full);
                     if (!add.Value.Type.IsCopy && add.Value.Slot is { } added) Write(added, IntRange.Full);
                     break;
+                case LirListAddRange appended:
+                    foreach (var candidate in appended.List.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirVariant variant:
                     if (variant.Payload is { Type.IsCopy: false, Slot: { } payload }) Write(payload, IntRange.Full);
                     Write(variant.Target, IntRange.Full);

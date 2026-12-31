@@ -226,6 +226,7 @@ internal static class BorrowReturns
                     foreach (var value in view.Initializers) Expression(value);
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
+                case HirListAddRange add: Expression(add.Receiver); Expression(add.Source); break;
                 case HirListInsert insert:
                     Expression(insert.Receiver);
                     Expression(insert.ItemFirst ? insert.Item : insert.Index);

@@ -96,6 +96,11 @@ internal static class DefiniteAssignment
                 if (instruction is LirListClear clear) CheckPlace(clear.List, initialized, clear.Location, diagnostics);
                 if (instruction is LirListInsert insert) CheckPlace(insert.List, initialized, insert.Location, diagnostics);
                 if (instruction is LirListAdd add) CheckPlace(add.List, initialized, add.Location, diagnostics);
+                if (instruction is LirListAddRange appended)
+                {
+                    CheckPlace(appended.List, initialized, appended.Location, diagnostics);
+                    if (appended.Source is { } rangeSource) CheckPlace(rangeSource, initialized, appended.Location, diagnostics);
+                }
                 if (instruction is LirListInitializeCount count) CheckPlace(count.List, initialized, count.Location, diagnostics);
                 if (instruction is LirCollectionCopy collection)
                 {

@@ -5,7 +5,9 @@ internal sealed partial class LlvmEmitter
     private void EmitListEnsureCapacityHelpers(LirProgram program)
     {
         var used = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirListEnsureCapacity>().Select(r => (ListTypeSymbol)r.List.Type).Distinct();
+            .OfType<LirListEnsureCapacity>().Select(r => (ListTypeSymbol)r.List.Type)
+            .Concat(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
+                .OfType<LirListAddRange>().Select(r => (ListTypeSymbol)r.List.Type)).Distinct();
         foreach (var list in used)
         {
             var size = TargetLayout.Get(list.ElementType).Size;
