@@ -246,6 +246,11 @@ public sealed record LirViewCopy(Slot Target, Operand Value, SourceLocation Loca
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+public sealed record LirStaticView(Slot Target, byte[] Data, int Length, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 // Check nonnegative i32 indices and accumulated collection lengths before use.
 public sealed record LirRangeEndpoint(Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
@@ -1491,6 +1496,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     {
         switch (expression)
         {
+            case HirStaticView data:
+                var staticView = Temporary(data.Type, data.Location);
+                current.Instructions.Add(new LirStaticView(staticView, data.Data, data.Initializers.Count, data.Location));
+                return BorrowView(staticView, StaticBorrowRoot(data.Location), data.Type, data.Location);
             case HirCollection collection:
                 var buffer = LowerCollectionBuffer(collection);
                 var collectionView = Temporary(collection.Type, collection.Location);

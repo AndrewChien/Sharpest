@@ -535,6 +535,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(TypeSymbol.Int, SequenceLength(array));
             case HirEmptyView empty:
                 return new(empty.Type, View: new(new(empty.Type, Fields: []), 0, 0));
+            case HirStaticView data:
+                var staticElements = data.Initializers.Select(value => Evaluate(value, frame)).ToArray();
+                return new(data.Type, View: new(new(data.Type, Fields: staticElements), 0, staticElements.Length));
             case HirRange range:
                 var rangeSource = BorrowPlace(range.Receiver, frame).Read().RequireInitialized();
                 var rangeStart = range.Start is null ? 0 : Evaluate(range.Start, frame).Scalar;

@@ -25,6 +25,9 @@ internal sealed partial class Frontend
                 {
                     var value = BindExpression(element.Expression, target.ElementType);
                     RequireType(value, target.ElementType, element);
+                    if (target is SpanTypeSymbol { ReadOnly: true } && IsScalar(target.ElementType) && value.Type == target.ElementType &&
+                        Constant(element.Expression, !IsUnchecked(element.Expression)) is { } constant)
+                        value = new HirConstant(constant.Value, target.ElementType, value.Location);
                     elements.Add(new(value, false));
                 }
                 else if (item is SpreadElementSyntax spread)
@@ -49,6 +52,7 @@ internal sealed partial class Frontend
             }
             if (elements.Any(element => element.Spread)) return new HirCollection(target, elements, location);
             var values = elements.Select(element => element.Value).ToArray();
+            if (target is SpanTypeSymbol readonlyView && StaticViewData.Create(readonlyView, values, location) is { } staticView) return staticView;
             var length = new HirConstant(values.Length, TypeSymbol.Int, location);
             return target switch
             {

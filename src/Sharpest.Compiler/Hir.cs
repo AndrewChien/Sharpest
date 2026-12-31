@@ -14,7 +14,7 @@ public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, Source
 
 public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields, bool IsWholeSource = false)
 {
-    // -1 denotes independent static empty storage, never an argument position.
+    // -1 denotes independent static storage, never an argument position.
     public bool IsStatic => ParameterIndex == -1;
 }
 
@@ -154,6 +154,8 @@ public sealed record HirIndex(HirExpression Receiver, HirExpression Index, Sourc
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,
     SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirEmptyView(SpanTypeSymbol ViewType, SourceLocation Location) : HirExpression(ViewType, Location);
+public sealed record HirStaticView(SpanTypeSymbol ViewType, IReadOnlyList<HirExpression> Initializers, byte[] Data,
+    SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirRange(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? End,
     bool StartFromEnd, bool EndFromEnd, SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirArrayLength(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);

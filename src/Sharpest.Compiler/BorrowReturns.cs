@@ -47,13 +47,13 @@ internal static class BorrowReturns
         foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
         {
             if (function.Symbol.BorrowReturnSources.Count == 0)
-                diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入或独立静态空视图；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
+                diagnostics.Report("SHP3010", "不能证明返回地址来自借用输入或独立静态视图；局部、值参数、临时地址和无锚点的递归来源不能逃逸。", function.Symbol.Location);
             foreach (var ret in returns[function.Symbol.Id])
                 if (ret.Value is not null)
                 {
                     var sources = Origins(ret.Value, function.Symbol, requireAll: true);
                     if (sources.Count == 0)
-                        diagnostics.Report("SHP3010", "返回地址必须来自借用输入、它的固定字段路径或独立静态空视图，不能返回本函数拥有的存储。", ret.Location);
+                        diagnostics.Report("SHP3010", "返回地址必须来自借用输入、它的固定字段路径或独立静态视图，不能返回本函数拥有的存储。", ret.Location);
                 }
         }
         foreach (var function in program.Functions.Where(f => f.Symbol.HasBorrowedResult))
@@ -78,7 +78,7 @@ internal static class BorrowReturns
 
         foreach (var (function, assignment) in borrowedAssignments)
             if (Origins(assignment.Value, function, requireAll: true).Count == 0)
-                diagnostics.Report("SHP3010", "借用字段必须来自构造函数的借用输入或独立静态空视图；局部拥有存储不能进入返回的聚合。", assignment.Location);
+                diagnostics.Report("SHP3010", "借用字段必须来自构造函数的借用输入或独立静态视图；局部拥有存储不能进入返回的聚合。", assignment.Location);
 
         foreach (var choice in choices)
             if (!Stable(choice))
@@ -113,7 +113,7 @@ internal static class BorrowReturns
                     return requireAll && (trueSources.Count == 0 || falseSources.Count == 0) ? [] : Normalize(trueSources.Concat(falseSources));
                 case HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue:
                     return Origins(snapshot.Operand, function, requireAll);
-                case HirEmptyView: return [new(-1, [])];
+                case HirEmptyView or HirStaticView: return [new(-1, [])];
                 case HirRange range: return Origins(range.Receiver, function, requireAll);
                 case HirView view: return Origins(view.Receiver, function, requireAll);
                 case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
@@ -146,7 +146,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
-            HirEmptyView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
+            HirEmptyView or HirStaticView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
             HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
@@ -221,6 +221,9 @@ internal static class BorrowReturns
                     break;
                 case HirCollection collection:
                     foreach (var element in collection.Elements) Expression(element.Value);
+                    break;
+                case HirStaticView view:
+                    foreach (var value in view.Initializers) Expression(value);
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListInsert insert:

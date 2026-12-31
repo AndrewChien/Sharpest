@@ -168,6 +168,7 @@ internal sealed partial class LlvmEmitter
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
+        emitter.EmitStaticViewData(program);
         if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringData(program);
         foreach (var type in program.Types)
         {
@@ -712,6 +713,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirCopy copy: Store(copy.Target, Read(copy.Value)); break;
             case LirViewCopy copy: Store(copy.Target, Read(copy.Value)); break;
+            case LirStaticView view: EmitStaticView(view); break;
             case LirMove move:
                 if (move.Target == move.Value.Slot) break;
                 var moving = Read(move.Value);

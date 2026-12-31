@@ -123,7 +123,7 @@ public sealed class CollectionExpressionTests
     {
         var template = FrontendTests.Compile(Source("return 0;", "static T[] Bad<T>(T[] source)=>[..source];"));
         Assert.Contains(template.Diagnostics, diagnostic => diagnostic.Code == "SHP3056");
-        foreach (var expression in new[] { "[3,4]", "[..source]" })
+        foreach (var expression in new[] { "[source[0],4]", "[..source]" })
         {
             var compilation = FrontendTests.Compile(Source("return 0;", "static ReadOnlySpan<int> Bad(ReadOnlySpan<int> source)=>" + expression + ";"));
             Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "SHP3010");
