@@ -8,8 +8,8 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private static bool UsesRecursiveQuery(TypeSymbol type, PatternSyntax pattern) => pattern.DescendantNodesAndSelf()
-            .OfType<RecursivePatternSyntax>().Any(recursive => type is not VariantTypeSymbol { IsNullable: false } ||
+        private static bool UsesRecursiveQuery(TypeSymbol type, PatternSyntax pattern) => pattern.DescendantNodesAndSelf().OfType<ListPatternSyntax>().Any() ||
+            pattern.DescendantNodesAndSelf().OfType<RecursivePatternSyntax>().Any(recursive => type is not VariantTypeSymbol { IsNullable: false } ||
                 recursive.PositionalPatternClause is not null || recursive.DescendantNodes().OfType<RecursivePatternSyntax>().Any() ||
                 recursive.PropertyPatternClause?.Subpatterns.Any(property => property.ExpressionColon?.Expression is MemberAccessExpressionSyntax) == true);
 
@@ -50,10 +50,10 @@ internal sealed partial class Frontend
             HirExpression Combine(HirExpression left, HirExpression right, bool and = true) =>
                 new HirBinary(left, and ? BinaryOperator.LogicalAnd : BinaryOperator.LogicalOr, right, TypeSymbol.Bool, location);
 
-            VariableSymbol Stage(VariableSymbol variable)
+            VariableSymbol Stage(VariableSymbol variable, bool ownsSlice = false)
             {
-                if (!variable.Type.IsCopy || variable.Type.IsBorrowedValue)
-                    diagnostics.Report("SHP3029", "位置查询只允许捕获独立的 Copy 值；拥有值与借用视图不能隐式转交。", syntax);
+                if (!variable.Type.IsCopy && !ownsSlice || variable.Type.IsBorrowedValue)
+                    diagnostics.Report("SHP3029", "模式捕获只允许独立的 Copy 值或显式切片产生的拥有结果；原拥有值与借用视图不能隐式转交。", syntax);
                 var temporary = new VariableSymbol(frontend.nextVariable++, "<capture>", variable.Type, variable.Location);
                 staging.Add(new(temporary, null, variable.Location));
                 bindings.Add(new(variable, new HirVariable(temporary, variable.Location)));
@@ -61,7 +61,7 @@ internal sealed partial class Frontend
                 return temporary;
             }
 
-            VariableSymbol? Capture(VariableDesignationSyntax? designation, TypeSymbol type, bool allowBinding)
+            VariableSymbol? Capture(VariableDesignationSyntax? designation, TypeSymbol type, bool allowBinding, bool ownsSlice = false)
             {
                 if (designation is null or DiscardDesignationSyntax) return null;
                 if (designation is not SingleVariableDesignationSyntax name)
@@ -75,7 +75,7 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1003", $"模式变量 {identifier} 与已有声明空间冲突。", name);
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, type, SourceLocation.At(name));
                 scope.Locals.TryAdd(identifier, variable);
-                return Stage(variable);
+                return Stage(variable, ownsSlice);
             }
 
             HirDeclare Save(HirExpression value, bool preserveReceiver = false, bool ownResult = false)
@@ -90,14 +90,14 @@ internal sealed partial class Frontend
                 return new(variable, mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, value.Location), value.Location);
             }
 
-            HirExpression Pattern(HirExpression value, PatternSyntax shape, bool allowBinding)
+            HirExpression Pattern(HirExpression value, PatternSyntax shape, bool allowBinding, bool ownsSlice = false)
             {
                 var recursiveQuery = UsesRecursiveQuery(value.Type, shape);
                 if (IsScalar(value.Type) && !recursiveQuery)
                 {
                     var captures = new List<VariableSymbol>();
                     var matches = BindScalarPattern(shape, value.Type, captures, allowBinding);
-                    return new HirIsPattern(value, matches, captures.Select(Stage).ToArray(),
+                    return new HirIsPattern(value, matches, captures.Select(variable => Stage(variable)).ToArray(),
                         ScalarPatterns.Except([ScalarDomain(value.Type)], matches).Count == 0, location);
                 }
                 if (value.Type is VariantTypeSymbol variant && !recursiveQuery)
@@ -116,16 +116,17 @@ internal sealed partial class Frontend
                 }
                 switch (shape)
                 {
-                    case ParenthesizedPatternSyntax parentheses: return Pattern(value, parentheses.Pattern, allowBinding);
+                    case ParenthesizedPatternSyntax parentheses: return Pattern(value, parentheses.Pattern, allowBinding, ownsSlice);
                     case UnaryPatternSyntax unary when unary.IsKind(SyntaxKind.NotPattern): return Not(Pattern(value, unary.Pattern, false));
                     case BinaryPatternSyntax binary:
                         var and = binary.IsKind(SyntaxKind.AndPattern);
                         var right = and && value.Type is VariantTypeSymbol { IsNullable: true } && NarrowsNullablePattern(binary.Left)
                             ? new HirVariantPeek(value, 1, location) : value;
-                        return Combine(Pattern(value, binary.Left, allowBinding && and), Pattern(right, binary.Right, allowBinding && and), and);
+                        return Combine(Pattern(value, binary.Left, allowBinding && and, ownsSlice), Pattern(right, binary.Right, allowBinding && and, ownsSlice), and);
+                    case ListPatternSyntax list: return List(value, list, allowBinding, ownsSlice);
                     case RecursivePatternSyntax recursive:
                     {
-                        var saved = Save(value, preserveReceiver: value.Type is not NamedTypeSymbol { IsTuple: true });
+                        var saved = Save(value, preserveReceiver: value.Type is not NamedTypeSymbol { IsTuple: true }, ownResult: ownsSlice);
                         var source = new HirVariable(saved.Variable, location);
                         if (value.Type is VariantTypeSymbol { IsNullable: true })
                             return new HirPatternQuery([saved], Combine(new HirVariantTest(source, 1, location),
@@ -195,7 +196,7 @@ internal sealed partial class Frontend
                                 else tests.Add(Property(source, path, 0, property, allowBinding));
                             }
                         }
-                        var capture = Capture(recursive.Designation, value.Type, allowBinding);
+                        var capture = Capture(recursive.Designation, value.Type, allowBinding, ownsSlice);
                         return new HirPatternQuery(locals, tests.Aggregate(True(), (left, right) => Combine(left, right)),
                             capture is null ? [] : [new(capture, source)], location);
                     }
@@ -217,10 +218,57 @@ internal sealed partial class Frontend
 
                 HirExpression CaptureValue(VariableDesignationSyntax designation)
                 {
-                    var saved = Save(value);
-                    var capture = Capture(designation, value.Type, allowBinding);
+                    var saved = Save(value, ownResult: ownsSlice);
+                    var capture = Capture(designation, value.Type, allowBinding, ownsSlice);
                     return new HirPatternQuery([saved], True(), capture is null ? [] : [new(capture, new HirVariable(saved.Variable, location))], location);
                 }
+            }
+
+            HirExpression List(HirExpression value, ListPatternSyntax list, bool allowBinding, bool ownsSlice)
+            {
+                var saved = Save(value, preserveReceiver: value.Type is not NamedTypeSymbol { IsTuple: true }, ownResult: ownsSlice);
+                var source = new HirVariable(saved.Variable, location);
+                if (value.Type is VariantTypeSymbol { IsNullable: true })
+                    return new HirPatternQuery([saved], Combine(new HirVariantTest(source, 1, location),
+                        Pattern(new HirVariantPeek(source, 1, location), list, allowBinding)), [], location);
+                if (list.Patterns.OfType<SlicePatternSyntax>().Count() > 1)
+                {
+                    diagnostics.Report("SHP3055", "同一列表模式只能包含一个切片。", list);
+                    return False();
+                }
+                var sliceIndex = list.Patterns.ToList().FindIndex(item => item is SlicePatternSyntax);
+                var fixedCount = list.Patterns.Count - (sliceIndex >= 0 ? 1 : 0);
+                var length = Save(BindListPatternLength(source, list));
+                var size = new HirVariable(length.Variable, location);
+                var range = sliceIndex >= 0 ? new ScalarPatternRange(fixedCount, int.MaxValue) : new(fixedCount, fixedCount);
+                var tests = new List<HirExpression> { new HirIsPattern(size, [range], [], value.Type is SequenceTypeSymbol && fixedCount == 0 && sliceIndex >= 0, location) };
+                for (var i = 0; i < list.Patterns.Count; i++)
+                {
+                    var item = list.Patterns[i];
+                    if (item is DiscardPatternSyntax or VarPatternSyntax { Designation: DiscardDesignationSyntax }) continue;
+                    HirExpression element;
+                    var materializedSlice = false;
+                    if (item is SlicePatternSyntax slice)
+                    {
+                        if (slice.Pattern is null or DiscardPatternSyntax or VarPatternSyntax { Designation: DiscardDesignationSyntax }) continue;
+                        var count = new HirBinary(size, BinaryOperator.Subtract, new HirConstant(fixedCount, TypeSymbol.Int, location), TypeSymbol.Int, location);
+                        element = BindListPatternSlice(source, new HirConstant(i, TypeSymbol.Int, location), count, slice);
+                        item = slice.Pattern;
+                        materializedSlice = !element.Type.IsCopy && !element.Type.IsBorrowedValue;
+                    }
+                    else
+                    {
+                        HirExpression offset = new HirConstant(i, TypeSymbol.Int, location);
+                        if (sliceIndex >= 0 && i > sliceIndex)
+                            offset = new HirBinary(size, BinaryOperator.Subtract, new HirConstant(list.Patterns.Count - i, TypeSymbol.Int, location), TypeSymbol.Int, location);
+                        element = BindListPatternElement(source, offset, item);
+                    }
+                    var selected = Save(element, ownResult: materializedSlice || element is HirCall { Function.ReturnMode: ParameterMode.Value });
+                    tests.Add(new HirPatternQuery([selected], Pattern(new HirVariable(selected.Variable, location), item, allowBinding, materializedSlice), [], location));
+                }
+                var capture = Capture(list.Designation, value.Type, allowBinding, ownsSlice);
+                return new HirPatternQuery([saved, length], tests.Aggregate(True(), (left, right) => Combine(left, right)),
+                    capture is null ? [] : [new(capture, source)], SourceLocation.At(list));
             }
 
             IReadOnlyList<SimpleNameSyntax> PropertyPath(SubpatternSyntax property)
@@ -266,7 +314,7 @@ internal sealed partial class Frontend
             BinaryPatternSyntax binary when binary.IsKind(SyntaxKind.AndPattern) => NarrowsNullablePattern(binary.Left) || NarrowsNullablePattern(binary.Right),
             BinaryPatternSyntax binary => NarrowsNullablePattern(binary.Left) && NarrowsNullablePattern(binary.Right),
             ConstantPatternSyntax constant => !IsNull(constant.Expression),
-            RelationalPatternSyntax or DeclarationPatternSyntax or TypePatternSyntax or RecursivePatternSyntax => true,
+            RelationalPatternSyntax or DeclarationPatternSyntax or TypePatternSyntax or RecursivePatternSyntax or ListPatternSyntax => true,
             _ => false
         };
     }

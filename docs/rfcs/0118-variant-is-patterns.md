@@ -38,4 +38,4 @@ HIR 参考执行器独立读取活动标签、匹配范围并安装 Copy 快照�
 
 ## 边界与示例
 
-嵌套属性／位置及点分负载路径见 [RFC 0133](0133-property-patterns.md)。借用负载捕获、拥有命名捕获、列表模式、字符串内容负载和一般运行时类型测试仍待定义。可空查询见 [RFC 0114](0114-nullable-is-patterns.md)，消费式语句见 [RFC 0117](0117-variant-switch-statements.md)，源码示例见 [Option／Result is 查询](../../examples/variant-is-patterns/README.md)。
+嵌套属性／位置及点分负载路径见 [RFC 0133](0133-property-patterns.md)。列表负载查询及显式新建切片结果的拥有捕获见 [RFC 0134](0134-list-patterns.md)；原拥有负载及借用负载捕获、字符串内容负载和一般运行时类型测试仍待定义。可空查询见 [RFC 0114](0114-nullable-is-patterns.md)，消费式语句见 [RFC 0117](0117-variant-switch-statements.md)，源码示例见 [Option／Result is 查询](../../examples/variant-is-patterns/README.md)。

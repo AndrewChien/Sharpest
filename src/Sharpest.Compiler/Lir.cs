@@ -980,6 +980,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var copiedArray = Temporary(copy.Type, copy.Location);
                 current.Instructions.Add(new LirSpanToArray(copiedArray, copiedFrom, copy.Location));
                 return Operand.From(copiedArray);
+            case HirListSlice copy: return LowerListPatternSlice(copy);
             case HirIntoArray conversion:
                 var convertedList = LowerExpression(conversion.Receiver);
                 var convertedArray = Temporary(conversion.Type, conversion.Location);
@@ -1763,7 +1764,9 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location,
             BoundsProven: boundsProvenIndexes.Contains(index)));
         current.Instructions.Add(new LirBorrowEnd(reservation, index.Location));
-        return source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count };
+        // A nested element address still belongs to the original containing sequence.
+        return source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count,
+            Provenance = source.HasElementSource ? source.Canonical : source.Provenance };
     }
 
     private Place DiscardPlace(HirVariable variable)

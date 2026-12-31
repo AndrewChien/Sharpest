@@ -708,6 +708,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     .Select(i => copiedStorage.ReadField(copiedFrom.View.Offset + i)).ToArray();
                 return copiedElements.Length == 0 ? new(copy.Type, Fields: [])
                     : Allocate(copy.Type, copiedElements, (long)copiedElements.Length * TargetLayout.Get(copy.ArrayType.ElementType).Size);
+            case HirListSlice copy:
+                var listSource = BorrowPlace(copy.Receiver, frame).Read().RequireInitialized().View!;
+                var copiedList = new RuntimeList(AllocateListBuffer(copy.ListType, listSource.Length));
+                for (var i = 0; i < listSource.Length; i++) AddToList(copy.ListType, copiedList, listSource.Storage.ReadField(listSource.Offset + i));
+                return new(copy.Type, List: copiedList);
             case HirIntoArray conversion:
                 var consumed = Evaluate(conversion.Receiver, frame);
                 Adopt(consumed);

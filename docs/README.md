@@ -66,6 +66,7 @@
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
 | [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
+| [列表模式与切片捕获](rfcs/0134-list-patterns.md) | 长度优先查询、Copy 元素拥有副本、Span 子视图及成功边转交 |
 | [属性模式与递归负载](rfcs/0133-property-patterns.md) | 字段／getter、点分可空路径、视图查询与拥有结果清理 |
 | [switch 位置分支](rfcs/0132-positional-switches.md) | 表达式／标签、元组相关性覆盖、分支作用域与拥有输入清理 |
 | [is 位置模式](rfcs/0131-positional-is-patterns.md) | 元组／Deconstruct、非消费查询、条件捕获与双出口清理 |

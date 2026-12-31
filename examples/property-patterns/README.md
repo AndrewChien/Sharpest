@@ -13,4 +13,4 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/pr
 
 is 不消费原拥有来源；字段借用原存储，getter 返回的拥有结果在当前属性路径查询出口清理，捕获仍只允许独立 Copy 值。switch 的拥有选择值仍移入私有快照。点分路径先检查可空中间值，Option／Result 的负载需要在同一子句明确活动状态。
 
-不同属性路径和标签不共享 getter／Deconstruct 调用，未实现完整 C# 决策 DAG。列表模式和拥有捕获尚未开放；覆盖无法证明时使用无守卫兜底。完整契约见 [RFC 0133](../../docs/rfcs/0133-property-patterns.md)。
+不同属性路径和标签不共享 getter／Deconstruct 调用，未实现完整 C# 决策 DAG。列表模式及新建切片结果的拥有捕获见[示例](../list-patterns/README.md)，原拥有值及借用视图仍不能隐式转交；覆盖无法证明时使用无守卫兜底。完整契约见 [RFC 0133](../../docs/rfcs/0133-property-patterns.md)。

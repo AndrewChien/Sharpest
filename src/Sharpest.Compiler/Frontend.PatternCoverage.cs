@@ -12,6 +12,7 @@ internal sealed partial class Frontend
         {
             NamedTypeSymbol { IsTuple: true } tuple => tuple.Fields.SelectMany(field => PatternDomain(field.Type)).ToArray(),
             VariantTypeSymbol { IsNullable: true } nullable => [new(0, 1), .. PatternDomain(nullable.ValueType)],
+            SequenceTypeSymbol => [new(0, int.MaxValue)],
             _ => [IsScalar(type) ? ScalarDomain(type) : new(0, 0)]
         };
 
@@ -69,6 +70,14 @@ internal sealed partial class Frontend
                     ? payload.Select(box => (ScalarPatternRange[])[new(1, 1), .. box]).ToArray() : null;
             }
             if (pattern is DeclarationPatternSyntax or TypePatternSyntax) return [domain];
+            if (type is SequenceTypeSymbol && pattern is ListPatternSyntax list)
+            {
+                if (list.Patterns.Any(item => item is not (DiscardPatternSyntax or VarPatternSyntax or
+                    SlicePatternSyntax { Pattern: null or DiscardPatternSyntax or VarPatternSyntax }))) return null;
+                var hasSlice = list.Patterns.Any(item => item is SlicePatternSyntax);
+                var count = list.Patterns.Count - (hasSlice ? 1 : 0);
+                return [[new(count, hasSlice ? int.MaxValue : count)]];
+            }
             if (pattern is RecursivePatternSyntax { PropertyPatternClause.Subpatterns.Count: > 0 }) return null;
             if (type is NamedTypeSymbol { IsTuple: true } tuple && pattern is RecursivePatternSyntax { PositionalPatternClause: { } positional })
             {

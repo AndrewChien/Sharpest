@@ -15,7 +15,7 @@ return first + second;
 
 叶模式复用已有标量常量、关系、类型、var 与逻辑模式，字符串无捕获模式，以及可空／Option／Result 查询。可空元组／记录等值可直接使用位置模式，先检查有值，再查询底层值。整项及整个位置模式可命名捕获，但只允许独立 Copy 值；拥有值、字符串及借用视图不能隐式转交到查询捕获。
 
-支持括号、and、无捕获 or／内部 not，以及带捕获的最外层 not。is 查询可用于既有条件、短路、循环、条件表达式／ref／视图和 switch 的 when 守卫。switch 标签和表达式的位置分支见 [RFC 0132](0132-positional-switches.md)；用户属性、点分路径及分支负载内部的递归查询见 [RFC 0133](0133-property-patterns.md)；列表模式与拥有捕获仍待实现，不能将本 RFC 的 is 支持理解为完整递归模式支持。
+支持括号、and、无捕获 or／内部 not，以及带捕获的最外层 not。is 查询可用于既有条件、短路、循环、条件表达式／ref／视图和 switch 的 when 守卫。switch 标签和表达式的位置分支见 [RFC 0132](0132-positional-switches.md)；用户属性、点分路径及分支负载内部的递归查询见 [RFC 0133](0133-property-patterns.md)；列表模式及显式新建切片结果的拥有捕获见 [RFC 0134](0134-list-patterns.md)，原拥有输入／元素及借用视图仍不能隐式转交；不能将本 RFC 的 is 支持理解为完整递归模式支持。
 
 ## 求值与接收者
 
