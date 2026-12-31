@@ -56,12 +56,23 @@ internal sealed partial class Frontend
         (type == TypeSymbol.String || type.IsCopy ||
         type is NamedTypeSymbol { IsStruct: true } named && named.Fields.All(field => CanCompareRecord(field.Type)));
 
+    private static bool ReplacesRecordMember(NamedTypeSymbol type, MethodDeclarationSyntax method,
+        IReadOnlyList<VariableSymbol> parameters) => method.TypeParameterList is null && method.Identifier.ValueText switch
+    {
+        "Equals" => parameters.Count == 1 && parameters[0].Type == type &&
+            (parameters[0].Mode == ParameterMode.Value || !type.IsCopy),
+        "GetHashCode" => parameters.Count == 0,
+        "ToString" => parameters.Count == 0 && !IsRecordToString(method),
+        "Deconstruct" => type.IsCopy && type.Fields.Count != 0 && parameters.Count == type.Fields.Count &&
+            parameters.Zip(type.Fields).All(pair => pair.First.Mode != ParameterMode.Value && pair.First.Type == pair.Second.Type),
+        _ => false
+    };
+
     private void CollectRecordProperties(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
     {
         var fields = new List<FieldSymbol>();
         var names = new HashSet<string>(RecordReservedNames, StringComparer.Ordinal);
         names.UnionWith(memberConstants[type].Keys);
-        if (syntax.Members.OfType<MethodDeclarationSyntax>().Any(IsRecordToString)) names.Remove("ToString");
         bool optional = false;
         foreach (var parameter in syntax.ParameterList?.Parameters ?? default)
         {
@@ -76,6 +87,7 @@ internal sealed partial class Frontend
             if (fieldType.IsBorrowedValue) diagnostics.Report("SHP3013", "记录不能存储借用视图。", parameter);
             fields.Add(new(fields.Count, name, fieldType, type, true, SourceLocation.At(parameter), IsInitOnlyProperty: true));
         }
+        var methodNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in syntax.Members)
         {
             if (IsConstantField(member)) continue;
@@ -83,6 +95,11 @@ internal sealed partial class Frontend
                 EnumDeclarationSyntax enumeration => enumeration.Identifier.ValueText,
                 PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null };
             if (name is null) Unsupported(member, "位置记录中的显式字段、属性、构造函数或运算符");
+            else if (member is MethodDeclarationSyntax)
+            {
+                if (methodNames.Add(name) && !RecordReservedNames.Contains(name) && !names.Add(name))
+                    diagnostics.Report("SHP1003", "记录方法名称与属性或其他成员冲突。", member);
+            }
             else if (!names.Add(name)) diagnostics.Report("SHP1003", "记录成员重复或覆盖当前合成成员。", member);
         }
         type.Fields = fields;
@@ -91,9 +108,19 @@ internal sealed partial class Frontend
     private FunctionSymbol RecordFunction(NamedTypeSymbol type, string name, TypeSymbol result,
         IReadOnlyList<VariableSymbol> parameters, VariableSymbol? receiver = null)
     {
-        var function = new FunctionSymbol(functions.Count, name, type.FullName, result, parameters, type.Location,
-            IsAccessibleOutsideContainer: receiver is not null) { Receiver = receiver };
+        List<FunctionSymbol>? group = null;
+        if (receiver is not null && !methodGroups.TryGetValue(Join(type.FullName, name), out group))
+            methodGroups.Add(Join(type.FullName, name), group = []);
+        var internalName = group is { Count: > 0 } ? $"<overload:{name}:{group.Count}>" : name;
+        var function = new FunctionSymbol(functions.Count, internalName, type.FullName, result, parameters, type.Location,
+            IsAccessibleOutsideContainer: receiver is not null) { Receiver = receiver, SourceName = name };
         functions.Add(function.FullName, function);
+        if (group is not null)
+        {
+            group.Add(function);
+            if (group.Count > 1) foreach (var member in group) member.IsOverloaded = true;
+            LinkTypeMember(function, type);
+        }
         return function;
     }
 
@@ -115,6 +142,7 @@ internal sealed partial class Frontend
     private void DeclareRecordMembers(NamedTypeSymbol type)
     {
         if (!declaredRecords.Add(type)) return;
+        if (type.GenericDefinition is { } template) DeclareRecordMembers(template);
         var location = type.Location;
         var receiver = RecordParameter("this", type, location, ParameterMode.In);
         // unmanaged proves Copy, not structural equality or hashing for an opaque T.

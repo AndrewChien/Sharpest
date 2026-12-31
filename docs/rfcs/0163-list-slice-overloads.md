@@ -59,4 +59,4 @@ int result = value is [1, .. var part] ? part : 0; // 7
 
 ListSliceOverloadTests 覆盖实际 C# 形状检查、共同结果、HIR 资源计数、LLVM 生成、少量 Dev／Release 原生执行，以及拒绝和直接实现调用结构。包括候选顺序、无关 static／private／泛型声明、拥有者具体程度及目标保持、接口重排和泛型返回、局部泛型约束、求值顺序、短路、拥有输出、视图与引用结果。
 
-可运行代码见[列表切片重载示例](../../examples/list-slice-overloads/README.md)，实际失败、修正及短批次范围见[进度](../进度.md)。完整 C# 列表形状、Index／Range 索引器、扩展 Slice、一般借用捕获、来源相关性细化、记录重载和完整跨目标上下文推断仍未完成。共同语义、资源计数和直接调用结构不替代以 Rust 为主对照的性能、内存或编译速度验收。
+可运行代码见[列表切片重载示例](../../examples/list-slice-overloads/README.md)，实际失败、修正及短批次范围见[进度](../进度.md)。完整 C# 列表形状、Index／Range 索引器、扩展 Slice、一般借用捕获、来源相关性细化和完整跨目标上下文推断仍未完成；只读记录的方法重载见 [RFC 0164](0164-record-method-overloads.md)。共同语义、资源计数和直接调用结构不替代以 Rust 为主对照的性能、内存或编译速度验收。

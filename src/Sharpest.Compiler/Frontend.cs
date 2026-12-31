@@ -416,10 +416,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var sourceName = method.Identifier.ValueText;
         var groupName = Join(container, sourceName);
         if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
-        var restricted = declaringType.IsReadOnlyRecord;
-        if (group.Count != 0 && (restricted || restrictedMethodGroups.Contains(groupName)))
+        if (declaringType.IsReadOnlyRecord && declaringType.GenericDefinition is null &&
+            ReplacesRecordMember(declaringType, method, parameters.Skip(receiver is null ? 0 : 1).ToArray()))
         {
-            diagnostics.Report("SHP3062", "记录的重载尚未开放。", method);
+            diagnostics.Report("SHP1003", "精确替换记录合成成员尚未开放；请使用不同签名的重载。", method);
             return;
         }
         if (declaringType.GenericDefinition is null && group.Any(existing =>
@@ -441,7 +441,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             group.Add(symbol);
             if (group.Count > 1) foreach (var member in group) member.IsOverloaded = true;
-            if (restricted) restrictedMethodGroups.Add(groupName);
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
             if (optionalSeen) optionalMethods.Add(symbol, (method.ParameterList, null));
             LinkTypeMember(symbol, declaringType);

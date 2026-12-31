@@ -5,7 +5,6 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     private readonly Dictionary<string, List<FunctionSymbol>> methodGroups = [];
-    private readonly HashSet<string> restrictedMethodGroups = [];
 
     private List<FunctionSymbol>? MethodOverloads(FunctionSymbol symbol) =>
         constraintOverloads.TryGetValue(symbol, out var constrained) ? constrained :
