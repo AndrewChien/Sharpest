@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     private readonly List<(DelegateTypeSymbol Type, DelegateDeclarationSyntax Syntax, string Container)> delegateDeclarations = [];
     private readonly List<DelegateTypeSymbol> builtinDelegates = [];
-    private readonly List<HirFunction> lambdaFunctions = [];
+    private readonly List<HirFunction> nestedFunctions = [];
     private sealed record GenericDelegate(DelegateTypeSymbol Symbol, DelegateDeclarationSyntax Syntax,
         string Container, IReadOnlyList<TypeParameterSymbol> Parameters);
     private sealed record GenericDelegateKey(GenericDelegate Definition, IReadOnlyList<TypeSymbol> Arguments);
@@ -169,7 +169,7 @@ internal sealed partial class Frontend
         private bool NeedsDelegateTarget(ExpressionSyntax syntax) => WithoutParentheses(syntax) switch
         {
             LambdaExpressionSyntax or GenericNameSyntax => true,
-            IdentifierNameSyntax id => scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
+            IdentifierNameSyntax id => scope.LookupFunction(id.Identifier.ValueText) is not null || scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
                 !frontend.instanceProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)) &&
                 !frontend.staticProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)),
             MemberAccessExpressionSyntax member => !IsValueReceiver(member),
@@ -178,8 +178,8 @@ internal sealed partial class Frontend
 
         private bool Captures(VariableSymbol variable, SyntaxNode syntax)
         {
-            if (captureFloor < 0 || variable.Id >= captureFloor) return false;
-            diagnostics.Report("SHP3058", "当前 lambda 不能捕获外部局部、参数或接收者；请显式传参。", syntax);
+            if (captureScope?.Lookup(variable.Name) != variable && (captureFloor < 0 || variable.Id >= captureFloor)) return false;
+            diagnostics.Report("SHP3058", "当前 lambda／局部静态函数不能捕获外部局部、参数或接收者；请显式传参。", syntax);
             return true;
         }
 
@@ -212,7 +212,7 @@ internal sealed partial class Frontend
                     p.Type is not null && frontend.BindType(p.Type, false, function.Container) != expected.Type ||
                     DelegateParameterMode(p) != expected.Mode)
                     diagnostics.Report("SHP1004", "lambda 参数类型或传递方式与委托签名不同。", p);
-                if (scope.Lookup(p.Identifier.ValueText) is not null)
+                if (scope.Declares(p.Identifier.ValueText))
                     diagnostics.Report("SHP1003", "lambda 参数不能遮蔽外部局部或参数。", p);
                 return new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
             }).ToArray();
@@ -225,24 +225,17 @@ internal sealed partial class Frontend
                 if (!binder.scope.Locals.TryAdd(parameter.Name, parameter)) diagnostics.Report("SHP1003", "lambda 参数名称重复。", syntax);
             HirBlock body;
             if (syntax.Body is BlockSyntax block) body = binder.BindBlock(block, false);
-            else if (symbol.ReturnType == TypeSymbol.Void)
-            {
-                var expression = (ExpressionSyntax)syntax.Body;
-                if (expression is not (InvocationExpressionSyntax or AssignmentExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax) &&
-                    !expression.IsKind(SyntaxKind.PreIncrementExpression) && !expression.IsKind(SyntaxKind.PreDecrementExpression) &&
-                    !expression.IsKind(SyntaxKind.PostIncrementExpression) && !expression.IsKind(SyntaxKind.PostDecrementExpression))
-                    diagnostics.Report("SHP1004", "void lambda 的表达式体需要合法的语句表达式。", expression);
-                body = new([new HirExpressionStatement(binder.BindExpression(expression), location)], location);
-            }
+            else if (symbol.ReturnType == TypeSymbol.Void) body = binder.BindVoidExpressionBody((ExpressionSyntax)syntax.Body);
             else body = binder.BindExpressionBody((ExpressionSyntax)syntax.Body);
             binder.PopScope();
-            frontend.lambdaFunctions.Add(new(symbol, body));
+            frontend.nestedFunctions.Add(new(symbol, body));
             return new HirFunctionAddress(type, symbol, location);
         }
 
         private HirExpression? BindMethodGroup(ExpressionSyntax syntax, DelegateTypeSymbol type)
         {
-            if (syntax is IdentifierNameSyntax id && (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
+            if (syntax is IdentifierNameSyntax id && scope.LookupFunction(id.Identifier.ValueText) is null &&
+                (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
             var name = syntax is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(syntax);
             FunctionSymbol? target = null;
             GenericNameSyntax? explicitArguments = syntax as GenericNameSyntax;
@@ -256,7 +249,7 @@ internal sealed partial class Frontend
             else if (name is not null)
             {
                 var last = function.Container.LastIndexOf('.');
-                target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
+                target = scope.LookupFunction(name) ?? frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(last < 0 ? "" : function.Container[..last], name)) ?? frontend.functions.GetValueOrDefault(name);
             }
             if (target is null) return null;
@@ -287,6 +280,7 @@ internal sealed partial class Frontend
             HirExpression? callable = null;
             if (expression is IdentifierNameSyntax id)
             {
+                if (scope.LookupFunction(id.Identifier.ValueText) is not null) return null;
                 if (scope.Lookup(id.Identifier.ValueText) is { } variable && Captures(variable, id)) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(id));
                 if (scope.Lookup(id.Identifier.ValueText)?.Type is DelegateTypeSymbol || ImplicitField(id.Identifier.ValueText)?.Type is DelegateTypeSymbol ||
                     frontend.instanceProperties.GetValueOrDefault(Join(function.Container, id.Identifier.ValueText))?.ReturnType is DelegateTypeSymbol ||

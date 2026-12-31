@@ -107,7 +107,7 @@ internal sealed partial class Frontend
                 var initializer = borrowed ? value : ConvertExpression(value, loop.Expression, type);
                 RequireType(initializer, type, syntax);
                 var identifier = name.Identifier.ValueText;
-                if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+                if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                     diagnostics.Report("SHP1003", $"迭代变量 {identifier} 与当前或嵌套声明空间冲突。", name);
                 if (scope.NonlocalUses.Contains(identifier))
                     diagnostics.Report("SHP1002", $"迭代变量 {identifier} 不能在声明前使用。", name);

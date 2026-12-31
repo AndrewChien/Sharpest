@@ -185,7 +185,7 @@ internal sealed partial class Frontend
                 if (designation is not SingleVariableDesignationSyntax name) return;
                 var type = typeSyntax.IsVar ? value.Type : frontend.BindType(typeSyntax, false, function.Container);
                 var identifier = name.Identifier.ValueText;
-                if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+                if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                     diagnostics.Report("SHP1003", $"局部变量 {identifier} 与当前或嵌套声明空间冲突。", name);
                 if (scope.NonlocalUses.Contains(identifier)) diagnostics.Report("SHP1002", $"局部变量 {identifier} 不能在声明前使用。", name);
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, type, SourceLocation.At(name));

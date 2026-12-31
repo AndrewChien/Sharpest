@@ -183,9 +183,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
-                for (var index = 0; index < lambdaFunctions.Count; index++)
+                for (var index = 0; index < nestedFunctions.Count; index++)
                 {
-                    var body = lambdaFunctions[index];
+                    var body = nestedFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
             } while (!diagnostics.HasErrors && before != bound.Count);
@@ -579,9 +579,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         public Scope? Parent { get; } = parent;
         public Dictionary<string, VariableSymbol> Locals { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, FunctionSymbol> Functions { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Descendants { get; } = new(StringComparer.Ordinal);
         public HashSet<string> NonlocalUses { get; } = new(StringComparer.Ordinal);
         public VariableSymbol? Lookup(string name) => Locals.GetValueOrDefault(name) ?? Parent?.Lookup(name);
+        public FunctionSymbol? LookupFunction(string name) => Locals.ContainsKey(name) ? null
+            : Functions.GetValueOrDefault(name) ?? Parent?.LookupFunction(name);
+        public bool Declares(string name) => Lookup(name) is not null || LookupFunction(name) is not null;
     }
 
     private sealed partial class BodyBinder(Frontend frontend, DiagnosticBag diagnostics, FunctionSymbol function)
@@ -602,8 +606,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         public HirBlock BindBlock(BlockSyntax block, bool newScope = true)
         {
             if (newScope) scope = new(scope);
+            var localFunctions = CollectLocalFunctions(block);
             var result = new HirBlock(block.Statements.Select(BindStatement).ToArray(), SourceLocation.At(block),
                 SourceLocation.At(block.CloseBraceToken.GetLocation()));
+            foreach (var (symbol, syntax) in localFunctions) BindLocalFunction(symbol, syntax);
             if (newScope) PopScope();
             return result;
         }
@@ -631,6 +637,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             switch (statement)
             {
                 case BlockSyntax block: return BindBlock(block);
+                case LocalFunctionStatementSyntax localFunction:
+                    if (localFunction.Parent is not BlockSyntax)
+                        diagnostics.Report("SHP3059", "局部函数需要声明在显式块内。", localFunction);
+                    return new HirEmpty(location);
                 case LocalDeclarationStatementSyntax local:
                     var isConstant = local.Modifiers.Any(SyntaxKind.ConstKeyword);
                     if (local.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.ConstKeyword)) || !local.UsingKeyword.IsKind(SyntaxKind.None) ||
@@ -732,7 +742,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
                 if (initializer is not null) RequireType(initializer, type, item);
                 if (type.IsBorrowedValue && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
-                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 if (name == "_" && scope.NonlocalUses.Contains(name))
                     diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
@@ -766,7 +776,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 type ??= source.Type;
                 if (type.IsBorrowedValue) diagnostics.Report("SHP3013", "ref 借用值句柄局部尚未开放。", item);
                 RequireType(source, type, initializer);
-                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 if (name == "_" && scope.NonlocalUses.Contains(name))
                     diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
@@ -808,7 +818,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与元素类型相同。", loop.Type);
             var name = loop.Identifier.ValueText;
             scope = new(scope);
-            if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+            if (scope.Declares(name) || scope.Descendants.Contains(name))
                 diagnostics.Report("SHP1003", $"迭代变量 {name} 与当前或嵌套声明空间冲突。", loop);
             var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop), Mode: mode, IsIterationVariable: mode != ParameterMode.Ref);
             scope.Locals.TryAdd(name, variable);
@@ -824,6 +834,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var child = scope;
             scope = child.Parent!;
             scope.Descendants.UnionWith(child.Locals.Keys);
+            scope.Descendants.UnionWith(child.Functions.Keys);
             scope.Descendants.UnionWith(child.Descendants);
             scope.NonlocalUses.UnionWith(child.NonlocalUses);
         }
@@ -1233,7 +1244,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 if (!allowBinding) diagnostics.Report("SHP3020", "not/or 模式中不能声明变量。", named);
                 var name = named.Identifier.ValueText;
-                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"模式变量 {name} 与已有声明空间冲突。", named);
                 var binding = new VariableSymbol(frontend.nextVariable++, name, inputType, SourceLocation.At(named));
                 scope.Locals.TryAdd(name, binding);

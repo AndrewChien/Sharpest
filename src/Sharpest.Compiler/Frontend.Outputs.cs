@@ -80,7 +80,7 @@ internal sealed partial class Frontend
             var identifier=name.Identifier.ValueText;
             if (scope.NonlocalUses.Contains(identifier))
                 diagnostics.Report("SHP1002",$"局部变量 {identifier} 不能在声明之前使用。",name);
-            if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+            if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                 diagnostics.Report("SHP1003",$"局部变量 {identifier} 与当前或嵌套声明空间冲突。",name);
             var variable=new VariableSymbol(frontend.nextVariable++,identifier,type,SourceLocation.At(name));
             scope.Locals.TryAdd(identifier,variable);outputLocals.Add(variable);

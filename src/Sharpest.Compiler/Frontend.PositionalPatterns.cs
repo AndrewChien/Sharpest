@@ -71,7 +71,7 @@ internal sealed partial class Frontend
                 }
                 if (!allowBinding) diagnostics.Report("SHP3020", "内部 not/or 模式中不能声明变量。", name);
                 var identifier = name.Identifier.ValueText;
-                if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+                if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                     diagnostics.Report("SHP1003", $"模式变量 {identifier} 与已有声明空间冲突。", name);
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, type, SourceLocation.At(name));
                 scope.Locals.TryAdd(identifier, variable);

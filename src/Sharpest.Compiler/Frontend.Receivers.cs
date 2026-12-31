@@ -88,7 +88,9 @@ internal sealed partial class Frontend
             FunctionSymbol? extensionTarget = null, HirExpression? callable = null)
         {
             var delegateTarget = (callable?.Type as DelegateTypeSymbol)?.Invoke;
-            FunctionSymbol? target = delegateTarget ?? extensionTarget;
+            var localTarget = callable is null && receiver is null && invocation.Expression is SimpleNameSyntax localName
+                ? scope.LookupFunction(localName.Identifier.ValueText) : null;
+            FunctionSymbol? target = delegateTarget ?? localTarget ?? extensionTarget;
             var extension = extensionTarget is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
                 frontend.extensionBindings.TryGetValue(invocation, out target);
             if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
@@ -101,7 +103,7 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (delegateTarget is not null) { }
+            if (delegateTarget is not null || localTarget is not null) { }
             else if (!extension && receiver?.Type is TypeParameterSymbol parameterType && CalledMember(invocation) is { } constrained)
             {
                 target = frontend.ResolveConstraintMethod(parameterType, constrained.Identifier.ValueText, invocation);

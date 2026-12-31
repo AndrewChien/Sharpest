@@ -1,0 +1,13 @@
+# 局部静态函数
+
+显式块内的 `static` 局部函数支持声明前调用、递归、具名参数、方法组转换，以及普通按值／in／ref／out 参数和可证明来源的借用返回。示例组合局部函数转委托、显式 ref 修改、ref 返回和外层泛型类型参数。
+
+在仓库根目录运行：
+
+```powershell
+dotnet run --project src/Sharpest.Cli -c Release -- run examples/local-functions/Program.sp --profile release
+```
+
+成功退出码为 0。局部函数降低为普通静态函数，不携带环境或分配闭包。外部局部、值参数与 this 不能捕获，需要状态时显式传参；函数内的拥有值转交和借用检查与普通方法相同。
+
+当前要求显式 static；局部函数自身的泛型参数、可选参数、属性和局部重载尚未开放。switch 分支内请使用显式块。契约见 [RFC 0142](../../docs/rfcs/0142-static-local-functions.md)，代码生成见 [Rust 对照](../../benchmarks/local-functions/README.md)。

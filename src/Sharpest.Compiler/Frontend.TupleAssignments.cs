@@ -111,7 +111,7 @@ internal sealed partial class Frontend
                         if (declared.Name is SingleVariableDesignationSyntax name)
                         {
                             var identifier = name.Identifier.ValueText;
-                            if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+                            if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                                 diagnostics.Report("SHP1003", $"局部变量 {identifier} 与当前或嵌套声明空间冲突。", name);
                             if (scope.NonlocalUses.Contains(identifier)) diagnostics.Report("SHP1002", $"局部变量 {identifier} 不能在声明前使用。", name);
                             var local = new VariableSymbol(frontend.nextVariable++, identifier, targetType, SourceLocation.At(name));

@@ -91,7 +91,7 @@ internal sealed partial class Frontend
                 if (!capturedType.IsCopy && !allowOwnedCaptures)
                     diagnostics.Report("SHP3029", "可空 is 捕获只复制 Copy 值；拥有负载请使用显式消费式匹配。", name);
                 var identifier = name.Identifier.ValueText;
-                if (scope.Lookup(identifier) is not null || scope.Descendants.Contains(identifier))
+                if (scope.Declares(identifier) || scope.Descendants.Contains(identifier))
                     diagnostics.Report("SHP1003", $"模式变量 {identifier} 与已有声明空间冲突。", name);
                 var variable = new VariableSymbol(frontend.nextVariable++, identifier, capturedType, SourceLocation.At(name));
                 scope.Locals.TryAdd(identifier, variable);

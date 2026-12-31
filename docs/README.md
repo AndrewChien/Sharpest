@@ -69,6 +69,7 @@
 | [List 连续批次插入](rfcs/0139-list-insert-range.md) | InsertRange、顺序求值、一次后缀搬移与无临时缓冲区自身插入 |
 | [无捕获单播委托](rfcs/0140-noncapturing-delegates.md) | static 方法组、lambda、函数指针表示、所有权调用与显式可空值 |
 | [用户泛型委托与回调推断](rfcs/0141-generic-delegates.md) | 名义类型身份、约束检查、委托实参推断与延后目标绑定 |
+| [局部静态函数](rfcs/0142-static-local-functions.md) | 块内前向／递归调用、词法名称、借用返回与外层泛型 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

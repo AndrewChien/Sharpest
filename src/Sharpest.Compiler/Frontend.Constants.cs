@@ -67,7 +67,7 @@ internal sealed partial class Frontend
             foreach (var item in declaration.Variables)
             {
                 var name = item.Identifier.ValueText;
-                if (scope.Lookup(name) is not null || scope.Descendants.Contains(name))
+                if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", $"局部常量 {name} 与当前或嵌套声明空间冲突。", item);
                 if (scope.NonlocalUses.Contains(name))
                     diagnostics.Report("SHP1002", $"局部常量 {name} 不能在声明之前使用。", item);
