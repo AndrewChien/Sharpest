@@ -836,6 +836,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     foreach (var binding in variantPattern.Bindings)
                         frame[binding.Variable.Id] = binding.Tag == -1 ? variantInput : variantActive.Payload!;
                 return new(TypeSymbol.Bool, variantMatched ? 1 : 0);
+            case HirPatternQuery query:
+                return EvaluatePatternQuery(query, frame);
             case HirIsPattern pattern:
                 var patternValue = Evaluate(pattern.Input, frame).Scalar;
                 var patternMatched = pattern.Matches.Any(range => patternValue >= range.Min && patternValue <= range.Max);

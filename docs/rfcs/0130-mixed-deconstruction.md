@@ -43,4 +43,4 @@ for 初始化中取得的拥有值须满足所有实际控制流路径。编译�
 
 前端在选择已有位置时登记声明形状，右侧展开后解析新变量类型并建立外围 HirDeclare；安装复用 HirTupleAssignment。for 初始化器复用声明语句绑定和既有 HirFor 作用域。原纯新变量声明路径保持其已有清理方式；纯已有目标的 Copy 表达式结果不变。没有新增 HIR/LIR 节点、LLVM 指令、目标运行时、元组堆包装或隐式克隆。
 
-位置模式、完整重载解析、借用视图输出和拥有记录合成 Deconstruct 仍未开放。短验证包括 C# 共享结果、独立 HIR 资源事件、词法／移动／地址反例及少量 dev／release 原生程序；不等同于完整语言验收。Rust 仍是性能、内存及代码质量主对照，本功能不新增达标结论。用法见[示例](../../examples/mixed-deconstruction/README.md)，实际失败、修正与验证范围见[进度](../进度.md)。
+is 位置查询另见[RFC 0131](0131-positional-is-patterns.md)；直接 switch 位置分支、完整重载解析、借用视图输出和拥有记录合成 Deconstruct 仍未开放。短验证包括 C# 共享结果、独立 HIR 资源事件、词法／移动／地址反例及少量 dev／release 原生程序；不等同于完整语言验收。Rust 仍是性能、内存及代码质量主对照，本功能不新增达标结论。用法见[示例](../../examples/mixed-deconstruction/README.md)，实际失败、修正与验证范围见[进度](../进度.md)。

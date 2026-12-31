@@ -1124,6 +1124,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return LowerBoolean(pattern);
             case HirVariantIsPattern pattern:
                 return LowerBoolean(pattern);
+            case HirPatternQuery pattern:
+                return LowerBoolean(pattern);
             case HirSwitch selection:
                 return LowerSwitch(selection);
             case HirStringDiscriminant stringDiscriminant:

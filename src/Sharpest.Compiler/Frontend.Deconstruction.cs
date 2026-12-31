@@ -42,7 +42,7 @@ internal sealed partial class Frontend
             }
         }
 
-        private HirExpression? BindDeconstructionCall(HirExpression receiver, int count, SyntaxNode site)
+        private HirExpression? BindDeconstructionCall(HirExpression receiver, int count, SyntaxNode site, bool query = false)
         {
             FunctionSymbol? target = null;
             var extension = frontend.IsConcreteGenericFunction(function) && frontend.deconstructionExtensions.TryGetValue(site, out target);
@@ -88,6 +88,16 @@ internal sealed partial class Frontend
             if (frontend.IsConcreteGenericFunction(function) && frontend.deconstructionCaptures.TryGetValue(site, out var checkedCapture))
                 capture = checkedCapture;
             else if (frontend.IsOpenFunction(function)) frontend.deconstructionCaptures.TryAdd(site, capture);
+            if (query)
+            {
+                // Queries preserve writable Copy receivers and never move owning ones.
+                if (!receiver.Type.IsCopy && (mode == ParameterMode.Value || mode == ParameterMode.Ref && capture))
+                {
+                    diagnostics.Report("SHP3052", "位置查询不能消费接收者或复制拥有 struct；请使用只读 Deconstruct 或显式解构。", site);
+                    return null;
+                }
+                if (mode == ParameterMode.In || receiver.Type.IsCopy) capture = false;
+            }
             if (capture)
             {
                 var temporary = new VariableSymbol(frontend.nextVariable++, "<receiver>", receiver.Type, location);

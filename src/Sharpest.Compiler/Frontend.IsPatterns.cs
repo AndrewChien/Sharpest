@@ -11,6 +11,8 @@ internal sealed partial class Frontend
         private HirExpression BindIsPattern(IsPatternExpressionSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
+            if (syntax.Pattern.DescendantNodesAndSelf().OfType<RecursivePatternSyntax>().Any(pattern => pattern.PositionalPatternClause is not null))
+                return BindPositionalIsPattern(syntax, input);
             if (input.Type is VariantTypeSymbol variant) return BindVariantIsPattern(syntax, input, variant);
             var location = SourceLocation.At(syntax);
             if (!IsScalar(input.Type) && input.Type != TypeSymbol.String)

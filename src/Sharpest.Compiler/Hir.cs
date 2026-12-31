@@ -79,6 +79,9 @@ public sealed record HirVariable(VariableSymbol Variable, SourceLocation Locatio
 public sealed record HirIsPattern(HirExpression Input, IReadOnlyList<ScalarPatternRange> Matches,
     IReadOnlyList<VariableSymbol> Bindings, bool IsIrrefutable, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
+public sealed record HirPatternBinding(VariableSymbol Variable, HirExpression Value);
+public sealed record HirPatternQuery(IReadOnlyList<HirDeclare> Locals, HirExpression Test,
+    IReadOnlyList<HirPatternBinding> Bindings, SourceLocation Location) : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)
     : HirExpression(ResultType, Location);
 public sealed record HirLiftedOperation(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)

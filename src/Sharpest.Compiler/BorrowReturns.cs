@@ -251,6 +251,16 @@ internal static class BorrowReturns
                 case HirStringDiscriminant text: Expression(text.Input); break;
                 case HirIsPattern pattern: Expression(pattern.Input); break;
                 case HirVariantIsPattern pattern: Expression(pattern.Input); break;
+                case HirPatternQuery query:
+                    foreach (var local in query.Locals)
+                        if (local.Initializer is not null)
+                        {
+                            aliases.TryAdd(local.Variable.Id, local.Initializer is HirBorrowArgument borrowed ? borrowed.Value : local.Initializer);
+                            Expression(local.Initializer);
+                        }
+                    Expression(query.Test);
+                    foreach (var binding in query.Bindings) Expression(binding.Value);
+                    break;
                 case HirAssign assign:
                     if (assign.Target is HirField { IsConstructorTarget: true, Field.DeclaringType.IsRefLike: true } && assign.Type.IsBorrowedValue)
                         borrowedAssignments.Add((visiting, assign));

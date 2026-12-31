@@ -39,6 +39,6 @@ foreach (var (child, tag) in owned.IntoIter()) Consume(child);
 
 前端递归传递每层输入是否来自借用来源。遇到方法解构时复用 HirDeconstruction，将返回聚合保存为头部私有局部，并把其后代标为独立输出；遇到原元组则保留输入来源。Copy／拥有用户局部先声明，内部头部完成初始化和清理，原来源借用随后绑定。执行仍复用 HirForEach、HirBlock、现有赋值与借用节点；没有新增 HIR/LIR 节点、LLVM 指令、目标运行时或遍历堆包装。
 
-await／ref 解构 foreach、已有目标头部、自定义枚举器、位置模式、完整重载解析及借用 out 输出仍未开放。this ref／out 扩展不参与方法解构。普通遍历不自动消费拥有来源，需要消费时必须显式 IntoIter；这些所有权差异不能描述成完整 C# 行为兼容。
+await／ref 解构 foreach、已有目标头部、自定义枚举器、完整重载解析及借用 out 输出仍未开放。is 位置查询另见[RFC 0131](0131-positional-is-patterns.md)。this ref／out 扩展不参与方法解构。普通遍历不自动消费拥有来源，需要消费时必须显式 IntoIter；这些所有权差异不能描述成完整 C# 行为兼容。
 
 短验证使用 C# 共享值、独立 HIR 资源计数及丢弃顺序、非法移动／只读／开放模板反例和少量 dev／release 原生结果。C# oracle 的 IEnumerable 适配器只核对值，不证明原生资源行为。Rust 仍是性能、内存和代码质量的主对照，本 RFC 不从功能接通或局部分配计数推导达标。用法见[可运行示例](../../examples/deconstruction-foreach/README.md)，实际批次与失败修正见[进度](../进度.md)。

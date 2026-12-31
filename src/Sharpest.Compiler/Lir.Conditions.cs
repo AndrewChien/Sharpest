@@ -6,6 +6,7 @@ internal sealed partial class Lowering
     {
         HirIsPattern => true,
         HirVariantIsPattern => true,
+        HirPatternQuery => true,
         HirUnary { Operator: UnaryOperator.Not } unary => HasPatternBindings(unary.Operand),
         HirBinary { Operator: BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr } binary =>
             HasPatternBindings(binary.Left) || HasPatternBindings(binary.Right),
@@ -68,6 +69,9 @@ internal sealed partial class Lowering
         var location = expression.Location;
         switch (expression)
         {
+            case HirPatternQuery query:
+                LowerPatternCondition(query, whenTrue, whenFalse);
+                break;
             case HirIsPattern pattern:
                 var input = LowerExpression(pattern.Input);
                 var matched = NewBlock();
