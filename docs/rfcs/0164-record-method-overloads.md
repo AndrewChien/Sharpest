@@ -42,7 +42,7 @@ bool same = point.Equals(new Point(3, 4));
 
 不同签名的用户 Equals／GetHashCode 不改变原结构相等运算符或无参哈希的含义。ToString 的精确 public override string ToString() 继续沿 RFC 0050；它可以与 ToString(int) 或泛型等普通重载共存。仍不自动生成 ToString／PrintMembers，也不引入 object、装箱或隐式记录格式化。
 
-本 RFC 不开放精确替换既有合成入口。非泛型的本类型 Equals、无参 GetHashCode、不符合既有 override 形式的无参 ToString，以及与已证明 Copy 的非空位置记录全部属性类型／引用参数形状相同的 Deconstruct，继续报 SHP1003。拥有或未证明 Copy 的记录，以本类型为唯一参数的非泛型 Equals 也保留给既有只读比较协议，不能以 ref/out 变体绕过。规则针对原始声明检查，不因泛型类型替换后签名重合而误报源声明重复。
+完整位置 Deconstruct 的显式替换由 [RFC 0165](0165-explicit-record-deconstruct.md) 接续，合法原始声明抑制合成，错误声明直接拒绝。非泛型的本类型 Equals、无参 GetHashCode 和不符合既有 override 形式的无参 ToString 继续报 SHP1003。拥有或未证明 Copy 的记录，以本类型为唯一参数的非泛型 Equals 也保留给既有只读比较协议，不能以 ref/out 变体绕过。规则针对原始声明检查，不因泛型类型替换后签名重合而误报源声明重复。
 
 同输出数量、不同输出类型的 Deconstruct 可以共存；显式 out 类型可以选择，隐式解构仍按 [RFC 0162](0162-deconstruct-overloads.md) 的输出数量和既有并列规则处理，不能从左侧类型或位置子模式反推目标。无法唯一选择时保持歧义。
 
@@ -58,7 +58,7 @@ bool same = point.Equals(new Point(3, 4));
 
 所有权分析发生在唯一目标选定之后。记录接收者只读，其拥有属性和可达负载不能通过重载隐式移走或修改。按值拥有实参只移动一次；借用视图和引用返回沿选中方法的来源契约，out 沿既有初始化规则。
 
-拥有记录仍不合成复制其拥有属性的 Deconstruct；可以自行声明返回 Copy 查询结果等满足既有只读规则的方法并重载。拥有记录的 with、可写记录、record class、记录显式字段／构造／运算符，以及自定义相等／哈希／解构对合成入口的精确替换仍需独立契约。
+拥有记录仍不合成复制其拥有属性的 Deconstruct；可以自行声明返回 Copy 查询结果等满足既有只读规则的方法并重载。拥有记录的 with、可写记录、record class、记录显式字段／构造／运算符，以及自定义相等／哈希对合成入口的精确替换仍需独立契约。
 
 复用既有 HirCall／LirCall、借用和清理路径，不增加记录包装、运行时重载表、动态分派或新的 IR 操作。内部名称不是稳定 ABI；导出重载组仍需源码名称唯一的静态包装函数。
 

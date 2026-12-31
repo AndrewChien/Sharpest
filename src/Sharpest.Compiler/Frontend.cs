@@ -414,10 +414,20 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         foreach (var parameter in parameters.Where(p => p.Type.IsBorrowedValue && p.Mode != ParameterMode.Value && p != receiver))
             diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
         var sourceName = method.Identifier.ValueText;
+        var explicitParameters = declaringType.IsReadOnlyRecord && declaringType.GenericDefinition is null
+            ? parameters.Skip(receiver is null ? 0 : 1).ToArray() : [];
+        var recordDeconstruct = declaringType.IsReadOnlyRecord && declaringType.GenericDefinition is null &&
+            MatchesRecordDeconstruct(declaringType, method, explicitParameters);
+        if (recordDeconstruct && (receiver is null || !method.Modifiers.Any(SyntaxKind.PublicKeyword) ||
+            resultType != TypeSymbol.Void || returnMode != ParameterMode.Value || explicitParameters.Any(p => p.Mode != ParameterMode.Out)))
+        {
+            diagnostics.Report("SHP3028", "完整位置 Deconstruct 必须是 public 实例 void 方法，参数须按位置类型全部声明为 out。", method);
+            return;
+        }
         var groupName = Join(container, sourceName);
         if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
         if (declaringType.IsReadOnlyRecord && declaringType.GenericDefinition is null &&
-            ReplacesRecordMember(declaringType, method, parameters.Skip(receiver is null ? 0 : 1).ToArray()))
+            ReplacesRecordMember(declaringType, method, explicitParameters))
         {
             diagnostics.Report("SHP1003", "精确替换记录合成成员尚未开放；请使用不同签名的重载。", method);
             return;
@@ -440,6 +450,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         else
         {
             group.Add(symbol);
+            if (recordDeconstruct) explicitRecordDeconstructs.Add(declaringType);
             if (group.Count > 1) foreach (var member in group) member.IsOverloaded = true;
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
             if (optionalSeen) optionalMethods.Add(symbol, (method.ParameterList, null));

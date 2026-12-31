@@ -10,6 +10,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> recordEquality = [];
     private readonly Dictionary<FieldSymbol, HirExpression> recordDefaults = [];
     private readonly HashSet<NamedTypeSymbol> declaredRecords = [];
+    private readonly HashSet<NamedTypeSymbol> explicitRecordDeconstructs = [];
     private bool recordMembersReady;
     private static readonly HashSet<string> RecordReservedNames = ["Equals", "GetHashCode", "Deconstruct", "ToString", "PrintMembers"];
 
@@ -63,10 +64,13 @@ internal sealed partial class Frontend
             (parameters[0].Mode == ParameterMode.Value || !type.IsCopy),
         "GetHashCode" => parameters.Count == 0,
         "ToString" => parameters.Count == 0 && !IsRecordToString(method),
-        "Deconstruct" => type.IsCopy && type.Fields.Count != 0 && parameters.Count == type.Fields.Count &&
-            parameters.Zip(type.Fields).All(pair => pair.First.Mode != ParameterMode.Value && pair.First.Type == pair.Second.Type),
         _ => false
     };
+
+    private static bool MatchesRecordDeconstruct(NamedTypeSymbol type, MethodDeclarationSyntax method,
+        IReadOnlyList<VariableSymbol> parameters) => method.Identifier.ValueText == "Deconstruct" &&
+        method.TypeParameterList is null && type.Fields.Count != 0 && parameters.Count == type.Fields.Count &&
+        parameters.Zip(type.Fields).All(pair => pair.First.Mode != ParameterMode.Value && pair.First.Type == pair.Second.Type);
 
     private void CollectRecordProperties(NamedTypeSymbol type, RecordDeclarationSyntax syntax)
     {
@@ -163,7 +167,7 @@ internal sealed partial class Frontend
             var hash = RecordFunction(type, "GetHashCode", TypeSymbol.Int, [receiver], receiver);
             recordFunctions.Add(new(hash, new([new HirReturn(RecordHash(Value(receiver)), location)], location)));
         }
-        if (!type.IsCopy || type.Fields.Count == 0) return;
+        if (!type.IsCopy || type.Fields.Count == 0 || explicitRecordDeconstructs.Contains(type.GenericDefinition ?? type)) return;
         var outputs = type.Fields.Select(f => RecordParameter(f.Name, f.Type, f.Location, ParameterMode.Out)).ToArray();
         var deconstruct = RecordFunction(type, "Deconstruct", TypeSymbol.Void, [receiver, .. outputs], receiver);
         var statements = type.Fields.Select((field, index) => (HirStatement)new HirExpressionStatement(

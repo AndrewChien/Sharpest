@@ -87,7 +87,6 @@ public sealed class RecordOverloadTests
     [InlineData("public int GetHashCode()=>7;")]
     [InlineData("public static int GetHashCode()=>7;")]
     [InlineData("public string ToString()=>\"7\";")]
-    [InlineData("public void Deconstruct(out int value){value=7;}")]
     public void Replacing_a_synthesized_signature_remains_explicitly_rejected(string method)
     {
         var compilation = FrontendTests.Compile(Source("readonly record struct R(int Value){" + method + "}", "return 0;"));

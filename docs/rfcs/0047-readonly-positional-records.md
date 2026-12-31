@@ -49,7 +49,7 @@ CsvFieldRange next = original with { Start = 7, NeedsUnescape = true };
 
 ## 当前限制
 
-可写 record struct、record class、泛型记录、参数修饰符/属性、类型属性、继承/接口、显式字段/实例属性/构造/运算符、合成相等／哈希／解构入口的精确替换暂不支持；位置默认参数与静态 getter 见 [RFC 0051](0051-static-getters-record-defaults.md)；精确形式的 public override string ToString() 见 RFC 0050。合成入口的精确形状及不符合 RFC 0050 override 形式的无参 `ToString` 继续保留；不同签名的普通／泛型方法重载及其与合成入口的共存见 [RFC 0164](0164-record-method-overloads.md)；当前不自动生成 ToString/PrintMembers，不支持隐式记录格式化、object 相等、装箱、反射或接口转换。通过属性返回的普通 struct 调用可写实例方法仍受现有可写接收者位置规则限制，不自动生成 C# 防御性副本。
+可写 record struct、record class、泛型记录、参数修饰符/属性、类型属性、继承/接口、显式字段/实例属性/构造/运算符、合成相等／哈希入口的精确替换暂不支持；显式完整位置解构见 [RFC 0165](0165-explicit-record-deconstruct.md)；位置默认参数与静态 getter 见 [RFC 0051](0051-static-getters-record-defaults.md)；精确形式的 public override string ToString() 见 RFC 0050。相等／哈希入口的精确形状及不符合 RFC 0050 override 形式的无参 `ToString` 继续保留；不同签名的普通／泛型方法重载及其与合成入口的共存见 [RFC 0164](0164-record-method-overloads.md)；当前不自动生成 ToString/PrintMembers，不支持隐式记录格式化、object 相等、装箱、反射或接口转换。通过属性返回的普通 struct 调用可写实例方法仍受现有可写接收者位置规则限制，不自动生成 C# 防御性副本。
 
 实现复用现有 HIR/LIR：属性读取使用保持聚合值的 identity 快照；构造和 `with` 使用内联值构造与合成 helper；相等、哈希、解构展开为已有表达式与调用。没有新增 CLR 依赖。合成代码的构建成本尚未做大型项目验收，不能把语法接通或小函数优化结果作为编译速度结论。
 
