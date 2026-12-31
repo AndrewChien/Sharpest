@@ -256,6 +256,9 @@ internal static class BorrowReturns
                     Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
                 case HirCoalesceAssign assign: Expression(assign.Target); Expression(assign.Value); break;
+                case HirConditionalAccess access:
+                    aliases.Add(access.Receiver.Id, access.Input);
+                    Expression(access.Input); Expression(access.Access); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
                 case HirConditionalReference choice: choices.Add(choice); Expression(choice.Condition); Expression(choice.WhenTrue); Expression(choice.WhenFalse); break;

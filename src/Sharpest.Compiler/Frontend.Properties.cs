@@ -150,9 +150,9 @@ internal sealed partial class Frontend
             return new HirCall(getter, [new HirBorrowArgument(receiver, mode, receiver.Location), .. arguments], SourceLocation.At(syntax));
         }
 
-        private HirExpression ReadIndexer(FunctionSymbol getter, HirExpression receiver, ElementAccessExpressionSyntax syntax)
+        private HirExpression ReadIndexer(FunctionSymbol getter, HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode syntax)
         {
-            var supplied = syntax.ArgumentList.Arguments;
+            var supplied = arguments.Arguments;
             if (supplied.Count != 1 || supplied.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
             {
                 frontend.Unsupported(syntax, "索引器需要单个无名称/修饰符的 int 下标");

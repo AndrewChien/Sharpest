@@ -761,6 +761,9 @@ internal sealed partial class LlvmEmitter
             case LirVariantTest test:
                 Store(test.Target, VariantMatches((VariantTypeSymbol)test.Source.Type, Address(test.Source), test.Tag));
                 break;
+            case LirVariantAddress address:
+                Line($"  %ref{address.Target.Id} = getelementptr i8, ptr {VariantPayload((VariantTypeSymbol)address.Source.Type, Address(address.Source), address.Tag)}, i64 0");
+                break;
             case LirVariantPeek peek:
                 if (!peek.Target.Type.IsCopy && peek.Target.Mode != ParameterMode.In)
                     throw new InvalidOperationException("Owning pattern observations require readonly guard storage.");

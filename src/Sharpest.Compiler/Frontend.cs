@@ -622,7 +622,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
                     var expr = BindExpression(expression.Expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
+                        diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -895,6 +897,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindCast(cast);
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
+                case ConditionalAccessExpressionSyntax access:
+                    return BindConditionalAccess(access);
+                case MemberBindingExpressionSyntax member when conditionalReceiver is not null:
+                    return BindMember(conditionalReceiver, member.Name, member);
+                case ElementBindingExpressionSyntax element when conditionalReceiver is not null:
+                    return BindIndex(conditionalReceiver, element.ArgumentList, element);
                 case StackAllocArrayCreationExpressionSyntax stack:
                     if (stack.Type is not ArrayTypeSyntax { RankSpecifiers.Count: 1 } stackType || stackType.RankSpecifiers[0].Sizes.Count != 1)
                     {
@@ -924,22 +932,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindArray(array, null, initializer, initializer);
                 case ElementAccessExpressionSyntax element:
                     var receiver = BindExpression(element.Expression);
-                    if (receiver.Type is TypeParameterSymbol indexedParameter &&
-                        frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Parameters.Count: 2 } constrainedIndexer)
-                        return ReadIndexer(constrainedIndexer, receiver, element);
-                    if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
-                        return ReadIndexer(indexer, receiver, element);
-                    if (receiver.Type == TypeSymbol.String)
-                        diagnostics.Report("SHP3024", "string 整数索引的 UTF-16 语义需要迁移；请选择 AsBytes 或 Unicode 标量解码。", element);
-                    var indices = element.ArgumentList.Arguments;
-                    if (receiver.Type is not SequenceTypeSymbol || indices.Count != 1)
-                    {
-                        diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
-                        return new HirConstant(0, TypeSymbol.Int, location);
-                    }
-                    if (indices[0].NameColon is not null || !indices[0].RefKindKeyword.IsKind(SyntaxKind.None))
-                        frontend.Unsupported(indices[0], "带名称或修饰符的数组下标");
-                    return BindSequenceIndex(receiver, indices[0].Expression, location);
+                    return BindIndex(receiver, element.ArgumentList, element);
                 case ObjectCreationExpressionSyntax creation:
                     return BindNewStruct(frontend.BindType(creation.Type, false, function.Container),
                         creation.ArgumentList, creation.Initializer, creation);
@@ -1382,37 +1375,41 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3019", "只有 Option<T>.None 是失败值的静态属性。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
-            var receiver = BindExpression(syntax.Expression, null);
+            return BindMember(BindExpression(syntax.Expression, null), syntax.Name, syntax);
+        }
+
+        private HirExpression BindMember(HirExpression receiver, SimpleNameSyntax memberName, SyntaxNode syntax)
+        {
             if (receiver.Type is VariantTypeSymbol { IsNullable: true } nullable)
-                return BindNullableMember(receiver, nullable, syntax);
+                return BindNullableMember(receiver, nullable, memberName, syntax);
             if (receiver.Type == TypeSymbol.String)
             {
-                if (syntax.Name.Identifier.ValueText == "ByteLength") return new HirArrayLength(receiver, SourceLocation.At(syntax));
-                if (syntax.Name.Identifier.ValueText == "RuneCount") return TextCall("CountRunes", [receiver], SourceLocation.At(syntax));
-                if (syntax.Name.Identifier.ValueText == "Length")
+                if (memberName.Identifier.ValueText == "ByteLength") return new HirArrayLength(receiver, SourceLocation.At(syntax));
+                if (memberName.Identifier.ValueText == "RuneCount") return TextCall("CountRunes", [receiver], SourceLocation.At(syntax));
+                if (memberName.Identifier.ValueText == "Length")
                     diagnostics.Report("SHP3024", "string.Length 的 UTF-16 码元语义需要迁移；请选择 ByteLength、RuneCount 或显式 UTF-16 类型。", syntax);
             }
-            if (receiver.Type is VariantTypeSymbol variant && syntax.Name is IdentifierNameSyntax query &&
+            if (receiver.Type is VariantTypeSymbol variant && memberName is IdentifierNameSyntax query &&
                 (variant.IsOption ? query.Identifier.ValueText is "IsSome" or "IsNone" : query.Identifier.ValueText is "IsOk" or "IsErr"))
                 return new HirVariantTest(receiver, query.Identifier.ValueText is "IsSome" or "IsOk" ? 1 : variant.IsOption ? 0 : 2, SourceLocation.At(syntax));
-            if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Capacity" })
+            if (receiver.Type is ListTypeSymbol && memberName is IdentifierNameSyntax { Identifier.ValueText: "Capacity" })
                 return new HirListCapacity(receiver, SourceLocation.At(syntax));
-            if (receiver.Type is ListTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Count" } ||
-                receiver.Type is ArrayTypeSymbol or SpanTypeSymbol && syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Length" })
+            if (receiver.Type is ListTypeSymbol && memberName is IdentifierNameSyntax { Identifier.ValueText: "Count" } ||
+                receiver.Type is ArrayTypeSymbol or SpanTypeSymbol && memberName is IdentifierNameSyntax { Identifier.ValueText: "Length" })
                 return new HirArrayLength(receiver, SourceLocation.At(syntax));
-            if (receiver.Type is NamedTypeSymbol named && syntax.Name is IdentifierNameSyntax name &&
+            if (receiver.Type is NamedTypeSymbol named && memberName is IdentifierNameSyntax name &&
                 named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText) is { } field)
             {
                 CheckFieldAccessibility(field, syntax);
                 return ReadField(receiver, field, SourceLocation.At(syntax));
             }
-            if (receiver.Type is TypeParameterSymbol propertyParameter && syntax.Name is IdentifierNameSyntax constrainedName &&
+            if (receiver.Type is TypeParameterSymbol propertyParameter && memberName is IdentifierNameSyntax constrainedName &&
                 frontend.ResolveConstraintMethod(propertyParameter, constrainedName.Identifier.ValueText, syntax, getter: true) is { Parameters.Count: 1 } constrainedGetter)
                 return ReadInstanceProperty(constrainedGetter, receiver, [], syntax);
-            if (receiver.Type is NamedTypeSymbol propertyOwner && syntax.Name is IdentifierNameSyntax propertyName &&
+            if (receiver.Type is NamedTypeSymbol propertyOwner && memberName is IdentifierNameSyntax propertyName &&
                 frontend.instanceProperties.TryGetValue(Join(propertyOwner.FullName, propertyName.Identifier.ValueText), out var instanceGetter))
                 return ReadInstanceProperty(instanceGetter, receiver, [], syntax);
-            diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {syntax.Name}。", syntax);
+            diagnostics.Report("SHP3003", $"类型 {receiver.Type} 不包含可用字段 {memberName}。", syntax);
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
         }
 
@@ -1422,6 +1419,27 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 Expression: IdentifierNameSyntax { Identifier.ValueText: "System" }, Name: GenericNameSyntax qualified } ? qualified : null);
             return generic is { Identifier.ValueText: "Span" or "ReadOnlySpan", TypeArgumentList.Arguments.Count: 1 }
                 ? (SpanTypeSymbol)frontend.BindType(generic, false, function.Container) : null;
+        }
+
+        private HirExpression BindIndex(HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode element)
+        {
+            var location = SourceLocation.At(element);
+            if (receiver.Type is TypeParameterSymbol indexedParameter &&
+                frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Parameters.Count: 2 } constrainedIndexer)
+                return ReadIndexer(constrainedIndexer, receiver, arguments, element);
+            if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
+                return ReadIndexer(indexer, receiver, arguments, element);
+            if (receiver.Type == TypeSymbol.String)
+                diagnostics.Report("SHP3024", "string 整数索引的 UTF-16 语义需要迁移；请选择 AsBytes 或 Unicode 标量解码。", element);
+            var indices = arguments.Arguments;
+            if (receiver.Type is not SequenceTypeSymbol || indices.Count != 1)
+            {
+                diagnostics.Report("SHP3012", "索引需要一维数组和单个 int 下标。", element);
+                return new HirConstant(0, TypeSymbol.Int, location);
+            }
+            if (indices[0].NameColon is not null || !indices[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                frontend.Unsupported(indices[0], "带名称或修饰符的数组下标");
+            return BindSequenceIndex(receiver, indices[0].Expression, location);
         }
 
         private HirExpression BindSequenceIndex(HirExpression receiver, ExpressionSyntax syntax, SourceLocation location)
@@ -1706,10 +1724,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return new HirStringFromUtf8(frontend.VariantOf(TypeSymbol.String, TypeSymbol.Int), bytes,
                     frontend.functions["Sharpest.CompilerRuntime.Text.Utf8.TryCountRunes"], SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsBytes" } bytesMember && IsValueReceiver(bytesMember.Expression))
+            if (CalledMember(invocation) is { Identifier.ValueText: "AsBytes" } bytesMember && instanceReceiver is not null)
             {
-                var text = instanceReceiver ?? BindExpression(bytesMember.Expression);
-                if (text.Type != TypeSymbol.String || bytesMember.Name is not IdentifierNameSyntax || invocation.ArgumentList.Arguments.Count != 0)
+                var text = instanceReceiver;
+                if (text.Type != TypeSymbol.String || bytesMember is not IdentifierNameSyntax || invocation.ArgumentList.Arguments.Count != 0)
                     diagnostics.Report("SHP3024", "AsBytes 需要 string 接收者且没有实参，返回只读字节视图。", invocation);
                 return MakeView(frontend.SpanOf(TypeSymbol.Byte, true), text, null, null, invocation);
             }
@@ -1718,16 +1736,16 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression? BindSpanSearch(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax member ||
-                member.Name.Identifier.ValueText is not ("IndexOfAny" or "IndexOf") ||
-                !IsValueReceiver(member.Expression)) return null;
-            var receiver = instanceReceiver ?? BindExpression(member.Expression);
+            if (CalledMember(invocation) is not { } member ||
+                member.Identifier.ValueText is not ("IndexOfAny" or "IndexOf") ||
+                instanceReceiver is null) return null;
+            var receiver = instanceReceiver;
             if (receiver.Type is not SpanTypeSymbol span) return null;
             var args = invocation.ArgumentList.Arguments;
             var element = span.ElementType;
-            var single = member.Name.Identifier.ValueText == "IndexOf";
+            var single = member.Identifier.ValueText == "IndexOf";
             var count = single ? 1 : 2;
-            var valid = member.Name is IdentifierNameSyntax && args.Count == count &&
+            var valid = member is IdentifierNameSyntax && args.Count == count &&
                 (element == TypeSymbol.Int || element == TypeSymbol.Byte || element == TypeSymbol.Char || element == TypeSymbol.Bool);
             var used = 0;
             var outOfPosition = false;
@@ -1758,14 +1776,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SequenceEqual" } equalMember && IsValueReceiver(equalMember.Expression))
+            if (CalledMember(invocation) is { Identifier.ValueText: "SequenceEqual" } equalMember && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(equalMember.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is SpanTypeSymbol span)
                 {
                     var args = invocation.ArgumentList.Arguments;
                     var element = span.ElementType;
-                    if (equalMember.Name is not IdentifierNameSyntax ||
+                    if (equalMember is not IdentifierNameSyntax ||
                         element != TypeSymbol.Int && element != TypeSymbol.Byte && element != TypeSymbol.Char && element != TypeSymbol.Bool ||
                         args.Count != 1 || args.Any(a => a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "other" ||
                             !a.RefKindKeyword.IsKind(SyntaxKind.None)))
@@ -1787,16 +1805,18 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
-            HirExpression? instanceReceiver = null;
+            var calledMember = CalledMember(invocation);
+            HirExpression? instanceReceiver = invocation.Expression is MemberBindingExpressionSyntax ? conditionalReceiver : null;
             if (invocation.Expression is MemberAccessExpressionSyntax instance &&
                 instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
-            {
                 instanceReceiver = BindExpression(instance.Expression);
+            if (instanceReceiver is not null)
+            {
                 if (instanceReceiver.Type is NamedTypeSymbol or TypeParameterSymbol ||
                     frontend.IsConcreteGenericFunction(function) && frontend.extensionBindings.ContainsKey(invocation))
                     return BindUserCall(invocation, instanceReceiver);
                 // Inapplicable intrinsic names do not reserve that name on unrelated types.
-                var otherReceiver = instance.Name.Identifier.ValueText switch
+                var otherReceiver = calledMember!.Identifier.ValueText switch
                 {
                     "AsBytes" => instanceReceiver.Type != TypeSymbol.String,
                     "Unwrap" => instanceReceiver.Type is not VariantTypeSymbol { IsNullable: false },
@@ -1831,10 +1851,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 RequireType(payload, payloadType, args[0]);
                 return new HirVariant(type, tag, payload, SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax unwrap } extraction &&
-                unwrap.Identifier.ValueText is "Unwrap" or "UnwrapErr" && IsValueReceiver(extraction.Expression))
+            if (calledMember is IdentifierNameSyntax unwrap && unwrap.Identifier.ValueText is "Unwrap" or "UnwrapErr" && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(extraction.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is not VariantTypeSymbol type || type.IsNullable || type.IsOption && unwrap.Identifier.ValueText == "UnwrapErr" ||
                     invocation.ArgumentList.Arguments.Count != 0)
                 {
@@ -1856,9 +1875,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3013", "CollectionsMarshal.AsSpan 需要一个按值拼写的 List 来源。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoIter" } } iteration && IsValueReceiver(iteration.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "IntoIter" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(iteration.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is not (ArrayTypeSymbol or ListTypeSymbol) || invocation.ArgumentList.Arguments.Count != 0)
                 {
                     diagnostics.Report("SHP3017", "IntoIter 需要数组或 List 接收者且不接受实参。", invocation);
@@ -1867,9 +1886,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的数组或 List。", invocation);
                 return new HirIntoIterator(frontend.IteratorOf(((SequenceTypeSymbol)receiver.Type).ElementType), receiver, SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Reverse" } } reverse && IsValueReceiver(reverse.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "Reverse" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(reverse.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is SpanTypeSymbol span)
                 {
                     if (invocation.ArgumentList.Arguments.Count != 0)
@@ -1882,10 +1901,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirSpanReverse(receiver, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax fillName } fillMember &&
-                fillName.Identifier.ValueText is "Fill" or "Clear" && IsValueReceiver(fillMember.Expression))
+            if (calledMember is IdentifierNameSyntax fillName && fillName.Identifier.ValueText is "Fill" or "Clear" && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(fillMember.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is SpanTypeSymbol span)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -1904,10 +1922,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirSpanFill(receiver, value, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax copyName } copyMember &&
-                copyName.Identifier.ValueText is "CopyTo" or "TryCopyTo" && IsValueReceiver(copyMember.Expression))
+            if (calledMember is IdentifierNameSyntax copyName && copyName.Identifier.ValueText is "CopyTo" or "TryCopyTo" && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(copyMember.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is SpanTypeSymbol span)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -1923,9 +1940,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirSpanCopy(receiver, target, copyName.Identifier.ValueText == "TryCopyTo", SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "ToArray" } } copy && IsValueReceiver(copy.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "ToArray" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(copy.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is SpanTypeSymbol or ListTypeSymbol)
                 {
                     var element = ((SequenceTypeSymbol)receiver.Type).ElementType;
@@ -1939,9 +1956,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirSpanToArray(frontend.ArrayOf(element), view, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } } conversion && IsValueReceiver(conversion.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "IntoArray" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(conversion.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is not ListTypeSymbol list || invocation.ArgumentList.Arguments.Count != 0)
                 {
                     diagnostics.Report("SHP3016", "IntoArray 需要 List 接收者且不接受实参。", invocation);
@@ -1950,9 +1967,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (IsReadOnlyPlace(receiver)) diagnostics.Report("OWN2006", "不能消费只读借用的 List。", invocation);
                 return new HirIntoArray(frontend.ArrayOf(list.ElementType), receiver, SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Clear" } } clearList && IsValueReceiver(clearList.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "Clear" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(clearList.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol)
                 {
                     if (invocation.ArgumentList.Arguments.Count != 0)
@@ -1964,9 +1981,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirListClear(receiver, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Insert" } } insert && IsValueReceiver(insert.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "Insert" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(insert.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol list)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -1989,9 +2006,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         itemFirst, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "RemoveRange" } } removeRange && IsValueReceiver(removeRange.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "RemoveRange" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(removeRange.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -2013,9 +2030,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         countFirst, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "RemoveAt" } } removeAt && IsValueReceiver(removeAt.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "RemoveAt" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(removeAt.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -2031,9 +2048,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirListRemoveAt(receiver, index, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "EnsureCapacity" } } reserve && IsValueReceiver(reserve.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "EnsureCapacity" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(reserve.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -2049,9 +2066,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirListEnsureCapacity(receiver, capacity, SourceLocation.At(invocation));
                 }
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "Add" } } add && IsValueReceiver(add.Expression))
+            if (calledMember is IdentifierNameSyntax { Identifier.ValueText: "Add" } && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(add.Expression);
+                var receiver = instanceReceiver;
                 if (receiver.Type is ListTypeSymbol list)
                 {
                     var args = invocation.ArgumentList.Arguments;
@@ -2068,10 +2085,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3015", "Add 接收者必须是 List。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (invocation.Expression is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax method } member &&
-                method.Identifier.ValueText is "Slice" or "AsSpan" && IsValueReceiver(member.Expression))
+            if (calledMember is IdentifierNameSyntax method && method.Identifier.ValueText is "Slice" or "AsSpan" && instanceReceiver is not null)
             {
-                var receiver = instanceReceiver ?? BindExpression(member.Expression);
+                var receiver = instanceReceiver;
                 var values = invocation.ArgumentList.Arguments.Select(a => BindExpression(a.Expression)).ToArray();
                 var valid = method.Identifier.ValueText == "Slice" ? receiver.Type is SpanTypeSymbol && values.Length is 1 or 2
                     : receiver.Type is ArrayTypeSymbol && values.Length is 0 or 1 or 2;

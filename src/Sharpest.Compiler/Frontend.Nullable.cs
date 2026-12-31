@@ -16,6 +16,57 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
+        private HirExpression? conditionalReceiver;
+
+        private static SimpleNameSyntax? CalledMember(InvocationExpressionSyntax syntax) => syntax.Expression switch
+        {
+            MemberAccessExpressionSyntax member => member.Name,
+            MemberBindingExpressionSyntax member => member.Name,
+            _ => null
+        };
+
+        private HirExpression BindConditionalAccess(ConditionalAccessExpressionSyntax syntax)
+        {
+            var input = BindExpression(syntax.Expression);
+            if (syntax.WhenNotNull is AssignmentExpressionSyntax or PostfixUnaryExpressionSyntax or PrefixUnaryExpressionSyntax)
+            {
+                diagnostics.Report("SHP3029", "条件赋值与条件增减尚未定义；请使用显式非空分支。", syntax.WhenNotNull);
+                return input;
+            }
+            var nullable = input.Type as VariantTypeSymbol;
+            if (nullable is not { IsNullable: true })
+            {
+                if (input.Type is not (NamedTypeSymbol { IsStruct: false } or ArrayTypeSymbol or ListTypeSymbol or StringTypeSymbol or
+                    TypeParameterSymbol { Constraint: TypeParameterConstraint.Class }))
+                    diagnostics.Report("SHP3029", "条件访问需要 T? 或非空引用形态的拥有值。", syntax.Expression);
+                nullable = null;
+            }
+            var payload = nullable?.ValueType ?? input.Type;
+            var location = SourceLocation.At(syntax);
+            var receiver = new VariableSymbol(frontend.nextVariable++, "<conditional>", payload, location,
+                payload.IsCopy ? ParameterMode.Value : IsReadOnlyPlace(input) ? ParameterMode.In : ParameterMode.Ref);
+            var previous = conditionalReceiver;
+            HirExpression access;
+            conditionalReceiver = new HirVariable(receiver, location);
+            try { access = BindExpression(syntax.WhenNotNull); }
+            finally { conditionalReceiver = previous; }
+            if (access.Type.IsBorrowedValue)
+            {
+                diagnostics.Report("SHP3029", "条件访问结果不能存储借用视图；请在非空分支中完成观察或调用。", syntax.WhenNotNull);
+                return input;
+            }
+            var result = access.Type == TypeSymbol.Void || access.Type is VariantTypeSymbol { IsNullable: true }
+                ? access.Type : frontend.VariantOf(access.Type, null, nullable: true);
+            return new HirConditionalAccess(input, receiver, access, result, location);
+        }
+
+        private static bool IsConditionalInvocation(ExpressionSyntax syntax) => syntax switch
+        {
+            ConditionalAccessExpressionSyntax access => IsConditionalInvocation(access.WhenNotNull),
+            InvocationExpressionSyntax => true,
+            _ => false
+        };
+
         private static bool IsNull(ExpressionSyntax syntax) => syntax is ParenthesizedExpressionSyntax parentheses
             ? IsNull(parentheses.Expression) : syntax.IsKind(SyntaxKind.NullLiteralExpression);
 
@@ -52,11 +103,11 @@ internal sealed partial class Frontend
             return new HirVariant(type, 1, payload, SourceLocation.At(syntax));
         }
 
-        private HirExpression BindNullableMember(HirExpression value, VariantTypeSymbol type, MemberAccessExpressionSyntax syntax)
+        private HirExpression BindNullableMember(HirExpression value, VariantTypeSymbol type, SimpleNameSyntax memberName, SyntaxNode syntax)
         {
-            if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "HasValue" })
+            if (memberName is IdentifierNameSyntax { Identifier.ValueText: "HasValue" })
                 return new HirVariantTest(value, 1, value.Location);
-            if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Value" })
+            if (memberName is IdentifierNameSyntax { Identifier.ValueText: "Value" })
             {
                 if (!type.ValueType.IsCopy)
                     diagnostics.Report("SHP3029", "拥有型可空值的 Value 不能隐式复制或消费；请显式转换为负载类型或使用消费式匹配。", syntax);

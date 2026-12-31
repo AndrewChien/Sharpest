@@ -22,9 +22,9 @@ internal sealed partial class Frontend
     {
         private FunctionSymbol? ResolveExtensionMethod(InvocationExpressionSyntax invocation, TypeSymbol receiver)
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax member ||
-                !frontend.extensionMethods.TryGetValue(member.Name.Identifier.ValueText, out var methods)) return null;
-            var explicitArguments = (member.Name as GenericNameSyntax)?.TypeArgumentList.Arguments.Count;
+            if (CalledMember(invocation) is not { } member ||
+                !frontend.extensionMethods.TryGetValue(member.Identifier.ValueText, out var methods)) return null;
+            var explicitArguments = (member as GenericNameSyntax)?.TypeArgumentList.Arguments.Count;
             var eligible = methods.Where(method =>
                 (method.Symbol.IsAccessibleOutsideContainer || method.Symbol.Container == function.Container) &&
                 (explicitArguments is null || frontend.genericMethods.TryGetValue(method.Symbol, out var definition) &&

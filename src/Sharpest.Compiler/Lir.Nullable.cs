@@ -2,6 +2,57 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
+    private Operand LowerConditionalAccess(HirConditionalAccess access)
+    {
+        var location = access.Location;
+        var source = LowerBorrowPlace(access.Input);
+        var nullable = access.Input.Type is VariantTypeSymbol { IsNullable: true };
+        var result = access.Type == TypeSymbol.Void ? null : Temporary(access.Type, location);
+        var present = NewBlock();
+        var join = NewBlock();
+        if (nullable)
+        {
+            var missing = NewBlock();
+            var test = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirVariantTest(test, source, 1, location));
+            current.Terminator = new LirBranch(Operand.From(test), present.Id, missing.Id, location);
+            current = missing;
+            if (result is not null) current.Instructions.Add(new LirVariant(result, 0, null, location));
+            Goto(join, location);
+        }
+        else Goto(present, location);
+        current = present;
+        scopes.Add([]);
+        if (access.Receiver.Type.IsCopy)
+        {
+            var snapshot = AddVariable(access.Receiver);
+            current.Instructions.Add(new LirStorageLive(snapshot, location));
+            if (nullable) current.Instructions.Add(new LirVariantPeek(snapshot, source, 1, location));
+            else current.Instructions.Add(new LirLoad(snapshot, source, location));
+        }
+        else
+        {
+            var address = new ReferenceValue(reference++, access.Receiver.Type);
+            current.Instructions.Add(nullable ? new LirVariantAddress(address, source, 1, location)
+                : new LirPlaceAddress(address, source, location));
+            // The payload remains owned by its source. Treat its projection as
+            // an interior location: writes are allowed, moving an owner is not.
+            references.Add(access.Receiver.Id, source with { AddressReference = address, ReferenceDepth = source.Fields.Count,
+                ElementDepth = source.Fields.Count, Provenance = source });
+        }
+        var value = LowerExpression(access.Access);
+        if (result is not null)
+        {
+            if (access.Access.Type == access.Type) Transfer(result, value, location);
+            else current.Instructions.Add(new LirVariant(result, 1, value, location));
+        }
+        references.Remove(access.Receiver.Id);
+        EndScope(location);
+        Goto(join, location);
+        current = join;
+        return result is null ? new(TypeSymbol.Void, null, 0) : Operand.From(result);
+    }
+
     private Place LowerCoalesceAssignment(HirCoalesceAssign assignment)
     {
         var location = assignment.Location;

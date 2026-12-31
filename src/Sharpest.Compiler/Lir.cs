@@ -173,6 +173,11 @@ public sealed record LirVariantTest(Slot Target, Place Source, int Tag, SourceLo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
+public sealed record LirVariantAddress(ReferenceValue Target, Place Source, int Tag, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [];
+}
 // A non-consuming payload observation after its tag has matched. An owning
 // target is a compiler-only readonly guard binding; it never owns or drops bytes.
 public sealed record LirVariantPeek(Slot Target, Place Source, int Tag, SourceLocation Location) : LirInstruction(Location)
@@ -1042,6 +1047,8 @@ internal sealed partial class Lowering
                 var extracted = Temporary(coalescing.Type, coalescing.Location);
                 current.Instructions.Add(new LirVariantUnwrap(extracted, coalesced, 1, coalescing.Location));
                 return Operand.From(extracted);
+            case HirConditionalAccess access:
+                return LowerConditionalAccess(access);
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);

@@ -93,20 +93,20 @@ internal sealed partial class Frontend
             if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
                 scope.NonlocalUses.Add(calledName.Identifier.ValueText);
             var explicitName = invocation.Expression as GenericNameSyntax ??
-                (invocation.Expression as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax;
+                CalledMember(invocation) as GenericNameSyntax;
             if (receiver is null && invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax typeName } &&
                 frontend.activeTypeArguments?.ContainsKey(typeName.Identifier.ValueText) == true && !IsValueReceiver(typeName))
             {
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (!extension && receiver?.Type is TypeParameterSymbol parameterType && invocation.Expression is MemberAccessExpressionSyntax constrained)
+            if (!extension && receiver?.Type is TypeParameterSymbol parameterType && CalledMember(invocation) is { } constrained)
             {
-                target = frontend.ResolveConstraintMethod(parameterType, constrained.Name.Identifier.ValueText, invocation);
+                target = frontend.ResolveConstraintMethod(parameterType, constrained.Identifier.ValueText, invocation);
             }
-            else if (!extension && receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
+            else if (!extension && receiver?.Type is NamedTypeSymbol type && CalledMember(invocation) is { } member)
             {
-                target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
+                target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Identifier.ValueText));
             }
             else if (!extension && invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
                 frontend.ResolveType(staticMember.Expression.ToString(), function.Container, staticMember.Expression) is NamedTypeSymbol owner)

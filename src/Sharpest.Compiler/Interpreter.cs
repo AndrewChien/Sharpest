@@ -34,7 +34,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         public RuntimeValue Read()
         {
             var value = Root.Value;
-            foreach (var field in Fields) value = value.ReadField(field);
+            foreach (var field in Fields) value = field == -1 ? value.Variant!.Payload! : value.ReadField(field);
             return value;
         }
 
@@ -42,6 +42,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         {
             Root.Value = Update(Root.Value, 0);
             RuntimeValue Update(RuntimeValue current, int depth) => depth == Fields.Count ? value
+                : Fields[depth] == -1 ? current with { Variant = new(current.Variant!.Tag, Update(current.Variant.Payload!, depth + 1)) }
                 : current.WithField(Fields[depth], Update(current.ReadField(Fields[depth]), depth + 1));
         }
     }
@@ -768,6 +769,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 if (consume && !coalescing.Type.IsCopy)
                     coalescedPlace.Write(RuntimeValue.Uninitialized(coalescing.Target.Type));
                 return coalescing.Type == coalescing.Target.Type ? coalesced : coalesced.Variant!.Payload!;
+            case HirConditionalAccess access:
+                return EvaluateConditionalAccess(access, frame);
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
@@ -856,6 +859,30 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return new(binary.Type, EvaluateBinary(left, binary.Operator, right));
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
+    }
+
+    private RuntimeValue EvaluateConditionalAccess(HirConditionalAccess access, Frame frame)
+    {
+        var source = BorrowPlace(access.Input, frame);
+        var input = source.Read().RequireInitialized();
+        var nullable = access.Input.Type is VariantTypeSymbol { IsNullable: true };
+        if (nullable && input.Variant!.Tag == 0)
+            return access.Type == TypeSymbol.Void ? new(TypeSymbol.Void) : new(access.Type, Variant: new(0, null));
+        frame.Scopes.Add([access.Receiver.Id]);
+        if (access.Receiver.Type.IsCopy) frame[access.Receiver.Id] = input.Variant!.Payload!;
+        else
+        {
+            frame.Places.Add(access.Receiver.Id, nullable ? source.Field(-1) : source);
+            frame.Borrowed.Add(access.Receiver.Id);
+        }
+        try
+        {
+            var value = Evaluate(access.Access, frame);
+            if (access.Type == access.Access.Type) return value;
+            Adopt(value);
+            return new(access.Type, Variant: new(1, value));
+        }
+        finally { EndScope(frame); }
     }
 
     private RuntimeValue EvaluateVariantSwitch(HirVariantSwitch selection, Frame frame)

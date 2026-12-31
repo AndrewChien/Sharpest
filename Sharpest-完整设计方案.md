@@ -293,7 +293,7 @@ static int Example()
 
 RFC 0022 已接通已有位置的 out 初始化与 Try 工厂：正常返回 false 也必须输出完整有效值；失败可以安装空集合并释放已构造前缀。它是普通返回路径的初始化基础，不表示完整错误类型系统已经实现。实参先按顺序求值，激活独占借用后释放旧拥有子树，再进入被调用方。Copy 位置不增加清零；拥有位置清空物理表示以安全执行第一次安装。已有局部、字段、ref 位置与元素，以及 out var、out T name 和丢弃位置已支持。命名输出遵守词法作用域和确定赋值，循环重入替换旧值；拥有丢弃在完整表达式结束时释放。作用域及泛型推断边界见 [RFC 0079](docs/rfcs/0079-output-declarations.md)。视图句柄输出和可恢复 OOM 仍待实现；RFC 0023 接通 Option/Result 的活动分支值。
 
-这与 C# 的“引用类型默认是 null”存在重要区别；不能只靠启用 nullable 警告来实现这套规则。C# 的 nullable reference types 主要是编译期可空性分析，Sharpest 的非空所有者是更强的有效性约束。[R09] 显式可空值、消费提取与惰性合并的当前契约见 [RFC 0048](docs/rfcs/0048-nullable-values.md)。可写 T? 的 `??=` 只求目标一次并仅在空分支安装右侧；独立语句保留拥有目标，按值取得拥有结果时移动目标，只读结果观察保留来源借用。结果类型、setter／元素限制与地址保护见 [RFC 0120](docs/rfcs/0120-null-coalescing-assignment.md)。
+这与 C# 的“引用类型默认是 null”存在重要区别；不能只靠启用 nullable 警告来实现这套规则。C# 的 nullable reference types 主要是编译期可空性分析，Sharpest 的非空所有者是更强的有效性约束。[R09] 显式可空值、消费提取与惰性合并的当前契约见 [RFC 0048](docs/rfcs/0048-nullable-values.md)。可写 T? 的 `??=` 只求目标一次并仅在空分支安装右侧；独立语句保留拥有目标，按值取得拥有结果时移动目标，只读结果观察保留来源借用。结果类型、setter／元素限制与地址保护见 [RFC 0120](docs/rfcs/0120-null-coalescing-assignment.md)。条件访问 `?.`／`?[]` 只求接收者一次并跳过空分支及其后续链；Copy 负载使用快照，拥有负载借用原位，可写调用保留来源权限与有效性，普通结果提升为可空，详见 [RFC 0121](docs/rfcs/0121-conditional-access.md)。
 
 ### 5.5 数组、跨度与连续存储
 

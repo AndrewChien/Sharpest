@@ -154,6 +154,8 @@ public sealed record HirAssign(HirExpression Target, HirExpression Value, Source
     : HirExpression(Target.Type, Location);
 public sealed record HirCoalesceAssign(HirExpression Target, HirExpression Value, TypeSymbol ResultType,
     SourceLocation Location) : HirExpression(ResultType, Location);
+public sealed record HirConditionalAccess(HirExpression Input, VariableSymbol Receiver, HirExpression Access,
+    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
     : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)
