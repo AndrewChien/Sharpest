@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [条件表达式公共类型与转换](rfcs/0185-conditional-conversions.md) | 自然类型优先、已有目标上下文、元组名称合并、惰性转换及泛型保持 |
 | [可空值 GetValueOrDefault](rfcs/0184-nullable-get-value-or-default.md) | 合法默认状态、显式实参始终求值、接收者位置与拥有清理 |
 | [可空合并的隐式转换](rfcs/0183-coalesce-conversions.md) | ?? 结果类型、分支转换、元组单次求值与泛型规则保持 |
 | [内建无符号右移](rfcs/0182-unsigned-right-shift.md) | >>>／>>>=、整数提升、计数屏蔽、可空更新及内建泛型目标保持 |

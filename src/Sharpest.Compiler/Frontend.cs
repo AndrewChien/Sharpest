@@ -1087,35 +1087,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         diagnostics.Report("SHP3013", "ref 视图句柄的条件合并尚未开放。", conditional);
                     return new HirConditionalReference(referenceCondition, truePlace, falsePlace, location, IsReadOnlyPlace(truePlace) || IsReadOnlyPlace(falsePlace));
                 case ConditionalExpressionSyntax conditional:
-                    var condition = BindCondition(conditional.Condition);
-                    var numericContext = expectedType is not null && IsInteger(expectedType);
-                    var whenTrue = numericContext ? BindExpressionCore(conditional.WhenTrue, expectedType)
-                        : BindExpression(conditional.WhenTrue, expectedType);
-                    var whenFalse = numericContext ? BindExpressionCore(conditional.WhenFalse, expectedType)
-                        : BindExpression(conditional.WhenFalse, expectedType ??
-                        (IsInteger(whenTrue.Type) ? null : whenTrue.Type));
-                    if (whenTrue.Type is EnumTypeSymbol && EnumOperations.IsZero(Constant(conditional.WhenFalse)))
-                        whenFalse = ConvertScalar(whenFalse, whenTrue.Type, whenFalse.Location);
-                    if (whenFalse.Type is EnumTypeSymbol && EnumOperations.IsZero(Constant(conditional.WhenTrue)))
-                        whenTrue = ConvertScalar(whenTrue, whenFalse.Type, whenTrue.Location);
-                    if (whenTrue.Type != whenFalse.Type && IsInteger(whenTrue.Type) && IsInteger(whenFalse.Type) &&
-                        (whenTrue.Type == TypeSymbol.Int || whenFalse.Type == TypeSymbol.Int))
-                    {
-                        whenTrue = PromoteByte(whenTrue);
-                        whenFalse = PromoteByte(whenFalse);
-                    }
-                    if (whenTrue.Type != whenFalse.Type &&
-                        (whenTrue.Type is SpanTypeSymbol || whenFalse.Type is SpanTypeSymbol))
-                    {
-                        var commonView = (whenTrue.Type as SpanTypeSymbol ?? (SpanTypeSymbol)whenFalse.Type);
-                        if (whenTrue.Type is SpanTypeSymbol { ReadOnly: true } || whenFalse.Type is SpanTypeSymbol { ReadOnly: true })
-                            commonView = frontend.SpanOf(commonView.ElementType, true);
-                        whenTrue = ConvertView(whenTrue, commonView, conditional.WhenTrue);
-                        whenFalse = ConvertView(whenFalse, commonView, conditional.WhenFalse);
-                    }
-                    RequireType(whenFalse, whenTrue.Type, conditional.WhenFalse);
-                    if (whenTrue.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "条件表达式不能返回 void。", conditional);
-                    return new HirConditional(condition, whenTrue, whenFalse, location);
+                    return BindConditional(conditional, expectedType);
                 case CheckedExpressionSyntax check:
                     return BindExpressionCore(check.Expression, expectedType);
             }
