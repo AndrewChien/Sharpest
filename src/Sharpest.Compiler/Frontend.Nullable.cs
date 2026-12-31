@@ -6,6 +6,9 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
+    private enum CoalesceConversion { RightToValue, RightToNullable, ValueToRight, NullableToRight }
+    private readonly Dictionary<SyntaxNode, CoalesceConversion> coalesceBindings = [];
+
     private TypeSymbol BindNullableType(NullableTypeSyntax syntax, string container)
     {
         var value = BindType(syntax.ElementType, false, container);
@@ -313,19 +316,64 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3029", "?? 左侧需要 T?。", syntax.Left);
                 return source;
             }
-            // The existing variant-switch lowering saves the source once and evaluates only the selected arm.
-            var fallback = BindExpression(syntax.Right, IsNull(syntax.Right) ? type : type.ValueType);
-            var resultType = fallback.Type == type ? type : type.ValueType;
+            var tupleElements = new Dictionary<ExpressionSyntax, HirExpression>();
+            var rightTuple = WithoutParentheses(syntax.Right) as TupleExpressionSyntax;
+            var contextual = NeedsConstructorArgumentTarget(WithoutParentheses(syntax.Right), false, [type.ValueType, type]);
+            var fallback = rightTuple is not null ? BindRightTuple(rightTuple, type.ValueType)
+                : BindExpression(syntax.Right, IsNull(syntax.Right) ? type : contextual ? type.ValueType : null);
+            if (!frontend.coalesceBindings.TryGetValue(syntax, out var conversion))
+            {
+                if (RightConvertsTo(type.ValueType)) conversion = CoalesceConversion.RightToValue;
+                else if (RightConvertsTo(type)) conversion = CoalesceConversion.RightToNullable;
+                else if (HasConstructorArgumentConversion(type.ValueType, fallback.Type, null)) conversion = CoalesceConversion.ValueToRight;
+                else if (HasConstructorArgumentConversion(type, fallback.Type, null)) conversion = CoalesceConversion.NullableToRight;
+                else
+                {
+                    diagnostics.Report("SHP1004", $"?? 不适用于 {type} 与 {fallback.Type}。", syntax);
+                    return source;
+                }
+                if (frontend.IsOpenFunction(function)) frontend.coalesceBindings.TryAdd(syntax, conversion);
+            }
+            var resultType = conversion == CoalesceConversion.RightToValue ? type.ValueType
+                : conversion == CoalesceConversion.RightToNullable ? type : fallback.Type;
+            if (conversion is CoalesceConversion.RightToValue or CoalesceConversion.RightToNullable)
+                fallback = rightTuple is not null && ConstructorTupleTarget(resultType) is not null
+                    ? BindConstructorTupleExpression(syntax.Right, resultType, tupleElements)
+                    : ConvertExpression(fallback, syntax.Right, resultType, "/coalesce/right");
             RequireType(fallback, resultType, syntax.Right);
+            // The variant switch saves the source once and evaluates only the selected arm and its conversion.
             var location = SourceLocation.At(syntax);
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<coalesce>", type, location);
             var payload = new VariableSymbol(frontend.nextVariable++, "<value>", type.ValueType, location);
             var guard = type.ValueType.IsCopy ? null : new VariableSymbol(frontend.nextVariable++, "<value>", type.ValueType, location, ParameterMode.In);
             HirExpression selected = new HirVariable(payload, location);
-            if (resultType == type) selected = new HirVariant(type, 1, selected, location);
+            if (conversion is CoalesceConversion.RightToNullable or CoalesceConversion.NullableToRight)
+                selected = new HirVariant(type, 1, selected, location);
+            if (conversion is CoalesceConversion.ValueToRight or CoalesceConversion.NullableToRight)
+                selected = ConvertExpression(selected, syntax.Left, resultType, "/coalesce/left");
+            RequireType(selected, resultType, syntax.Left);
             return new HirVariantSwitch(source, snapshot,
                 [new([new(1, [ScalarDomain(type.ValueType)])], [new(payload, guard, 1)], null, selected),
                  new([new(0, [new(0, 0)])], [], null, fallback)], resultType, location);
+
+            bool RightConvertsTo(TypeSymbol target) => rightTuple is not null && ConstructorTupleTarget(target) is not null
+                ? HasConstructorTupleConversion(rightTuple, target, tupleElements)
+                : HasConstructorArgumentConversion(fallback.Type, target, syntax.Right);
+
+            HirExpression BindRightTuple(ExpressionSyntax expression, TypeSymbol? hint)
+            {
+                if (WithoutParentheses(expression) is TupleExpressionSyntax tuple)
+                {
+                    var target = hint is null ? null : ConstructorTupleTarget(hint);
+                    var index = 0;
+                    return BindTupleLiteral(tuple, null, (element, _) =>
+                        BindRightTuple(element, target is not null && index < target.Fields.Count ? target.Fields[index++].Type : null));
+                }
+                var expected = hint is not null && NeedsConstructorArgumentTarget(WithoutParentheses(expression), false, [hint]) ? hint : null;
+                var input = BindExpression(expression, expected);
+                tupleElements.Add(expression, input);
+                return input;
+            }
         }
     }
 }
