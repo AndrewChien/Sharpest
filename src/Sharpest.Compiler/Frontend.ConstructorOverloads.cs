@@ -17,7 +17,8 @@ internal sealed partial class Frontend
         }
 
         private FunctionSymbol? SelectConstructorOverload(NamedTypeSymbol type, List<FunctionSymbol> overloads,
-            SeparatedSyntaxList<ArgumentSyntax> supplied, SyntaxNode context, Dictionary<int, HirExpression> inferred)
+            SeparatedSyntaxList<ArgumentSyntax> supplied, SyntaxNode context, Dictionary<int, HirExpression> inferred,
+            Dictionary<ExpressionSyntax, HirExpression> tupleElements)
         {
             if (frontend.IsConcreteGenericFunction(function) && frontend.constructorBindings.TryGetValue(context, out var original))
                 return overloads.Single(candidate => candidate.Name == original);
@@ -54,6 +55,12 @@ internal sealed partial class Frontend
                 var types = candidates.Select(candidate => candidate.Parameter(index).Type).Distinct().ToArray();
                 var shared = types.Length == 1 ? types[0] : null;
                 var isOut = argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword);
+                if (syntax is TupleExpressionSyntax tuple && shared is null && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                {
+                    InferConstructorTupleElements(tuple, types, tupleElements, pendingOutputs);
+                    candidates.RemoveAll(candidate => !HasConstructorTupleConversion(tuple, candidate.Parameter(index).Type, tupleElements));
+                    continue;
+                }
                 var contextual = NeedsConstructorArgumentTarget(syntax, isOut, types);
                 if (syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => pendingOutputs.Contains(id.Identifier.ValueText)) ||
                     contextual && shared is null)
@@ -71,10 +78,10 @@ internal sealed partial class Frontend
             }
             // null/default and lambda shape can reject candidates without speculative bodies.
             candidates.RemoveAll(candidate => supplied.Where((argument, index) => !inferred.ContainsKey(index) &&
-                !AcceptsContextualConstructorArgument(argument, candidate.Parameter(index).Type)).Any());
+                !AcceptsContextualConstructorArgument(argument.Expression, candidate.Parameter(index).Type)).Any());
             if (candidates.Count == 1) return candidates[0].Function;
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate, other) ||
-                BetterConstructor(candidate, other, supplied, inferred))).ToArray();
+                BetterConstructor(candidate, other, supplied, inferred, tupleElements))).ToArray();
             if (best.Length == 1) return best[0].Function;
             diagnostics.Report(candidates.Count == 0 ? "SHP1004" : "SHP3060", candidates.Count == 0
                 ? $"{type} 没有匹配实参的构造函数。"
@@ -99,9 +106,9 @@ internal sealed partial class Frontend
                 NeedsDelegateTarget(syntax) && ResolveConstantValue(syntax) is null;
         }
 
-        private bool AcceptsContextualConstructorArgument(ArgumentSyntax argument, TypeSymbol target)
+        private bool AcceptsContextualConstructorArgument(ExpressionSyntax expression, TypeSymbol target)
         {
-            var syntax = WithoutParentheses(argument.Expression);
+            var syntax = WithoutParentheses(expression);
             if (syntax.IsKind(SyntaxKind.NullLiteralExpression)) return target is VariantTypeSymbol { IsNullable: true };
             if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression)) return target.HasDefaultValue;
             if (syntax is LambdaExpressionSyntax lambda)
@@ -154,23 +161,15 @@ internal sealed partial class Frontend
         }
 
         private bool BetterConstructor(ConstructorCandidate left, ConstructorCandidate right, SeparatedSyntaxList<ArgumentSyntax> supplied,
-            Dictionary<int, HirExpression> inferred)
+            Dictionary<int, HirExpression> inferred, Dictionary<ExpressionSyntax, HirExpression> tupleElements)
         {
             bool better = false;
             for (int index = 0; index < supplied.Count; index++)
             {
-                var a = left.Parameter(index).Type; var b = right.Parameter(index).Type;
-                if (SameConstructorParameterType(a, b)) continue;
-                if (inferred.TryGetValue(index, out var input))
-                {
-                    if (input.Type == a) { better = true; continue; }
-                    if (input.Type == b) return false;
-                }
-                else if (WithoutParentheses(supplied[index].Expression).Kind() is not (SyntaxKind.NullLiteralExpression or SyntaxKind.DefaultLiteralExpression))
-                    return false;
-                var forward = BetterConstructorTarget(a, b); var backward = BetterConstructorTarget(b, a);
-                if (backward && !forward) return false;
-                if (forward && !backward) better = true;
+                var comparison = CompareConstructorConversions(supplied[index].Expression, left.Parameter(index).Type,
+                    right.Parameter(index).Type, inferred.GetValueOrDefault(index), tupleElements);
+                if (comparison is -1 or 2) return false;
+                if (comparison == 1) better = true;
             }
             if (better) return true;
             if (!supplied.Select((_, index) => SameConstructorParameterType(left.Parameter(index).Type, right.Parameter(index).Type)).All(same => same))

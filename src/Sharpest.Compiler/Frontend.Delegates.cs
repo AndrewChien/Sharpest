@@ -324,7 +324,8 @@ internal sealed partial class Frontend
                 CalledMember(syntax) is IdentifierNameSyntax { Identifier.ValueText: "Value" } value)
                 callable = BindMember(receiver, value, expression);
             else if (receiver?.Type is NamedTypeSymbol owner && CalledMember(syntax) is { } member &&
-                (owner.Fields.Any(f => f.Name == member.Identifier.ValueText && f.Type is DelegateTypeSymbol) ||
+                (owner.Fields.Where((field, index) => field.Name == member.Identifier.ValueText ||
+                    owner.IsTuple && owner.TupleNames![index] == member.Identifier.ValueText).Any(field => field.Type is DelegateTypeSymbol) ||
                     frontend.instanceProperties.GetValueOrDefault(Join(owner.FullName, member.Identifier.ValueText))?.ReturnType is DelegateTypeSymbol))
                 callable = BindMember(receiver, member, expression);
             else if (receiver is null && expression is MemberAccessExpressionSyntax access && !IsValueReceiver(access.Expression) &&

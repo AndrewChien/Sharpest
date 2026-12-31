@@ -83,6 +83,7 @@
 | [构造借用与输出参数](rfcs/0153-constructor-reference-parameters.md) | in/ref/out、具名与默认值、拥有恢复及借用结果来源 |
 | [多个构造函数](rfcs/0154-constructor-overload-shapes.md) | 按个数、名称和参数模式唯一选择、泛型模板关联与歧义边界 |
 | [构造重载的类型转换](rfcs/0155-constructor-overload-conversions.md) | 候选转换排序、单次绑定、可选与 in 并列规则及开放泛型选择保持 |
+| [构造重载的元组实参](rfcs/0156-constructor-tuple-arguments.md) | 嵌套元素转换、上下文叶延后绑定、单次求值与拥有移动 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

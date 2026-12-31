@@ -35,6 +35,8 @@ public sealed class DelegateTests
         yield return ["array", "Unary[] callbacks={Plus,Double};return callbacks[0](4);", "", 1];
         yield return ["list", "List<Unary> callbacks=new(1){Plus};callbacks.AddRange(callbacks);return callbacks[1](4);", "", 1];
         yield return ["field", "Holder holder=new(){Callback=Plus};return holder.Callback(4);", "", 0];
+        yield return ["tuple_alias", "(Unary map,int n) input=(Plus,4);return input.map(input.n);", "", 0];
+        yield return ["tuple_position", "(Unary map,int n) input=(Plus,4);return input.Item1(input.Item2);", "", 0];
         yield return ["copy", "Unary first=Plus;Unary second=first;first=Double;return second(4);", "", 0];
         yield return ["construction", "Unary callback=new Unary(Plus);Unary copy=new(callback);return copy(4);", "", 0];
         yield return ["action_ref", "int value=6;Mutate callback=(ref int item)=>item++;callback(ref value);return value;", "", 0];

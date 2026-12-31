@@ -78,14 +78,16 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private HirExpression BindTupleLiteral(TupleExpressionSyntax syntax, TypeSymbol? expected)
+        private HirExpression BindTupleLiteral(TupleExpressionSyntax syntax, TypeSymbol? expected,
+            Func<ExpressionSyntax, TypeSymbol?, HirExpression>? bindElement = null)
         {
             if (expected is VariantTypeSymbol { IsNullable: true } nullable) expected = nullable.ValueType;
             var target = expected as NamedTypeSymbol;
             if (target is not { IsTuple: true }) target = null;
             if (target is not null && target.Fields.Count != syntax.Arguments.Count)
                 diagnostics.Report("SHP3052", "元组的元素数量与目标类型不一致。", syntax);
-            var values = syntax.Arguments.Select((a, i) => BindExpression(a.Expression,
+            bindElement ??= BindExpression;
+            var values = syntax.Arguments.Select((a, i) => bindElement(a.Expression,
                 target is not null && i < target.Fields.Count ? target.Fields[i].Type : null)).ToArray();
             var names = frontend.TupleNames(syntax);
             if (values.Any(v => v.Type.IsBorrowedValue || v.Type == TypeSymbol.Void)) diagnostics.Report("SHP3052", "元组不能存储 void、借用视图或 ref struct。", syntax);

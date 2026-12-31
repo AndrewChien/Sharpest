@@ -198,7 +198,8 @@ internal sealed partial class Frontend
                 return null;
             }
             var inferred = new Dictionary<int, HirExpression>();
-            var target = SelectConstructorOverload(type, overloads, supplied, context, inferred);
+            var tupleElements = new Dictionary<ExpressionSyntax, HirExpression>();
+            var target = SelectConstructorOverload(type, overloads, supplied, context, inferred, tupleElements);
             if (target is null) return null;
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
@@ -210,7 +211,11 @@ internal sealed partial class Frontend
             {
                 var argument = supplied[i];
                 var position = order?[i] ?? i;
-                values[position] = BindCallArgument(argument, target.Parameters[position], inferred.GetValueOrDefault(i));
+                var input = inferred.GetValueOrDefault(i);
+                if (input is null && argument.RefKindKeyword.IsKind(SyntaxKind.None) &&
+                    WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                    input = BindConstructorTupleExpression(argument.Expression, target.Parameters[position].Type, tupleElements);
+                values[position] = BindCallArgument(argument, target.Parameters[position], input);
                 evaluationOrder.Add(position);
             }
             if (supplied.Count < target.Parameters.Count)
