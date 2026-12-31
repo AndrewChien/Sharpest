@@ -771,6 +771,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return coalescing.Type == coalescing.Target.Type ? coalesced : coalesced.Variant!.Payload!;
             case HirConditionalAccess access:
                 return EvaluateConditionalAccess(access, frame);
+            case HirLiftedOperation lifted:
+                frame.Scopes.Add([]);
+                try
+                {
+                    foreach (var snapshot in lifted.Snapshots)
+                    {
+                        frame[snapshot.Variable.Id] = Evaluate(snapshot.Initializer!, frame);
+                        frame.Scopes[^1].Add(snapshot.Variable.Id);
+                    }
+                    return Evaluate(lifted.Result, frame);
+                }
+                finally { EndScope(frame); }
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();

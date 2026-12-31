@@ -81,6 +81,8 @@ public sealed record HirIsPattern(HirExpression Input, IReadOnlyList<ScalarPatte
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)
     : HirExpression(ResultType, Location);
+public sealed record HirLiftedOperation(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)
+    : HirExpression(Result.Type, Location);
 public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location)
 {

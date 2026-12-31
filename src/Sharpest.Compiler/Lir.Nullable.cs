@@ -2,6 +2,20 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
+    private Operand LowerLiftedOperation(HirLiftedOperation operation)
+    {
+        scopes.Add([]);
+        foreach (var snapshot in operation.Snapshots)
+        {
+            var slot = AddVariable(snapshot.Variable);
+            current.Instructions.Add(new LirStorageLive(slot, snapshot.Location));
+            Transfer(slot, LowerExpression(snapshot.Initializer!), snapshot.Location);
+        }
+        var result = LowerExpression(operation.Result);
+        EndScope(operation.Location);
+        return result;
+    }
+
     private Operand LowerConditionalAccess(HirConditionalAccess access)
     {
         var location = access.Location;

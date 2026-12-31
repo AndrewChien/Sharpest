@@ -1049,6 +1049,8 @@ internal sealed partial class Lowering
                 return Operand.From(extracted);
             case HirConditionalAccess access:
                 return LowerConditionalAccess(access);
+            case HirLiftedOperation lifted:
+                return LowerLiftedOperation(lifted);
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);

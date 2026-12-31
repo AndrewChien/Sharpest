@@ -962,19 +962,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         _ => (UnaryOperator?)null
                     };
                     if (unary is null) break;
-                    if (operand.Type is EnumTypeSymbol && unary == UnaryOperator.Complement)
-                        return ConvertScalar(new HirUnary(UnaryOperator.Complement, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
-                    var required = unary == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
-                    if (required == TypeSymbol.Int) operand = PromoteByte(operand);
-                    RequireType(operand, required, prefix);
-                    return new HirUnary(unary.Value, operand, required, location);
+                    return BindUnary(operand, unary.Value, prefix);
                 case IsPatternExpressionSyntax pattern:
                     return BindIsPattern(pattern);
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.IsExpression):
                     return BindIsType(binary);
                 case BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression):
                     return BindCoalesce(binary);
-                case BinaryExpressionSyntax binary when IsNull(binary.Left) || IsNull(binary.Right):
+                case BinaryExpressionSyntax binary when (IsNull(binary.Left) || IsNull(binary.Right)) &&
+                    binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression:
                     return BindNullComparison(binary);
                 case BinaryExpressionSyntax binary:
                     return BindBinary(binary.Left, binary.OperatorToken.Kind(), binary.Right, location);
@@ -1247,6 +1243,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
             var target = BindPlace(assignment.Left);
+            if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && target.Type is VariantTypeSymbol { IsNullable: true })
+            {
+                diagnostics.Report("SHP3029", "可空复合赋值尚未开放；请将提升运算结果显式赋回目标。", assignment);
+                return target;
+            }
             if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true, Type: SpanTypeSymbol } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
                 diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；视图字段仅可在构造函数的独立赋值语句中初始化。", assignment);
@@ -1632,8 +1633,20 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 : new HirNewObject(named, fields, SourceLocation.At(syntax), constructor);
         }
 
-        private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location) =>
-            BindBinary(BindExpression(left), token, BindExpression(right), left.Parent!, location);
+        private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location)
+        {
+            var first = IsNull(left) ? null : BindExpression(left);
+            var second = IsNull(right) ? null : BindExpression(right);
+            if (first is not null && second is not null)
+                return BindBinary(first, token, second, left.Parent!, location);
+            var other = first ?? second;
+            var nullable = other?.Type as VariantTypeSymbol;
+            if (nullable is not { IsNullable: true } && other is not null && IsScalar(other.Type))
+                nullable = frontend.VariantOf(other.Type, null, nullable: true);
+            first ??= BindNull(nullable, left);
+            second ??= BindNull(nullable, right);
+            return BindBinary(first, token, second, left.Parent!, location);
+        }
 
         private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
             SyntaxNode node, SourceLocation? location = null)
@@ -1656,6 +1669,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.Unsupported(node, $"运算符 {token}");
                 return left;
             }
+            if (left.Type is VariantTypeSymbol { IsNullable: true } || right.Type is VariantTypeSymbol { IsNullable: true })
+                return BindLiftedBinary(left, token, right, op.Value, node, location ?? SourceLocation.At(node));
             if (left.Type is NamedTypeSymbol { IsReadOnlyRecord: true } record && left.Type == right.Type && op is BinaryOperator.Equal or BinaryOperator.NotEqual)
             {
                 if (!frontend.recordEquality.TryGetValue(record, out var comparisonFunction))

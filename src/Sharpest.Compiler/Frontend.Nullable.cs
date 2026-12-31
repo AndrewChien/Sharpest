@@ -119,15 +119,85 @@ internal sealed partial class Frontend
 
         private HirExpression BindNullComparison(BinaryExpressionSyntax syntax)
         {
-            if (syntax.Kind() is not (SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression))
-            {
-                diagnostics.Report("SHP3029", "null 只支持 == / != 比较。", syntax);
-                return new HirConstant(0, TypeSymbol.Bool, SourceLocation.At(syntax));
-            }
+            if (IsNull(syntax.Left) && IsNull(syntax.Right))
+                return new HirConstant(syntax.IsKind(SyntaxKind.EqualsExpression) ? 1 : 0, TypeSymbol.Bool, SourceLocation.At(syntax));
             var value = BindExpression(IsNull(syntax.Left) ? syntax.Right : syntax.Left);
             if (value.Type is not VariantTypeSymbol { IsNullable: true })
                 diagnostics.Report("SHP3029", "null 比较需要 T?，不适用于普通拥有值或 Option。", syntax);
             return new HirVariantTest(value, syntax.IsKind(SyntaxKind.EqualsExpression) ? 0 : 1, SourceLocation.At(syntax));
+        }
+
+        private HirExpression BindUnary(HirExpression operand, UnaryOperator op, SyntaxNode syntax)
+        {
+            var location = SourceLocation.At(syntax);
+            if (operand.Type is VariantTypeSymbol { IsNullable: true } type)
+            {
+                if (!IsScalar(type.ValueType))
+                {
+                    diagnostics.Report("SHP1004", "提升的一元运算需要当前支持的标量负载。", syntax);
+                    return operand;
+                }
+                var snapshot = new VariableSymbol(frontend.nextVariable++, "<lifted>", operand.Type, location);
+                var value = new HirVariable(snapshot, location);
+                var operation = BindUnary(new HirVariantUnwrap(value, 1, location), op, syntax);
+                var result = frontend.VariantOf(operation.Type, null, nullable: true);
+                return new HirLiftedOperation([new(snapshot, operand, location)],
+                    new HirConditional(new HirVariantTest(value, 1, location),
+                        new HirVariant(result, 1, operation, location), new HirVariant(result, 0, null, location), location), location);
+            }
+            if (operand.Type is EnumTypeSymbol && op == UnaryOperator.Complement)
+                return ConvertScalar(new HirUnary(op, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
+            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
+            if (required == TypeSymbol.Int) operand = PromoteByte(operand);
+            RequireType(operand, required, syntax);
+            return new HirUnary(op, operand, required, location);
+        }
+
+        private HirExpression BindLiftedBinary(HirExpression left, SyntaxKind token, HirExpression right,
+            BinaryOperator op, SyntaxNode syntax, SourceLocation location)
+        {
+            static TypeSymbol Payload(TypeSymbol type) => type is VariantTypeSymbol { IsNullable: true } nullable ? nullable.ValueType : type;
+            if (!IsScalar(Payload(left.Type)) || !IsScalar(Payload(right.Type)) || op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr)
+            {
+                diagnostics.Report("SHP1004", "提升运算需要当前支持的标量负载；bool? 不支持 && 或 ||。", syntax);
+                return left;
+            }
+            var snapshots = new List<HirDeclare>();
+            (HirExpression Present, HirExpression Value) Snapshot(HirExpression input)
+            {
+                var variable = new VariableSymbol(frontend.nextVariable++, "<lifted>", input.Type, location);
+                snapshots.Add(new(variable, input, location));
+                var value = new HirVariable(variable, location);
+                return input.Type is VariantTypeSymbol { IsNullable: true }
+                    ? (new HirVariantTest(value, 1, location), new HirVariantUnwrap(value, 1, location))
+                    : (new HirConstant(1, TypeSymbol.Bool, location), input is HirConstant ? input : value);
+            }
+            // Both inputs are saved before any tag test, including for bool? & and |.
+            var first = Snapshot(left);
+            var second = Snapshot(right);
+            var operation = BindBinary(first.Value, token, second.Value, syntax, location);
+            HirExpression Both() => new HirBinary(first.Present, BinaryOperator.LogicalAnd, second.Present, TypeSymbol.Bool, location);
+            HirExpression result;
+            if (op is BinaryOperator.Equal or BinaryOperator.NotEqual)
+                result = new HirConditional(Both(), operation,
+                    new HirBinary(first.Present, op, second.Present, TypeSymbol.Bool, location), location);
+            else if (op is BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual)
+                result = new HirBinary(Both(), BinaryOperator.LogicalAnd, operation, TypeSymbol.Bool, location);
+            else
+            {
+                var type = frontend.VariantOf(operation.Type, null, nullable: true);
+                HirExpression missing = new HirVariant(type, 0, null, location);
+                if (operation.Type == TypeSymbol.Bool && op is BinaryOperator.BitAnd or BinaryOperator.BitOr)
+                {
+                    var decisive = new HirConstant(op == BinaryOperator.BitOr ? 1 : 0, TypeSymbol.Bool, location);
+                    HirExpression Decides((HirExpression Present, HirExpression Value) input) => new HirBinary(input.Present,
+                        BinaryOperator.LogicalAnd, new HirBinary(input.Value, BinaryOperator.Equal, decisive, TypeSymbol.Bool, location), TypeSymbol.Bool, location);
+                    var decided = new HirBinary(Decides(first), BinaryOperator.LogicalOr, Decides(second), TypeSymbol.Bool, location);
+                    missing = new HirConditional(decided, new HirVariant(type, 1, decisive, location), missing, location);
+                }
+                result = new HirConditional(Both(), new HirVariant(type, 1, operation, location), missing, location);
+            }
+            return new HirLiftedOperation(snapshots, result, location);
         }
 
         private HirExpression BindCoalesceAssignment(AssignmentExpressionSyntax syntax)

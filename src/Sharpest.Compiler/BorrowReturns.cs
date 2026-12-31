@@ -259,6 +259,9 @@ internal static class BorrowReturns
                 case HirConditionalAccess access:
                     aliases.Add(access.Receiver.Id, access.Input);
                     Expression(access.Input); Expression(access.Access); break;
+                case HirLiftedOperation lifted:
+                    foreach (var snapshot in lifted.Snapshots) Expression(snapshot.Initializer!);
+                    Expression(lifted.Result); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;
                 case HirConditionalReference choice: choices.Add(choice); Expression(choice.Condition); Expression(choice.WhenTrue); Expression(choice.WhenFalse); break;
