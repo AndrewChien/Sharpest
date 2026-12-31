@@ -49,6 +49,7 @@ internal static class DefiniteAssignment
                 var incoming = block.Id == 0 ? new HashSet<string>(parameters) : new HashSet<string>(all);
                 if (block.Id != 0)
                     foreach (var predecessor in predecessors[block.Id]) incoming.IntersectWith(output[predecessor]);
+                if (block.SwitchInputBlock is { } switchInput) incoming.IntersectWith(output[switchInput]);
                 var outgoing = new HashSet<string>(incoming);
                 foreach (var write in writes[block.Id]) ApplyWrites(write, outgoing);
                 if (!incoming.SetEquals(input[block.Id]) || !outgoing.SetEquals(output[block.Id])) changed = true;

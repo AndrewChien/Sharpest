@@ -96,7 +96,6 @@ public sealed class StringSwitchTests
     [InlineData("switch(\"A\"){case null:break;}return 0;", "SHP3020")]
     [InlineData("switch(\"A\"){case \"A\":}return 0;", "SHP3026")]
     [InlineData("switch(\"A\"){case \"A\":int value=1;break;}return 0;", "SHP3025")]
-    [InlineData("switch(\"A\"){case \"A\" when true:break;}return 0;", "SHP3025")]
     [InlineData("int value;switch(\"A\"){case \"A\":value=7;break;}return value;", "SHP2001")]
     [InlineData("int value;return \"A\" switch{_=>value};", "SHP2001")]
     [InlineData("string text=DynamicA();string moved=text;return text switch{_=>7};", "OWN2001")]

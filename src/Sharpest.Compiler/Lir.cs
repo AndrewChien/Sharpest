@@ -347,6 +347,9 @@ public sealed record LirSwitchFallthrough(SourceLocation Location) : LirTerminat
 public sealed class LirBlock(int id)
 {
     public int Id { get; } = id;
+    // C# label assignment facts start at the switch input, even when a prior
+    // guard ran. This constrains DA only; runtime effects and ownership persist.
+    public int? SwitchInputBlock { get; internal set; }
     public List<LirInstruction> Instructions { get; } = [];
     public LirTerminator Terminator { get; internal set; } = null!;
 }
@@ -623,30 +626,61 @@ internal sealed class Lowering
         // Finish selector temporaries before entering a section, including an
         // empty switch. FullExpression returns a frozen scalar temporary.
         var input = FullExpression(selection.Input);
+        var inputBlock = current.Id;
+        var dispatch = NewBlock();
+        Goto(dispatch, location);
+        current = dispatch;
         var after = NewBlock();
         var bodies = selection.Sections.Select(_ => NewBlock()).ToArray();
+        var entries = selection.Sections.Select((section, index) => section.Locals.Count == 0 ? bodies[index] : NewBlock()).ToArray();
+        var locals = new List<Slot>[bodies.Length];
         var fallback = Array.FindIndex(selection.Sections.ToArray(), s => s.IsDefault);
-        var tests = selection.Sections.Select((s, i) => (Section: s, Index: i)).Where(s => s.Section.Matches.Count != 0).ToArray();
-        for (var i = 0; i < tests.Length; i++)
-        {
-            var test = tests[i];
-            if (i == tests.Length - 1 && selection.Exhaustive && fallback < 0)
-                Goto(bodies[test.Index], location);
-            else
-            {
-                var next = NewBlock();
-                current.Terminator = new LirBranch(LowerScalarMembership(input, test.Section.Matches, location),
-                    bodies[test.Index].Id, next.Id, location);
-                current = next;
-            }
-        }
-        Goto(fallback < 0 ? after : bodies[fallback], location);
-        controls.Push((after.Id, null, scopes.Count));
-        switchJumps.Push((bodies, scopes.Count));
+        var remaining = selection.Sections.Sum(section => section.Labels.Count);
         for (var i = 0; i < bodies.Length; i++)
         {
+            scopes.Add([]);
+            foreach (var variable in selection.Sections[i].Locals)
+                current.Instructions.Add(new LirStorageLive(AddVariable(variable), variable.Location));
+            locals[i] = scopes[^1];
+            foreach (var label in selection.Sections[i].Labels)
+            {
+                current.SwitchInputBlock = inputBlock;
+                var next = NewBlock();
+                if (--remaining != 0 || !selection.Exhaustive || fallback >= 0)
+                {
+                    var matched = NewBlock();
+                    current.Terminator = new LirBranch(LowerScalarMembership(input, label.Matches, location), matched.Id, next.Id, location);
+                    current = matched;
+                }
+                foreach (var binding in label.Bindings) Transfer(variables[binding.Id], input, binding.Location);
+                if (label.Guard is not null and not HirConstant { Value: not 0 })
+                {
+                    var accepted = NewBlock();
+                    var guard = FullExpression(label.Guard);
+                    current.Terminator = new LirBranch(guard, accepted.Id, next.Id, location);
+                    current = accepted;
+                }
+                Goto(bodies[i], location);
+                current = next;
+            }
+            EndScope(location);
+        }
+        current.SwitchInputBlock = inputBlock;
+        Goto(fallback < 0 ? after : entries[fallback], location);
+        controls.Push((after.Id, null, scopes.Count));
+        switchJumps.Push((entries, scopes.Count));
+        for (var i = 0; i < bodies.Length; i++)
+        {
+            if (entries[i] != bodies[i])
+            {
+                current = entries[i];
+                foreach (var slot in locals[i]) current.Instructions.Add(new LirStorageLive(slot, slot.Location));
+                Goto(bodies[i], location);
+            }
             current = bodies[i];
+            scopes.Add(locals[i]);
             LowerStatement(selection.Sections[i].Body);
+            EndScope(location);
             current.Terminator ??= new LirSwitchFallthrough(selection.Sections[i].Body.Location);
         }
         controls.Pop();

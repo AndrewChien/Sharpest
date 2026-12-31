@@ -75,7 +75,7 @@ internal sealed partial class Frontend
                 frontend.Unsupported(declaration,"out 声明需要单个变量或丢弃位置");
                 return new HirConstant(0,TypeSymbol.Int,SourceLocation.At(syntax));
             }
-            if (declaration.Ancestors().TakeWhile(n=>n is not BlockSyntax and not WhileStatementSyntax and not DoStatementSyntax and not ForStatementSyntax and not ForEachStatementSyntax and not SwitchExpressionArmSyntax).Any(n=>n is SwitchSectionSyntax))
+            if (declaration.Ancestors().TakeWhile(n=>n is not BlockSyntax and not WhileStatementSyntax and not DoStatementSyntax and not ForStatementSyntax and not ForEachStatementSyntax and not SwitchExpressionArmSyntax and not WhenClauseSyntax).Any(n=>n is SwitchSectionSyntax))
                 diagnostics.Report("SHP3025","switch 分支中的 out 声明需要显式大括号。",declaration);
             var identifier=name.Identifier.ValueText;
             if (scope.NonlocalUses.Contains(identifier))

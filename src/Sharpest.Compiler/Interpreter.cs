@@ -199,15 +199,37 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private Completion ExecuteSwitchStatement(HirSwitchStatement selection, Frame frame)
     {
         var input = FullExpression(selection.Input, frame).Scalar;
-        var index = -1;
-        for (var i = 0; i < selection.Sections.Count; i++)
-            if (selection.Sections[i].Matches.Any(r => input >= r.Min && input <= r.Max)) { index = i; break; }
-        if (index < 0) index = Array.FindIndex(selection.Sections.ToArray(), section => section.IsDefault);
-        while (index >= 0)
+        var fallback = Array.FindIndex(selection.Sections.ToArray(), section => section.IsDefault);
+        var index = 0;
+        var jumping = false;
+        while (index < selection.Sections.Count)
         {
-            var completion = Execute(selection.Sections[index].Body, frame);
+            var section = selection.Sections[index];
+            frame.Scopes.Add([]);
+            Completion completion;
+            try
+            {
+                foreach (var local in section.Locals) Execute(new HirDeclare(local, null, local.Location), frame);
+                var accepted = jumping;
+                foreach (var label in section.Labels)
+                {
+                    if (accepted) break;
+                    if (!label.Matches.Any(range => input >= range.Min && input <= range.Max)) continue;
+                    foreach (var binding in label.Bindings) frame[binding.Id] = new(binding.Type, input);
+                    accepted = label.Guard is null || FullExpression(label.Guard, frame).Scalar != 0;
+                }
+                if (!accepted)
+                {
+                    index++;
+                    if (index == selection.Sections.Count && fallback >= 0) { index = fallback; jumping = true; }
+                    continue;
+                }
+                completion = Execute(section.Body, frame);
+            }
+            finally { EndScope(frame); }
             if (completion.Flow != Flow.SwitchJump) return completion.Flow == Flow.Break ? default : completion;
             index = completion.Section;
+            jumping = true;
         }
         return default;
     }

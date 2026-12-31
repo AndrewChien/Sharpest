@@ -179,7 +179,11 @@ internal static class BorrowReturns
                     break;
                 case HirSwitchStatement selection:
                     Expression(selection.Input);
-                    foreach (var section in selection.Sections) Statement(section.Body, result);
+                    foreach (var section in selection.Sections)
+                    {
+                        foreach (var label in section.Labels) if (label.Guard is not null) Expression(label.Guard);
+                        Statement(section.Body, result);
+                    }
                     break;
                 case HirForEach loop: Expression(loop.Source); Statement(loop.Body, result); break;
                 case HirWhile loop: Expression(loop.Condition); Statement(loop.Body, result); break;
