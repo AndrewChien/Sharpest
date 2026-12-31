@@ -160,6 +160,7 @@ internal sealed partial class Frontend
     private TypeSymbol SubstituteType(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, SyntaxNode site) => type switch
         {
             TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
+            NamedTypeSymbol { IsTuple: true } tuple => TupleOf(tuple.Fields.Select(f => SubstituteType(f.Type, map, site)).ToArray(), tuple.TupleNames!, SourceLocation.At(site)),
             NamedTypeSymbol named when named.TypeArguments.Count != 0 => InstantiateType(genericTypes[named.GenericDefinition ?? named], named.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), site),
             ArrayTypeSymbol array => ArrayOf(SubstituteType(array.ElementType, map, site)),
             SpanTypeSymbol span => SpanOf(SubstituteType(span.ElementType, map, site), span.ReadOnly),
@@ -260,6 +261,11 @@ internal sealed partial class Frontend
                 {
                     if (inferred.TryGetValue(parameter, out var prior)) valid &= prior == actual;
                     else inferred.Add(parameter, actual);
+                }
+                else if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple &&
+                    expectedTuple.Fields.Count == actualTuple.Fields.Count)
+                {
+                    for (var i = 0; i < expectedTuple.Fields.Count; i++) Infer(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type);
                 }
                 else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
                     expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))

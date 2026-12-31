@@ -426,6 +426,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (syntax is IdentifierNameSyntax parameter && activeTypeArguments?.GetValueOrDefault(parameter.Identifier.ValueText) is { } argument)
             return argument;
         if (syntax is NullableTypeSyntax nullable) return BindNullableType(nullable, container);
+        if (syntax is TupleTypeSyntax tuple) return BindTupleType(tuple, container);
         if (VariantName(syntax) is { } variant) return BindVariant(variant, container);
         var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
             ? qualified : syntax as GenericNameSyntax;
@@ -621,6 +622,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         frontend.Unsupported(local, "using、await 或其他局部修饰符");
                     return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
                 case ExpressionStatementSyntax expression:
+                    if (expression.Expression is AssignmentExpressionSyntax deconstruction && IsTupleDeclaration(deconstruction.Left))
+                        return BindTupleDeclaration(deconstruction);
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
@@ -656,7 +659,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirStatement BindEmbedded(StatementSyntax syntax)
         {
-            if (syntax is LocalDeclarationStatementSyntax)
+            if (syntax is LocalDeclarationStatementSyntax || syntax is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax declaration } &&
+                IsTupleDeclaration(declaration.Left))
                 diagnostics.Report("SHP1004", "嵌入语句不能直接声明局部变量，请使用大括号。", syntax);
             scope = new(scope);
             var result = BindOutputStatement(() => BindStatementCore(syntax), createsScope: true);
@@ -842,6 +846,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression ConvertExpression(HirExpression value, ExpressionSyntax expression, TypeSymbol? expectedType)
         {
+            if (value.Type is NamedTypeSymbol { IsTuple: true } && expectedType is NamedTypeSymbol { IsTuple: true } target && value.Type != target)
+                return ConvertTuple(value, target, expression);
             if (expectedType is VariantTypeSymbol { IsNullable: true } nullable && value.Type != nullable)
                 return LiftNullable(value, nullable, expression);
             if (expectedType is EnumTypeSymbol && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte) && EnumOperations.IsZero(Constant(expression)))
@@ -870,6 +876,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var location = SourceLocation.At(expression);
             switch (expression)
             {
+                case TupleExpressionSyntax tuple:
+                    return BindTupleLiteral(tuple, expectedType);
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.NullLiteralExpression):
                     return BindNull(expectedType, literal);
                 case LiteralExpressionSyntax literal when literal.Token.Value is int number:
@@ -1041,6 +1049,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var location = SourceLocation.At(cast);
             var castType = frontend.BindType(cast.Type, false, function.Container);
             var castValue = BindExpression(cast.Expression, castType);
+            if (castType is NamedTypeSymbol { IsTuple: true } && castValue.Type == castType) return castValue;
             if (castType is VariantTypeSymbol { IsNullable: true } && castValue.Type == castType) return castValue;
             if (castValue.Type is VariantTypeSymbol { IsNullable: true } sourceNullable && sourceNullable.ValueType == castType)
                 return new HirVariantUnwrap(castValue, 1, location);
@@ -1244,6 +1253,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
+            if (assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax)
+            {
+                diagnostics.Report("SHP3052", "当前解构支持独立声明语句；赋值式解构与解构表达式结果尚未开放。", assignment);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(assignment));
+            }
             var target = BindPlace(assignment.Left);
             if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true, Type: SpanTypeSymbol } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
@@ -1380,6 +1394,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindMember(HirExpression receiver, SimpleNameSyntax memberName, SyntaxNode syntax)
         {
+            if (receiver.Type is NamedTypeSymbol { IsTuple: true } tuple && memberName is IdentifierNameSyntax tupleName)
+            {
+                var elementName = tupleName.Identifier.ValueText;
+                var index = tuple.TupleNames!.ToList().IndexOf(elementName);
+                if (index >= 0) return ReadField(receiver, tuple.Fields[index], SourceLocation.At(syntax));
+            }
             if (receiver.Type is VariantTypeSymbol { IsNullable: true } nullable)
                 return BindNullableMember(receiver, nullable, memberName, syntax);
             if (receiver.Type == TypeSymbol.String)

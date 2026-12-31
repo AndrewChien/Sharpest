@@ -154,6 +154,9 @@ internal sealed partial class Frontend
             {
                 var parameter = extension ? target!.Parameters[0] : target!.Receiver!;
                 var mode = parameter.Mode;
+                if (extension && mode == ParameterMode.Value && receiver.Type is NamedTypeSymbol { IsTuple: true } &&
+                    parameter.Type is NamedTypeSymbol { IsTuple: true })
+                    receiver = ConvertExpression(receiver, invocation.Expression, parameter.Type);
                 if (extension) RequireType(receiver, parameter.Type, invocation.Expression);
                 if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))
                     diagnostics.Report("SHP3004", "可写实例接收者需要变量、字段、数组元素或 ref 返回位置；请先保存临时值。", invocation.Expression);

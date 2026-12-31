@@ -81,6 +81,9 @@ internal sealed partial class Frontend
         private HirExpression LiftNullable(HirExpression value, VariantTypeSymbol target, SyntaxNode syntax)
         {
             var payload = value;
+            if (value.Type is NamedTypeSymbol { IsTuple: true } && target.ValueType is NamedTypeSymbol { IsTuple: true } tuple &&
+                value.Type != tuple && syntax is ExpressionSyntax tupleSyntax)
+                payload = ConvertTuple(value, tuple, tupleSyntax);
             if (target.ValueType == TypeSymbol.Int) payload = PromoteByte(payload);
             if (target.ValueType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
                 syntax is ExpressionSyntax expression && Constant(expression) is { Value: >= 0 and <= 255 })

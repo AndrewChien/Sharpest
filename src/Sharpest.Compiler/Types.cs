@@ -34,6 +34,8 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public int Id { get; } = id;
     public string FullName { get; } = fullName;
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
+    public IReadOnlyList<string?>? TupleNames { get; init; }
+    public bool IsTuple => TupleNames is not null;
     internal NamedTypeSymbol? GenericDefinition { get; init; }
     public bool IsStruct { get; } = isStruct;
     public bool IsInterface { get; init; }

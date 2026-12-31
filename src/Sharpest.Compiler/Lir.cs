@@ -1024,6 +1024,14 @@ internal sealed partial class Lowering
                         IsInitialization: creation.Constructor is null && initializedFields.Add(initializer.Field)));
                 }
                 return Operand.From(created);
+            case HirTupleConvert tuple:
+                scopes.Add([]);
+                var tupleSnapshot = AddVariable(tuple.Snapshot);
+                current.Instructions.Add(new LirStorageLive(tupleSnapshot, tuple.Location));
+                Transfer(tupleSnapshot, LowerExpression(tuple.Input), tuple.Location);
+                var tupleValue = LowerExpression(tuple.Result);
+                EndScope(tuple.Location);
+                return tupleValue;
             case HirNewObject creation:
                 var allocated = creation.Constructor is null ? Temporary(creation.Type, expression.Location)
                     : LowerExpression(creation.Constructor).Slot!;

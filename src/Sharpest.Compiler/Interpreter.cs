@@ -731,6 +731,13 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 return arrayValue;
             case HirDefault value: return RuntimeValue.Default(value.Type);
+            case HirTupleConvert tuple:
+                var tupleInput = Evaluate(tuple.Input, frame);
+                frame.Scopes.Add([tuple.Snapshot.Id]);
+                frame[tuple.Snapshot.Id] = tupleInput;
+                Adopt(tupleInput);
+                try { return Evaluate(tuple.Result, frame); }
+                finally { EndScope(frame); }
             case HirNewStruct creation:
                 var created = creation.Constructor is null ? RuntimeValue.Default(creation.Type) : Evaluate(creation.Constructor, frame);
                 Adopt(created);
