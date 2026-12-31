@@ -83,6 +83,8 @@ public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, Typ
     : HirExpression(ResultType, Location);
 public sealed record HirLiftedOperation(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)
     : HirExpression(Result.Type, Location);
+public sealed record HirTupleComparison(IReadOnlyList<HirDeclare> Snapshots, HirExpression Result, SourceLocation Location)
+    : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location)
 {
@@ -136,6 +138,8 @@ public sealed record HirVariant(VariantTypeSymbol VariantType, int Tag, HirExpre
 public sealed record HirVariantTest(HirExpression Receiver, int Tag, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirVariantUnwrap(HirExpression Receiver, int Tag, SourceLocation Location)
+    : HirExpression(Tag == 2 ? ((VariantTypeSymbol)Receiver.Type).ErrorType! : ((VariantTypeSymbol)Receiver.Type).ValueType, Location);
+public sealed record HirVariantPeek(HirExpression Receiver, int Tag, SourceLocation Location)
     : HirExpression(Tag == 2 ? ((VariantTypeSymbol)Receiver.Type).ErrorType! : ((VariantTypeSymbol)Receiver.Type).ValueType, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location, bool FromEnd = false)
     : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);

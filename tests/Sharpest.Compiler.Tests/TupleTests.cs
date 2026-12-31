@@ -124,7 +124,7 @@ public sealed class TupleTests
     [InlineData("var x=(Sink(),7);return 0;", "SHP3052")]
     [InlineData("var (a,b)=(Sink(),7);return 0;", "SHP3052")]
     [InlineData("(Leaf,int) x=default;return 0;", "SHP3005")]
-    [InlineData("var x=(3,4);return x==x?1:0;", "SHP1004")]
+    [InlineData("var x=(new Pair(),4);return x==x?1:0;", "SHP1004")]
     [InlineData("var x=Own();var (a,b)=x;return x.Tag;", "OWN2001")]
     [InlineData("var x=Own();ref Leaf value=ref x.Child;var y=x;return value.Value;", "OWN2002")]
     [InlineData("(int A,int B) x;return x.A;", "SHP2001")]

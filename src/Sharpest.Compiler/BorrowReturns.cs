@@ -232,6 +232,7 @@ internal static class BorrowReturns
                 case HirVariant variant: if (variant.Payload is not null) Expression(variant.Payload); break;
                 case HirVariantTest test: Expression(test.Receiver); break;
                 case HirVariantUnwrap unwrap: Expression(unwrap.Receiver); break;
+                case HirVariantPeek peek: Expression(peek.Receiver); break;
                 case HirIntoIterator iteration: Expression(iteration.Receiver); break;
                 case HirIntoArray conversion: Expression(conversion.Receiver); break;
                 case HirIndexOfAny search:
@@ -266,6 +267,9 @@ internal static class BorrowReturns
                 case HirConditionalAccess access:
                     aliases.Add(access.Receiver.Id, access.Input);
                     Expression(access.Input); Expression(access.Access); break;
+                case HirTupleComparison comparison:
+                    foreach (var snapshot in comparison.Snapshots) Expression(snapshot.Initializer!);
+                    Expression(comparison.Result); break;
                 case HirLiftedOperation lifted:
                     foreach (var snapshot in lifted.Snapshots) Expression(snapshot.Initializer!);
                     Expression(lifted.Result); break;

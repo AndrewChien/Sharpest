@@ -1633,8 +1633,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location)
         {
-            var first = IsNull(left) ? null : BindExpression(left);
-            var second = IsNull(right) ? null : BindExpression(right);
+            if (token is SyntaxKind.EqualsEqualsToken or SyntaxKind.ExclamationEqualsToken &&
+                (WithoutParentheses(left) is TupleExpressionSyntax || WithoutParentheses(right) is TupleExpressionSyntax))
+                return BindTupleComparison(BindTupleComparisonInput(left), token, BindTupleComparisonInput(right), left.Parent!, location);
+            var equality = token is SyntaxKind.EqualsEqualsToken or SyntaxKind.ExclamationEqualsToken;
+            var first = IsNull(left) || equality && WithoutParentheses(left).IsKind(SyntaxKind.DefaultLiteralExpression) ? null : BindExpression(left);
+            var second = IsNull(right) || equality && WithoutParentheses(right).IsKind(SyntaxKind.DefaultLiteralExpression) ? null : BindExpression(right);
+            if (equality && (first is not null && IsTupleValue(first.Type) || second is not null && IsTupleValue(second.Type)))
+                return BindTupleComparison(first is null ? BindTupleComparisonInput(left) : new(first), token,
+                    second is null ? BindTupleComparisonInput(right) : new(second), left.Parent!, location);
+            if (first is null && !IsNull(left)) first = BindExpression(left);
+            if (second is null && !IsNull(right)) second = BindExpression(right);
             if (first is not null && second is not null)
                 return BindBinary(first, token, second, left.Parent!, location);
             var other = first ?? second;
@@ -1667,6 +1676,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.Unsupported(node, $"运算符 {token}");
                 return left;
             }
+            if (op is BinaryOperator.Equal or BinaryOperator.NotEqual && (IsTupleValue(left.Type) || IsTupleValue(right.Type)))
+                return BindTupleComparison(new(left), token, new(right), node, location ?? SourceLocation.At(node));
             if (left.Type is VariantTypeSymbol { IsNullable: true } || right.Type is VariantTypeSymbol { IsNullable: true })
                 return BindLiftedBinary(left, token, right, op.Value, node, location ?? SourceLocation.At(node));
             if (left.Type is NamedTypeSymbol { IsReadOnlyRecord: true } record && left.Type == right.Type && op is BinaryOperator.Equal or BinaryOperator.NotEqual)

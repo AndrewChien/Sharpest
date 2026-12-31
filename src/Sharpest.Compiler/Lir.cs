@@ -896,6 +896,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var testResult = Temporary(TypeSymbol.Bool, test.Location);
                 current.Instructions.Add(new LirVariantTest(testResult, tested, test.Tag, test.Location));
                 return Operand.From(testResult);
+            case HirVariantPeek peek:
+                return Load(LowerVariantPeek(peek), peek.Location);
             case HirVariantUnwrap:
                 return LowerVariantChain(expression);
             case HirIntoIterator iteration:
@@ -1064,6 +1066,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(extracted);
             case HirConditionalAccess access:
                 return LowerConditionalAccess(access);
+            case HirTupleComparison comparison:
+                return LowerTupleComparison(comparison);
             case HirLiftedOperation lifted:
                 return LowerLiftedOperation(lifted);
             case HirNullableUpdate update:
@@ -1734,6 +1738,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         HirVariable variable => references.TryGetValue(variable.Variable.Id, out var reference)
             ? reference : new(variables[variable.Variable.Id], []),
         HirField field => LowerFieldPlace(field),
+        HirVariantPeek peek => LowerVariantPeek(peek),
         HirIndex index => LowerIndex(index),
         HirConditionalReference choice => LowerConditionalReference(choice),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => LowerReferenceCall(call),
@@ -1761,7 +1766,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     private Place LowerBorrowPlace(HirExpression expression)
     {
         if (expression.Type is SpanTypeSymbol) return ViewPlace(LowerView(expression));
-        if (expression is HirVariable or HirField or HirIndex or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCoalesceAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
+        if (expression is HirVariable or HirField or HirIndex or HirVariantPeek or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCoalesceAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);
         return new(value.Slot ?? CopyToTemporary(value, expression.Location).Slot!, []);
     }

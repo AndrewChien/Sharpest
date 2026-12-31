@@ -633,6 +633,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirVariantTest test:
                 var tested = BorrowPlace(test.Receiver, frame).Read().RequireInitialized();
                 return new(TypeSymbol.Bool, tested.Variant!.Tag == test.Tag ? 1 : 0);
+            case HirVariantPeek peek:
+                return VariantPeekPlace(peek, frame).Read().RequireInitialized();
             case HirVariantUnwrap unwrap:
                 var consumedVariant = Evaluate(unwrap.Receiver, frame);
                 if (consumedVariant.Variant!.Tag != unwrap.Tag) throw new SharpestPanicException("失败值分支与解包操作不匹配。");
@@ -792,6 +794,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     return update.IsPostfix ? previous : updated;
                 }
                 finally { EndScope(frame); }
+            case HirTupleComparison comparison:
+                return EvaluateTupleComparison(comparison, frame);
             case HirLiftedOperation lifted:
                 frame.Scopes.Add([]);
                 try
@@ -1008,6 +1012,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         HirVariable { Variable.IsDiscard: true } variable => new(new Cell(RuntimeValue.Uninitialized(variable.Type)), []),
         HirVariable variable => frame.Places[variable.Variable.Id],
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
+        HirVariantPeek peek => VariantPeekPlace(peek, frame),
         HirIndex index => ArrayElement(index, frame),
         HirConditionalReference choice => BorrowPlace(Evaluate(choice.Condition, frame).Scalar != 0 ? choice.WhenTrue : choice.WhenFalse, frame),
         HirCall { Function.ReturnMode: not ParameterMode.Value } call => Invoke(call, frame).Reference!,
