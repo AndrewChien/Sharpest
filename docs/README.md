@@ -86,6 +86,7 @@
 | [构造重载的元组实参](rfcs/0156-constructor-tuple-arguments.md) | 嵌套元素转换、上下文叶延后绑定、单次求值与拥有移动 |
 | [同类型 this 构造链](rfcs/0157-this-constructor-chains.md) | 终点单次初始化、单对象分配、泛型保持与循环拒绝 |
 | [普通方法重载](rfcs/0158-ordinary-method-overloads.md) | 静态／实例候选、共享转换排序、精确方法组与泛型类型目标保持 |
+| [泛型方法重载](rfcs/0159-generic-method-overloads.md) | 独立候选推断、约束筛选、模板目标保持与选中方法实例化 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

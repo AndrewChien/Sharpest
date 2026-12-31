@@ -134,14 +134,14 @@ internal sealed partial class Frontend
             }
             Dictionary<int, HirExpression>? inferredValues = null;
             Dictionary<ExpressionSyntax, HirExpression>? tupleElements = null;
+            var overloaded = false;
             if (!extension && delegateTarget is null && localTarget is null && target is not null &&
                 frontend.MethodOverloads(target) is { } group)
             {
                 inferredValues = []; tupleElements = [];
-                target = SelectOverload(Join(target.Container, target.SourceName), group, invocation.ArgumentList.Arguments,
-                    invocation, inferredValues, tupleElements, constructor: false);
+                target = SelectMethodOverload(target, group, invocation, explicitName, inferredValues, tupleElements);
+                overloaded = true;
                 if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
-                if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(invocation, target.Name);
             }
             if (!extension && target?.Receiver is not null && receiver is null &&
                 invocation.Expression is SimpleNameSyntax && Receiver is not null)
@@ -150,7 +150,7 @@ internal sealed partial class Frontend
             if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
 
-            if (target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
+            if (!overloaded && target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = [];
                 target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder, extension ? receiver : null);

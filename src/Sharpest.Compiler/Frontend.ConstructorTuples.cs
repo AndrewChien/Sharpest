@@ -19,6 +19,7 @@ internal sealed partial class Frontend
             for (int index = 0; index < syntax.Arguments.Count; index++)
             {
                 var expression = syntax.Arguments[index].Expression;
+                if (elements.ContainsKey(expression)) continue;
                 var valueSyntax = WithoutParentheses(expression);
                 var types = tuples.Select(tuple => tuple.Fields[index].Type).Distinct().ToArray();
                 if (valueSyntax is TupleExpressionSyntax nested)

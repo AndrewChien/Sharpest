@@ -1,0 +1,156 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    private bool IsGenericMethodSignature(FunctionSymbol symbol) => genericMethods.ContainsKey(symbol) ||
+        symbol.GenericTemplate is { } template && genericMethods.ContainsKey(template);
+
+    private static bool SameMethodSignature(FunctionSymbol existing, IReadOnlyList<VariableSymbol> parameters,
+        int offset, IReadOnlyList<TypeSymbol> typeParameters)
+    {
+        if (existing.TypeArguments.Count != typeParameters.Count) return false;
+        var previous = existing.Parameters.Skip(existing.Receiver is null ? 0 : 1).ToArray();
+        if (previous.Length != parameters.Count - offset) return false;
+        var renaming = existing.TypeArguments.Cast<TypeParameterSymbol>().Zip(typeParameters).ToDictionary(p => p.First, p => p.Second);
+        return previous.Zip(parameters.Skip(offset)).All(pair =>
+            SameConstructorParameterType(pair.First.Type, pair.Second.Type, renaming) &&
+            (pair.First.Mode == ParameterMode.Value) == (pair.Second.Mode == ParameterMode.Value));
+    }
+
+    private sealed partial class BodyBinder
+    {
+        private sealed record MethodCandidate(FunctionSymbol Definition, FunctionSymbol Signature, IReadOnlyList<TypeSymbol> Types);
+
+        private MethodCandidate? ProjectMethodCandidate(FunctionSymbol target, IReadOnlyList<TypeSymbol> types, SyntaxNode site)
+        {
+            if (!frontend.genericMethods.TryGetValue(target, out var definition)) return new(target, target, []);
+            if (!frontend.CheckGenericArguments(definition.Parameters, types, target.FullName, site, reportErrors: false)) return null;
+            var map = definition.Parameters.Zip(types).ToDictionary(p => p.First, p => p.Second);
+            var parameters = target.Parameters.Select(p => p with { Type = frontend.SubstituteType(p.Type, map, site) }).ToArray();
+            var signature = target with
+            {
+                Parameters = parameters, Receiver = target.Receiver is null ? null : parameters[0],
+                ReturnType = frontend.SubstituteType(target.ReturnType, map, site), GenericTemplate = target, TypeArguments = types
+            };
+            return new(target, signature, types);
+        }
+
+        private FunctionSymbol? FinishMethodOverload(MethodCandidate candidate, SyntaxNode site)
+        {
+            if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
+            return frontend.genericMethods.TryGetValue(candidate.Definition, out var definition)
+                ? frontend.Instantiate(definition, candidate.Types, site) : candidate.Definition;
+        }
+
+        private FunctionSymbol? SelectMethodOverload(FunctionSymbol target, List<FunctionSymbol> group,
+            InvocationExpressionSyntax invocation, GenericNameSyntax? explicitName, Dictionary<int, HirExpression> inputs,
+            Dictionary<ExpressionSyntax, HirExpression> tupleElements)
+        {
+            if (explicitName is null && !group.Any(frontend.genericMethods.ContainsKey))
+            {
+                var ordinary = SelectOverload(Join(target.Container, target.SourceName), group, invocation.ArgumentList.Arguments,
+                    invocation, inputs, tupleElements, constructor: false);
+                return ordinary is null ? null : FinishMethodOverload(new(ordinary, ordinary, []), invocation);
+            }
+            var supplied = invocation.ArgumentList.Arguments;
+            var explicitTypes = explicitName?.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray();
+            var frozen = frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(invocation, out var original)
+                ? original : null;
+            var shapes = new List<OverloadCandidate>();
+            foreach (var method in group)
+                if ((frozen is null || method.Name == frozen) &&
+                    (method.IsAccessibleOutsideContainer || frontend.SameTypeDefinition(function.Container, method.Container)) &&
+                    (explicitTypes is null || frontend.genericMethods.TryGetValue(method, out var generic) && generic.Parameters.Count == explicitTypes.Length) &&
+                    BindNamedArgumentOrder(method, supplied, invocation, out var order, reportErrors: false))
+                {
+                    var candidate = new OverloadCandidate(method, order ?? Enumerable.Range(0, supplied.Count).ToArray());
+                    if (supplied.Select((argument, index) => MatchesArgumentMode(candidate.Parameter(index).Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
+                        shapes.Add(candidate);
+                }
+            var pending = new HashSet<string>();
+            if (shapes.Count != 0)
+                for (int index = 0; index < supplied.Count; index++)
+                {
+                    var argument = supplied[index];
+                    var syntax = WithoutParentheses(argument.Expression);
+                    if (syntax is TupleExpressionSyntax tuple && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                        CacheTuple(tuple);
+                    else if (!Deferred(argument.Expression, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)))
+                        inputs.Add(index, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+                            ? BindOutputArgument(argument, null) : BindExpression(argument.Expression));
+                }
+            var candidates = new List<MethodCandidate>();
+            foreach (var shape in shapes)
+            {
+                var types = explicitTypes;
+                if (frontend.genericMethods.TryGetValue(shape.Function, out var definition) && types is null)
+                {
+                    var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+                    var valid = true;
+                    for (int index = 0; index < supplied.Count; index++)
+                    {
+                        var pattern = shape.Parameter(index).Type;
+                        if (inputs.TryGetValue(index, out var input))
+                            valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred);
+                        else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
+                            valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
+                    }
+                    if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p))) continue;
+                    types = definition.Parameters.Select(p => inferred[p]).ToArray();
+                }
+                if (ProjectMethodCandidate(shape.Function, types ?? [], invocation) is { } candidate) candidates.Add(candidate);
+            }
+            if (candidates.Count == 0)
+            {
+                diagnostics.Report("SHP1004", "没有满足实参形状、类型推断及约束的方法重载；可显式提供类型实参。", invocation);
+                return null;
+            }
+            var selected = SelectOverload(Join(target.Container, target.SourceName), candidates.Select(c => c.Signature).ToList(),
+                supplied, invocation, inputs, tupleElements, constructor: false);
+            return selected is null ? null : FinishMethodOverload(candidates.Single(c => ReferenceEquals(c.Signature, selected)), invocation);
+
+            bool Deferred(ExpressionSyntax expression, bool output = false)
+            {
+                var syntax = WithoutParentheses(expression);
+                if (!syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => pending.Contains(id.Identifier.ValueText)) &&
+                    !NeedsConstructorArgumentTarget(syntax, output, []) &&
+                    (output || !NeedsDelegateTarget(syntax) || ResolveConstantValue(syntax) is not null)) return false;
+                foreach (var declaration in syntax.DescendantNodesAndSelf().OfType<DeclarationExpressionSyntax>())
+                    foreach (var name in declaration.Designation.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
+                        pending.Add(name.Identifier.ValueText);
+                return true;
+            }
+
+            void CacheTuple(TupleExpressionSyntax tuple)
+            {
+                foreach (var argument in tuple.Arguments)
+                    if (WithoutParentheses(argument.Expression) is TupleExpressionSyntax nested) CacheTuple(nested);
+                    else if (!Deferred(argument.Expression)) tupleElements.Add(argument.Expression, BindExpression(argument.Expression));
+            }
+
+            bool InferTuple(TypeSymbol pattern, TupleExpressionSyntax tuple, IReadOnlyList<TypeParameterSymbol> parameters,
+                Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
+            {
+                if (pattern is NamedTypeSymbol { IsTuple: true } targetTuple && targetTuple.Fields.Count == tuple.Arguments.Count)
+                    return tuple.Arguments.Select((argument, index) =>
+                        tupleElements.TryGetValue(argument.Expression, out var input)
+                            ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred)
+                            : WithoutParentheses(argument.Expression) is not TupleExpressionSyntax nested ||
+                                InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred)).All(valid => valid);
+                return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred);
+            }
+
+            TypeSymbol? NaturalTupleType(TupleExpressionSyntax tuple)
+            {
+                var types = tuple.Arguments.Select(argument => tupleElements.GetValueOrDefault(argument.Expression)?.Type ??
+                    (WithoutParentheses(argument.Expression) is TupleExpressionSyntax nested ? NaturalTupleType(nested) : null)).ToArray();
+                return types.Any(t => t is null) ? null : frontend.TupleOf(types.Cast<TypeSymbol>().ToArray(),
+                    tuple.Arguments.Select(argument => argument.NameColon?.Name.Identifier.ValueText).ToArray(), SourceLocation.At(tuple));
+            }
+        }
+    }
+}

@@ -60,7 +60,7 @@ internal sealed partial class Frontend
         finally { activeTypeArguments = previous; }
         if (!diagnostics.HasErrors)
         {
-            var symbol = functions[Join(owner.FullName, syntax.Identifier.ValueText)];
+            var symbol = methodGroups[Join(owner.FullName, syntax.Identifier.ValueText)][^1];
             genericMethods.Add(symbol, new(symbol, syntax, parameters));
             timings?.RecordGenericDefinition(symbol.FullName);
         }
@@ -110,11 +110,11 @@ internal sealed partial class Frontend
         _ => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool
     };
 
-    private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments, string name, SyntaxNode site)
+    private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments, string name, SyntaxNode site, bool reportErrors = true)
     {
         if (arguments.Count != parameters.Count)
         {
-            diagnostics.Report("SHP3038", $"{name} 需要 {parameters.Count} 个类型实参。", site);
+            if (reportErrors) diagnostics.Report("SHP3038", $"{name} 需要 {parameters.Count} 个类型实参。", site);
             return false;
         }
         var pending = new Stack<TypeSymbol>(arguments);
@@ -122,7 +122,7 @@ internal sealed partial class Frontend
         {
             if (count >= 256)
             {
-                diagnostics.Report("SHP3039", "泛型实参的类型结构超过256个节点；请检查不断扩张的类型。", site);
+                if (reportErrors) diagnostics.Report("SHP3039", "泛型实参的类型结构超过256个节点；请检查不断扩张的类型。", site);
                 return false;
             }
             if (type is NamedTypeSymbol named) foreach (var argument in named.TypeArguments) pending.Push(argument);
@@ -135,6 +135,7 @@ internal sealed partial class Frontend
                 if (variant.ErrorType is { } error) pending.Push(error);
             }
         }
+        var allValid = true;
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
@@ -154,9 +155,10 @@ internal sealed partial class Frontend
                 foreach (var contract in parameters[i].Interfaces)
                     valid &= Implements(argument, SubstituteInterface(contract, map, site));
             }
-            if (!valid) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {parameters[i].Name} 的 {parameters[i].Constraint} 约束或不能用作类型实参。", site);
+            allValid &= valid;
+            if (!valid && reportErrors) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {parameters[i].Name} 的 {parameters[i].Constraint} 约束或不能用作类型实参。", site);
         }
-        return !diagnostics.HasErrors;
+        return allValid && !diagnostics.HasErrors;
     }
 
     private TypeSymbol SubstituteType(TypeSymbol type, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol> map, SyntaxNode site) => type switch
@@ -234,7 +236,7 @@ internal sealed partial class Frontend
         var symbol = new FunctionSymbol(functions.Count, name, template.Container, resultType,
             parameters, template.Location, template.IsAccessibleOutsideContainer, template.ReturnMode)
             { Receiver = template.Receiver is null ? null : parameters[0],
-                NoInlining = template.NoInlining, TypeArguments = arguments, GenericTemplate = template };
+                NoInlining = template.NoInlining, IsOverloaded = template.IsOverloaded, TypeArguments = arguments, GenericTemplate = template };
         functions.Add($"<generic:{symbol.Id}>", symbol);
         genericInstances.Add(key, symbol);
         var binding = new GenericBinding(definition, arguments, name, activeGenericDepth + 1);

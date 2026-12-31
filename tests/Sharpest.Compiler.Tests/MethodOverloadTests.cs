@@ -99,8 +99,6 @@ public sealed class MethodOverloadTests
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "return Pick(\"x\");", "", "SHP1004")]
     [InlineData("static int Pick(out int n){n=0;return 0;}static int Pick(out bool n){n=false;return 0;}", "Pick(out var n);return 0;", "", "SHP3063")]
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "Func<int> map=Pick;return 0;", "", "SHP3058")]
-    [InlineData("static int Pick<T>(T n)=>0;static int Pick(bool n)=>0;", "return 0;", "", "SHP3062")]
-    [InlineData("static int Pick(int n)=>0;static int Pick<T>(T n)=>0;", "return 0;", "", "SHP3062")]
     [InlineData("", "return 0;", "interface I{int Pick(int n);int Pick(bool n);}", "SHP3062")]
     [InlineData("", "return 0;", "static class E{public static int Pick(this int n)=>0;public static int Pick(this bool n)=>0;}", "SHP3062")]
     [InlineData("static int Pick(Leaf item)=>7;static int Pick(int item)=>0;", "Leaf item=new();int n=Pick(item);return item.Value;", "", "OWN2001")]

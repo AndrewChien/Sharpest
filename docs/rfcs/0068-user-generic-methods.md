@@ -16,7 +16,7 @@ class 约束允许非静态用户 class，以及现有 string／数组／List �
 
 借用返回沿用当前参数及固定字段来源、条件候选和整段视图契约。从数组／视图内部直接返回元素 ref 的来源路径尚未表达，非泛型和泛型形式都继续报 SHP3010；不会把元素地址当成容器句柄绕过来源检查。本轮探针使用非泛型包装器建立原生导出，尚未实现仅根据导出请求启动具体化。
 
-用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法由 [RFC 0076](0076-instance-generic-methods.md) 接续，用户方法具名实参由 [RFC 0090](0090-named-user-arguments.md) 接续。基类／类型参数依赖约束、new()／notnull、重载、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
+用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法由 [RFC 0076](0076-instance-generic-methods.md) 接续，用户方法具名实参由 [RFC 0090](0090-named-user-arguments.md) 接续。普通泛型方法重载由 [RFC 0159](0159-generic-method-overloads.md) 接续。基类／类型参数依赖约束、new()／notnull、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
 
 ## 先验证模板，再绑定具体函数体
 

@@ -1,0 +1,11 @@
+# 泛型方法重载
+
+Rank 混合泛型与非泛型声明：直接 int 调用及相同签名的委托选择非泛型方法，显式 Rank<int> 选择泛型方法。Forward 保持在开放模板中已经选定的泛型声明。Mapper 展示实例泛型重载，Transfer 展示推断后通过 out var 转交拥有对象。
+
+在仓库根目录运行：
+
+```powershell
+dotnet run --project src/Sharpest.Cli -c Release -- run examples/generic-overloads/Program.sp --profile release
+```
+
+成功退出码为 0。接口及其实现类型、记录、扩展和局部函数重载，以及跨目标完整上下文推断仍有限制。规则见 [RFC 0159](../../docs/rfcs/0159-generic-method-overloads.md)，基础转换规则见 [RFC 0158](../../docs/rfcs/0158-ordinary-method-overloads.md)。

@@ -112,26 +112,27 @@ internal sealed partial class Frontend
         if (optionalSeen) optionalMethods.Add(function, (syntax.ParameterList, null));
     }
 
-    private static bool SameConstructorParameterType(TypeSymbol left, TypeSymbol right)
+    private static bool SameConstructorParameterType(TypeSymbol left, TypeSymbol right, IReadOnlyDictionary<TypeParameterSymbol, TypeSymbol>? renaming = null)
     {
         if (left == right) return true;
+        if (left is TypeParameterSymbol parameter && renaming?.TryGetValue(parameter, out var replacement) == true) return replacement == right;
         if (left.GetType() != right.GetType()) return false;
         return (left, right) switch
         {
             (NamedTypeSymbol a, NamedTypeSymbol b) =>
                 (a.IsTuple && b.IsTuple || (a.GenericDefinition ?? a) == (b.GenericDefinition ?? b)) &&
                 a.TypeArguments.Count == b.TypeArguments.Count &&
-                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second)),
+                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second, renaming)),
             (DelegateTypeSymbol a, DelegateTypeSymbol b) =>
                 SameDelegateDefinition(a, b) && a.TypeArguments.Count == b.TypeArguments.Count &&
-                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second)),
+                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second, renaming)),
             (SequenceTypeSymbol a, SequenceTypeSymbol b) =>
                 (a is not SpanTypeSymbol sa || sa.ReadOnly == ((SpanTypeSymbol)b).ReadOnly) &&
-                SameConstructorParameterType(a.ElementType, b.ElementType),
-            (IteratorTypeSymbol a, IteratorTypeSymbol b) => SameConstructorParameterType(a.ElementType, b.ElementType),
+                SameConstructorParameterType(a.ElementType, b.ElementType, renaming),
+            (IteratorTypeSymbol a, IteratorTypeSymbol b) => SameConstructorParameterType(a.ElementType, b.ElementType, renaming),
             (VariantTypeSymbol a, VariantTypeSymbol b) => a.IsNullable == b.IsNullable &&
-                SameConstructorParameterType(a.ValueType, b.ValueType) &&
-                (a.ErrorType is null ? b.ErrorType is null : b.ErrorType is not null && SameConstructorParameterType(a.ErrorType, b.ErrorType)),
+                SameConstructorParameterType(a.ValueType, b.ValueType, renaming) &&
+                (a.ErrorType is null ? b.ErrorType is null : b.ErrorType is not null && SameConstructorParameterType(a.ErrorType, b.ErrorType, renaming)),
             _ => false
         };
     }

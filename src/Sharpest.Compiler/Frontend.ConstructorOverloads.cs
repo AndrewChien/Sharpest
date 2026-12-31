@@ -48,11 +48,15 @@ internal sealed partial class Frontend
                 return null;
             }
 
+            candidates.RemoveAll(candidate => inferred.Any(input => !HasConstructorArgumentConversion(input.Value.Type,
+                candidate.Parameter(input.Key).Type, supplied[input.Key].Expression,
+                supplied[input.Key].RefKindKeyword.Kind() is SyntaxKind.InKeyword or SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)));
             // Bind every available input once. An unresolved contextual argument can be
             // deferred until another input determines its target; its out locals defer uses too.
             var pendingOutputs = new HashSet<string>();
             for (int index = 0; index < supplied.Count && candidates.Count > 1; index++)
             {
+                if (inferred.ContainsKey(index)) continue;
                 var argument = supplied[index];
                 var syntax = WithoutParentheses(argument.Expression);
                 var types = candidates.Select(candidate => candidate.Parameter(index).Type).Distinct().ToArray();
@@ -177,6 +181,9 @@ internal sealed partial class Frontend
             if (better) return true;
             if (!supplied.Select((_, index) => SameConstructorParameterType(left.Parameter(index).Type, right.Parameter(index).Type)).All(same => same))
                 return false;
+            var leftGeneric = frontend.IsGenericMethodSignature(left.Function);
+            var rightGeneric = frontend.IsGenericMethodSignature(right.Function);
+            if (left.Arity == right.Arity && leftGeneric != rightGeneric) return !leftGeneric;
             bool specific = false, lessSpecific = false, incomparable = false;
             if (left.Arity == right.Arity)
                 for (int index = 0; index < supplied.Count; index++)

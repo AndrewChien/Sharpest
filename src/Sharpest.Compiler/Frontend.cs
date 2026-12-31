@@ -416,18 +416,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var sourceName = method.Identifier.ValueText;
         var groupName = Join(container, sourceName);
         if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
-        var restricted = genericBinding is not null || extension || declaringType.IsInterface ||
+        var restricted = extension || declaringType.IsInterface ||
             declaringType.IsReadOnlyRecord || declaringType.Interfaces.Count != 0;
         if (group.Count != 0 && (restricted || restrictedMethodGroups.Contains(groupName)))
         {
-            diagnostics.Report("SHP3062", "当前重载组只支持普通方法；泛型方法、接口及其实现类型、记录和扩展方法的重载尚未开放。", method);
+            diagnostics.Report("SHP3062", "接口及其实现类型、记录和扩展方法的重载尚未开放。", method);
             return;
         }
         if (declaringType.GenericDefinition is null && group.Any(existing =>
-            existing.Parameters.Skip(existing.Receiver is null ? 0 : 1).Count() == parameters.Count - (receiver is null ? 0 : 1) &&
-            existing.Parameters.Skip(existing.Receiver is null ? 0 : 1).Zip(parameters.Skip(receiver is null ? 0 : 1)).All(pair =>
-                SameConstructorParameterType(pair.First.Type, pair.Second.Type) &&
-                (pair.First.Mode == ParameterMode.Value) == (pair.Second.Mode == ParameterMode.Value))))
+            SameMethodSignature(existing, parameters, receiver is null ? 0 : 1, genericBinding?.Arguments ?? [])))
         {
             diagnostics.Report("SHP1003", "方法签名重复；返回类型、参数名称、默认值、接收者及 in/ref/out 之间的差异不能区分签名。", method);
             return;
@@ -444,6 +441,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         else
         {
             group.Add(symbol);
+            if (group.Count > 1) foreach (var member in group) member.IsOverloaded = true;
             if (restricted) restrictedMethodGroups.Add(groupName);
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
             if (optionalSeen) optionalMethods.Add(symbol, (method.ParameterList, null));

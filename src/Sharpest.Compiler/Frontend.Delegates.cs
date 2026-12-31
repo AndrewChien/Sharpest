@@ -274,7 +274,11 @@ internal sealed partial class Frontend
                 target = scope.LookupFunction(name) ?? frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(last < 0 ? "" : function.Container[..last], name)) ?? frontend.functions.GetValueOrDefault(name);
             }
-            if (target is not null) target = SelectMethodGroupOverload(target, type, syntax);
+            if (target is not null && frontend.MethodOverloads(target) is not null)
+            {
+                target = SelectMethodGroupOverload(target, type, syntax, explicitArguments);
+                explicitArguments = null;
+            }
             if (target is null) return null;
             if (frontend.genericMethods.TryGetValue(target, out var definition))
             {

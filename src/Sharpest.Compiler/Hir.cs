@@ -24,6 +24,7 @@ public sealed record FunctionSymbol(
     ParameterMode ReturnMode = ParameterMode.Value)
 {
     public string SourceName { get; init; } = Name;
+    internal bool IsOverloaded { get; set; }
     public VariableSymbol? Receiver { get; init; }
     internal VariableSymbol? ConstructorReceiver { get; set; }
     public bool NoInlining { get; init; }
