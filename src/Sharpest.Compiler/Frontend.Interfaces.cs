@@ -9,6 +9,10 @@ internal sealed partial class Frontend
     private readonly HashSet<NamedTypeSymbol> boundTypeInterfaces = [];
     private readonly HashSet<NamedTypeSymbol> checkedImplementations = [];
     private readonly Dictionary<(TypeParameterSymbol Parameter, int Method), FunctionSymbol> constraintMethods = [];
+    private readonly Dictionary<FunctionSymbol, FunctionSymbol> constraintDeclarations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FunctionSymbol, List<FunctionSymbol>> constraintOverloads = new(ReferenceEqualityComparer.Instance);
+    private sealed record ConstraintCallBinding(FunctionSymbol Contract, IReadOnlyDictionary<string, TypeSymbol> TypeArguments);
+    private readonly Dictionary<InvocationExpressionSyntax, ConstraintCallBinding> constraintCallBindings = [];
     private bool bindingInterfaceType;
     private bool bindingConstraintShape;
 
@@ -126,48 +130,97 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP3044", $"{type} 的自动属性借用来自 this，超出接口 {required.FullName} 声明的来源。", type.Location);
                 continue;
             }
-            var actual = functions.GetValueOrDefault(Join(type.FullName, required.Name));
-            var valid = actual is { Receiver: not null } && actual.TypeArguments.Count == 0 &&
-                actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
-                actual.Parameters.Count == required.Parameters.Count &&
-                actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
-                (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
-                (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
-                 declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
-                 propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
-            if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.Name} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
+            var actual = FindInterfaceImplementation(type, required);
+            var valid = actual is not null;
+            if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.SourceName} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
             else if (required.HasBorrowedResult) actual!.BorrowReturnContracts.Add(required);
         }
     }
 
+    private FunctionSymbol? FindInterfaceImplementation(NamedTypeSymbol type, FunctionSymbol required)
+    {
+        var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
+            (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
+        return candidates.FirstOrDefault(actual => actual.Receiver is not null && actual.TypeArguments.Count == 0 &&
+            actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
+            actual.Parameters.Count == required.Parameters.Count &&
+            actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
+            (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
+            (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
+             declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+             propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
+    }
+
+    private FunctionSymbol? ResolveConstraintImplementation(NamedTypeSymbol type, ConstraintCallBinding binding,
+        IReadOnlyDictionary<string, TypeSymbol> context, SyntaxNode site)
+    {
+        var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+        foreach (var (name, original) in binding.TypeArguments)
+            if (original is TypeParameterSymbol parameter && context.GetValueOrDefault(name) is { } actual)
+                map[parameter] = actual;
+        var required = binding.Contract with
+        {
+            ReturnType = SubstituteType(binding.Contract.ReturnType, map, site),
+            Parameters = binding.Contract.Parameters.Select(p => p with { Type = SubstituteType(p.Type, map, site) }).ToArray()
+        };
+        var implementation = FindInterfaceImplementation(type, required);
+        if (implementation is null)
+            diagnostics.Report("SHP3041", $"{type} 缺少接口方法 {binding.Contract.SourceName} 的匹配实现。", site);
+        return implementation;
+    }
+
     private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false)
     {
-        var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract => new[]
-            {
-                (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, name))),
-                (Contract: contract, Method: functions.GetValueOrDefault(Join(contract.FullName, "<get_"+name+">")))
-            })
-            .Where(entry => entry.Method is not null).ToArray();
+        var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract =>
+            (methodGroups.GetValueOrDefault(Join(contract.FullName, name)) ?? [])
+                .Concat(functions.TryGetValue(Join(contract.FullName, "<get_"+name+">"), out var property) ? [property] : [])
+                .Select(method => (Contract: contract, Method: method))).ToArray();
         var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
-            InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method!).ToArray();
+            InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method).ToArray();
         if (candidates.Length == 0) return null;
-        if (candidates.Length != 1)
+        if (candidates.Select(method => method.Container).Distinct().Count() != 1)
         {
             diagnostics.Report("SHP3042", $"{parameter} 的接口约束中存在多个 {name} 成员；当前调用有歧义。", site);
             return null;
         }
-        var method = candidates[0];
-        if (getter != method.Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
-        var key = (parameter, method.Id);
-        if (constraintMethods.TryGetValue(key, out var existing)) return existing;
-        var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);
-        var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
-            new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
-        var symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name, "<constraint>", method.ReturnType,
-            arguments, method.Location, true, method.ReturnMode)
-            { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources };
-        constraintMethods.Add(key, symbol);
-        methodDefaults.Add(symbol, GetMethodDefaults(method));
-        return symbol;
+        if (getter != candidates[0].Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
+        var signatures = new List<FunctionSymbol>();
+        foreach (var method in candidates)
+        {
+            var key = (parameter, method.Id);
+            if (!constraintMethods.TryGetValue(key, out var symbol))
+            {
+                var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);
+                var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
+                    new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
+                symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name, "<constraint>", method.ReturnType,
+                    arguments, method.Location, true, method.ReturnMode)
+                    { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName };
+                constraintMethods.Add(key, symbol);
+                constraintDeclarations.Add(symbol, method);
+                methodDefaults.Add(symbol, GetMethodDefaults(method));
+            }
+            signatures.Add(symbol);
+        }
+        if (signatures.Count > 1)
+            foreach (var signature in signatures) constraintOverloads[signature] = signatures;
+        return signatures[0];
+    }
+    private sealed partial class BodyBinder
+    {
+        // Keep lexical slots separate: a method/local type parameter can hide an owner's name.
+        private Dictionary<string, TypeSymbol> ConstraintTypeContext()
+        {
+            var result = new Dictionary<string, TypeSymbol>();
+            foreach (var (name, type) in frontend.activeTypeArguments ?? new Dictionary<string, TypeSymbol>())
+                result["active:"+name] = type;
+            if (frontend.genericTypeOwners.TryGetValue(function.Container, out var owner))
+                for (int index = 0; index < owner.TypeArguments.Count; index++) result["owner:"+index] = owner.TypeArguments[index];
+            var depth = 0;
+            for (var context = declarationContext; context is not null; context = context.Binder.declarationContext, depth++)
+                foreach (var (name, type) in context.TypeArguments ?? new Dictionary<string, TypeSymbol>())
+                    result[$"outer:{depth}:{name}"] = type;
+            return result;
+        }
     }
 }

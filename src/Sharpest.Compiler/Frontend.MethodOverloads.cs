@@ -9,6 +9,7 @@ internal sealed partial class Frontend
     private readonly HashSet<string> restrictedMethodGroups = [];
 
     private List<FunctionSymbol>? MethodOverloads(FunctionSymbol symbol) =>
+        constraintOverloads.TryGetValue(symbol, out var constrained) ? constrained :
         methodGroups.GetValueOrDefault(Join(symbol.Container, symbol.SourceName)) is { Count: > 1 } group &&
         group.Any(candidate => ReferenceEquals(candidate, symbol)) ? group : null;
 

@@ -43,7 +43,8 @@ internal sealed partial class Frontend
         {
             if (frontend.IsOpenFunction(function))
             {
-                frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
+                if (!frontend.constraintDeclarations.ContainsKey(candidate.Definition))
+                    frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
                 if (extension) frontend.extensionBindings.TryAdd((InvocationExpressionSyntax)site, candidate.Definition);
             }
             return frontend.genericMethods.TryGetValue(candidate.Definition, out var definition)

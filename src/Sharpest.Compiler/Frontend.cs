@@ -416,11 +416,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var sourceName = method.Identifier.ValueText;
         var groupName = Join(container, sourceName);
         if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
-        var restricted = declaringType.IsInterface ||
-            declaringType.IsReadOnlyRecord || declaringType.Interfaces.Count != 0;
+        var restricted = declaringType.IsReadOnlyRecord;
         if (group.Count != 0 && (restricted || restrictedMethodGroups.Contains(groupName)))
         {
-            diagnostics.Report("SHP3062", "接口及其实现类型和记录的重载尚未开放。", method);
+            diagnostics.Report("SHP3062", "记录的重载尚未开放。", method);
             return;
         }
         if (declaringType.GenericDefinition is null && group.Any(existing =>

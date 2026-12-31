@@ -88,6 +88,7 @@
 | [普通方法重载](rfcs/0158-ordinary-method-overloads.md) | 静态／实例候选、共享转换排序、精确方法组与泛型类型目标保持 |
 | [泛型方法重载](rfcs/0159-generic-method-overloads.md) | 独立候选推断、约束筛选、模板目标保持与选中方法实例化 |
 | [扩展方法重载](rfcs/0160-extension-method-overloads.md) | 同层候选、接收者推断与具体程度、完整声明保持及直接静态调用 |
+| [接口方法重载](rfcs/0161-interface-method-overloads.md) | 接口候选、完整签名实现匹配、契约默认值及具体化静态分派 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

@@ -103,7 +103,14 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
+            var constrainedRebind = false;
             if (delegateTarget is not null || localTarget is not null) { }
+            else if (!extension && receiver?.Type is NamedTypeSymbol concrete && frontend.IsConcreteGenericFunction(function) &&
+                frontend.constraintCallBindings.TryGetValue(invocation, out var binding))
+            {
+                target = frontend.ResolveConstraintImplementation(concrete, binding, ConstraintTypeContext(), invocation);
+                constrainedRebind = true;
+            }
             else if (!extension && receiver?.Type is TypeParameterSymbol parameterType && CalledMember(invocation) is { } constrained)
             {
                 target = frontend.ResolveConstraintMethod(parameterType, constrained.Identifier.ValueText, invocation);
@@ -148,7 +155,7 @@ internal sealed partial class Frontend
                 }
                 else if (frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target);
             }
-            if (!extension && delegateTarget is null && localTarget is null && target is not null &&
+            if (!extension && !constrainedRebind && delegateTarget is null && localTarget is null && target is not null &&
                 frontend.MethodOverloads(target) is { } group)
             {
                 inferredValues = []; tupleElements = [];
@@ -159,6 +166,8 @@ internal sealed partial class Frontend
             if (!extension && target?.Receiver is not null && receiver is null &&
                 invocation.Expression is SimpleNameSyntax && Receiver is not null)
                 receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
+            if (target is not null && frontend.IsOpenFunction(function) && frontend.constraintDeclarations.TryGetValue(target, out var contract))
+                frontend.constraintCallBindings.TryAdd(invocation, new(contract, ConstraintTypeContext()));
             int[]? parameterOrder = null;
             if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
