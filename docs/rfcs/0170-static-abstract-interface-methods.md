@@ -57,7 +57,7 @@ static System.Func<int, int> Identity<C>() where C : IFactory<C> => C.Echo;
 
 ## 边界、验证与示例
 
-静态抽象 get 属性见 [RFC 0171](0171-static-abstract-interface-properties.md)；运算符、static virtual／默认接口实现、显式接口实现、动态接口值、无关接口同名组合并及跨包泛型 IR 仍未开放。普通静态属性与实例接口属性继续沿各自既有范围。
+静态抽象 get 属性见 [RFC 0171](0171-static-abstract-interface-properties.md)，静态抽象运算符见 [RFC 0173](0173-static-abstract-interface-operators.md)；static virtual／默认接口实现、显式接口实现、动态接口值、无关接口同名组合并及跨包泛型 IR 仍未开放。普通静态属性与实例接口属性继续沿各自既有范围。
 
 StaticInterfaceMethodTests 覆盖固定 Roslyn C# 12 共享值、独立 HIR 分配／释放计数、LLVM 生成、继承、重载目标保持、泛型拥有者、类型名称遮蔽、具名／默认值、引用／视图及方法组。少量 Dev／Release 原生执行检查工厂、引用写回、泛型委托及额外重载；这些检查不替代完整语言或性能验收。
 

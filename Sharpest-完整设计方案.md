@@ -327,7 +327,7 @@ RFC 0067 接通 int/byte/char/bool 视图的 SequenceEqual：按长度和完整�
 
 RFC 0077 与 RFC 0089 接通 int/byte/char/bool 视图的 IndexOfAny(value0,value1) 和 IndexOf(value)：返回视图内首匹配下标，空或未匹配返回 -1；按源码顺序各求值一次，来源在参数求值和搜索期间保持只读借用，不新增拥有存储。当前不支持值序列、自定义比较器和用户相等接口。
 
-普通／泛型 class、struct 及只读位置记录可按 [RFC 0172](docs/rfcs/0172-user-defined-operators.md) 声明普通一元／二元运算符，按操作数声明类型收集候选并复用已有转换排序；泛型具体化保持开放体已选声明，生成普通直接调用。按值拥有输入沿移动语义，in 输入保持只读借用；比较与位运算也不豁免所有权检查。记录合成相等、用户运算符的复合赋值、可空提升、接口／转换／checked 运算符、true/false 与 ++/-- 的扩大范围另行定义。
+普通／泛型 class、struct 及只读位置记录可按 [RFC 0172](docs/rfcs/0172-user-defined-operators.md) 声明普通一元／二元运算符，按操作数声明类型收集候选并复用已有转换排序；泛型具体化保持开放体已选声明，生成普通直接调用。按值拥有输入沿移动语义，in 输入保持只读借用；比较与位运算也不豁免所有权检查。受约束类型参数的一元／二元表达式按 [RFC 0173](docs/rfcs/0173-static-abstract-interface-operators.md) 绑定静态抽象接口运算符，按完整签名匹配实现，并保留泛型定义时的声明目标。记录合成相等、用户运算符的复合赋值、可空提升、转换／checked 运算符、true/false 与 ++/-- 的扩大范围另行定义。
 
 ### 5.6 对象标识、相等与哈希
 
@@ -601,7 +601,7 @@ Ownership IR 跟踪每个位置的 `Uninitialized / Initialized / Moved / MaybeI
 | 泛型约束下的接口 | 静态已知具体类型，优先直接调用 | 算法、集合、热路径 |
 | 显式接口值/借用 | 数据地址与方法表等动态表示，概念上可为胖指针 | 插件、异构集合、运行期选择 |
 
-当前已接通普通／泛型名义接口、接口继承及多接口约束下的实例方法直接调用，含 [RFC 0169](docs/rfcs/0169-generic-interface-methods.md) 的接口泛型方法，以及 [RFC 0170](docs/rfcs/0170-static-abstract-interface-methods.md) 的静态抽象方法；后者通过类型参数调用，须由 public static 方法实现，不提供实例接收者。开放模板检查约束效果，具体化后绑定实际实现，不增加接口值、装箱或运行时字典。只读接收者沿用 ReadOnlyReceiver 契约；接口按值单 get 属性／单 int 索引器及其自动属性实现见 [RFC 0072](docs/rfcs/0072-interface-getters-field-mapping.md)。接口借用返回的公共来源契约、实现验证和静态分派见 [RFC 0075](docs/rfcs/0075-interface-borrow-contracts.md)；ref／ref readonly 属性和索引器按 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md) 使用相同公共来源契约，并精确匹配返回模式；普通自动属性不能实现引用 getter。静态抽象 get 属性已按 [RFC 0171](docs/rfcs/0171-static-abstract-interface-properties.md) 接通，无实例接收者，借用结果须声明独立静态来源；接口 set/init、静态索引器、静态抽象运算符及默认实现仍未开放。动态接口值／借用属于后续范围，不能把规划表示当作当前功能。
+当前已接通普通／泛型名义接口、接口继承及多接口约束下的实例方法直接调用，含 [RFC 0169](docs/rfcs/0169-generic-interface-methods.md) 的接口泛型方法，以及 [RFC 0170](docs/rfcs/0170-static-abstract-interface-methods.md) 的静态抽象方法；后者通过类型参数调用，须由 public static 方法实现，不提供实例接收者。开放模板检查约束效果，具体化后绑定实际实现，不增加接口值、装箱或运行时字典。只读接收者沿用 ReadOnlyReceiver 契约；接口按值单 get 属性／单 int 索引器及其自动属性实现见 [RFC 0072](docs/rfcs/0072-interface-getters-field-mapping.md)。接口借用返回的公共来源契约、实现验证和静态分派见 [RFC 0075](docs/rfcs/0075-interface-borrow-contracts.md)；ref／ref readonly 属性和索引器按 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md) 使用相同公共来源契约，并精确匹配返回模式；普通自动属性不能实现引用 getter。静态抽象 get 属性已按 [RFC 0171](docs/rfcs/0171-static-abstract-interface-properties.md) 接通，无实例接收者，借用结果须声明独立静态来源；静态抽象一元／二元运算符按 [RFC 0173](docs/rfcs/0173-static-abstract-interface-operators.md) 使用自身接口约束，经类型参数表达式检查并在具体化后直接调用实现，拥有／借用和返回来源契约保持；接口 set/init、静态索引器及默认实现仍未开放。动态接口值／借用属于后续范围，不能把规划表示当作当前功能。
 
 把拥有对象转换成动态接口是转移所有权；把 `in/ref` 输入投影为接口视图是借用。对大值类型装箱必须显式，例如通过拥有型接口容器，不能在普通转换中悄悄分配。
 

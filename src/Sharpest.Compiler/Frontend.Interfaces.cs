@@ -79,13 +79,22 @@ internal sealed partial class Frontend
             var contracts = new List<NamedTypeSymbol>();
             foreach (var entry in syntax.BaseList?.Types ?? default)
             {
-                if (BindInterfaceType(entry.Type, owner.FullName, "SHP0002") is not { } contract) continue;
+                // Publish the nominal base list before checking recursive self constraints.
+                var previous = bindingConstraintShape;
+                bindingConstraintShape = true;
+                NamedTypeSymbol? contract;
+                try { contract = BindInterfaceType(entry.Type, owner.FullName, "SHP0002"); }
+                finally { bindingConstraintShape = previous; }
+                if (contract is null) continue;
                 if (owner.IsStatic) diagnostics.Report("SHP3040", "静态类不能实现接口。", entry);
                 if (contracts.Contains(contract)) diagnostics.Report("SHP3040", "重复的接口实现或继承。", entry);
                 else contracts.Add(contract);
             }
             owner.Interfaces = contracts;
         });
+        if (typeFieldsReady && !bindingConstraintShape)
+            foreach (var contract in owner.Interfaces.Where(c => c.TypeArguments.Count != 0))
+                CheckGenericArguments(genericTypes[contract.GenericDefinition ?? contract].Parameters, contract.TypeArguments, contract.FullName, syntax);
     }
 
     private static IReadOnlyList<NamedTypeSymbol> InterfaceClosure(IEnumerable<NamedTypeSymbol> roots)
@@ -144,11 +153,22 @@ internal sealed partial class Frontend
     {
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
+        if (type.GenericDefinition is { } template && required.SourceName.StartsWith("<operator:", StringComparison.Ordinal))
+        {
+            // A concrete signature may collide with another overload after substitution.
+            // Match on the owner's open declaration before selecting its concrete instance.
+            var implementations = InterfaceClosure(template.Interfaces)
+                .SelectMany(contract => methodGroups.GetValueOrDefault(Join(contract.FullName, required.SourceName)) ?? [])
+                .Where(contract => ReferenceEquals(contract.GenericTemplate ?? contract, required.GenericTemplate ?? required))
+                .Select(contract => FindInterfaceImplementation(template, contract)).OfType<FunctionSymbol>().ToArray();
+            candidates = candidates.Where(actual => implementations.Any(implementation => ReferenceEquals(actual.GenericTemplate, implementation))).ToList();
+        }
         return candidates.FirstOrDefault(actual => InterfaceMethodSignatureMatches(actual, required) &&
             (required.Receiver?.Mode != ParameterMode.In || actual.Receiver?.Mode == ParameterMode.In) &&
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
-             propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
+             propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+             operatorDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
     }
 
     private FunctionSymbol? ResolveConstraintImplementation(NamedTypeSymbol type, ConstraintCallBinding binding,

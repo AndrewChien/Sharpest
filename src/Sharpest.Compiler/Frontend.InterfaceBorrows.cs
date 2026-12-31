@@ -28,15 +28,15 @@ internal sealed partial class Frontend
         if (attributes.Length == 0)
         {
             if (symbol.HasBorrowedResult)
-                diagnostics.Report("SHP3040", "接口或委托借用返回需要显式的 [return: Sharpest.CompilerServices.BorrowedFrom(...)] 来源契约。", member);
+                diagnostics.Report("SHP3040", "接口方法／运算符或委托的借用返回需要显式的 [return: Sharpest.CompilerServices.BorrowedFrom(...)] 来源契约；属性或索引器不写 return 目标。", member);
             return;
         }
         if (!symbol.HasBorrowedResult || attributes.Length != 1 ||
-            (member is MethodDeclarationSyntax or DelegateDeclarationSyntax
+            (member is MethodDeclarationSyntax or DelegateDeclarationSyntax or OperatorDeclarationSyntax
                 ? attributes[0].list.Target?.Identifier.IsKind(SyntaxKind.ReturnKeyword) != true
                 : attributes[0].list.Target is not null))
         {
-            diagnostics.Report("SHP3043", "BorrowedFrom 仅在接口或委托借用返回上使用一次；方法和委托使用 return 目标，属性或索引器不写目标。", member);
+            diagnostics.Report("SHP3043", "BorrowedFrom 仅在接口或委托借用返回上使用一次；方法、运算符和委托使用 return 目标，属性或索引器不写目标。", member);
             return;
         }
         var sources = new List<BorrowReturnSource>();

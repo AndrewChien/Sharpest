@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/static-interfac
 
 成功退出码为 0。具体化后工厂为实现的直接调用，委托为函数指针；接口声明不产生运行时对象或方法表。拥有结果按既有规则转交及释放，接口约束本身不赋予 Copy 能力。
 
-参见 [RFC 0170](../../docs/rfcs/0170-static-abstract-interface-methods.md)。静态抽象属性、运算符和默认接口实现仍待实现。
+参见 [RFC 0170](../../docs/rfcs/0170-static-abstract-interface-methods.md)。静态抽象属性见 [RFC 0171](../../docs/rfcs/0171-static-abstract-interface-properties.md)，运算符见 [RFC 0173](../../docs/rfcs/0173-static-abstract-interface-operators.md)；默认接口实现仍待实现。

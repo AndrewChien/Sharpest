@@ -10,6 +10,10 @@ internal sealed partial class Frontend
     private readonly Dictionary<(NamedTypeSymbol Owner, SyntaxKind Token, int Arity), List<FunctionSymbol>> operators = [];
     private readonly List<(FunctionSymbol Symbol, OperatorDeclarationSyntax Syntax)> operatorDeclarations = [];
     private readonly Dictionary<(SyntaxNode Site, string Path), FunctionSymbol> operatorBindings = [];
+    private sealed record ConstraintOperatorBinding(ConstraintCallBinding Call, int Operand);
+    private readonly Dictionary<(SyntaxNode Site, string Path), ConstraintOperatorBinding> constraintOperatorBindings = [];
+
+    private static string OperatorSourceName(SyntaxKind token, int arity) => $"<operator:{token}:{arity}>";
 
     private static bool SupportedOperator(SyntaxKind token, int arity) => arity == 1
         ? token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.ExclamationToken or SyntaxKind.TildeToken
@@ -50,15 +54,23 @@ internal sealed partial class Frontend
     {
         var token = syntax.OperatorToken.Kind();
         var arity = syntax.ParameterList.Parameters.Count;
-        if (owner.IsInterface || !SupportedOperator(token, arity) || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
+        if (!SupportedOperator(token, arity) || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.ReturnType is RefTypeSyntax)
         {
-            Unsupported(syntax, "当前用户运算符仅支持普通一元／二元形式；接口、checked、转换、true/false、++/--及引用返回另行定义");
+            Unsupported(syntax, "当前用户运算符仅支持普通一元／二元形式；checked、转换、true/false、++/--及引用返回另行定义");
             return;
         }
-        CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword);
+        CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
+            ? [SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword, SyntaxKind.AbstractKeyword]
+            : [SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword]);
         var (_, noInlining) = BindMemberAttributes(syntax, isStatic: true);
-        if (owner.IsStatic || !syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || !syntax.Modifiers.Any(SyntaxKind.StaticKeyword) ||
+        if (owner.IsInterface)
+        {
+            if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword) || !syntax.Modifiers.Any(SyntaxKind.AbstractKeyword) ||
+                syntax.Body is not null || syntax.ExpressionBody is not null)
+                diagnostics.Report("SHP3064", "接口运算符必须声明为无函数体的 static abstract。", syntax);
+        }
+        else if (owner.IsStatic || !syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || !syntax.Modifiers.Any(SyntaxKind.StaticKeyword) ||
             syntax.Body is null && syntax.ExpressionBody is null)
             diagnostics.Report("SHP3064", "用户运算符需要非静态 class/struct 中的 public static 函数体。", syntax);
         if (owner.IsReadOnlyRecord && token is SyntaxKind.EqualsEqualsToken or SyntaxKind.ExclamationEqualsToken)
@@ -78,8 +90,9 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3013", "借用值参数按值重借用；in 视图／借用聚合句柄尚未开放。", parameter);
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), mode));
         }
-        if (!parameters.Any(p => p.Type == owner))
-            diagnostics.Report("SHP3064", "运算符至少一个参数必须为声明它的 class/struct 类型。", syntax);
+        if (owner.GenericDefinition is null && !parameters.Any(p => p.Type == owner || owner.IsInterface &&
+            p.Type is TypeParameterSymbol self && InterfaceClosure(self.Interfaces).Any(contract => SameConstructorParameterType(contract, owner))))
+            diagnostics.Report("SHP3064", "运算符至少一个参数须为声明类型，或具有该接口自身约束的类型参数。", syntax);
         var key = (owner, token, arity);
         if (!operators.TryGetValue(key, out var group)) operators.Add(key, group = []);
         if (owner.GenericDefinition is null && group.Any(existing => SameMethodSignature(existing, parameters, 0, [])))
@@ -88,10 +101,17 @@ internal sealed partial class Frontend
             return;
         }
         var symbol = new FunctionSymbol(functions.Count, $"<operator:{token}:{arity}:{group.Count}>", owner.FullName,
-            result, parameters, SourceLocation.At(syntax), true) { NoInlining = noInlining };
+            result, parameters, SourceLocation.At(syntax), true)
+            { NoInlining = noInlining, SourceName = OperatorSourceName(token, arity) };
         functions.Add(symbol.FullName, symbol);
         group.Add(symbol);
-        operatorDeclarations.Add((symbol, syntax));
+        methodGroups[Join(owner.FullName, symbol.SourceName)] = group;
+        if (owner.IsInterface)
+        {
+            interfaceMethods.Add(symbol);
+            BindBorrowContract(symbol, syntax);
+        }
+        else operatorDeclarations.Add((symbol, syntax));
         LinkTypeMember(symbol, owner);
     }
 
@@ -100,8 +120,30 @@ internal sealed partial class Frontend
         private HirExpression? BindUserOperator(SyntaxKind token, IReadOnlyList<HirExpression> operands, SyntaxNode syntax,
             IReadOnlyList<ExpressionSyntax?>? sourceExpressions = null, string bindingPath = "")
         {
-            var owners = operands.Select(operand => operand.Type).OfType<NamedTypeSymbol>().Distinct().ToArray();
-            var candidates = owners.SelectMany(owner => frontend.operators.GetValueOrDefault((owner, token, operands.Count)) ?? []).ToList();
+            var key = (syntax, bindingPath);
+            frontend.constraintOperatorBindings.TryGetValue(key, out var constrained);
+            FunctionSymbol? rebound = null;
+            var candidates = new List<FunctionSymbol>();
+            var dispatchOperands = new Dictionary<FunctionSymbol, int>(ReferenceEqualityComparer.Instance);
+            if (constrained is not null && operands[constrained.Operand].Type is NamedTypeSymbol concrete)
+            {
+                rebound = frontend.ResolveConstraintImplementation(concrete, constrained.Call, ConstraintTypeContext(), syntax);
+                if (rebound is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+                candidates.Add(rebound);
+            }
+            else
+            {
+                foreach (var owner in operands.Select(operand => operand.Type).OfType<NamedTypeSymbol>().Distinct())
+                    candidates.AddRange(frontend.operators.GetValueOrDefault((owner, token, operands.Count)) ?? []);
+                for (int index = 0; index < operands.Count; index++)
+                {
+                    if (operands[index].Type is not TypeParameterSymbol parameter ||
+                        frontend.ResolveConstraintMethod(parameter, OperatorSourceName(token, operands.Count), syntax, staticMember: true) is not { } target)
+                        continue;
+                    foreach (var candidate in frontend.constraintOverloads.GetValueOrDefault(target) ?? [target])
+                        if (dispatchOperands.TryAdd(candidate, index)) candidates.Add(candidate);
+                }
+            }
             if (candidates.Count == 0) return null;
             if (syntax is AssignmentExpressionSyntax)
             {
@@ -119,7 +161,13 @@ internal sealed partial class Frontend
             var supplied = SyntaxFactory.SeparatedList(operands.Select((_, index) => SyntaxFactory.Argument(SyntaxFactory.IdentifierName("operand" + index))));
             var inputs = operands.Select((operand, index) => (operand, index)).ToDictionary(pair => pair.index, pair => pair.operand);
             FunctionSymbol? selected;
-            if (frontend.operatorBindings.TryGetValue((syntax, bindingPath), out var original))
+            if (rebound is not null) selected = rebound;
+            else if (constrained is not null)
+                selected = candidates.SingleOrDefault(candidate => dispatchOperands.GetValueOrDefault(candidate, -1) == constrained.Operand &&
+                    frontend.constraintDeclarations.TryGetValue(candidate, out var contract) &&
+                    ReferenceEquals(contract.GenericTemplate ?? contract, constrained.Call.Contract.GenericTemplate ?? constrained.Call.Contract) &&
+                    operands.Select((operand, index) => HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid));
+            else if (frontend.operatorBindings.TryGetValue(key, out var original))
                 selected = candidates.SingleOrDefault(candidate => ReferenceEquals(candidate.GenericTemplate ?? candidate, original.GenericTemplate ?? original) &&
                     operands.Select((operand, index) => HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid));
             else
@@ -143,7 +191,12 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "没有匹配已检查签名的用户运算符。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
-            if (frontend.IsOpenFunction(function)) frontend.operatorBindings.TryAdd((syntax, bindingPath), selected);
+            if (frontend.IsOpenFunction(function))
+            {
+                if (frontend.constraintDeclarations.TryGetValue(selected, out var contract))
+                    frontend.constraintOperatorBindings.TryAdd(key, new(new(contract, ConstraintTypeContext()), dispatchOperands[selected]));
+                else if (constrained is null) frontend.operatorBindings.TryAdd(key, selected);
+            }
             var arguments = operands.Select((operand, index) =>
             {
                 var parameter = selected.Parameters[index];
