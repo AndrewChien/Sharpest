@@ -200,6 +200,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private Completion ExecuteSwitchStatement(HirSwitchStatement selection, Frame frame)
     {
         var input = FullExpression(selection.Input, frame, escape: true);
+        if (selection.Variable is not null)
+        {
+            if (selection.PreservesCopyReceiver) frame.Places[selection.Variable.Id] = BorrowPlace(selection.Input, frame);
+            else frame[selection.Variable.Id] = input;
+        }
         var ownsInput = !input.Type.IsCopy;
         if (ownsInput)
         {
@@ -227,7 +232,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 foreach (var label in section.Labels)
                 {
                     if (accepted) break;
-                    if (input.Variant is { } active)
+                    if (label.Test is not null)
+                    {
+                        if (FullExpression(label.Test, frame).Scalar == 0) continue;
+                    }
+                    else if (input.Variant is { } active)
                     {
                         var scalar = active.Payload?.Scalar ?? 0;
                         if (!label.VariantCases.Any(item => item.Tag == active.Tag && item.Matches.Any(range => scalar >= range.Min && scalar <= range.Max))) continue;
@@ -265,6 +274,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         }
         finally
         {
+            if (selection.Variable is not null) frame.Places.Remove(selection.Variable.Id);
             if (ownsInput)
             {
                 frame.HiddenOwners.Remove(input);
@@ -969,6 +979,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 
     private RuntimeValue EvaluateSwitch(HirSwitch selection, Frame frame)
     {
+        if (selection.Arms.Any(arm => arm.Test is not null)) return EvaluatePositionalSwitch(selection, frame);
         var input = Evaluate(selection.Input, frame);
         foreach (var arm in selection.Arms)
         {

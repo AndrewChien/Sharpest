@@ -348,6 +348,7 @@ public sealed record LirReturn(Operand? Value, SourceLocation Location, Place? R
 }
 public sealed record LirMissingReturn(SourceLocation Location) : LirTerminator(Location);
 public sealed record LirSwitchFallthrough(SourceLocation Location) : LirTerminator(Location);
+public sealed record LirUnreachable(SourceLocation Location) : LirTerminator(Location);
 
 public sealed class LirBlock(int id)
 {
@@ -639,7 +640,23 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         var location = selection.Location;
         scopes.Add([]);
         Operand input;
-        if (selection.Input.Type is VariantTypeSymbol)
+        if (selection is { PreservesCopyReceiver: true, Variable: { } alias })
+        {
+            // A value local/parameter has stable Copy storage. Individual queries
+            // borrow it only while testing, so guards and bodies may still use it.
+            var source = LowerPlace(selection.Input);
+            references.Add(alias.Id, source);
+            input = Load(source, location);
+        }
+        else if (selection.Variable is { } inputVariable)
+        {
+            var snapshot = AddVariable(inputVariable);
+            current.Instructions.Add(new LirStorageLive(snapshot, location));
+            Transfer(snapshot, LowerExpression(selection.Input), location);
+            EndExpression(location);
+            input = Operand.From(snapshot);
+        }
+        else if (selection.Input.Type is VariantTypeSymbol)
         {
             var value = LowerExpression(selection.Input);
             var snapshot = new Slot(slots.Count, $"$switch{slots.Count}", value.Type, location);
@@ -671,7 +688,20 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             {
                 current.SwitchInputBlock = inputBlock;
                 var next = NewBlock();
-                if (--remaining != 0 || !selection.Exhaustive || fallback >= 0)
+                if (label.Test is not null)
+                {
+                    --remaining;
+                    var matched = NewBlock();
+                    LowerFullCondition(label.Test, matched, next);
+                    if (remaining == 0 && selection.Exhaustive && fallback < 0)
+                    {
+                        current = next;
+                        EmitScopeExits(0, location);
+                        current.Terminator = new LirUnreachable(location);
+                    }
+                    current = matched;
+                }
+                else if (--remaining != 0 || !selection.Exhaustive || fallback >= 0)
                 {
                     var matched = NewBlock();
                     if (input.Type is VariantTypeSymbol)
@@ -724,6 +754,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         switchJumps.Pop();
         current = after;
         EndScope(location);
+        if (selection.PreservesCopyReceiver) references.Remove(selection.Variable!.Id);
     }
 
     private void LowerLoop(HirStatement? initializer, HirExpression? condition,
@@ -1301,6 +1332,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Operand LowerSwitch(HirSwitch selection)
     {
+        if (selection.Arms.Any(arm => arm.Test is not null)) return LowerPositionalSwitch(selection);
         var location = selection.Location;
         scopes.Add([]);
         var input = LowerExpression(selection.Input);

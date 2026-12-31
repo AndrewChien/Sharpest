@@ -10,9 +10,15 @@ internal sealed partial class Frontend
     {
         private HirExpression BindPositionalIsPattern(IsPatternExpressionSyntax syntax, HirExpression input)
         {
-            var pattern = syntax.Pattern;
+            if (syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()) CheckIsCaptureScope(syntax);
+            return BindPositionalPattern(syntax.Pattern, input, allowLeadingNotCaptures: true);
+        }
+
+        private HirExpression BindPositionalPattern(PatternSyntax syntax, HirExpression input, bool allowLeadingNotCaptures = false)
+        {
+            var pattern = syntax;
             var negated = false;
-            while (true)
+            while (allowLeadingNotCaptures)
             {
                 if (pattern is ParenthesizedPatternSyntax parentheses) pattern = parentheses.Pattern;
                 else if (pattern is UnaryPatternSyntax unary && unary.IsKind(SyntaxKind.NotPattern))
@@ -22,7 +28,6 @@ internal sealed partial class Frontend
                 }
                 else break;
             }
-            if (pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()) CheckIsCaptureScope(syntax);
             var staging = new List<HirDeclare>();
             var bindings = new List<HirPatternBinding>();
             var location = SourceLocation.At(syntax);
@@ -43,7 +48,7 @@ internal sealed partial class Frontend
             VariableSymbol Stage(VariableSymbol variable)
             {
                 if (!variable.Type.IsCopy || variable.Type.IsBorrowedValue)
-                    diagnostics.Report("SHP3029", "位置查询只允许捕获独立的 Copy 值；拥有值与借用视图不能隐式转交。", syntax.Pattern);
+                    diagnostics.Report("SHP3029", "位置查询只允许捕获独立的 Copy 值；拥有值与借用视图不能隐式转交。", syntax);
                 var temporary = new VariableSymbol(frontend.nextVariable++, "<capture>", variable.Type, variable.Location);
                 staging.Add(new(temporary, null, variable.Location));
                 bindings.Add(new(variable, new HirVariable(temporary, variable.Location)));

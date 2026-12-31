@@ -66,6 +66,7 @@
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
 | [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
+| [switch 位置分支](rfcs/0132-positional-switches.md) | 表达式／标签、元组相关性覆盖、分支作用域与拥有输入清理 |
 | [is 位置模式](rfcs/0131-positional-is-patterns.md) | 元组／Deconstruct、非消费查询、条件捕获与双出口清理 |
 | [混合解构与 for 初始化声明](rfcs/0130-mixed-deconstruction.md) | 已有目标／新局部混用、保存位置、作用域与拥有清理 |
 | [foreach 的 Deconstruct 解构](rfcs/0129-deconstruct-foreach.md) | 元组／方法嵌套、原来源借用与拥有输出、循环体前清理 |

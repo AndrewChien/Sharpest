@@ -15,6 +15,9 @@ internal sealed partial class Frontend
         private HirStatement BindSwitchStatement(SwitchStatementSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
+            if (IsPositionalSwitch(input.Type, syntax.Sections.SelectMany(section => section.Labels)
+                .OfType<CasePatternSwitchLabelSyntax>().Select(label => label.Pattern)))
+                return BindPositionalSwitchStatement(syntax, input);
             var inputType = input.Type;
             var variant = inputType as VariantTypeSymbol;
             var nullable = inputType is VariantTypeSymbol { IsNullable: true } nullableType ? nullableType : null;
@@ -150,14 +153,15 @@ internal sealed partial class Frontend
                 : tags.All(tag => ScalarPatterns.Except([VariantPatternDomain(variant, tag)], variantCovered[tag]).Count == 0));
             return new HirSwitchStatement(input, sections, exhaustive, SourceLocation.At(syntax));
 
-            static ExpressionSyntax? ConstantLabel(SwitchLabelSyntax label)
-            {
-                if (label is CaseSwitchLabelSyntax constant) return constant.Value;
-                if (label is not CasePatternSwitchLabelSyntax { WhenClause: null } pattern) return null;
-                var value = pattern.Pattern;
-                while (value is ParenthesizedPatternSyntax parentheses) value = parentheses.Pattern;
-                return (value as ConstantPatternSyntax)?.Expression;
-            }
+        }
+
+        private static ExpressionSyntax? ConstantLabel(SwitchLabelSyntax label)
+        {
+            if (label is CaseSwitchLabelSyntax constant) return constant.Value;
+            if (label is not CasePatternSwitchLabelSyntax { WhenClause: null } pattern) return null;
+            var value = pattern.Pattern;
+            while (value is ParenthesizedPatternSyntax parentheses) value = parentheses.Pattern;
+            return (value as ConstantPatternSyntax)?.Expression;
         }
 
         private HirStatement BindGotoCase(GotoStatementSyntax syntax)

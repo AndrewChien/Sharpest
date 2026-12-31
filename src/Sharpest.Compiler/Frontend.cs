@@ -1062,6 +1062,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType)
         {
             var input = BindExpression(syntax.GoverningExpression);
+            if (IsPositionalSwitch(input.Type, syntax.Arms.Select(arm => arm.Pattern)))
+                return BindPositionalSwitch(syntax, input, expectedType);
             if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
             IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
             if (input.Type == TypeSymbol.String)

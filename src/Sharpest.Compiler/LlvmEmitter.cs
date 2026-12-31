@@ -689,7 +689,7 @@ internal sealed partial class LlvmEmitter
                 case LirReturn:
                     Line(returnedOutput is null ? "  ret void" : $"  ret {Type(returnedOutput.Type)} {Read(Operand.From(returnedOutput))}");
                     break;
-                case LirMissingReturn or LirSwitchFallthrough: Line("  unreachable"); break;
+                case LirMissingReturn or LirSwitchFallthrough or LirUnreachable: Line("  unreachable"); break;
                 default: throw new InvalidOperationException("Unterminated LIR block.");
             }
         }

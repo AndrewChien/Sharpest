@@ -182,9 +182,14 @@ internal static class BorrowReturns
                     break;
                 case HirSwitchStatement selection:
                     Expression(selection.Input);
+                    if (selection.Variable is not null) aliases.TryAdd(selection.Variable.Id, selection.Input);
                     foreach (var section in selection.Sections)
                     {
-                        foreach (var label in section.Labels) if (label.Guard is not null) Expression(label.Guard);
+                        foreach (var label in section.Labels)
+                        {
+                            if (label.Test is not null) Expression(label.Test);
+                            if (label.Guard is not null) Expression(label.Guard);
+                        }
                         Statement(section.Body, result);
                     }
                     break;
@@ -302,8 +307,10 @@ internal static class BorrowReturns
                     break;
                 case HirSwitch selection:
                     Expression(selection.Input);
+                    aliases.TryAdd(selection.Variable.Id, selection.Input);
                     foreach (var arm in selection.Arms)
                     {
+                        if (arm.Test is not null) Expression(arm.Test);
                         if (arm.Guard is not null) Expression(arm.Guard);
                         Expression(arm.Value);
                     }

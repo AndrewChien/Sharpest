@@ -194,9 +194,13 @@ public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IRe
     HirExpression? Guard, HirExpression Value)
 {
     public IReadOnlyList<VariableSymbol> OutputLocals { get; init; } = [];
+    public HirExpression? Test { get; init; }
 }
 public sealed record HirSwitch(HirExpression Input, VariableSymbol Variable, IReadOnlyList<HirSwitchArm> Arms,
-    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
+    TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location)
+{
+    public bool PreservesCopyReceiver { get; init; }
+}
 
 public sealed record VariantPatternCase(int Tag, IReadOnlyList<ScalarPatternRange> Matches);
 public sealed record VariantPatternBinding(VariableSymbol Variable, VariableSymbol? GuardVariable, int Tag);
@@ -220,6 +224,7 @@ public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatem
     : HirStatement(Location);
 public sealed record HirSwitchLabel(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings, HirExpression? Guard)
 {
+    public HirExpression? Test { get; init; }
     public IReadOnlyList<VariantPatternCase> VariantCases { get; init; } = [];
     public IReadOnlyList<VariantPatternBinding> VariantBindings { get; init; } = [];
 }
@@ -228,7 +233,11 @@ public sealed record HirSwitchSection(IReadOnlyList<HirSwitchLabel> Labels, bool
     public IReadOnlyList<VariableSymbol> Locals { get; init; } = [];
 }
 public sealed record HirSwitchStatement(HirExpression Input, IReadOnlyList<HirSwitchSection> Sections,
-    bool Exhaustive, SourceLocation Location) : HirStatement(Location);
+    bool Exhaustive, SourceLocation Location) : HirStatement(Location)
+{
+    public VariableSymbol? Variable { get; init; }
+    public bool PreservesCopyReceiver { get; init; }
+}
 public sealed record HirWhile(HirExpression Condition, HirStatement Body, SourceLocation Location) : HirStatement(Location);
 public sealed record HirDoWhile(HirStatement Body, HirExpression Condition, SourceLocation Location) : HirStatement(Location);
 public sealed record HirFor(HirStatement? Initializer, HirExpression? Condition,
