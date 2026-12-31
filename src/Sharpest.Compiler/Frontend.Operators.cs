@@ -14,7 +14,7 @@ internal sealed partial class Frontend
     private sealed record ConstraintOperatorBinding(ConstraintCallBinding Call, int Operand, bool Lifted);
     private readonly Dictionary<(SyntaxNode Site, string Path), ConstraintOperatorBinding> constraintOperatorBindings = [];
 
-    private static string OperatorSourceName(SyntaxKind token, int arity) => $"<operator:{token}:{arity}>";
+    private static string OperatorSourceName(SyntaxKind token, int arity, bool checkedOperator = false) => $"<operator:{token}:{arity}{(checkedOperator ? ":checked" : "")}>";
 
     private static bool SupportedOperator(SyntaxKind token, int arity) => arity == 1
         ? token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.ExclamationToken or SyntaxKind.TildeToken or SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword
@@ -32,6 +32,7 @@ internal sealed partial class Frontend
             foreach (var syntax in declaration.Members.OfType<OperatorDeclarationSyntax>()) CollectOperator(owner, syntax);
             foreach (var syntax in declaration.Members.OfType<ConversionOperatorDeclarationSyntax>()) CollectConversion(owner, syntax);
         });
+        CheckCheckedPairs(owner);
         foreach (var ((type, token, arity), group) in operators.Where(entry => entry.Key.Owner == owner))
         {
             var partner = token switch
@@ -58,10 +59,16 @@ internal sealed partial class Frontend
     {
         var token = syntax.OperatorToken.Kind();
         var arity = syntax.ParameterList.Parameters.Count;
-        if (!SupportedOperator(token, arity) || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
-            syntax.ExplicitInterfaceSpecifier is not null || syntax.ReturnType is RefTypeSyntax)
+        var isChecked = syntax.CheckedKeyword.IsKind(SyntaxKind.CheckedKeyword);
+        if (!SupportedOperator(token, arity) || syntax.ExplicitInterfaceSpecifier is not null || syntax.ReturnType is RefTypeSyntax)
         {
-            Unsupported(syntax, "当前用户运算符仅支持普通一元／二元形式；checked 及引用返回另行定义");
+            Unsupported(syntax, "当前用户运算符仅支持一元／二元形式；显式接口与引用返回另行定义");
+            return;
+        }
+        if (isChecked && !(arity == 1 && token is SyntaxKind.MinusToken or SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken ||
+            arity == 2 && token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AsteriskToken or SyntaxKind.SlashToken))
+        {
+            diagnostics.Report("SHP3064", "checked 声明仅适用于一元 -／++／-- 和二元 +／-／*／/。", syntax);
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
@@ -103,17 +110,17 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3064", "true／false 运算符必须返回 bool。", syntax);
         var key = (owner, token, arity);
         if (!operators.TryGetValue(key, out var group)) operators.Add(key, group = []);
-        if (owner.GenericDefinition is null && group.Any(existing => SameMethodSignature(existing, parameters, 0, [])))
+        if (owner.GenericDefinition is null && group.Any(existing => existing.IsCheckedOperator == isChecked && SameMethodSignature(existing, parameters, 0, [])))
         {
             diagnostics.Report("SHP1003", "运算符签名重复；返回类型及参数名称不能区分签名。", syntax);
             return;
         }
         var symbol = new FunctionSymbol(functions.Count, $"<operator:{token}:{arity}:{group.Count}>", owner.FullName,
             result, parameters, SourceLocation.At(syntax), true)
-            { NoInlining = noInlining, SourceName = OperatorSourceName(token, arity) };
+            { NoInlining = noInlining, SourceName = OperatorSourceName(token, arity, isChecked), IsCheckedOperator = isChecked };
         functions.Add(symbol.FullName, symbol);
         group.Add(symbol);
-        methodGroups[Join(owner.FullName, symbol.SourceName)] = group;
+        methodGroups[Join(owner.FullName, symbol.SourceName)] = group.Where(member => member.IsCheckedOperator == isChecked).ToList();
         if (owner.IsInterface)
         {
             interfaceMethods.Add(symbol);
@@ -142,11 +149,11 @@ internal sealed partial class Frontend
             else
             {
                 foreach (var owner in operands.Select(operand => ConversionUnderlying(operand.Type)).OfType<NamedTypeSymbol>().Distinct())
-                    candidates.AddRange(frontend.operators.GetValueOrDefault((owner, token, operands.Count)) ?? []);
+                    candidates.AddRange(CheckedCandidates(frontend.operators.GetValueOrDefault((owner, token, operands.Count)) ?? [], IsChecked(syntax)));
                 for (int index = 0; index < operands.Count; index++)
                 {
                     if (ConversionUnderlying(operands[index].Type) is not TypeParameterSymbol parameter ||
-                        frontend.ResolveConstraintMethod(parameter, OperatorSourceName(token, operands.Count), syntax, staticMember: true) is not { } target)
+                        frontend.ResolveConstraintMethod(parameter, OperatorSourceName(token, operands.Count), syntax, staticMember: true, checkedOperators: IsChecked(syntax)) is not { } target)
                         continue;
                     foreach (var candidate in frontend.constraintOverloads.GetValueOrDefault(target) ?? [target])
                         if (dispatchOperands.TryAdd(candidate, index)) candidates.Add(candidate);

@@ -28,6 +28,7 @@ public sealed record FunctionSymbol(
     public VariableSymbol? Receiver { get; init; }
     internal VariableSymbol? ConstructorReceiver { get; set; }
     public bool NoInlining { get; init; }
+    internal bool IsCheckedOperator { get; init; }
     public string FullName => $"{Container}.{Name}";
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
     internal FunctionSymbol? GenericTemplate { get; set; }

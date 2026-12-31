@@ -204,10 +204,11 @@ internal sealed partial class Frontend
     }
 
     private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool? getter = false,
-        bool staticMember = false)
+        bool staticMember = false, bool checkedOperators = false)
     {
         var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract =>
-            (methodGroups.GetValueOrDefault(Join(contract.FullName, name)) ?? [])
+            CheckedCandidates((methodGroups.GetValueOrDefault(Join(contract.FullName, name)) ?? [])
+                .Concat(checkedOperators ? methodGroups.GetValueOrDefault(Join(contract.FullName, name[..^1] + ":checked>")) ?? [] : []), checkedOperators)
                 .Concat(functions.TryGetValue(Join(contract.FullName, "<get_"+name+">"), out var property) ? [property] : [])
                 .Select(method => (Contract: contract, Method: method))).ToArray();
         var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
@@ -245,7 +246,7 @@ internal sealed partial class Frontend
                 genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
                 arguments, method.Location, true, method.ReturnMode)
                 { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName,
-                    TypeArguments = method.TypeArguments };
+                    TypeArguments = method.TypeArguments, IsCheckedOperator = method.IsCheckedOperator };
             constraintMethods.Add(key, symbol);
             constraintDeclarations.Add(symbol, method);
             if (genericMethods.TryGetValue(method, out var definition))

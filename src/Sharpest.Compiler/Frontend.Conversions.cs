@@ -12,16 +12,23 @@ internal sealed partial class Frontend
 
     private sealed record ConversionBinding(FunctionSymbol Function, bool Lifted, ConstraintCallBinding? Constraint = null, int Side = -1);
 
-    private static string ConversionSourceName(bool implicitConversion) => implicitConversion ? "<conversion:implicit>" : "<conversion:explicit>";
+    private static string ConversionSourceName(bool implicitConversion, bool checkedOperator = false) => implicitConversion
+        ? "<conversion:implicit>" : checkedOperator ? "<conversion:explicit:checked>" : "<conversion:explicit>";
 
     private static TypeSymbol ConversionUnderlying(TypeSymbol type) => type is VariantTypeSymbol { IsNullable: true } nullable ? nullable.ValueType : type;
 
     private void CollectConversion(NamedTypeSymbol owner, ConversionOperatorDeclarationSyntax syntax)
     {
-        if (syntax.ExplicitInterfaceSpecifier is not null || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
-            syntax.Type is RefTypeSyntax)
+        var isChecked = syntax.CheckedKeyword.IsKind(SyntaxKind.CheckedKeyword);
+        var implicitConversion = syntax.ImplicitOrExplicitKeyword.IsKind(SyntaxKind.ImplicitKeyword);
+        if (syntax.ExplicitInterfaceSpecifier is not null || syntax.Type is RefTypeSyntax)
         {
-            Unsupported(syntax, "显式接口／checked 转换或引用返回转换另行定义");
+            Unsupported(syntax, "显式接口转换或引用返回转换另行定义");
+            return;
+        }
+        if (isChecked && implicitConversion)
+        {
+            diagnostics.Report("SHP3065", "checked 转换声明必须使用 explicit。", syntax);
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
@@ -52,19 +59,19 @@ internal sealed partial class Frontend
         if (owner.GenericDefinition is null && (ConversionUnderlying(source) == ConversionUnderlying(target) || !IsSelf(source) && !IsSelf(target)))
             diagnostics.Report("SHP3065", "转换源与目标须不同，且一端为声明类型或具有接口自身约束的类型参数。", syntax);
         if (!conversions.TryGetValue(owner, out var group)) conversions.Add(owner, group = []);
-        if (owner.GenericDefinition is null && group.Any(entry => entry.Symbol.Parameters[0].Type == source && entry.Symbol.ReturnType == target))
+        if (owner.GenericDefinition is null && group.Any(entry => entry.Symbol.Parameters[0].Type == source && entry.Symbol.ReturnType == target &&
+            (entry.Implicit || implicitConversion || entry.Symbol.IsCheckedOperator == isChecked)))
         {
             diagnostics.Report("SHP1003", "转换源和目标重复；implicit／explicit、参数名称及模式不能区分签名。", syntax);
             return;
         }
         var input = new VariableSymbol(nextVariable++, parameter.Identifier.ValueText, source, SourceLocation.At(parameter),
             parameter.Modifiers.Count == 0 ? ParameterMode.Value : ParameterMode.In);
-        var implicitConversion = syntax.ImplicitOrExplicitKeyword.IsKind(SyntaxKind.ImplicitKeyword);
         var symbol = new FunctionSymbol(functions.Count, $"<conversion:{group.Count}>", owner.FullName, target, [input], SourceLocation.At(syntax), true)
-            { SourceName = ConversionSourceName(implicitConversion), NoInlining = noInlining };
+            { SourceName = ConversionSourceName(implicitConversion, isChecked), NoInlining = noInlining, IsCheckedOperator = isChecked };
         functions.Add(symbol.FullName, symbol);
         group.Add((symbol, implicitConversion));
-        methodGroups[Join(owner.FullName, symbol.SourceName)] = group.Where(entry => entry.Implicit == implicitConversion).Select(entry => entry.Symbol).ToList();
+        methodGroups[Join(owner.FullName, symbol.SourceName)] = group.Where(entry => entry.Implicit == implicitConversion && entry.Symbol.IsCheckedOperator == isChecked).Select(entry => entry.Symbol).ToList();
         if (owner.IsInterface)
         {
             interfaceMethods.Add(symbol);
@@ -108,18 +115,21 @@ internal sealed partial class Frontend
         {
             var candidates = new List<UserConversionCandidate>();
             var endpoints = new[] { ConversionUnderlying(source), ConversionUnderlying(target) };
+            var useChecked = explicitCast && syntax is not null && IsChecked(CastContext(syntax));
             if (!interfacesOnly)
                 foreach (var owner in endpoints.OfType<NamedTypeSymbol>().Distinct())
-                foreach (var (symbol, implicitConversion) in frontend.conversions.GetValueOrDefault(owner) ?? [])
-                    if (explicitCast || implicitConversion) AddForms(symbol);
+                foreach (var symbol in CheckedCandidates((frontend.conversions.GetValueOrDefault(owner) ?? [])
+                    .Where(entry => explicitCast || entry.Implicit).Select(entry => entry.Symbol), useChecked))
+                    AddForms(symbol);
             if (candidates.Count != 0) return candidates;
             var seen = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
             for (int side = 0; side < endpoints.Length; side++)
             {
                 if (endpoints[side] is not TypeParameterSymbol parameter) continue;
                 foreach (var owner in side == 0 || explicitCast ? InterfaceClosure(parameter.Interfaces) : parameter.Interfaces)
-                foreach (var (symbol, implicitConversion) in frontend.conversions.GetValueOrDefault(owner) ?? [])
-                    if ((explicitCast || implicitConversion) && seen.Add(symbol))
+                foreach (var symbol in CheckedCandidates((frontend.conversions.GetValueOrDefault(owner) ?? [])
+                    .Where(entry => explicitCast || entry.Implicit).Select(entry => entry.Symbol), useChecked))
+                    if (seen.Add(symbol))
                         AddForms(frontend.ConstraintMethod(parameter, symbol), side);
             }
             return candidates;
@@ -246,7 +256,7 @@ internal sealed partial class Frontend
             if ((IsInteger(value.Type) || value.Type is EnumTypeSymbol) && (IsInteger(target) || target is EnumTypeSymbol))
             {
                 var storage = ScalarStorage(target);
-                var context = syntax.Parent is CastExpressionSyntax cast ? (SyntaxNode)cast : syntax;
+                var context = CastContext(syntax);
                 if (checkConstant && !IsUnchecked(context) && Constant(syntax, !IsUnchecked(context)) is { } source &&
                     (storage == TypeSymbol.Byte && source.Value is < 0 or > 255 || storage == TypeSymbol.Char && source.Value is < 0 or > 65535))
                     diagnostics.Report("SHP1004", "数值常量转换超出目标底层范围；需要显式 unchecked。", syntax);

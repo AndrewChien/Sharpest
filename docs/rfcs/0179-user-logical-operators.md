@@ -48,4 +48,4 @@ true／false 不自动提供可空提升。struct 显式声明自身可空参数
 
 语义参照 C# 表达式规范 §12.16、§12.26；UserLogicalTests 使用仓库固定 Roslyn C#12 核对共同结果，另核对 HIR 分配／释放、LLVM 生成、直接和条件调用共用函数，以及少量 Dev／Release 原生执行。覆盖非互补真假、循环及守卫、条件 ref、左右转换、泛型目标保持、拥有资源和借用结果。负例覆盖非法声明、错误协议、可空误提升、移动后使用及来源失效。实际范围、失败及修正记入[进度](../进度.md)，可运行代码见[示例](../../examples/user-logical-operators/README.md)。
 
-checked 声明、引用返回运算符、接口默认实现／static virtual、显式接口实现和跨包泛型 IR 仍未开放。既有完整 C#／BCL 兼容和健全性评审边界继续适用；本功能不构成 Rust 性能／内存、相对 GC 性能或编译速度验收。
+checked 声明见 [RFC 0181](0181-user-checked-operators.md)，其允许符号不包含真假或位逻辑；引用返回运算符、接口默认实现／static virtual、显式接口实现和跨包泛型 IR 仍未开放。既有完整 C#／BCL 兼容和健全性评审边界继续适用；本功能不构成 Rust 性能／内存、相对 GC 性能或编译速度验收。

@@ -18,6 +18,7 @@ internal sealed partial class Frontend
             return null;
         }
 
+        private static SyntaxNode CastContext(ExpressionSyntax syntax) => syntax.Parent is CastExpressionSyntax cast ? cast : syntax;
         private static bool IsChecked(SyntaxNode node) => OverflowContext(node) == true;
         private static bool IsUnchecked(SyntaxNode node) => OverflowContext(node) == false;
 

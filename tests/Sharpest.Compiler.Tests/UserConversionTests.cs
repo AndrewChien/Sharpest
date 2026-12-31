@@ -103,7 +103,7 @@ public sealed class UserConversionTests
     [InlineData("struct N{public static implicit operator N(int a)=>new();public static explicit operator N(int b)=>new();}", "SHP1003")]
     [InlineData("struct N{public static implicit operator N(int a)=>new();public static implicit operator N(in int b)=>new();}", "SHP1003")]
     [InlineData("interface I<T>where T:I<T>{static implicit operator T(int value);}", "SHP3065")]
-    [InlineData("struct N{public static explicit operator checked int(N value)=>7;}", "SHP0002")]
+    [InlineData("struct N{public static explicit operator checked int(N value)=>7;}", "SHP3065")]
     public void Invalid_unused_declarations_are_rejected(string types, string code) => Reject(Source(types, "", "return 0;"), code);
 
     [Theory]

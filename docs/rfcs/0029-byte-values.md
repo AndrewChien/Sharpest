@@ -14,7 +14,7 @@
 
 byte 的一元 `+/-/~`、二元算术、位运算、比较和移位先零扩展为 int，再执行既有 int 运算。结果为 int，比较结果为 bool；右移采用提升后的非负 int，移位计数仍与 31 相与。不能使用 i8 有符号除法或先截断右操作数代替提升。
 
-byte 到 int 隐式零扩展，int 到 byte 需要显式转换，或合法且处于 0..255 的编译期常量表达式。默认与 unchecked 运行时转换取低 8 位，checked 则检查目标范围，详见 [RFC 0180](0180-checked-arithmetic.md)。超出范围的常量转换需要显式 unchecked；默认运行时 unchecked 的既有规则不会使 `(byte)256` 自动合法。支持 byte.MinValue/MaxValue。内建 checked 算术与窄化已按 RFC 0180 接入，用户 checked 声明仍未开放；完整 C# 常量表达式合法性尚未实现。
+byte 到 int 隐式零扩展，int 到 byte 需要显式转换，或合法且处于 0..255 的编译期常量表达式。默认与 unchecked 运行时转换取低 8 位，checked 则检查目标范围，详见 [RFC 0180](0180-checked-arithmetic.md)。超出范围的常量转换需要显式 unchecked；默认运行时 unchecked 的既有规则不会使 `(byte)256` 自动合法。支持 byte.MinValue/MaxValue。内建 checked 算术与窄化已按 RFC 0180 接入，用户 checked 声明见 [RFC 0181](0181-user-checked-operators.md)；完整 C# 常量表达式合法性尚未实现。
 
 `++/--` 的结果仍为 byte，先求值和快照目标一次，提升、计算后在默认／unchecked 上下文截断，checked 则检查写回范围；前缀返回新值，后缀返回旧值。复合赋值保持同样的目标求值规则。遵循 C# 的额外约束：非移位的 byte 复合赋值要求右值可以隐式转换为 byte，因此 `b += 1` 合法，`b += intVariable` 和 `b /= 256` 拒绝；移位右值可为 int。已有借用和地址保留检查继续约束 RHS 副作用。
 

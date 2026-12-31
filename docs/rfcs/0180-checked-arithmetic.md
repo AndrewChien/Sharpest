@@ -51,6 +51,6 @@ LLVM 仅声明实际使用的 llvm.sadd／ssub／smul.with.overflow.i32，检查
 
 ## 边界与验证
 
-用户 `operator checked` 与 checked 转换声明仍未开放；现有用户运算符／转换继续按普通声明绑定。未实现 CLR OverflowException、try/catch 或通用栈展开，不新增全局检查编译开关。现有常量求值器支持的范围仍有限，本 RFC 不宣称完整 C# 常量表达式合法性检查；本次新增普通表达式的常量溢出诊断针对加减乘与取负，既有除法／余数失败处理保持原协议。
+用户 `operator checked` 与 checked 显式转换由 [RFC 0181](0181-user-checked-operators.md) 接续，普通配对、候选替换及泛型目标保持沿其契约执行。未实现 CLR OverflowException、try/catch 或通用栈展开，不新增全局检查编译开关。现有常量求值器支持的范围仍有限，本 RFC 不宣称完整 C# 常量表达式合法性检查；本次新增普通表达式的常量溢出诊断针对加减乘与取负，既有除法／余数失败处理保持原协议。
 
 功能测试见 tests/Sharpest.Compiler.Tests/CheckedArithmeticTests.cs，覆盖共同值、运行时溢出、常量诊断、最近上下文、词法调用边界、可空更新、显式引用实参和 Dev／Release 原生退出码。[示例](../../examples/checked-arithmetic/README.md)展示成功路径。实际批次、失败修正与验证范围记在[进度](../进度.md)，不由功能验证推导总体性能或内存目标达标。

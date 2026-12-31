@@ -71,7 +71,7 @@ public sealed class UserOperatorTests
     [InlineData("struct N{public static bool operator ==(N a,N b)=>true;}", "SHP3064")]
     [InlineData("struct N{public static bool operator <(N a,N b)=>true;public static bool operator >(N a,int b)=>false;}", "SHP3064")]
     [InlineData("struct N{public static int operator +(N a,N b)=>7;public static bool operator +(N a,N b)=>false;}", "SHP1003")]
-    [InlineData("struct N{public static N operator checked +(N a,N b)=>a;}", "SHP0002")]
+    [InlineData("struct N{public static N operator checked +(N a,N b)=>a;}", "SHP3064")]
     [InlineData("interface I<T>{static abstract T operator +(T a,T b);}", "SHP3064")]
     [InlineData("readonly record struct N(int Value){public static bool operator ==(N a,N b)=>true;public static bool operator !=(N a,N b)=>false;}", "SHP1003")]
     public void Invalid_unused_declarations_are_rejected(string types, string code) => Reject(Source(types, "", "return 0;"), code);
