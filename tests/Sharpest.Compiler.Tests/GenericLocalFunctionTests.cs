@@ -92,7 +92,6 @@ public sealed class GenericLocalFunctionTests
     [InlineData("return Keep(7);static T Keep<T>(T value)where T:IEntry=>value;", "SHP3038")]
     [InlineData("Leaf value=new();Keep(value);return 0;static T Keep<T>(T input)where T:unmanaged=>input;", "SHP3038")]
     [InlineData("return Keep(7,true);static T Keep<T>(T left,T right)=>left;", "SHP3038")]
-    [InlineData("Func<int,int> callback=Keep;return 0;static T Keep<T>(T value)=>value;", "SHP3058")]
     [InlineData("int outer=7;return 0;static T Bad<T>(T value){int copy=outer;return value;}", "SHP3058")]
     [InlineData("return 0;static T Bad<T>(T value){int copy=outer;return value;}int outer=7;", "SHP3058")]
     [InlineData("int[] items={7};ReadOnlySpan<int> view=items;Keep(view);return 0;static T Keep<T>(T value)=>value;", "SHP3038")]

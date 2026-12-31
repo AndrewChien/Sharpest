@@ -13,7 +13,7 @@ static class Program
         Transform<int> increase = static value => value + 3;
         if (Apply(increase, 4) != 7) return 1;
         if (Apply(static value => value, 7) != 7) return 2;
-        if (Apply(Identity<int>, 7) != 7) return 3;
+        if (Apply(Identity, 7) != 7) return 3;
 
         int counter = 6;
         Update<int> increment = static (ref int value) => value++;

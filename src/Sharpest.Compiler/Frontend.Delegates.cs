@@ -255,12 +255,21 @@ internal sealed partial class Frontend
             if (target is null) return null;
             if (frontend.genericMethods.TryGetValue(target, out var definition))
             {
+                TypeSymbol[] arguments;
                 if (explicitArguments is null)
                 {
-                    diagnostics.Report("SHP3058", "泛型方法组当前需要显式类型实参。", syntax);
-                    return new HirFunctionAddress(type, target, SourceLocation.At(syntax));
+                    var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+                    var valid = target.Parameters.Count == type.Invoke.Parameters.Count;
+                    for (var i = 0; i < Math.Min(target.Parameters.Count, type.Invoke.Parameters.Count); i++)
+                        valid &= InferTypeArguments(target.Parameters[i].Type, type.Invoke.Parameters[i].Type, definition.Parameters, inferred);
+                    if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p)))
+                    {
+                        diagnostics.Report("SHP3038", "无法从目标委托的形参类型一致推断全部方法类型参数；请显式提供类型实参。", syntax);
+                        return new HirFunctionAddress(type, target, SourceLocation.At(syntax));
+                    }
+                    arguments = definition.Parameters.Select(p => inferred[p]).ToArray();
                 }
-                var arguments = explicitArguments.TypeArgumentList.Arguments.Select(a => frontend.BindType(a, false, function.Container)).ToArray();
+                else arguments = explicitArguments.TypeArgumentList.Arguments.Select(a => frontend.BindType(a, false, function.Container)).ToArray();
                 if (arguments.Length != definition.Parameters.Count)
                     diagnostics.Report("SHP1004", "泛型方法组的类型实参数量错误。", syntax);
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;

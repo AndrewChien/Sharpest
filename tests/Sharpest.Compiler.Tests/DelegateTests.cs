@@ -108,7 +108,6 @@ public sealed class DelegateTests
     [InlineData("return 0;", "delegate ReadOnlySpan<int> Bad(ReadOnlySpan<int> value);")]
     [InlineData("var callback=value=>value+3;return 0;", "")]
     [InlineData("Action callback=()=>7;return 0;", "")]
-    [InlineData("Func<int,int> callback=Identity;return 0;", "static T Identity<T>(T value)=>value;")]
     [InlineData("Leaf value=new(){Value=7};Func<int> callback=()=>value.Value;return 0;", "")]
     [InlineData("Leaf value=new(){Value=7};Action<Leaf> callback=static item=>item.Value++;callback(value);return value.Value;", "")]
     [InlineData("int value=7;Pair callback=(ref int left,ref int right)=>left+=right;callback(ref value,ref value);return 0;", "delegate void Pair(ref int left,ref int right);")]

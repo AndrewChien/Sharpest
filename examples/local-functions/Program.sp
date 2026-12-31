@@ -6,7 +6,7 @@ static class Program
     {
         // The declaration is visible throughout this block.
         Func<int, int> transform = Plus;
-        Func<int, int> identity = Identity<int>;
+        Func<int, int> identity = Identity;
         if (transform(4) != 7 || identity(7) != 7 || RoundTrip(7) != 7) return 1;
 
         int counter = 6;

@@ -176,6 +176,44 @@ internal sealed partial class Frontend
             _ => type
         };
 
+    private static bool InferTypeArguments(TypeSymbol pattern, TypeSymbol actual,
+        IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
+    {
+        if (pattern is TypeParameterSymbol parameter && parameters.Contains(parameter))
+        {
+            if (inferred.TryGetValue(parameter, out var prior)) return prior == actual;
+            inferred.Add(parameter, actual);
+        }
+        else if (pattern is DelegateTypeSymbol expectedDelegate && actual is DelegateTypeSymbol actualDelegate &&
+            SameDelegateDefinition(expectedDelegate, actualDelegate))
+        {
+            for (var i = 0; i < expectedDelegate.TypeArguments.Count; i++)
+                if (!InferTypeArguments(expectedDelegate.TypeArguments[i], actualDelegate.TypeArguments[i], parameters, inferred)) return false;
+        }
+        else if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple &&
+            expectedTuple.Fields.Count == actualTuple.Fields.Count)
+        {
+            for (var i = 0; i < expectedTuple.Fields.Count; i++)
+                if (!InferTypeArguments(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type, parameters, inferred)) return false;
+        }
+        else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
+            expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))
+        {
+            for (var i = 0; i < expected.TypeArguments.Count; i++)
+                if (!InferTypeArguments(expected.TypeArguments[i], actualNamed.TypeArguments[i], parameters, inferred)) return false;
+        }
+        else if (pattern is SequenceTypeSymbol sequence && actual is SequenceTypeSymbol input && pattern.GetType() == actual.GetType() &&
+            (pattern is not SpanTypeSymbol expectedSpan || actual is SpanTypeSymbol actualSpan && expectedSpan.ReadOnly == actualSpan.ReadOnly))
+            return InferTypeArguments(sequence.ElementType, input.ElementType, parameters, inferred);
+        else if (pattern is IteratorTypeSymbol iterator && actual is IteratorTypeSymbol source)
+            return InferTypeArguments(iterator.ElementType, source.ElementType, parameters, inferred);
+        else if (pattern is VariantTypeSymbol variant && actual is VariantTypeSymbol value &&
+            variant.IsNullable == value.IsNullable && variant.IsOption == value.IsOption)
+            return InferTypeArguments(variant.ValueType, value.ValueType, parameters, inferred) &&
+                (variant.ErrorType is not { } error || InferTypeArguments(error, value.ErrorType!, parameters, inferred));
+        return true;
+    }
+
     private FunctionSymbol? Instantiate(GenericMethod definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
     {
         if (!CheckGenericArguments(definition.Parameters, arguments, definition.Symbol.FullName, site)) return null;
@@ -264,40 +302,7 @@ internal sealed partial class Frontend
             }
             return frontend.Instantiate(definition, definition.Parameters.Select(p => inferred[p]).ToArray(), invocation);
 
-            void Infer(TypeSymbol pattern, TypeSymbol actual)
-            {
-                if (pattern is TypeParameterSymbol parameter)
-                {
-                    if (inferred.TryGetValue(parameter, out var prior)) valid &= prior == actual;
-                    else inferred.Add(parameter, actual);
-                }
-                else if (pattern is DelegateTypeSymbol expectedDelegate && actual is DelegateTypeSymbol actualDelegate &&
-                    SameDelegateDefinition(expectedDelegate, actualDelegate))
-                {
-                    for (var i = 0; i < expectedDelegate.TypeArguments.Count; i++) Infer(expectedDelegate.TypeArguments[i], actualDelegate.TypeArguments[i]);
-                }
-                else if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple &&
-                    expectedTuple.Fields.Count == actualTuple.Fields.Count)
-                {
-                    for (var i = 0; i < expectedTuple.Fields.Count; i++) Infer(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type);
-                }
-                else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
-                    expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))
-                {
-                    for (var i = 0; i < expected.TypeArguments.Count; i++) Infer(expected.TypeArguments[i], actualNamed.TypeArguments[i]);
-                }
-                else if (pattern is SequenceTypeSymbol sequence && actual is SequenceTypeSymbol input &&
-                    pattern.GetType() == actual.GetType() &&
-                    (pattern is not SpanTypeSymbol expectedSpan || actual is SpanTypeSymbol actualSpan && expectedSpan.ReadOnly == actualSpan.ReadOnly))
-                    Infer(sequence.ElementType, input.ElementType);
-                else if (pattern is IteratorTypeSymbol iterator && actual is IteratorTypeSymbol source) Infer(iterator.ElementType, source.ElementType);
-                else if (pattern is VariantTypeSymbol variant && actual is VariantTypeSymbol value &&
-                    variant.IsNullable == value.IsNullable && variant.IsOption == value.IsOption)
-                {
-                    Infer(variant.ValueType, value.ValueType);
-                    if (variant.ErrorType is { } error) Infer(error, value.ErrorType!);
-                }
-            }
+            void Infer(TypeSymbol pattern, TypeSymbol actual) => valid &= InferTypeArguments(pattern, actual, definition.Parameters, inferred);
         }
     }
 }

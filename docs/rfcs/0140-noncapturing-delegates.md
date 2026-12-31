@@ -20,7 +20,7 @@ Update update = (ref int value) => value++;
 
 ## 方法组与 lambda
 
-方法组仅转换签名完全相同的 static 方法，形参类型、in／ref／out 模式和按值结果必须一致；没有变体转换、转换适配器或实例接收者捕获。泛型 static 方法组需要显式类型实参，例如 `Identity<int>`，并复用既有实例化检查。重载解析仍遵守当前原型边界。
+方法组仅转换签名完全相同的 static 方法，形参类型、in／ref／out 模式和按值结果必须一致；没有变体转换、转换适配器或实例接收者捕获。泛型 static 方法组支持显式类型实参，例如 `Identity<int>`，也可按 [RFC 0144](0144-method-group-inference.md) 从目标委托形参类型推断，并复用既有实例化检查；不从目标返回类型补足缺失推断。重载解析仍遵守当前原型边界。
 
 普通及 static lambda 均需要明确的委托目标类型，支持隐式／显式形参、表达式体和块体。void 表达式体必须是合法语句表达式；可显式写 in／ref／out 形参。`var f = x => ...` 的自然类型推断、async、匿名方法 `delegate { ... }` 尚未开放。
 

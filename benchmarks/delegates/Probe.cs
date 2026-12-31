@@ -6,7 +6,7 @@ public static class DelegateCodegenProbe
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Select(int selector, int value);
 
-    public static string Verify(string path)
+    public static string Verify(string path, bool identitySelection = false)
     {
         var handle = NativeLibrary.Load(path);
         try
@@ -15,7 +15,8 @@ public static class DelegateCodegenProbe
             foreach (var selector in new[] { 0, 1, -1 })
             foreach (var value in new[] { int.MinValue, -7, 0, 4, int.MaxValue })
             {
-                var expected = selector == 0 ? unchecked(value + 3) : unchecked(value * 2);
+                var expected = identitySelection ? (selector == 0 ? value : 0)
+                    : selector == 0 ? unchecked(value + 3) : unchecked(value * 2);
                 if (select(selector, value) != expected) throw new Exception("callback result mismatch");
             }
             return path + ": 15 fixed inputs, full int32 results passed";
