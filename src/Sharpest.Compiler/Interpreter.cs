@@ -740,6 +740,12 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return returnedValue;
             case HirVariantSwitch variantSelection:
                 return EvaluateVariantSwitch(variantSelection, frame);
+            case HirIsPattern pattern:
+                var patternValue = Evaluate(pattern.Input, frame).Scalar;
+                var patternMatched = pattern.Matches.Any(range => patternValue >= range.Min && patternValue <= range.Max);
+                if (patternMatched)
+                    foreach (var binding in pattern.Bindings) frame[binding.Id] = new(binding.Type, patternValue);
+                return new(TypeSymbol.Bool, patternMatched ? 1 : 0);
             case HirSwitch selection:
                 return EvaluateSwitch(selection, frame);
             case HirStringDiscriminant text:

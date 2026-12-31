@@ -64,6 +64,7 @@
 | [编译期字符串常量](rfcs/0108-string-constants.md) | UTF-8 字面量复用、常量拼接／插值、默认值和拥有变量边界 |
 | [switch 模式标签与守卫](rfcs/0112-switch-label-patterns.md) | 标量捕获、when 输出局部、标签入口确定赋值与拥有清理 |
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
+| [标量 is 捕获](rfcs/0113-scalar-is-captures.md) | Copy 快照、条件边赋值、短路／循环作用域与选中标量地址证明 |
 | [is 模式判断](rfcs/0110-is-pattern-tests.md) | 标量与字符串、无捕获条件、名称区分、类型判断和输入效果 |
 | [字符串 switch](rfcs/0109-string-switches.md) | 内容分类、常量标签、逻辑模式、守卫和输入借用 |
 | [Int32 缓冲区导出验证](2026-12-29-Int32缓冲区C导出.md) | Rust 完整整数状态、真实模块堆、保护页、旧 ABI 与构建复核 |

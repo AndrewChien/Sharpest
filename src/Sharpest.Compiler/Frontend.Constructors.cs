@@ -111,7 +111,7 @@ internal sealed partial class Frontend
                         new HirField(receiver, field, location, IsConstructorTarget: true),
                         new HirCall(initializer, [], initializer.Location), initializer.Location), initializer.Location));
             if (syntax.Body is not null) statements.Add(BindBlock(syntax.Body, newScope: false));
-            else statements.Add(new HirExpressionStatement(BindExpression(syntax.ExpressionBody!.Expression), location));
+            else statements.Add(BindOutputStatement(() => new HirExpressionStatement(BindExpression(syntax.ExpressionBody!.Expression), location)));
             statements.Add(new HirReturn(receiver, location));
             return new(statements, location);
 

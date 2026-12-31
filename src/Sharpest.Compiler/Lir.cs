@@ -362,7 +362,7 @@ public sealed record LirProgram(IReadOnlyList<LirFunction> Functions, FunctionSy
         .Concat(Types.SelectMany(t => t.Fields).Select(f => f.Type)).Concat(Types));
 }
 
-internal sealed class Lowering
+internal sealed partial class Lowering
 {
     private readonly List<Slot> slots = [];
     private readonly Dictionary<int, Slot> variables = [];
@@ -573,11 +573,10 @@ internal sealed class Lowering
                 current.Terminator = new LirReturn(value, ret.Location);
                 break;
             case HirIf branch:
-                var condition = FullExpression(branch.Condition);
                 var thenBlock = NewBlock();
                 var elseBlock = NewBlock();
                 var join = NewBlock();
-                current.Terminator = new LirBranch(condition, thenBlock.Id, elseBlock.Id, branch.Location);
+                LowerFullCondition(branch.Condition, thenBlock, elseBlock);
                 current = thenBlock;
                 LowerStatement(branch.Then);
                 Goto(join, branch.Location);
@@ -656,8 +655,7 @@ internal sealed class Lowering
                 if (label.Guard is not null and not HirConstant { Value: not 0 })
                 {
                     var accepted = NewBlock();
-                    var guard = FullExpression(label.Guard);
-                    current.Terminator = new LirBranch(guard, accepted.Id, next.Id, location);
+                    LowerFullCondition(label.Guard, accepted, next);
                     current = accepted;
                 }
                 Goto(bodies[i], location);
@@ -699,8 +697,8 @@ internal sealed class Lowering
         var after = NewBlock();
         Goto(testAfterBody ? bodyBlock : test, location);
         current = test;
-        var predicate = condition is null ? Operand.Bool(true) : FullExpression(condition);
-        current.Terminator = new LirBranch(predicate, bodyBlock.Id, after.Id, location);
+        if (condition is null) Goto(bodyBlock, location);
+        else LowerFullCondition(condition, bodyBlock, after);
         controls.Push((after.Id, increment.Id, scopes.Count));
         current = bodyBlock;
         LowerStatement(body);
@@ -1035,7 +1033,7 @@ internal sealed class Lowering
                 current.Instructions.Add(new LirBorrowEnd(leftLoan, binary.Location));
                 return Operand.From(concatenated);
             case HirBinary binary when binary.Operator is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr:
-                return LowerShortCircuit(binary);
+                return HasPatternBindings(binary) ? LowerBoolean(binary) : LowerShortCircuit(binary);
             case HirBinary binary:
                 var left = LowerExpression(binary.Left);
                 var right = LowerExpression(binary.Right);
@@ -1051,6 +1049,8 @@ internal sealed class Lowering
                 return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
             case HirVariantSwitch variantSelection:
                 return LowerVariantSwitch(variantSelection);
+            case HirIsPattern pattern:
+                return LowerBoolean(pattern);
             case HirSwitch selection:
                 return LowerSwitch(selection);
             case HirStringDiscriminant stringDiscriminant:
@@ -1058,12 +1058,11 @@ internal sealed class Lowering
             case HirConditionalReference choice:
                 return Load(LowerConditionalReference(choice), choice.Location);
             case HirConditional conditional:
-                var condition = LowerExpression(conditional.Condition);
                 var whenTrue = NewBlock();
                 var whenFalse = NewBlock();
                 var join = NewBlock();
                 var selected = Temporary(conditional.Type, conditional.Location);
-                current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, conditional.Location);
+                LowerCondition(conditional.Condition, whenTrue, whenFalse);
                 current = whenTrue;
                 var trueValue = LowerExpression(conditional.WhenTrue);
                 Transfer(selected, trueValue, conditional.Location);
@@ -1161,10 +1160,9 @@ internal sealed class Lowering
             }
             if (arm.Guard is not null && next is not null)
             {
-                var guard = LowerExpression(arm.Guard);
                 var accepted = NewBlock();
                 var rejected = NewBlock();
-                current.Terminator = new LirBranch(guard, accepted.Id, rejected.Id, location);
+                LowerCondition(arm.Guard, accepted, rejected);
                 current = rejected;
                 EmitScopeExits(scopes.Count - 1, location);
                 Goto(next, location);
@@ -1252,10 +1250,9 @@ internal sealed class Lowering
             }
             if (arm.Guard is not null && next is not null)
             {
-                var guard = LowerExpression(arm.Guard);
                 var accepted = NewBlock();
                 var rejected = NewBlock();
-                current.Terminator = new LirBranch(guard, accepted.Id, rejected.Id, location);
+                LowerCondition(arm.Guard, accepted, rejected);
                 current = rejected;
                 EmitScopeExits(scopes.Count - 1, location);
                 Goto(next, location);
@@ -1446,12 +1443,11 @@ internal sealed class Lowering
                 var origin = ReturnedSources(call, arguments);
                 return BorrowView(result, origin, call.Type, call.Location);
             case HirConditional choice:
-                var condition = LowerExpression(choice.Condition);
                 var whenTrue = NewBlock();
                 var whenFalse = NewBlock();
                 var join = NewBlock();
                 var selected = Temporary(choice.Type, choice.Location);
-                current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, choice.Location);
+                LowerCondition(choice.Condition, whenTrue, whenFalse);
                 var first = Branch(whenTrue, choice.WhenTrue);
                 var second = Branch(whenFalse, choice.WhenFalse);
                 var sources = ConditionalSources(first.Source, second.Source, whenTrue.Id);
@@ -1527,11 +1523,10 @@ internal sealed class Lowering
 
     private Place LowerConditionalReference(HirConditionalReference choice)
     {
-        var condition = LowerExpression(choice.Condition);
         var whenTrue = NewBlock();
         var whenFalse = NewBlock();
         var join = NewBlock();
-        current.Terminator = new LirBranch(condition, whenTrue.Id, whenFalse.Id, choice.Location);
+        LowerCondition(choice.Condition, whenTrue, whenFalse);
         var first = Branch(whenTrue, choice.WhenTrue);
         var second = Branch(whenFalse, choice.WhenFalse);
         var sources = ConditionalSources(first.Place, second.Place, whenTrue.Id);

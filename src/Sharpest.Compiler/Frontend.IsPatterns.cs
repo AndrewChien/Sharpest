@@ -20,8 +20,12 @@ internal sealed partial class Frontend
             }
             if (syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any())
             {
-                diagnostics.Report("SHP3020", "is 模式变量捕获的条件作用域尚未开放；请使用 switch 表达式。", syntax.Pattern);
-                return new HirConstant(0, TypeSymbol.Bool, location);
+                if (!IsScalar(input.Type))
+                {
+                    diagnostics.Report("SHP3020", "is 捕获支持 Copy 标量；字符串拥有捕获尚未开放。", syntax.Pattern);
+                    return new HirConstant(0, TypeSymbol.Bool, location);
+                }
+                return BindCapturingIsPattern(syntax, input);
             }
             ScalarPatternRange[] domain;
             IReadOnlyList<ScalarPatternRange> matches;
@@ -41,6 +45,40 @@ internal sealed partial class Frontend
             if (matches.Count == 0)
                 diagnostics.Report("SHP3022", "is 模式不能匹配输入类型的任何值。", syntax.Pattern);
             return PatternTest(input, matches, domain, location);
+        }
+
+        private HirExpression BindCapturingIsPattern(IsPatternExpressionSyntax syntax, HirExpression input)
+        {
+            var pattern = syntax.Pattern;
+            var negated = false;
+            // Leading not reverses the success edge and its assignment facts.
+            while (true)
+            {
+                if (pattern is ParenthesizedPatternSyntax parentheses) pattern = parentheses.Pattern;
+                else if (pattern is UnaryPatternSyntax unary && unary.IsKind(SyntaxKind.NotPattern))
+                {
+                    negated = !negated;
+                    pattern = unary.Pattern;
+                }
+                else break;
+            }
+            if (syntax.Ancestors().TakeWhile(node => node is not BlockSyntax and not WhileStatementSyntax and not DoStatementSyntax and
+                    not ForStatementSyntax and not ForEachStatementSyntax and not SwitchExpressionArmSyntax and not WhenClauseSyntax)
+                .Any(node => node is SwitchSectionSyntax))
+                diagnostics.Report("SHP3025", "switch 分支中的 is 捕获声明需要显式大括号。", syntax);
+            foreach (var name in pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
+                if (scope.NonlocalUses.Contains(name.Identifier.ValueText))
+                    diagnostics.Report("SHP1002", $"模式变量 {name.Identifier.ValueText} 不能在声明之前使用。", name);
+            var bindings = new List<VariableSymbol>();
+            var matches = BindScalarPattern(pattern, input.Type, bindings, allowBinding: true);
+            ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
+            var complement = ScalarPatterns.Except(domain, matches);
+            if ((negated ? complement : matches).Count == 0)
+                diagnostics.Report("SHP3022", "is 模式不能匹配输入类型的任何值。", syntax.Pattern);
+            outputLocals.AddRange(bindings);
+            var location = SourceLocation.At(syntax);
+            HirExpression result = new HirIsPattern(input, matches, bindings, complement.Count == 0, location);
+            return negated ? new HirUnary(UnaryOperator.Not, result, TypeSymbol.Bool, location) : result;
         }
 
         private HirExpression BindIsType(BinaryExpressionSyntax syntax)

@@ -94,8 +94,6 @@ public sealed class IsPatternTests
     }
 
     [Theory]
-    [InlineData("int value=7;return value is int captured?captured:0;", "SHP3020")]
-    [InlineData("int value=7;return value is var captured?captured:0;", "SHP3020")]
     [InlineData("string text=\"A\";return text is string captured?7:0;", "SHP3020")]
     [InlineData("string text=\"A\";return text is null?1:0;", "SHP3020")]
     [InlineData("Code value=Code.A;return value is >Code.None?1:0;", "SHP3020")]

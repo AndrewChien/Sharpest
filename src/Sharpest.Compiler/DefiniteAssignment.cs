@@ -32,7 +32,20 @@ internal static class DefiniteAssignment
         foreach (var block in function.Blocks.Where(b => reachable.Contains(b.Id)))
             foreach (var successor in Successors(block.Terminator)) predecessors[successor].Add(block.Id);
 
-        var all = function.Slots.SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
+        // A selected scalar address may be initialized on each incoming path
+        // even when its alternative roots are not all initialized at the join.
+        var referenceRoots = new Dictionary<int, HashSet<int>>();
+        foreach (var instruction in function.Blocks.SelectMany(block => block.Instructions)
+            .Where(instruction => instruction is LirPlaceAddress or LirReferencePhi)
+            .OrderBy(instruction => instruction is LirPlaceAddress address ? address.Target.Id : ((LirReferencePhi)instruction).Target.Id))
+        {
+            if (instruction is LirPlaceAddress address && IsScalar(address.Target.Type))
+                referenceRoots[address.Target.Id] = address.Source.Sources.Select(source => source.Root.Id).ToHashSet();
+            else if (instruction is LirReferencePhi phi && IsScalar(phi.Target.Type) &&
+                referenceRoots.TryGetValue(phi.WhenTrue.Id, out var first) && referenceRoots.TryGetValue(phi.WhenFalse.Id, out var second))
+                referenceRoots[phi.Target.Id] = first.Concat(second).ToHashSet();
+        }
+        var all = function.Slots.SelectMany(s => Leaves(new Place(s, []))).Concat(referenceRoots.Keys.Select(ReferenceKey)).ToHashSet();
         var parameters = function.Slots.Where(s => s.IsStaticBorrowRoot || s.IsStackBuffer || s.IsParameter && s.Mode != ParameterMode.Out).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
         var input = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         var output = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
@@ -51,7 +64,11 @@ internal static class DefiniteAssignment
                     foreach (var predecessor in predecessors[block.Id]) incoming.IntersectWith(output[predecessor]);
                 if (block.SwitchInputBlock is { } switchInput) incoming.IntersectWith(output[switchInput]);
                 var outgoing = new HashSet<string>(incoming);
-                foreach (var write in writes[block.Id]) ApplyWrites(write, outgoing);
+                for (var index = 0; index < block.Instructions.Count; index++)
+                {
+                    ApplyWrites(writes[block.Id][index], outgoing);
+                    ReferenceWrites(block.Instructions[index], outgoing);
+                }
                 if (!incoming.SetEquals(input[block.Id]) || !outgoing.SetEquals(output[block.Id])) changed = true;
                 input[block.Id] = incoming;
                 output[block.Id] = outgoing;
@@ -108,6 +125,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirStore store)
                     CheckAddress(store.Target, initialized, store.Location, diagnostics);
                 ApplyWrites(write, initialized);
+                ReferenceWrites(instruction, initialized);
             }
             CheckInputs(block.Terminator.Inputs, initialized, block.Terminator.Location, diagnostics);
             if (block.Terminator is LirReturn { Reference: { } reference })
@@ -120,7 +138,30 @@ internal static class DefiniteAssignment
             if (block.Terminator is LirSwitchFallthrough)
                 diagnostics.Report("SHP3026", "switch 分支不能正常到达末尾；请使用 break、continue 或 return。", block.Terminator.Location);
         }
+
+        void ReferenceWrites(LirInstruction instruction, HashSet<string> initialized)
+        {
+            var reset = instruction is LirStorageLive live ? live.Slot : (instruction as LirStorageDead)?.Slot;
+            if (reset is not null)
+                foreach (var (reference, roots) in referenceRoots)
+                    if (roots.Contains(reset.Id)) initialized.Remove(ReferenceKey(reference));
+            if (instruction is LirPlaceAddress address && referenceRoots.ContainsKey(address.Target.Id) && IsInitialized(address.Source, initialized))
+                initialized.Add(ReferenceKey(address.Target.Id));
+            else if (instruction is LirReferencePhi phi && referenceRoots.ContainsKey(phi.Target.Id) &&
+                reachable.Contains(phi.TrueBlock) && reachable.Contains(phi.FalseBlock) &&
+                output[phi.TrueBlock].Contains(ReferenceKey(phi.WhenTrue.Id)) && output[phi.FalseBlock].Contains(ReferenceKey(phi.WhenFalse.Id)))
+                initialized.Add(ReferenceKey(phi.Target.Id));
+        }
     }
+
+    private static bool IsScalar(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char ||
+        type == TypeSymbol.Bool || type is EnumTypeSymbol;
+
+    private static string ReferenceKey(int id) => $"ref:{id}";
+
+    private static bool IsInitialized(Place place, HashSet<string> initialized) =>
+        place.AddressReference is { } reference && reference.Type == place.Type && initialized.Contains(ReferenceKey(reference.Id)) ||
+        Leaves(place).All(initialized.Contains);
 
     private readonly record struct WriteEffect(string[] Removed, string[] Added);
 
@@ -224,7 +265,7 @@ internal static class DefiniteAssignment
 
     private static void CheckPlace(Place place, HashSet<string> initialized, SourceLocation location, DiagnosticBag diagnostics)
     {
-        if (Leaves(place).Any(leaf => !initialized.Contains(leaf)))
+        if (!IsInitialized(place, initialized))
             diagnostics.Report("SHP2001", $"局部位置 {place} 在读取前未确定完整初始化。", location);
     }
 

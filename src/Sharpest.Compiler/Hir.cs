@@ -76,6 +76,9 @@ public sealed record HirStringFromUtf8(VariantTypeSymbol ResultType, HirExpressi
     : HirExpression(ResultType, Location);
 public sealed record HirVariable(VariableSymbol Variable, SourceLocation Location)
     : HirExpression(Variable.Type, Location);
+public sealed record HirIsPattern(HirExpression Input, IReadOnlyList<ScalarPatternRange> Matches,
+    IReadOnlyList<VariableSymbol> Bindings, bool IsIrrefutable, SourceLocation Location)
+    : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirUnary(UnaryOperator Operator, HirExpression Operand, TypeSymbol ResultType, SourceLocation Location)
     : HirExpression(ResultType, Location);
 public sealed record HirBinary(HirExpression Left, BinaryOperator Operator, HirExpression Right,
