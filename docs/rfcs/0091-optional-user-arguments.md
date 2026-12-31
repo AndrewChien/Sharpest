@@ -31,6 +31,8 @@ static int Digits(int first=1,int second=2,int third=3)=>first*100+second*10+thi
 
 ## 表示与验收
 
+用户委托的可选参数由 [RFC 0150](0150-delegate-optional-arguments.md) 复用本默认值绑定与调用展开规则；通过委托调用以委托声明为准，不从目标方法继承默认值。
+
 默认值与声明、开放调用缓存只存在于 Frontend。绑定结束前将省略实参展开为普通 HIR 表达式，既有 LIR／LLVM／原生 ABI 不增加默认值标志、参数名称、字典、堆表或额外隐藏参数。已有完整显式位置调用保留直接绑定路径。
 
 测试覆盖 C#／HIR 完整结果、O0/O2 原生执行、资源分配释放轨迹、未使用的非法声明、泛型推断及具体化、接口与实现差异、显式求值顺序和安全拒绝。Rust 是原生代码主对照，双 Sharpest 显式／省略版本隔离该语法成本，见[探针](../../benchmarks/optional-arguments/README.md)。指令或字节相同只说明所检程序没有观察到额外代码，不代替吞吐、峰值内存与编译速度验收。

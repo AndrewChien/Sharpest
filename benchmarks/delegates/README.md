@@ -8,7 +8,7 @@
 ./benchmarks/delegates/Compare-Codegen.ps1
 ```
 
-需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、四种 Sharpest 导出库、三种 Rust 优化对象和可调用库；Probe.cs 对原有普通／泛型／方法组推断任务核对 selector 为 0／1／-1、value 为 int.MinValue／-7／0／4／int.MaxValue 的全部 15 组整数结果，借用返回任务核对下文的 40 组结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/delegates/`，不依赖历史产物。
+需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、六种 Sharpest 导出库、四种 Rust 优化对象和可调用库；Probe.cs 对普通／泛型／方法组推断及可选参数任务核对 selector 为 0／1／-1、value 为 int.MinValue／-7／0／4／int.MaxValue 的全部 15 组整数结果，借用返回任务核对下文的 40 组结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/delegates/`，不依赖历史产物。
 
 最初共用代码节的2026-12-31本机对照使用 Sharpest release profile（LLVM 20.1.2，默认 x86-64）与 rustc 1.98.1、opt-level=2、panic=abort、target-cpu=x86-64。该批实际对象文件显示：
 
@@ -66,3 +66,13 @@ BorrowedKernels.sp 与原创 borrowed.rs 从静态整数视图中选择 First �
 双方Apply均以jmp rax保留真正间接调用，借用结果使用指针／长度寄存器返回，不需要环境或委托包装。Sharpest长度为i32，Rust为usize；失败路径分别使用ExitProcess(70)与Rust slice_index_fail，不把较少失败代码等同于正常路径更快。完整产物与运行库组成不同；本次最终DLL代码区分别224／81208字节，文件3072／114176字节，PE SizeOfImage16384／126976。这些不是等运行库配置下的体积或进程内存比较。
 
 2026-12-31本机使用LLVM20.1.2与rustc1.98.1，Sharpest release profile，Rust opt-level=2／panic=abort，双方目标x86-64。原有普通／泛型／方法组推断内核仍各通过15组结果，代码节合计保持41／39字节。原始产物只留在忽略的artifacts/delegates。没有运行时间、峰值内存、GC或编译速度校准；契约见 [RFC 0149](../../docs/rfcs/0149-delegate-borrowed-results.md)，失败及实际验证边界见[进度](../../docs/进度.md)。
+
+## 委托可选参数
+
+OptionalKernels.sp 的 Transform(value, amount=3) 声明默认值，Plus／Double 目标保留完整双参数签名，Apply 禁止内联并省略 amount。脚本同时生成显式传入3的对应源码；原创 optional.rs 使用 fn(i32,i32)->i32 并显式传入3作为主对照。三库都按原有15组输入核对完整int32结果；显式／省略版本的LLVM IR须相同，不计时。
+
+2026-12-31、上述工具链和优化配置下，三者实际对象中的 Plus／Double 各4字节、Apply 13字节、导出选择入口25字节，.text合计46字节。对应函数重定位前字节一致，入口三个REL32均指向对应目标。Apply以mov edx,3装入默认值并jmp rax真正间接尾调用，没有默认值表、适配器或委托包装。Rust辅助函数节的排列次序不同，不能说整个对象文件相同。
+
+显式／省略Sharpest版本的LLVM IR SHA-256均为7D035DED7A43C2B69BB2AC7751B393966C41AF76F473D9ADDAD8E68CD204D397，最终DLL的89字节.text也完全一致。两种Sharpest DLL各2048字节、PE SizeOfImage12288；Rust DLL为9216字节、SizeOfImage24576，代码区包含其链接／运行库组成，仍不作等运行库体积、进程内存或实际吞吐结论。
+
+契约见 [RFC 0150](../../docs/rfcs/0150-delegate-optional-arguments.md)，[示例](../../examples/delegate-optionals/README.md)组合泛型默认值和借用返回。实际验证范围及失败修正写入[进度](../../docs/进度.md)。

@@ -77,6 +77,7 @@
 | [局部静态函数可选参数](rfcs/0147-local-function-optional-arguments.md) | 声明处常量、泛型默认值、具名跳参与零环境调用 |
 | [switch 借用结果](rfcs/0148-switch-borrowed-results.md) | 视图／借用聚合分支选择、全部来源保护、静态返回与分支清理 |
 | [委托借用返回](rfcs/0149-delegate-borrowed-results.md) | 显式来源契约、泛型与引用结果、间接调用及统一内部 ABI |
+| [委托可选参数](rfcs/0150-delegate-optional-arguments.md) | 声明处默认值、泛型具体化、具名跳参与无包装调用 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

@@ -93,19 +93,29 @@ internal sealed partial class Frontend
             if (result.IsBorrowedValue && returnMode != ParameterMode.Value)
                 diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", syntax.ReturnType);
             var parameters = new List<VariableSymbol>();
+            var optionalSeen = false;
             foreach (var parameter in syntax.ParameterList.Parameters)
             {
                 var mode = DelegateParameterMode(parameter);
                 var parameterType = BindType(parameter.Type!, false, container);
-                if (parameter.Default is not null || parameter.AttributeLists.Count != 0 ||
+                if (parameter.AttributeLists.Count != 0 ||
                     parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)) ||
                     parameter.Modifiers.Count > 1 || parameterType.IsBorrowedValue && mode != ParameterMode.Value)
-                    diagnostics.Report("SHP3058", "委托形参支持按值和 in/ref/out，不支持可选参数或借用视图句柄的 in/ref/out。", parameter);
+                    diagnostics.Report("SHP3058", "委托形参支持按值和 in/ref/out，不支持属性、其他修饰符或借用视图句柄的 in/ref/out。", parameter);
+                if (parameter.Default is not null)
+                {
+                    optionalSeen = true;
+                    if (mode is ParameterMode.Ref or ParameterMode.Out)
+                        diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
+                }
+                else if (optionalSeen)
+                    diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
                 if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "委托形参名称重复。", parameter);
                 parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode));
             }
             type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true, returnMode)
-                { IsDelegateInvoke = true };
+                { IsDelegateInvoke = true, TypeArguments = type.TypeArguments };
+            if (optionalSeen) optionalMethods.Add(type.Invoke, (syntax.ParameterList, null));
             BindBorrowContract(type.Invoke, syntax);
             functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         }

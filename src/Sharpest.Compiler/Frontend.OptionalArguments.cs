@@ -31,6 +31,9 @@ internal sealed partial class Frontend
             InFunctionContext(symbol,()=>
             {
                 if(local is not null) activeTypeArguments=local.TypeArguments;
+                if(parameters.Parent is DelegateDeclarationSyntax { TypeParameterList: { } delegateParameters })
+                    activeTypeArguments=delegateParameters.Parameters.Zip(symbol.TypeArguments)
+                        .ToDictionary(pair=>pair.First.Identifier.ValueText,pair=>pair.Second);
                 var typeParameters=parameters.Parent switch
                 {
                     MethodDeclarationSyntax method=>method.TypeParameterList,
