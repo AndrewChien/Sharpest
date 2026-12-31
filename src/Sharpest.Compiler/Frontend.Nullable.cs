@@ -79,23 +79,6 @@ internal sealed partial class Frontend
             return new HirVariantTest(value, syntax.IsKind(SyntaxKind.EqualsExpression) ? 0 : 1, SourceLocation.At(syntax));
         }
 
-        private HirExpression BindNullPattern(IsPatternExpressionSyntax syntax, HirExpression value)
-        {
-            var pattern = syntax.Pattern;
-            bool negated = false;
-            while (pattern is ParenthesizedPatternSyntax or UnaryPatternSyntax { RawKind: (int)SyntaxKind.NotPattern })
-            {
-                if (pattern is ParenthesizedPatternSyntax parentheses) pattern = parentheses.Pattern;
-                else { negated = !negated; pattern = ((UnaryPatternSyntax)pattern).Pattern; }
-            }
-            var matchesNull = pattern is ConstantPatternSyntax constant && IsNull(constant.Expression);
-            var matchesValue = pattern is RecursivePatternSyntax { Type: null, Designation: null, PositionalPatternClause: null,
-                PropertyPatternClause.Subpatterns.Count: 0 };
-            if (value.Type is not VariantTypeSymbol { IsNullable: true } || !matchesNull && !matchesValue)
-                diagnostics.Report("SHP3029", "当前 is 支持可空值的 null、not null 与空属性模式；捕获请使用 switch 表达式。", syntax);
-            return new HirVariantTest(value, matchesNull != negated ? 0 : 1, SourceLocation.At(syntax));
-        }
-
         private HirExpression BindCoalesce(BinaryExpressionSyntax syntax)
         {
             var source = BindExpression(syntax.Left);

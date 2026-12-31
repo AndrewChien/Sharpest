@@ -96,7 +96,6 @@ public sealed class IsCaptureTests
 
     [Theory]
     [InlineData("return Dynamic() is string captured?7:0;", "SHP3020")]
-    [InlineData("int? value=7;return value is int number?number:0;", "SHP3029")]
     [InlineData("switch(7){case 7:if(Pick() is var number)return number;break;}return 0;", "SHP3025")]
     public void Owning_nullable_and_bare_switch_boundaries_remain_explicit(string body, string code) => Reject(Source(body), code);
 

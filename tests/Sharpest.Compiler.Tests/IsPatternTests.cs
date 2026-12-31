@@ -99,7 +99,6 @@ public sealed class IsPatternTests
     [InlineData("Code value=Code.A;return value is >Code.None?1:0;", "SHP3020")]
     [InlineData("string text=\"A\";return text is \"\\ud800\"?1:0;", "SHP3024")]
     [InlineData("Leaf value=new();return value is Leaf?1:0;", "SHP3020")]
-    [InlineData("int? value=7;return value is >0?1:0;", "SHP3029")]
     [InlineData("int value;return value is 7?1:0;", "SHP2001")]
     [InlineData("string text;return text is var _?1:0;", "SHP2001")]
     [InlineData("string text=Dynamic();string moved=text;return text is string?1:0;", "OWN2001")]

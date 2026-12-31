@@ -11,7 +11,7 @@ internal sealed partial class Frontend
         private HirExpression BindIsPattern(IsPatternExpressionSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
-            if (input.Type is VariantTypeSymbol { IsNullable: true }) return BindNullPattern(syntax, input);
+            if (input.Type is VariantTypeSymbol { IsNullable: true } nullable) return BindNullableIsPattern(syntax, input, nullable);
             var location = SourceLocation.At(syntax);
             if (!IsScalar(input.Type) && input.Type != TypeSymbol.String)
             {
@@ -62,13 +62,7 @@ internal sealed partial class Frontend
                 }
                 else break;
             }
-            if (syntax.Ancestors().TakeWhile(node => node is not BlockSyntax and not WhileStatementSyntax and not DoStatementSyntax and
-                    not ForStatementSyntax and not ForEachStatementSyntax and not SwitchExpressionArmSyntax and not WhenClauseSyntax)
-                .Any(node => node is SwitchSectionSyntax))
-                diagnostics.Report("SHP3025", "switch 分支中的 is 捕获声明需要显式大括号。", syntax);
-            foreach (var name in pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
-                if (scope.NonlocalUses.Contains(name.Identifier.ValueText))
-                    diagnostics.Report("SHP1002", $"模式变量 {name.Identifier.ValueText} 不能在声明之前使用。", name);
+            CheckIsCaptureScope(syntax);
             var bindings = new List<VariableSymbol>();
             var matches = BindScalarPattern(pattern, input.Type, bindings, allowBinding: true);
             ScalarPatternRange[] domain = [ScalarDomain(input.Type)];
@@ -81,6 +75,17 @@ internal sealed partial class Frontend
             return negated ? new HirUnary(UnaryOperator.Not, result, TypeSymbol.Bool, location) : result;
         }
 
+        private void CheckIsCaptureScope(IsPatternExpressionSyntax syntax)
+        {
+            if (syntax.Ancestors().TakeWhile(node => node is not BlockSyntax and not WhileStatementSyntax and not DoStatementSyntax and
+                    not ForStatementSyntax and not ForEachStatementSyntax and not SwitchExpressionArmSyntax and not WhenClauseSyntax)
+                .Any(node => node is SwitchSectionSyntax))
+                diagnostics.Report("SHP3025", "switch 分支中的 is 捕获声明需要显式大括号。", syntax);
+            foreach (var name in syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
+                if (scope.NonlocalUses.Contains(name.Identifier.ValueText))
+                    diagnostics.Report("SHP1002", $"模式变量 {name.Identifier.ValueText} 不能在声明之前使用。", name);
+        }
+
         private HirExpression BindIsType(BinaryExpressionSyntax syntax)
         {
             var input = BindExpression(syntax.Left);
@@ -90,6 +95,21 @@ internal sealed partial class Frontend
             var target = syntax.Right is PredefinedTypeSyntax primitive
                 ? frontend.BindType(primitive, false, function.Container)
                 : frontend.ResolveType(syntax.Right.ToString(), function.Container, syntax.Right);
+            if (input.Type is VariantTypeSymbol { IsNullable: true } nullable)
+            {
+                IReadOnlyList<VariantPatternCase> cases = [];
+                if (target is not null)
+                {
+                    if (target is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax.Right);
+                    if (target == nullable.ValueType) cases = [new(1, [ScalarDomain(nullable.ValueType)])];
+                    else if (!IsScalar(target) || !IsScalar(nullable.ValueType))
+                        diagnostics.Report("SHP3029", "可空 is 类型判断支持同类型负载与静态标量类型；其他引用类型测试尚未开放。", syntax.Right);
+                }
+                else if (IsScalar(nullable.ValueType) && ResolveConstantValue(syntax.Right) is HirConstant value && PatternConstantFits(value, nullable.ValueType))
+                    cases = [new(1, [new(value.Value, value.Value)])];
+                else diagnostics.Report("SHP3029", "可空 is 判断需要受支持的负载类型或标量常量。", syntax.Right);
+                return new HirNullableIsPattern(input, cases, [], location);
+            }
             if (target is not null)
             {
                 if (target is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax.Right);

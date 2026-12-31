@@ -5,6 +5,7 @@ internal sealed partial class Lowering
     private static bool HasPatternBindings(HirExpression expression) => expression switch
     {
         HirIsPattern => true,
+        HirNullableIsPattern => true,
         HirUnary { Operator: UnaryOperator.Not } unary => HasPatternBindings(unary.Operand),
         HirBinary { Operator: BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr } binary =>
             HasPatternBindings(binary.Left) || HasPatternBindings(binary.Right),
@@ -76,6 +77,9 @@ internal sealed partial class Lowering
                 foreach (var binding in pattern.Bindings) Transfer(variables[binding.Id], input, binding.Location);
                 Goto(whenTrue, location);
                 break;
+            case HirNullableIsPattern nullable:
+                LowerNullableCondition(nullable, whenTrue, whenFalse);
+                break;
             case HirUnary unary:
                 LowerCondition(unary.Operand, whenFalse, whenTrue);
                 break;
@@ -103,5 +107,50 @@ internal sealed partial class Lowering
                 break;
             default: throw new InvalidOperationException($"Unhandled pattern condition {expression.GetType().Name}.");
         }
+    }
+
+    private void LowerNullableCondition(HirNullableIsPattern pattern, LirBlock whenTrue, LirBlock whenFalse)
+    {
+        var location = pattern.Location;
+        var source = LowerBorrowPlace(pattern.Input);
+        var sourceLoan = $"nullable{loan++}";
+        current.Instructions.Add(new LirBorrowStart(sourceLoan, source, location));
+        source = source with { ThroughLoan = sourceLoan };
+        var matched = NewBlock();
+        var rejected = NewBlock();
+        var type = (VariantTypeSymbol)pattern.Input.Type;
+        var payloadDomain = type.ValueType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type.ValueType;
+        var fullDomain = payloadDomain == TypeSymbol.Bool ? new ScalarPatternRange(0, 1)
+            : payloadDomain == TypeSymbol.Byte ? new(0, 255) : payloadDomain == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
+        var exhaustive = pattern.Cases.Any(item => item.Tag == 0) &&
+            pattern.Cases.Any(item => item.Tag == 1 && item.Matches.Count == 1 && item.Matches[0] == fullDomain);
+        for (var index = 0; index < pattern.Cases.Count; index++)
+        {
+            var item = pattern.Cases[index];
+            if (exhaustive && index == pattern.Cases.Count - 1) { Goto(matched, location); break; }
+            var next = NewBlock();
+            var active = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
+            if (item.Tag == 1 && !(item.Matches.Count == 1 && item.Matches[0] == fullDomain))
+            {
+                var inspect = NewBlock();
+                current.Terminator = new LirBranch(Operand.From(active), inspect.Id, next.Id, location);
+                current = inspect;
+                var payload = Temporary(type.ValueType, location);
+                current.Instructions.Add(new LirVariantPeek(payload, source, 1, location));
+                current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(payload), item.Matches, location), matched.Id, next.Id, location);
+            }
+            else current.Terminator = new LirBranch(Operand.From(active), matched.Id, next.Id, location);
+            current = next;
+        }
+        Goto(rejected, location);
+        current = matched;
+        foreach (var binding in pattern.Bindings)
+            current.Instructions.Add(new LirVariantPeek(variables[binding.Variable.Id], source, binding.Tag, binding.Variable.Location));
+        current.Instructions.Add(new LirBorrowEnd(sourceLoan, location));
+        Goto(whenTrue, location);
+        current = rejected;
+        current.Instructions.Add(new LirBorrowEnd(sourceLoan, location));
+        Goto(whenFalse, location);
     }
 }
