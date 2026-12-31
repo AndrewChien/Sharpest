@@ -459,7 +459,7 @@ static void InvalidExample()
 
 ### 6.4 接收者、属性和索引器
 
-静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例按值 getter、单个 int 索引器和 struct readonly 接收者的契约见 [RFC 0054](docs/rfcs/0054-instance-getters-indexers.md)，set/init、自动和 ref 属性继续独立定义。
+静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例按值 getter、单个 int 索引器和 struct readonly 接收者的契约见 [RFC 0054](docs/rfcs/0054-instance-getters-indexers.md)，自动属性沿用其构造与访问权限契约；引用返回属性及单 int 索引器见 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md)，复用借用返回来源和指针表示。
 
 普通实例方法默认需要可写接收者；`[ReadOnlyReceiver]` 明确声明只读接收者，由编译器验证其传递效果。该属性来自 `Sharpest.CompilerServices`，不是给现有 C# 属性任意赋予新含义。
 
@@ -599,7 +599,7 @@ Ownership IR 跟踪每个位置的 `Uninitialized / Initialized / Moved / MaybeI
 | 泛型约束下的接口 | 静态已知具体类型，优先直接调用 | 算法、集合、热路径 |
 | 显式接口值/借用 | 数据地址与方法表等动态表示，概念上可为胖指针 | 插件、异构集合、运行期选择 |
 
-当前已接通普通／泛型名义接口、接口继承及多接口约束下的实例方法直接调用；开放模板检查约束效果，具体化后绑定实际实现，不增加接口值、装箱或运行时字典。只读接收者沿用 ReadOnlyReceiver 契约；接口按值单 get 属性／单 int 索引器及其自动属性实现见 [RFC 0072](docs/rfcs/0072-interface-getters-field-mapping.md)。接口借用返回的公共来源契约、实现验证和静态分派见 [RFC 0075](docs/rfcs/0075-interface-borrow-contracts.md)；ref 属性／索引器及默认实现仍未开放。动态接口值／借用属于后续范围，不能把规划表示当作当前功能。
+当前已接通普通／泛型名义接口、接口继承及多接口约束下的实例方法直接调用；开放模板检查约束效果，具体化后绑定实际实现，不增加接口值、装箱或运行时字典。只读接收者沿用 ReadOnlyReceiver 契约；接口按值单 get 属性／单 int 索引器及其自动属性实现见 [RFC 0072](docs/rfcs/0072-interface-getters-field-mapping.md)。接口借用返回的公共来源契约、实现验证和静态分派见 [RFC 0075](docs/rfcs/0075-interface-borrow-contracts.md)；ref／ref readonly 属性和索引器按 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md) 使用相同公共来源契约，并精确匹配返回模式；普通自动属性不能实现引用 getter。默认实现仍未开放。动态接口值／借用属于后续范围，不能把规划表示当作当前功能。
 
 把拥有对象转换成动态接口是转移所有权；把 `in/ref` 输入投影为接口视图是借用。对大值类型装箱必须显式，例如通过拥有型接口容器，不能在普通转换中悄悄分配。
 

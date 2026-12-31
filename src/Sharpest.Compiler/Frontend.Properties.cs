@@ -40,17 +40,12 @@ internal sealed partial class Frontend
         var (receiverReadOnly, _) = BindMemberAttributes(syntax, isStatic);
         bool readOnly = receiverReadOnly || syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var indexer = syntax as IndexerDeclarationSyntax;
-        if (owner.IsInterface && syntax.Type is RefTypeSyntax)
-        {
-            diagnostics.Report("SHP3040", "接口借用返回需要独立来源契约，当前仅开放非借用返回。", syntax);
-            return;
-        }
-        if (syntax.Type is RefTypeSyntax || syntax.ExplicitInterfaceSpecifier is not null ||
+        if (syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !getter ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
             !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || isStatic))
         {
-            Unsupported(syntax, "用户属性/索引器需要按值只读 getter；readonly 仅用于 struct 实例，自动、set/init、ref、属性初始化和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性/索引器需要单个 getter；readonly 仅用于 struct 实例，set/init、属性初始化和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count != 1 ||
@@ -62,7 +57,12 @@ internal sealed partial class Frontend
         }
         string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
         var key = Join(owner.FullName, name);
-        var result = BindType(syntax.Type, false, owner.FullName);
+        var reference = syntax.Type as RefTypeSyntax;
+        var returnMode = reference is null ? ParameterMode.Value :
+            reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+        var result = BindType(reference?.Type ?? syntax.Type, false, owner.FullName);
+        if (result.IsBorrowedValue && returnMode != ParameterMode.Value)
+            diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", syntax);
         if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
             name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
@@ -79,7 +79,7 @@ internal sealed partial class Frontend
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
         }
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
-            owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)) { Receiver = receiver };
+            owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode) { Receiver = receiver };
         if (owner.IsInterface) BindBorrowContract(symbol, syntax);
         functions.Add(symbol.FullName, symbol);
         LinkTypeMember(symbol, owner);

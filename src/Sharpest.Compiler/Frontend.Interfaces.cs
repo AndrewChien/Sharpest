@@ -120,7 +120,7 @@ internal sealed partial class Frontend
         foreach (var contract in InterfaceClosure(type.Interfaces))
         foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
         {
-            if (required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
+            if (required.ReturnMode == ParameterMode.Value && required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
                 type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsAutoProperty: true } field &&
                 field.Type == required.ReturnType && field.Type.IsCopy &&
                 (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&

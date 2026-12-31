@@ -1,6 +1,6 @@
 # RFC 0054：实例 getter 与整数索引器
 
-状态：原型。扩展 RFC 0044/0051，不增加新词法。
+状态：原型。扩展 RFC 0044/0051，不增加新词法。下文描述最初的按值 getter 子集；引用返回由 [RFC 0166](0166-reference-getters-indexers.md)接续。
 
 普通 class/struct 支持表达式 getter、`get => expression`、单个带方法体的 get；索引器支持同样的形式和单个无属性、无修饰符、无默认值的 `int` 参数。每类型只允许一个索引器，默认成员名 Item 不得与其他字段、方法或属性冲突。属性保留 public/internal/private 可见性；静态 getter 的既有契约不变。readonly record 的显式 getter 接收者沿用只读效果；记录索引器尚未开放。
 
