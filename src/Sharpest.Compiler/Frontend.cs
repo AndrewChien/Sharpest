@@ -1302,9 +1302,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(assignment));
             }
             var target = BindPlace(assignment.Left);
-            if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true, Type: SpanTypeSymbol } &&
+            if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
-                diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；视图字段仅可在构造函数的独立赋值语句中初始化。", assignment);
+                diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；借用字段仅可在构造函数的独立赋值语句中初始化。", assignment);
             var location = SourceLocation.At(assignment);
             HirExpression value;
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) value = BindExpression(assignment.Right, target.Type);

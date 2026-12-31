@@ -179,7 +179,7 @@ public sealed class RefStructTests
     [InlineData("int[] a={1};Pair p=new(a,a,0);Pair[] q=new Pair[0];return 0;")]
     [InlineData("int[] a={1};Pair p=new(a,a,0);Option<Pair> q=Option<Pair>.Some(p);return 0;")]
     [InlineData("int[] a={1};Pair p=new(a,a,0);Pair? q=p;return 0;")]
-    [InlineData("int[] a={1};Pair p=new(a,a,0);var q=0 switch{_=>p};return 0;")]
+    [InlineData("int[] a={1};Pair p=new(a,a,0);var q=0 switch{_=>p};a[0]=7;return q.Sum();")]
     public void Invalid_lifetimes_and_storage_are_rejected(string body)=>Reject(RefStructCases.Source(body));
 
     [Theory]
@@ -200,7 +200,6 @@ public sealed class RefStructTests
     [InlineData("struct Holder {public Pair Value;}")]
     [InlineData("class Holder {public Pair Value;}")]
     [InlineData("readonly record struct Holder(Pair Value);")]
-    [InlineData("readonly ref struct R {readonly ReadOnlySpan<int> x;readonly Pair y;public R(ReadOnlySpan<int> v,Pair p){x=v;y=p;}}")]
     public void Invalid_types_and_constructors_are_checked_when_unused(string declarations)=>Reject(RefStructCases.Source("return 0;").Replace("static class Program",declarations+" static class Program"));
 
     [Theory]

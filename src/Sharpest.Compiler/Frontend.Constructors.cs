@@ -119,6 +119,9 @@ internal sealed partial class Frontend
             // require initialization on every normal return, checked by ordinary DA.
             void InitializeDefaults(HirExpression place)
             {
+                // A nested borrowed aggregate is installed as a whole; do not
+                // observe its uninitialized handle to initialize scalar leaves.
+                if (place is HirField { Type: NamedTypeSymbol { IsRefLike: true } }) return;
                 if (place.Type.HasDefaultValue)
                     statements.Add(new HirExpressionStatement(new HirAssign(place, new HirDefault(place.Type, location), location), location));
                 else if (place.Type is NamedTypeSymbol named && (named.IsStruct || place == receiver))
