@@ -80,7 +80,6 @@ public sealed class RefGetterTests
     [InlineData("class Item{public ref int Slot=>ref Slot;}", "SHP3010")]
     [InlineData("class Item{public bool Value;public ref int Slot=>ref Value;}", "SHP1004")]
     [InlineData("class Item{public int Value;[ReadOnlyReceiver]public ref int Slot=>ref Value;}", "SHP3006")]
-    [InlineData("class Item{public int[] Values;public ref int this[int index]=>ref Values[index];}", "SHP3010")]
     [InlineData("class Item{public ref Span<int> Slot=>ref Slot;}", "SHP3013")]
     [InlineData("class Item{public ref int Slot{get;}}", "SHP0002")]
     [InlineData("class Item{public int Value;public ref int Slot{get=>ref Value;set{}}}", "SHP0002")]

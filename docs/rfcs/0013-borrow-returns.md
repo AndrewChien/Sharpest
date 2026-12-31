@@ -6,7 +6,7 @@
 
 ## 语法与契约
 
-沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。本 RFC 规定最初的单一输入、固定来源子集；RFC 0037 已接通多个借用输入或固定字段候选的分支返回调用、条件 ref 表达式、完整候选 loan 与父借用链。下文描述原始子集，当前边界以 RFC 0037 为准。
+沿用 C# 的 `ref T` / `ref readonly T` 方法返回类型、`return ref place` 和 `=> ref place`。本 RFC 规定最初的单一输入、固定来源子集；RFC 0037 已接通多个借用输入或固定字段候选的分支返回调用、条件 ref 表达式、完整候选 loan 与父借用链。下文描述原始子集，多候选边界以 RFC 0037 为准；动态集合元素引用返回见 [RFC 0167](0167-element-reference-returns.md)。
 
 ```csharp
 static ref Node Child(ref Owner owner) => ref owner.Child;

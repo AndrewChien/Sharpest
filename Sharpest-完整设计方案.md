@@ -459,7 +459,7 @@ static void InvalidExample()
 
 ### 6.4 接收者、属性和索引器
 
-静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例按值 getter、单个 int 索引器和 struct readonly 接收者的契约见 [RFC 0054](docs/rfcs/0054-instance-getters-indexers.md)，自动属性沿用其构造与访问权限契约；引用返回属性及单 int 索引器见 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md)，复用借用返回来源和指针表示。
+静态按值只读 getter 与记录位置默认参数的当前契约见 [RFC 0051](docs/rfcs/0051-static-getters-record-defaults.md)。getter 沿用普通函数求值/所有权规则；实例按值 getter、单个 int 索引器和 struct readonly 接收者的契约见 [RFC 0054](docs/rfcs/0054-instance-getters-indexers.md)，自动属性沿用其构造与访问权限契约；引用返回属性及单 int 索引器见 [RFC 0166](docs/rfcs/0166-reference-getters-indexers.md)，复用借用返回来源和指针表示。数组、Span／ReadOnlySpan 及内建 List 元素引用返回按 [RFC 0167](docs/rfcs/0167-element-reference-returns.md) 保守保护完整集合锚点，实际元素指针独立保存；不推断不同索引互不相交。
 
 普通实例方法默认需要可写接收者；`[ReadOnlyReceiver]` 明确声明只读接收者，由编译器验证其传递效果。该属性来自 `Sharpest.CompilerServices`，不是给现有 C# 属性任意赋予新含义。
 

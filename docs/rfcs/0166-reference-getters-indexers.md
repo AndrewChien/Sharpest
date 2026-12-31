@@ -65,6 +65,6 @@ interface ICell<T>
 
 声明只将 getter FunctionSymbol 的 ReturnMode 设为 Ref 或 In。函数体、HirCall、所有权分析、LIR 指针结果、解释器及 LLVM 生成复用普通借用返回路径。复合赋值按顺序求一次接收者、索引和 getter，保存地址及旧值，再求右侧并写回；没有新增目标堆对象、借用包装、接口表或分派运行库。
 
-仍只支持单个无修饰符、无默认值的 int 下标，每类型一个索引器。一般动态数组／Span 标量元素的 ref 返回、ref 视图或借用聚合句柄、ref 自动属性、set／init 方法体、访问器属性或修饰符、索引器重载和动态接口值继续待实现。当前借用返回限制会拒绝 `ref int this[int i] => ref values[i]`，不能将本功能宣称为通用 Span 索引器支持。未改变 C ABI 对引用返回的限制。
+仍只支持单个无修饰符、无默认值的 int 下标，每类型一个索引器。动态集合元素的引用返回现由 [RFC 0167](0167-element-reference-returns.md)接通，`ref int this[int i] => ref values[i]` 仍须通过完整集合来源保护、可写性和寿命检查。ref 视图或借用聚合句柄、ref 自动属性、set／init 方法体、访问器属性或修饰符、索引器重载和动态接口值继续待实现。未改变 C ABI 对引用返回的限制。
 
 [引用 getter 示例](../../examples/ref-getters/README.md)展示泛型、接口和只读索引器。RefGetterTests 覆盖共同 C# 结果、HIR 分配／清理计数、LLVM 指针调用、少量 Dev／Release native 执行及错误来源、权限和接口匹配。短测的实际结果与修正写入[进度](../进度.md)。这些功能检查不替代 Rust 性能、总内存或编译速度验收。

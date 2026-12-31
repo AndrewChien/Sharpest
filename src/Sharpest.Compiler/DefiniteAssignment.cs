@@ -193,7 +193,9 @@ internal static class DefiniteAssignment
         string[] removed = [];
         IEnumerable<string> added = [];
         if (instruction is LirStorageLive live) removed = Leaves(new Place(live.Slot, [])).ToArray();
-        else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead) removed = Leaves(new Place(dead.Slot, [])).ToArray();
+        // Borrowed inputs still describe caller storage during the return check.
+        else if (instruction is LirStorageDead { Slot.IsBorrowed: false } dead &&
+            !(dead.Slot.IsParameter && dead.Slot.Type.IsBorrowedValue)) removed = Leaves(new Place(dead.Slot, [])).ToArray();
         else if (instruction is LirStore { Target.ElementDepth: null } store) added = DefiniteWrites(store.Target);
         // Allocation establishes the constructor handle, not the payload invariant.
         else if (instruction is LirAllocate { Target.IsConstructingObject: true } allocation)

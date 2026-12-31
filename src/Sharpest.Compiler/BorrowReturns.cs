@@ -123,7 +123,9 @@ internal static class BorrowReturns
                 case HirEmptyView or HirStaticView: return [new(-1, [])];
                 case HirRange range: return Origins(range.Receiver, function, requireAll);
                 case HirView view: return Origins(view.Receiver, function, requireAll);
-                case HirIndex { Type: ArrayTypeSymbol } index:
+                // Dynamic element addresses retain the entire sequence anchor;
+                // their actual pointer is carried separately by LIR.
+                case HirIndex index:
                     return Normalize(Origins(index.Receiver, function, requireAll)
                         .Select(owner => owner with { IsWholeSource = true }));
                 case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
