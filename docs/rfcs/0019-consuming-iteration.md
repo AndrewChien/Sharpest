@@ -19,7 +19,7 @@ foreach(var item in iterator)
 
 foreach 接受拥有迭代器并消费它，源表达式只求值一次。可直接写 `foreach(var item in values.IntoIter())`；退出后源集合与源迭代器均已移动，不能再次使用。break 消费并清理剩余部分，不保留可恢复的迭代会话。当前没有 Next/MoveNext/Current、反向遍历、克隆或借用迭代器的公开 API。
 
-普通数组/List 的隐式借用 foreach、ref/ref readonly foreach、await foreach、解构及用户枚举器模式仍待单独定义，当前给出诊断；不能把普通 C# foreach 静默解释为消费来源。迭代器没有合法 default，不能直接 new、索引、切片或读取 Length。元素范围沿用数组/List：int/bool、非静态 class/struct；直接连续存储元素不能再是数组、List、Span 或迭代器。named 元素可拥有这些容器/迭代器字段。
+普通数组/List 的隐式借用 foreach 和视图的 ref/ref readonly foreach 已由 [RFC 0021](0021-borrowed-iteration.md) 定义，元组声明解构见 [RFC 0126](0126-tuple-foreach.md)；await foreach、ref 解构及用户枚举器模式仍给出诊断。不能把普通 C# foreach 静默解释为消费来源。迭代器没有合法 default，不能直接 new、索引、切片或读取 Length。元素范围沿用数组/List：int/bool、非静态 class/struct；直接连续存储元素不能再是数组、List、Span 或迭代器。named 元素可拥有这些容器/迭代器字段。
 
 ## 表示与转交
 

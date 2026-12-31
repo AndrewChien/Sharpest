@@ -36,10 +36,10 @@ internal sealed partial class Frontend
             PopScope();return result;
         }
 
-        private HirStatement BindForEach(ForEachStatementSyntax loop)
+        private HirStatement BindForEach(CommonForEachStatementSyntax loop)
         {
             scope=new(scope);
-            var result=BindOutputStatement(()=>BindForEachCore(loop),createsScope:true);
+            var result=BindOutputStatement(()=>loop is ForEachStatementSyntax simple ? BindForEachCore(simple) : BindTupleForEach((ForEachVariableStatementSyntax)loop),createsScope:true);
             PopScope();return result;
         }
 

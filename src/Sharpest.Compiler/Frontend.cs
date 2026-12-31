@@ -642,6 +642,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindGotoCase(jump);
                 case ForStatementSyntax loop: return BindFor(loop);
                 case ForEachStatementSyntax loop: return BindForEach(loop);
+                case ForEachVariableStatementSyntax loop: return BindForEach(loop);
                 case BreakStatementSyntax:
                     if (loopDepth == 0 && switchDepth == 0) diagnostics.Report("SHP1005", "break 只能用于循环或 switch 语句内。", statement);
                     return new HirBreak(location);
@@ -782,31 +783,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirStatement BindForEachCore(ForEachStatementSyntax loop)
         {
-            if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
-            var source = BindExpression(loop.Expression);
             var reference = loop.Type as RefTypeSyntax;
-            var element = source.Type switch
-            {
-                IteratorTypeSymbol iterator => iterator.ElementType,
-                SequenceTypeSymbol sequence => sequence.ElementType,
-                _ => TypeSymbol.Int
-            };
-            var mode = reference is null ? ParameterMode.Value
-                : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
-            if (source.Type is IteratorTypeSymbol)
-            {
-                if (reference is not null) frontend.Unsupported(loop, "消费迭代器的 ref foreach");
-            }
-            else if (source.Type is SequenceTypeSymbol)
-            {
-                if (reference is not null && source.Type is not SpanTypeSymbol)
-                    diagnostics.Report("SHP3017", "ref foreach 需要 Span 或 ReadOnlySpan；请显式创建视图。", loop.Expression);
-                if (reference is null && !element.IsCopy) mode = ParameterMode.In;
-                source = MakeView(frontend.SpanOf(element, mode != ParameterMode.Ref), source, null, null, loop.Expression);
-            }
-            else if (source.Type == TypeSymbol.String)
-                diagnostics.Report("SHP3024", "string 不隐式按 char/字节遍历；请选择 AsBytes 或显式 Unicode 标量解码。", loop.Expression);
-            else diagnostics.Report("SHP3017", "foreach 需要数组、List、视图或拥有迭代器。", loop.Expression);
+            var source = BindForEachSource(loop, reference, out var element, out var mode);
             var typeSyntax = reference?.Type ?? loop.Type;
             var type = typeSyntax.IsVar ? element : frontend.BindType(typeSyntax, false, function.Container);
             if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与元素类型相同。", loop.Type);
