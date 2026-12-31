@@ -341,11 +341,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
     private void CollectMethod(MethodDeclarationSyntax method, NamedTypeSymbol declaringType, GenericBinding? genericBinding = null)
     {
-        if (declaringType.IsInterface && method.TypeParameterList is not null)
-        {
-            Unsupported(method, "接口泛型方法");
-            return;
-        }
         if (method.TypeParameterList is not null && genericBinding is null)
         {
             CollectGenericMethod(method, declaringType);

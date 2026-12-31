@@ -243,6 +243,8 @@ internal sealed partial class Frontend
                 NoInlining = template.NoInlining, IsOverloaded = template.IsOverloaded, TypeArguments = arguments, GenericTemplate = template };
         functions.Add($"<generic:{symbol.Id}>", symbol);
         genericInstances.Add(key, symbol);
+        symbol.BorrowReturnContracts.AddRange(template.BorrowReturnContracts);
+        if (constraintDeclarations.TryGetValue(template, out var contract)) constraintDeclarations.Add(symbol, contract);
         var binding = new GenericBinding(definition, arguments, name, activeGenericDepth + 1);
         genericBindings.Add(symbol, binding);
         return RequestGenericBody(symbol, definition, site) ? symbol : null;
@@ -250,6 +252,8 @@ internal sealed partial class Frontend
 
     private bool RequestGenericBody(FunctionSymbol symbol, GenericMethod definition, SyntaxNode site)
     {
+        if (constraintDeclarations.ContainsKey(definition.Symbol) || definition.Symbol.Receiver?.Type is NamedTypeSymbol { IsInterface: true })
+            return true;
         var binding = genericBindings[symbol];
         if (binding.IsOpen || bindingOpenTemplate || requestedGenericBodies.Contains(symbol)) return true;
         if (activeGenericDepth >= 64)

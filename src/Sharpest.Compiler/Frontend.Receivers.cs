@@ -166,17 +166,18 @@ internal sealed partial class Frontend
             if (!extension && target?.Receiver is not null && receiver is null &&
                 invocation.Expression is SimpleNameSyntax && Receiver is not null)
                 receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
-            if (target is not null && frontend.IsOpenFunction(function) && frontend.constraintDeclarations.TryGetValue(target, out var contract))
-                frontend.constraintCallBindings.TryAdd(invocation, new(contract, ConstraintTypeContext()));
             int[]? parameterOrder = null;
             if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
 
-            if (!overloaded && target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
+            if (!overloaded && !constrainedRebind && target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = [];
                 target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder, extension ? receiver : null);
             }
+            if (target is not null && frontend.IsOpenFunction(function) && frontend.constraintDeclarations.TryGetValue(target, out var contract))
+                frontend.constraintCallBindings.TryAdd(invocation, new(contract, ConstraintTypeContext(),
+                    frontend.genericBindings.TryGetValue(target, out var binding) ? binding.Arguments : null));
             if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target?.Receiver is not null && receiver is null)
             {

@@ -11,7 +11,8 @@ internal sealed partial class Frontend
     private readonly Dictionary<(TypeParameterSymbol Parameter, int Method), FunctionSymbol> constraintMethods = [];
     private readonly Dictionary<FunctionSymbol, FunctionSymbol> constraintDeclarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FunctionSymbol, List<FunctionSymbol>> constraintOverloads = new(ReferenceEqualityComparer.Instance);
-    private sealed record ConstraintCallBinding(FunctionSymbol Contract, IReadOnlyDictionary<string, TypeSymbol> TypeArguments);
+    private sealed record ConstraintCallBinding(FunctionSymbol Contract, IReadOnlyDictionary<string, TypeSymbol> TypeArguments,
+        IReadOnlyList<TypeSymbol>? MethodArguments = null);
     private readonly Dictionary<SyntaxNode, ConstraintCallBinding> constraintCallBindings = [];
     private bool bindingInterfaceType;
     private bool bindingConstraintShape;
@@ -118,7 +119,8 @@ internal sealed partial class Frontend
         if (type.IsInterface || type.Interfaces.Count == 0 || !checkedImplementations.Add(type)) return;
         if (type.IsReadOnlyRecord) DeclareRecordMembers(type);
         foreach (var contract in InterfaceClosure(type.Interfaces))
-        foreach (var required in functions.Values.Where(f => f.Container == contract.FullName))
+        foreach (var required in functions.Values.Where(f => f.Container == contract.FullName &&
+            (!genericBindings.TryGetValue(f, out var binding) || binding.Definition is null)))
         {
             if (required.ReturnMode == ParameterMode.Value && required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
                 type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsAutoProperty: true } field &&
@@ -141,10 +143,7 @@ internal sealed partial class Frontend
     {
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
-        return candidates.FirstOrDefault(actual => actual.Receiver is not null && actual.TypeArguments.Count == 0 &&
-            actual.ReturnType == required.ReturnType && actual.ReturnMode == required.ReturnMode &&
-            actual.Parameters.Count == required.Parameters.Count &&
-            actual.Parameters.Skip(1).Zip(required.Parameters.Skip(1)).All(p => p.First.Type == p.Second.Type && p.First.Mode == p.Second.Mode) &&
+        return candidates.FirstOrDefault(actual => actual.Receiver is not null && InterfaceMethodSignatureMatches(actual, required) &&
             (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
@@ -158,15 +157,28 @@ internal sealed partial class Frontend
         foreach (var (name, original) in binding.TypeArguments)
             if (original is TypeParameterSymbol parameter && context.GetValueOrDefault(name) is { } actual)
                 map[parameter] = actual;
+        // Method parameters have their own identity; their interface constraints
+        // may also mention an enclosing interface/caller type parameter.
+        var methodParameters = binding.Contract.TypeArguments.Cast<TypeParameterSymbol>()
+            .Select(parameter => new TypeParameterSymbol(parameter.Name, parameter.Constraint)).ToArray();
+        for (int index = 0; index < methodParameters.Length; index++)
+            map[(TypeParameterSymbol)binding.Contract.TypeArguments[index]] = methodParameters[index];
+        for (int index = 0; index < methodParameters.Length; index++)
+            methodParameters[index].Interfaces = ((TypeParameterSymbol)binding.Contract.TypeArguments[index]).Interfaces
+                .Select(contract => SubstituteInterface(contract, map, site)).ToArray();
         var required = binding.Contract with
         {
+            TypeArguments = methodParameters,
             ReturnType = SubstituteType(binding.Contract.ReturnType, map, site),
             Parameters = binding.Contract.Parameters.Select(p => p with { Type = SubstituteType(p.Type, map, site) }).ToArray()
         };
         var implementation = FindInterfaceImplementation(type, required);
         if (implementation is null)
             diagnostics.Report("SHP3041", $"{type} 缺少接口方法 {binding.Contract.SourceName} 的匹配实现。", site);
-        return implementation;
+        return implementation is not null && binding.MethodArguments is { } arguments &&
+            genericMethods.TryGetValue(implementation, out var definition)
+                ? Instantiate(definition, arguments.Select(argument => SubstituteType(argument, map, site)).ToArray(), site)
+                : implementation;
     }
 
     private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false)
@@ -193,12 +205,20 @@ internal sealed partial class Frontend
                 var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);
                 var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
                     new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
-                symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name, "<constraint>", method.ReturnType,
+                symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
+                    genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
                     arguments, method.Location, true, method.ReturnMode)
-                    { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName };
+                    { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName,
+                        TypeArguments = method.TypeArguments };
                 constraintMethods.Add(key, symbol);
                 constraintDeclarations.Add(symbol, method);
-                methodDefaults.Add(symbol, GetMethodDefaults(method));
+                if (genericMethods.TryGetValue(method, out var definition))
+                {
+                    genericMethods.Add(symbol, definition with { Symbol = symbol });
+                    genericBindings.Add(symbol, genericBindings[method]);
+                    if (optionalMethods.TryGetValue(method, out var optional)) optionalMethods.Add(symbol, optional);
+                }
+                else methodDefaults.Add(symbol, GetMethodDefaults(method));
             }
             signatures.Add(symbol);
         }

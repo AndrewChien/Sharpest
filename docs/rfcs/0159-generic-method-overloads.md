@@ -14,7 +14,7 @@ int explicitCall = Select<int>(1); // 3
 
 非接口的用户类型（包括接口实现类型）可混合声明泛型与非泛型静态／实例方法，包括泛型 class／struct 内的成员。方法类型参数个数参与签名；同一位置的类型参数重命名不产生新签名。例如 M<T>(T[]) 与 M<U>(U[]) 重复，报 SHP1003。约束、返回类型、参数名、可选值、接收者和 in/ref/out 之间的差异仍不能单独区分签名；按值与引用可以区分。
 
-扩展重载由 [RFC 0160](0160-extension-method-overloads.md) 接续。接口非泛型方法及其实现类型的重载由 [RFC 0161](0161-interface-method-overloads.md) 接续。只读位置记录的方法重载与合成入口共存见 [RFC 0164](0164-record-method-overloads.md)。接口泛型方法和局部函数重载仍未开放，局部函数沿用既有重复声明诊断。单个方法已有的接口／扩展／局部泛型能力不变。
+扩展重载由 [RFC 0160](0160-extension-method-overloads.md) 接续。接口非泛型方法及其实现类型的重载由 [RFC 0161](0161-interface-method-overloads.md) 接续。只读位置记录的方法重载与合成入口共存见 [RFC 0164](0164-record-method-overloads.md)。接口泛型方法及其静态实现匹配见 [RFC 0169](0169-generic-interface-methods.md)；局部函数重载仍未开放，局部函数沿用既有重复声明诊断。单个方法已有的接口／扩展／局部泛型能力不变。
 
 ## 候选推断和转换排序
 

@@ -49,7 +49,7 @@ static int Forward<U>(U value) => value.Select();
 
 当前查找仍以接收者形状确定首个候选层；该层其他实参均不适用时，不继续回退外层命名空间，也不因同名用户成员不适用而回退扩展。完整 C# 成员／扩展适用性查找仍待实现，不能把本子集写成完整 C# 重载解析。
 
-泛型推断及跨目标上下文转换保持 RFC 0159 的限制。隐式 Deconstruct 重载按 [RFC 0162](0162-deconstruct-overloads.md) 接通，没有唯一更优的扩展候选时报 SHP3054；显式 `value.Deconstruct(...)` 继续使用本 RFC。实例 Slice 的模式重载见 [RFC 0163](0163-list-slice-overloads.md)，扩展 Slice 不参与该模式。接口非泛型方法及其实现类型的重载见 [RFC 0161](0161-interface-method-overloads.md)。记录方法重载见 [RFC 0164](0164-record-method-overloads.md)。接口泛型方法、局部函数重载、扩展属性、C# 14 扩展块、using static／别名／global using、泛型扩展宿主和跨包导入继续未开放。
+泛型推断及跨目标上下文转换保持 RFC 0159 的限制。隐式 Deconstruct 重载按 [RFC 0162](0162-deconstruct-overloads.md) 接通，没有唯一更优的扩展候选时报 SHP3054；显式 `value.Deconstruct(...)` 继续使用本 RFC。实例 Slice 的模式重载见 [RFC 0163](0163-list-slice-overloads.md)，扩展 Slice 不参与该模式。接口非泛型方法及其实现类型的重载见 [RFC 0161](0161-interface-method-overloads.md)。记录方法重载见 [RFC 0164](0164-record-method-overloads.md)。接口泛型方法见 [RFC 0169](0169-generic-interface-methods.md)；局部函数重载、扩展属性、C# 14 扩展块、using static／别名／global using、泛型扩展宿主和跨包导入继续未开放。
 
 ## 验证和示例
 
