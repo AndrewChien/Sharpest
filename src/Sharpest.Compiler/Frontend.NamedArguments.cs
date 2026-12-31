@@ -22,14 +22,14 @@ internal sealed partial class Frontend
             return true;
         }
 
-        private bool BindNamedArgumentOrder(FunctionSymbol target,SeparatedSyntaxList<ArgumentSyntax> supplied,SyntaxNode context,out int[]? order,bool extension = false)
+        private bool BindNamedArgumentOrder(FunctionSymbol target,SeparatedSyntaxList<ArgumentSyntax> supplied,SyntaxNode context,out int[]? order,bool extension = false,bool reportErrors = true)
         {
             order=null;
             int offset=target.Receiver is not null || extension?1:0;
             if(!supplied.Any(a=>a.NameColon is not null) && supplied.Count==target.Parameters.Count-offset)return true;
             if(supplied.Count>target.Parameters.Count-offset)
             {
-                diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",context);
+                if(reportErrors)diagnostics.Report("SHP1004",$"{target.FullName} 需要 {target.Parameters.Count-offset} 个参数。",context);
                 return false;
             }
             var positions=new int[supplied.Count];var used=new bool[target.Parameters.Count-offset];bool reordered=false;
@@ -45,7 +45,7 @@ internal sealed partial class Frontend
                 }
                 if(position<0 || position>=used.Length || used[position] || name is null && reordered)
                 {
-                    diagnostics.Report("SHP3049","具名实参必须匹配未使用的形参；乱序具名实参之后不能出现位置实参。",supplied[i]);
+                    if(reportErrors)diagnostics.Report("SHP3049","具名实参必须匹配未使用的形参；乱序具名实参之后不能出现位置实参。",supplied[i]);
                     return false;
                 }
                 positions[i]=position;used[position]=true;
@@ -54,7 +54,7 @@ internal sealed partial class Frontend
             var defaults=frontend.GetMethodDefaults(target);
             if(used.Where((present,index)=>!present && defaults[index+offset] is null).Any())
             {
-                diagnostics.Report("SHP1004",$"{target.FullName} 缺少必需参数。",context);
+                if(reportErrors)diagnostics.Report("SHP1004",$"{target.FullName} 缺少必需参数。",context);
                 return false;
             }
             order=positions;return true;

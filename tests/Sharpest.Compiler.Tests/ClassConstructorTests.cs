@@ -101,7 +101,7 @@ public sealed class ClassConstructorTests
         yield return ["private-zero",Source("class C{private C(){}}","C c=new();return 0;")];
         yield return ["private-optional",Source("class C{private C(int n=7){}}","C c=new();return 0;")];
         yield return ["private-required",Source("class C{private C(int n){}}","C c=new(n:7);return 0;")];
-        yield return ["overload",Source("class C{public C(){}public C(int n){}}","return 0;")];
+        yield return ["duplicate-constructor",Source("class C{public C(int n){}public C(int other){}}","return 0;")];
         yield return ["chain",Source("class C{public C():base(){}}","return 0;")];
         yield return ["static",Source("class C{static C(){}}","return 0;")];
         yield return ["readonly-initializer",Source("class C{public readonly int Value;public C(){Value=1;}}","C c=new(){Value=7};return 0;")];

@@ -6,7 +6,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> constructors = [];
+    private readonly Dictionary<NamedTypeSymbol, List<FunctionSymbol>> constructors = [];
     private readonly List<(FunctionSymbol Symbol, ConstructorDeclarationSyntax Syntax)> constructorDeclarations = [];
 
     private static bool IsAutoPropertySyntax(PropertyDeclarationSyntax property) =>
@@ -90,16 +90,48 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3034", "借用聚合构造函数需要按值借用值或 in/ref 输入。", syntax);
         if (owner.IsStruct && parameters.Count == 0 && !syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
             diagnostics.Report("SHP3033", "显式无参数 struct 构造函数必须为 public。", syntax);
-        var function = new FunctionSymbol(functions.Count, "<new>", owner.FullName, owner, parameters, SourceLocation.At(syntax),
-            syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword));
-        if (!constructors.TryAdd(owner, function)) diagnostics.Report("SHP1003", "当前每个类型只支持一个显式构造函数，不支持重载。", syntax);
-        else
+        if (!constructors.TryGetValue(owner, out var overloads)) constructors.Add(owner, overloads = []);
+        // Check signatures on the declaration, before generic substitution can merge types.
+        if (owner.GenericDefinition is null && overloads.Any(existing => existing.Parameters.Count == parameters.Count &&
+            existing.Parameters.Zip(parameters).All(pair => SameConstructorParameterType(pair.First.Type, pair.Second.Type) &&
+                (pair.First.Mode == ParameterMode.Value) == (pair.Second.Mode == ParameterMode.Value))))
         {
-            functions.Add(function.FullName, function);
-            LinkTypeMember(function, owner);
-            constructorDeclarations.Add((function, syntax));
-            if (optionalSeen) optionalMethods.Add(function, (syntax.ParameterList, null));
+            diagnostics.Report("SHP1003", "构造函数签名重复；参数名称、默认值及 in/ref/out 之间的差异不能区分签名。", syntax);
+            return;
         }
+        // The ordinal is shared with the open generic owner by LinkTypeMember.
+        var constructorName = overloads.Count == 0 ? "<new>" : $"<new:{overloads.Count}>";
+        var function = new FunctionSymbol(functions.Count, constructorName, owner.FullName, owner, parameters, SourceLocation.At(syntax),
+            syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword));
+        overloads.Add(function);
+        functions.Add(function.FullName, function);
+        LinkTypeMember(function, owner);
+        constructorDeclarations.Add((function, syntax));
+        if (optionalSeen) optionalMethods.Add(function, (syntax.ParameterList, null));
+    }
+
+    private static bool SameConstructorParameterType(TypeSymbol left, TypeSymbol right)
+    {
+        if (left == right) return true;
+        if (left.GetType() != right.GetType()) return false;
+        return (left, right) switch
+        {
+            (NamedTypeSymbol a, NamedTypeSymbol b) =>
+                (a.IsTuple && b.IsTuple || (a.GenericDefinition ?? a) == (b.GenericDefinition ?? b)) &&
+                a.TypeArguments.Count == b.TypeArguments.Count &&
+                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second)),
+            (DelegateTypeSymbol a, DelegateTypeSymbol b) =>
+                SameDelegateDefinition(a, b) && a.TypeArguments.Count == b.TypeArguments.Count &&
+                a.TypeArguments.Zip(b.TypeArguments).All(pair => SameConstructorParameterType(pair.First, pair.Second)),
+            (SequenceTypeSymbol a, SequenceTypeSymbol b) =>
+                (a is not SpanTypeSymbol sa || sa.ReadOnly == ((SpanTypeSymbol)b).ReadOnly) &&
+                SameConstructorParameterType(a.ElementType, b.ElementType),
+            (IteratorTypeSymbol a, IteratorTypeSymbol b) => SameConstructorParameterType(a.ElementType, b.ElementType),
+            (VariantTypeSymbol a, VariantTypeSymbol b) => a.IsNullable == b.IsNullable &&
+                SameConstructorParameterType(a.ValueType, b.ValueType) &&
+                (a.ErrorType is null ? b.ErrorType is null : b.ErrorType is not null && SameConstructorParameterType(a.ErrorType, b.ErrorType)),
+            _ => false
+        };
     }
 
     private sealed partial class BodyBinder
@@ -159,10 +191,30 @@ internal sealed partial class Frontend
         private HirCall? BindConstructorCall(NamedTypeSymbol type, ArgumentListSyntax? arguments, SyntaxNode context)
         {
             var supplied = arguments?.Arguments ?? default;
-            if (!frontend.constructors.TryGetValue(type, out var target) || type.IsStruct && supplied.Count == 0 && target.Parameters.Count != 0)
+            if (!frontend.constructors.TryGetValue(type, out var overloads) ||
+                type.IsStruct && supplied.Count == 0 && overloads.All(candidate => candidate.Parameters.Count != 0))
             {
                 if (supplied.Count != 0) frontend.Unsupported(context, "没有匹配的用户构造函数");
                 return null;
+            }
+            var target = supplied.Count == 0 ? overloads.FirstOrDefault(candidate => candidate.Parameters.Count == 0) : null;
+            if (target is null && overloads.Count == 1) target = overloads[0];
+            if (target is null)
+            {
+                // Select without binding expressions: target-typed new, lambdas and out var
+                // must be bound once, in source order, after the target is known.
+                var candidates = overloads.Where(candidate =>
+                    BindNamedArgumentOrder(candidate, supplied, context, out var order, reportErrors: false) &&
+                    supplied.Select((argument, index) => MatchesArgumentMode(
+                        candidate.Parameters[order?[index] ?? index].Mode, argument.RefKindKeyword.Kind())).All(matches => matches)).ToArray();
+                if (candidates.Length != 1)
+                {
+                    diagnostics.Report(candidates.Length == 0 ? "SHP1004" : "SHP3060", candidates.Length == 0
+                        ? $"{type} 没有匹配实参个数、名称和修饰符的构造函数。"
+                        : $"{type} 有多个匹配的构造函数；当前需要实参个数、名称和修饰符唯一确定目标，尚不进行类型转换排序。", context);
+                    return null;
+                }
+                target = candidates[0];
             }
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);

@@ -29,7 +29,7 @@ readonly ref struct Row
 
 ## 构造、来源与确定赋值
 
-沿用 RFC 0058 的单个显式构造，具名／可选实参见 RFC 0092，in/ref/out 见 [RFC 0153](0153-constructor-reference-parameters.md)。构造函数至少需要一个按值视图／借用聚合或 in/ref 输入；普通按值拥有参数和 out 参数可用于计算，但不能成为返回借用字段的存储来源。构造可以有分支、循环和裸 return。
+沿用 RFC 0058 的显式构造，多个构造按 [RFC 0154](0154-constructor-overload-shapes.md) 唯一选择，具名／可选实参见 RFC 0092，in/ref/out 见 [RFC 0153](0153-constructor-reference-parameters.md)。构造函数至少需要一个按值视图／借用聚合或 in/ref 输入；普通按值拥有参数和 out 参数可用于计算，但不能成为返回借用字段的存储来源。构造可以有分支、循环和裸 return。
 
 只读视图字段只允许通过当前 this 的直接 Name 或 this.Name 目标，在独立的简单赋值语句中初始化；构造期间可重复安装来源。每次安装都必须能证明来自构造函数的借用输入或 RFC 0060 的独立静态空视图，可经过局部别名、切片、其他借用聚合字段或有锚点的调用/条件来源。任一候选依赖局部拥有存储、按值拥有参数或临时拥有者，均拒绝，不能通过另一条合法分支掩盖。
 

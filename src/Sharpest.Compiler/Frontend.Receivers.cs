@@ -210,18 +210,19 @@ internal sealed partial class Frontend
             return new HirCall(target, arguments, SourceLocation.At(invocation)) { Callable = callable };
         }
 
+        private static bool MatchesArgumentMode(ParameterMode mode, SyntaxKind modifier) => mode switch
+        {
+            ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
+            ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
+            ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
+            _ => modifier == SyntaxKind.None
+        };
+
         private HirExpression BindCallArgument(ArgumentSyntax argument, VariableSymbol? parameter, HirExpression? inferred = null)
         {
             var mode = parameter?.Mode ?? ParameterMode.Value;
             var modifier = argument.RefKindKeyword.Kind();
-            var matches = mode switch
-            {
-                ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
-                ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
-                ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
-                _ => modifier == SyntaxKind.None
-            };
-            if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
+            if (!MatchesArgumentMode(mode, modifier)) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
             var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
             var expected = explicitReference ? null : parameter?.Type;
             var value = inferred is not null ? ConvertExpression(inferred, argument.Expression, expected)
