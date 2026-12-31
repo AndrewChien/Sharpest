@@ -97,14 +97,13 @@ internal sealed partial class Frontend
                 scope.NonlocalUses.Add(calledName.Identifier.ValueText);
             var explicitName = invocation.Expression as GenericNameSyntax ??
                 CalledMember(invocation) as GenericNameSyntax;
-            if (receiver is null && invocation.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax typeName } &&
-                frontend.activeTypeArguments?.ContainsKey(typeName.Identifier.ValueText) == true && !IsValueReceiver(typeName))
-            {
-                diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
-                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
-            }
             var constrainedRebind = false;
-            if (delegateTarget is not null || localTarget is not null) { }
+            if (receiver is null && ResolveStaticConstraintMember(invocation.Expression, invocation, out var staticTarget, out constrainedRebind))
+            {
+                target = staticTarget;
+                if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            else if (delegateTarget is not null || localTarget is not null) { }
             else if (!extension && receiver?.Type is NamedTypeSymbol concrete && frontend.IsConcreteGenericFunction(function) &&
                 frontend.constraintCallBindings.TryGetValue(invocation, out var binding))
             {
@@ -122,6 +121,11 @@ internal sealed partial class Frontend
             else if (!extension && invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
                 frontend.ResolveType(staticMember.Expression.ToString(), function.Container, staticMember.Expression) is NamedTypeSymbol owner)
             {
+                if (owner.IsInterface)
+                {
+                    diagnostics.Report("SHP3040", "静态抽象接口方法只能通过受接口约束的类型参数调用。", invocation);
+                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
                 target = frontend.functions.GetValueOrDefault(Join(owner.FullName, staticMember.Name.Identifier.ValueText));
             }
             else if (!extension && (invocation.Expression is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(invocation.Expression)) is { } name &&
@@ -175,9 +179,7 @@ internal sealed partial class Frontend
                 inferredValues = [];
                 target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder, extension ? receiver : null);
             }
-            if (target is not null && frontend.IsOpenFunction(function) && frontend.constraintDeclarations.TryGetValue(target, out var contract))
-                frontend.constraintCallBindings.TryAdd(invocation, new(contract, ConstraintTypeContext(),
-                    frontend.genericBindings.TryGetValue(target, out var binding) ? binding.Arguments : null));
+            if (target is not null) RecordConstraintBinding(target, invocation);
             if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target?.Receiver is not null && receiver is null)
             {

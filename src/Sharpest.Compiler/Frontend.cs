@@ -101,7 +101,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
-            entries = functions.Values.Where(f => f.SourceName == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
+            entries = functions.Values.Where(f => !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
             if (requireEntryPoint && entries.Length != 1)
             {
@@ -356,7 +356,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var readOnly = receiverReadOnly || explicitReadOnly || declaringType.IsReadOnly && !isStatic;
         if (!isStatic && declaringType.IsStatic) Unsupported(method, "静态类中的实例方法");
         if (declaringType.IsInterface && noInlining) Unsupported(method, "接口签名上的 NoInlining");
-        CheckModifiers(method.Modifiers, method, declaringType.IsInterface ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.NewKeyword] : IsRecordToString(method) && declaringType.IsReadOnlyRecord
+        if (declaringType.IsInterface && isStatic && !method.Modifiers.Any(SyntaxKind.AbstractKeyword))
+            diagnostics.Report("SHP3040", "静态接口方法须声明为无函数体的 static abstract。", method);
+        CheckModifiers(method.Modifiers, method, declaringType.IsInterface ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.StaticKeyword, SyntaxKind.NewKeyword] : IsRecordToString(method) && declaringType.IsReadOnlyRecord
             ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
             : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
         if ((declaringType.IsInterface ? method.Body is not null || method.ExpressionBody is not null : method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
@@ -439,7 +441,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
             { Receiver = receiver, NoInlining = noInlining, SourceName = sourceName,
                 TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol };
-        if (declaringType.IsInterface) BindBorrowContract(symbol, method);
+        if (declaringType.IsInterface)
+        {
+            interfaceMethods.Add(symbol);
+            BindBorrowContract(symbol, method);
+        }
         if (!functions.TryAdd(symbol.FullName, symbol))
             diagnostics.Report("SHP1003", $"重复的成员 {symbol.FullName}。", method);
         else

@@ -260,13 +260,22 @@ internal sealed partial class Frontend
                 (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
             var name = syntax is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(syntax);
             FunctionSymbol? target = null;
+            var constrainedRebind = false;
             GenericNameSyntax? explicitArguments = syntax as GenericNameSyntax;
             if (syntax is MemberAccessExpressionSyntax member)
             {
                 if (IsValueReceiver(member.Expression)) return null;
                 explicitArguments = member.Name as GenericNameSyntax;
-                if (frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner)
+                if (ResolveStaticConstraintMember(syntax, syntax, out var constrained, out constrainedRebind)) target = constrained;
+                else if (frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner)
+                {
+                    if (owner.IsInterface)
+                    {
+                        diagnostics.Report("SHP3040", "静态抽象接口方法组只能通过受接口约束的类型参数取得。", syntax);
+                        return null;
+                    }
                     target = frontend.functions.GetValueOrDefault(Join(owner.FullName, member.Name.Identifier.ValueText));
+                }
             }
             else if (name is not null)
             {
@@ -274,13 +283,13 @@ internal sealed partial class Frontend
                 target = scope.LookupFunction(name) ?? frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(last < 0 ? "" : function.Container[..last], name)) ?? frontend.functions.GetValueOrDefault(name);
             }
-            if (target is not null && frontend.MethodOverloads(target) is not null)
+            if (!constrainedRebind && target is not null && frontend.MethodOverloads(target) is not null)
             {
                 target = SelectMethodGroupOverload(target, type, syntax, explicitArguments);
                 explicitArguments = null;
             }
             if (target is null) return null;
-            if (frontend.genericMethods.TryGetValue(target, out var definition))
+            if (!constrainedRebind && frontend.genericMethods.TryGetValue(target, out var definition))
             {
                 TypeSymbol[] arguments;
                 if (explicitArguments is null)
@@ -301,13 +310,14 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1004", "泛型方法组的类型实参数量错误。", syntax);
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;
             }
-            else if (explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
+            else if (!constrainedRebind && explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
             if (target.Receiver is not null || target.ReturnMode != type.Invoke.ReturnMode || target.ReturnType != type.Invoke.ReturnType ||
                 !target.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode))))
                 diagnostics.Report("SHP3058", "方法组需要签名及返回方式完全相同的 static 方法；实例捕获与变体尚未开放。", syntax);
             if (!target.BorrowReturnContracts.Contains(type.Invoke)) target.BorrowReturnContracts.Add(type.Invoke);
             if (!target.IsAccessibleOutsideContainer && target.Container != function.Container)
                 diagnostics.Report("SHP1006", "不能取得不可访问的方法组。", syntax);
+            RecordConstraintBinding(target, syntax);
             return new HirFunctionAddress(type, target, SourceLocation.At(syntax));
         }
 

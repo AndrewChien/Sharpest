@@ -8,6 +8,7 @@ internal sealed partial class Frontend
 {
     private readonly HashSet<NamedTypeSymbol> boundTypeInterfaces = [];
     private readonly HashSet<NamedTypeSymbol> checkedImplementations = [];
+    private readonly HashSet<FunctionSymbol> interfaceMethods = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(TypeParameterSymbol Parameter, int Method), FunctionSymbol> constraintMethods = [];
     private readonly Dictionary<FunctionSymbol, FunctionSymbol> constraintDeclarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FunctionSymbol, List<FunctionSymbol>> constraintOverloads = new(ReferenceEqualityComparer.Instance);
@@ -134,7 +135,7 @@ internal sealed partial class Frontend
             }
             var actual = FindInterfaceImplementation(type, required);
             var valid = actual is not null;
-            if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.SourceName} 的 public 实例实现，或参数、返回、接收者效果不匹配。", type.Location);
+            if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.SourceName} 的 public 实现，或静态／实例、参数、返回、接收者效果不匹配。", type.Location);
             else if (required.HasBorrowedResult) actual!.BorrowReturnContracts.Add(required);
         }
     }
@@ -143,8 +144,8 @@ internal sealed partial class Frontend
     {
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
-        return candidates.FirstOrDefault(actual => actual.Receiver is not null && InterfaceMethodSignatureMatches(actual, required) &&
-            (required.Receiver!.Mode != ParameterMode.In || actual.Receiver.Mode == ParameterMode.In) &&
+        return candidates.FirstOrDefault(actual => InterfaceMethodSignatureMatches(actual, required) &&
+            (required.Receiver?.Mode != ParameterMode.In || actual.Receiver?.Mode == ParameterMode.In) &&
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
              propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
@@ -181,7 +182,8 @@ internal sealed partial class Frontend
                 : implementation;
     }
 
-    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false)
+    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false,
+        bool staticMember = false)
     {
         var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract =>
             (methodGroups.GetValueOrDefault(Join(contract.FullName, name)) ?? [])
@@ -196,15 +198,18 @@ internal sealed partial class Frontend
             return null;
         }
         if (getter != candidates[0].Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
+        candidates = candidates.Where(method => (method.Receiver is null) == staticMember).ToArray();
+        if (candidates.Length == 0) return null;
         var signatures = new List<FunctionSymbol>();
         foreach (var method in candidates)
         {
             var key = (parameter, method.Id);
             if (!constraintMethods.TryGetValue(key, out var symbol))
             {
-                var receiver = new VariableSymbol(nextVariable++, "this", parameter, method.Location, method.Receiver!.Mode);
-                var arguments = new[] { receiver }.Concat(method.Parameters.Skip(1).Select(p =>
-                    new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode))).ToArray();
+                var receiver = method.Receiver is { } originalReceiver
+                    ? new VariableSymbol(nextVariable++, "this", parameter, method.Location, originalReceiver.Mode) : null;
+                var arguments = method.Parameters.Select((p, index) => index == 0 && receiver is not null ? receiver :
+                    new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode)).ToArray();
                 symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
                     genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
                     arguments, method.Location, true, method.ReturnMode)

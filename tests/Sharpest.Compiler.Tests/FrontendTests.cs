@@ -103,7 +103,6 @@ public sealed class FrontendTests
     [InlineData("static class Program { static int X; static int Main() => 0; }")]
     [InlineData("using static System.Math; static class Program { static int Main() => 0; }")]
     [InlineData("#define X\nstatic class Program { static int Main() => 0; }")]
-    [InlineData("static class Program { static int Main() => 0; } interface I { static abstract int Read(); }")]
     public void Unsupported_features_do_not_silently_disappear(string source) =>
         Assert.Contains(Compile(source).Diagnostics, d => d.Code == "SHP0002");
 

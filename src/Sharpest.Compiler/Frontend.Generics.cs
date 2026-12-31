@@ -252,7 +252,7 @@ internal sealed partial class Frontend
 
     private bool RequestGenericBody(FunctionSymbol symbol, GenericMethod definition, SyntaxNode site)
     {
-        if (constraintDeclarations.ContainsKey(definition.Symbol) || definition.Symbol.Receiver?.Type is NamedTypeSymbol { IsInterface: true })
+        if (constraintDeclarations.ContainsKey(definition.Symbol) || interfaceMethods.Contains(definition.Symbol))
             return true;
         var binding = genericBindings[symbol];
         if (binding.IsOpen || bindingOpenTemplate || requestedGenericBodies.Contains(symbol)) return true;
