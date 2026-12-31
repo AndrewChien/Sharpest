@@ -17,7 +17,7 @@ internal sealed partial class Frontend
     private static string OperatorSourceName(SyntaxKind token, int arity) => $"<operator:{token}:{arity}>";
 
     private static bool SupportedOperator(SyntaxKind token, int arity) => arity == 1
-        ? token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.ExclamationToken or SyntaxKind.TildeToken
+        ? token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.ExclamationToken or SyntaxKind.TildeToken or SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken
         : arity == 2 && token is SyntaxKind.PlusToken or SyntaxKind.MinusToken or SyntaxKind.AsteriskToken or
             SyntaxKind.SlashToken or SyntaxKind.PercentToken or SyntaxKind.AmpersandToken or SyntaxKind.BarToken or SyntaxKind.CaretToken or
             SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken or
@@ -59,7 +59,7 @@ internal sealed partial class Frontend
         if (!SupportedOperator(token, arity) || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
             syntax.ExplicitInterfaceSpecifier is not null || syntax.ReturnType is RefTypeSyntax)
         {
-            Unsupported(syntax, "当前用户运算符仅支持普通一元／二元形式；checked、转换、true/false、++/--及引用返回另行定义");
+            Unsupported(syntax, "当前用户运算符仅支持普通一元／二元形式；checked、true/false及引用返回另行定义");
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
@@ -95,6 +95,8 @@ internal sealed partial class Frontend
         if (owner.GenericDefinition is null && !parameters.Any(p => p.Type == owner || owner.IsStruct && ConversionUnderlying(p.Type) == owner || owner.IsInterface &&
             ConversionUnderlying(p.Type) is TypeParameterSymbol self && InterfaceClosure(self.Interfaces).Any(contract => SameConstructorParameterType(contract, owner))))
             diagnostics.Report("SHP3064", "运算符至少一个参数须为声明类型，或具有该接口自身约束的类型参数。", syntax);
+        if (token is SyntaxKind.PlusPlusToken or SyntaxKind.MinusMinusToken && arity == 1 && result != parameters[0].Type)
+            diagnostics.Report("SHP3064", "增减运算符的返回类型须与输入类型相同。", syntax);
         var key = (owner, token, arity);
         if (!operators.TryGetValue(key, out var group)) operators.Add(key, group = []);
         if (owner.GenericDefinition is null && group.Any(existing => SameMethodSignature(existing, parameters, 0, [])))
@@ -152,6 +154,7 @@ internal sealed partial class Frontend
                 BinaryExpressionSyntax binary => new[] { binary.Left, binary.Right },
                 AssignmentExpressionSyntax assignment => [assignment.Left, assignment.Right],
                 PrefixUnaryExpressionSyntax unary => [unary.Operand],
+                PostfixUnaryExpressionSyntax unary => [unary.Operand],
                 _ => []
             };
             if (sourceExpressions is not null)

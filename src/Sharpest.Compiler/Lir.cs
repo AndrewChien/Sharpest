@@ -478,7 +478,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         }
         else if (discard && expression is HirAssign assignment)
         {
-            LowerAssignment(assignment);
+            LowerAssignment(assignment, discard: true);
             value = new(TypeSymbol.Void, null, 0);
         }
         else if (discard && expression is HirCoalesceAssign coalescing)
@@ -1743,7 +1743,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         }
     }
 
-    private Place LowerAssignment(HirAssign assignment)
+    private Place LowerAssignment(HirAssign assignment, bool discard = false)
     {
         var target = LowerPlace(assignment.Target);
         if (assignment.Type == TypeSymbol.String && assignment.CompoundOperator == BinaryOperator.Add)
@@ -1773,9 +1773,11 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         var previous = assignment.CompoundOperator is null ? (Operand?)null :
             target.Fields.Count == 0 && target.ThroughLoan is null && target.ElementDepth is null && target.AddressReference is null
                 ? CopyToTemporary(Operand.From(target.Root), assignment.Location) : Load(target, assignment.Location);
+        Operand? postfix = assignment.IsPostfix && !discard && assignment.Type.IsCopy ? Load(target, assignment.Location) : null;
         if (assignment.Previous is { } input) references.Add(input.Id, target);
         var value = LowerExpression(assignment.Value);
         if (assignment.Previous is { } saved) references.Remove(saved.Id);
+        if (assignment.IsPostfix && !discard && !assignment.Type.IsCopy) postfix = Load(target, assignment.Location);
         if (assignment.CompoundOperator is { } op)
         {
             var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
@@ -1787,6 +1789,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, assignment.Location));
         if (target.Fields.Count == 0 && target.ElementDepth is null && !target.Type.IsCopy && target.ThroughLoan is null && target.AddressReference is null) Transfer(target.Root, value, assignment.Location);
         else current.Instructions.Add(new LirStore(target, value, assignment.Location));
+        if (postfix is { } old) return new(old.Slot!, []);
         return assignment.Target is HirField { IsPropertySetTarget: true } && !assignment.Type.IsCopy
             ? BorrowPropertyValue(target, assignment.Location) : target;
     }

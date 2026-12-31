@@ -1032,10 +1032,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirConstant(int.MinValue, TypeSymbol.Int, location);
                 case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.PreIncrementExpression) ||
                     prefix.IsKind(SyntaxKind.PreDecrementExpression):
-                    return BindIncrement(prefix.Operand, prefix.IsKind(SyntaxKind.PreIncrementExpression) ? 1 : -1, false);
+                    return BindIncrement(prefix.Operand, prefix.IsKind(SyntaxKind.PreIncrementExpression) ? 1 : -1, false, prefix);
                 case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.PostIncrementExpression) ||
                     postfix.IsKind(SyntaxKind.PostDecrementExpression):
-                    return BindIncrement(postfix.Operand, postfix.IsKind(SyntaxKind.PostIncrementExpression) ? 1 : -1, true);
+                    return BindIncrement(postfix.Operand, postfix.IsKind(SyntaxKind.PostIncrementExpression) ? 1 : -1, true, postfix);
                 case PrefixUnaryExpressionSyntax prefix:
                     var operand = BindExpression(prefix.Operand);
                     var unary = prefix.Kind() switch
@@ -1315,9 +1315,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new(-1, "<error>", TypeSymbol.Int, SourceLocation.At(expression));
         }
 
-        private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
+        private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix, ExpressionSyntax syntax)
         {
             var target = BindPlace(expression);
+            if (BindUserIncrement(target, delta, postfix, syntax) is { } userIncrement) return userIncrement;
             if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
                 return BindNullableIncrement(target, nullable, delta, postfix, expression);
             if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", expression);
@@ -1418,7 +1419,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
             HirField field => field.Field.IsReadOnly || !field.IsPropertySetTarget && field.Field.IsAutoProperty || IsReadOnlyPlace(field.Receiver),
-            HirAssign { Target: HirField { IsPropertySetTarget: true } } => true,
+            HirAssign { IsPostfix: false, Target: HirField { IsPropertySetTarget: true } } => true,
             HirCoalesceAssign { Type.IsCopy: false } => true,
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
             HirVariantPeek peek => IsReadOnlyPlace(peek.Receiver),

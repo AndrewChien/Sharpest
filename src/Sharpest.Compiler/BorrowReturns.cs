@@ -128,7 +128,7 @@ internal static class BorrowReturns
                 case HirIndex index:
                     return Normalize(Origins(index.Receiver, function, requireAll)
                         .Select(owner => owner with { IsWholeSource = true }));
-                case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
+                case HirAssign { IsPostfix: false, Target: HirField { IsPropertySetTarget: true } } assignment:
                     return Origins(assignment.Target, function, requireAll);
                 case HirCoalesceAssign assignment:
                     return Origins(assignment.Target, function, requireAll);
@@ -167,7 +167,7 @@ internal static class BorrowReturns
             HirEmptyView or HirStaticView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
-            HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
+            HirAssign { IsPostfix: false, Target: HirField { IsPropertySetTarget: true } } assignment => Stable(assignment.Target),
             HirCoalesceAssign assignment => Stable(assignment.Target),
             HirConditionalReference choice => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),
             HirConditional choice when choice.Type.IsBorrowedValue => Stable(choice.WhenTrue) && Stable(choice.WhenFalse),

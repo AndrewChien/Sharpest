@@ -187,6 +187,7 @@ public sealed record HirAssign(HirExpression Target, HirExpression Value, Source
     : HirExpression(Target.Type, Location)
 {
     public VariableSymbol? Previous { get; init; }
+    public bool IsPostfix { get; init; }
 }
 public sealed record HirCoalesceAssign(HirExpression Target, HirExpression Value, TypeSymbol ResultType,
     SourceLocation Location) : HirExpression(ResultType, Location);

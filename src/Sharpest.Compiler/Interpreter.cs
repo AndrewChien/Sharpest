@@ -414,7 +414,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         RuntimeValue? result = null;
         try
         {
-            result = Evaluate(expression, frame, consume);
+            result = !consume && expression is HirAssign { IsPostfix: true } update
+                ? Assign(update, frame, discard: true).Read() : Evaluate(expression, frame, consume);
             install?.Invoke(result);
             return result;
         }
@@ -1137,7 +1138,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             : new(new Cell(place.Read().RequireInitialized().Variant!.Payload!), []);
     }
 
-    private RuntimePlace Assign(HirAssign assignment, Frame frame)
+    private RuntimePlace Assign(HirAssign assignment, Frame frame, bool discard = false)
     {
         var place = BorrowPlace(assignment.Target, frame);
         if (assignment.Type == TypeSymbol.String && assignment.CompoundOperator == BinaryOperator.Add)
@@ -1166,11 +1167,20 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             return place;
         }
         var previous = assignment.CompoundOperator is null ? null : place.Read().RequireInitialized();
+        RuntimePlace? postfix = assignment.IsPostfix && !discard && assignment.Type.IsCopy
+            ? new(new Cell(place.Read().RequireInitialized()), []) : null;
         if (assignment.Previous is { } input)
             frame.Places.Add(input.Id, place);
         RuntimeValue value;
         try { value = Evaluate(assignment.Value, frame); }
         finally { if (assignment.Previous is { } saved) frame.Places.Remove(saved.Id); }
+        if (assignment.IsPostfix && !discard && !assignment.Type.IsCopy)
+        {
+            var old = place.Read().RequireInitialized();
+            place.Write(RuntimeValue.Uninitialized(assignment.Type));
+            postfix = new(new Cell(old), []);
+            expressionRoots.Peek().Add(old);
+        }
         if (assignment.CompoundOperator is { } op)
         {
             var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar);
@@ -1178,7 +1188,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 : assignment.Type == TypeSymbol.Char ? scalar & 65535 : scalar);
         }
         Assign(place, value);
-        return place;
+        return postfix ?? place;
     }
 
     private void Assign(RuntimePlace place, RuntimeValue value)
