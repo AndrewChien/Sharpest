@@ -36,5 +36,17 @@ foreach ($name in @('sharpest', 'sharpest-generic', 'rust', 'sharpest-inferred',
     & $dumpbin /nologo /disasm /relocations /symbols (Join-Path $output "$name.obj") |
         Set-Content -LiteralPath (Join-Path $output "$name.asm") -Encoding utf8
     if ($LASTEXITCODE -ne 0) { throw "$name disassembly failed." }
+    $stream = [IO.File]::OpenRead((Join-Path $output "$name.obj"))
+    $reader = [Reflection.PortableExecutable.PEReader]::new($stream)
+    try { $objectCode = ($reader.PEHeaders.SectionHeaders | Where-Object Name -eq '.text' | Measure-Object SizeOfRawData -Sum).Sum }
+    finally { $reader.Dispose(); $stream.Dispose() }
+    $stream = [IO.File]::OpenRead((Join-Path $output "$name.dll"))
+    $reader = [Reflection.PortableExecutable.PEReader]::new($stream)
+    try {
+        $linkedCode = ($reader.PEHeaders.SectionHeaders | Where-Object Name -eq '.text' | Measure-Object VirtualSize -Sum).Sum
+        $imageSize = $reader.PEHeaders.PEHeader.SizeOfImage
+    }
+    finally { $reader.Dispose(); $stream.Dispose() }
+    Write-Output "$name`: object .text sum=$objectCode; linked .text virtual=$linkedCode; DLL bytes=$((Get-Item (Join-Path $output "$name.dll")).Length); PE SizeOfImage=$imageSize"
 }
 Write-Output "Code-generation artifacts: $output"

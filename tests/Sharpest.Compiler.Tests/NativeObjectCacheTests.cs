@@ -42,6 +42,7 @@ public sealed class NativeObjectCacheTests
             Assert.Contains(timings.Entries, e => e.Phase == "analysis.ownership");
             Assert.Contains(timings.Entries, e => e.Phase == "native.link");
             Assert.Equal(index != 2, timings.Entries.Any(e => e.Phase == "llvm.object"));
+            Assert.Equal(index != 2, timings.Entries.Any(e => e.Phase == "llvm.function-sections"));
             Assert.Equal(index == 1, timings.Cache.Stored);
             Assert.Equal(index == 2 ? 1 : 0, timings.Cache.Hits);
         }

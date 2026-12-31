@@ -72,6 +72,7 @@
 | [局部静态函数](rfcs/0142-static-local-functions.md) | 块内前向／递归调用、词法名称、借用返回与外层泛型 |
 | [泛型局部静态函数](rfcs/0143-generic-local-functions.md) | 独立类型参数、约束、词法具体化与无字典静态调用 |
 | [目标委托的泛型方法组推断](rfcs/0144-method-group-inference.md) | 形参类型证据、完整签名与约束、复用具体实例 |
+| [原生函数分节与链接裁剪](rfcs/0145-native-function-sections.md) | 独立COFF COMDAT、引用根、缓存与最终体积边界 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

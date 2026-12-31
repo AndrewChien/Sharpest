@@ -94,6 +94,20 @@ public static partial class NativeLlvm
                 }
                 finally { LLVMDisposePassBuilderOptions(options); }
             }
+            // Separate surviving functions without changing their linkage, alignment or code.
+            // NODUPLICATES avoids treating independently defined functions as ODR copies.
+            using (timings?.Measure("llvm.function-sections"))
+            {
+                const int noDuplicatesSelection = 3;
+                for (var function = LLVMGetFirstFunction(module); function != 0; function = LLVMGetNextFunction(function))
+                {
+                    if (LLVMCountBasicBlocks(function) == 0 || LLVMGetComdat(function) != 0) continue;
+                    var name = LLVMGetValueName2(function, out var length);
+                    var comdat = LLVMGetOrInsertComdat(module, Marshal.PtrToStringUTF8(name, checked((int)length))!);
+                    LLVMSetComdatSelectionKind(comdat, noDuplicatesSelection);
+                    LLVMSetComdat(function, comdat);
+                }
+            }
             // Snapshot the actual module after the pass pipeline, before instruction selection.
             byte[]? snapshot = null;
             if (codegenIrPath is not null || cache?.CanStore == true)
@@ -333,6 +347,11 @@ public static partial class NativeLlvm
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMGetMDKindIDInContext(nint context, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint length);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstFunction(nint module);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextFunction(nint function);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetValueName2(nint value, out nuint length);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetComdat(nint value);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetOrInsertComdat(nint module, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMSetComdatSelectionKind(nint comdat, int kind);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern void LLVMSetComdat(nint value, nint comdat);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern uint LLVMCountBasicBlocks(nint function);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetFirstBasicBlock(nint function);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)] private static extern nint LLVMGetNextBasicBlock(nint block);
