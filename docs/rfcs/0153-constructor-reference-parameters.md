@@ -32,7 +32,7 @@ Advance value = new(previous: out var old, next: ref next);
 
 in 可在调用点省略，也可接收按既有转换规则产生的临时值；显式 in、ref、out 需要同类型的稳定借用位置。ref／out 必须显式写出对应修饰符，支持字段、元素、借用调用位置、具名实参，以及 out var、显式类型声明和丢弃。不放宽自动属性取址、只读位置、class this、迭代位置和来源重叠的既有限制。
 
-按值及 in 可以声明受支持默认值，在声明环境检查并由调用点补齐；ref／out 默认值报 SHP3050。struct 的零参数 new 仍优先选择现有默认构造规则，即使显式带参构造的全部参数可省略，也不执行它；class 必须满足已声明构造。多个构造按 [RFC 0154](0154-constructor-overload-shapes.md) 唯一选择。params、scoped、ref readonly 参数、参数属性、完整构造类型转换排序、构造链和记录显式构造仍未开放。
+按值及 in 可以声明受支持默认值，在声明环境检查并由调用点补齐；ref／out 默认值报 SHP3050。struct 的零参数 new 仍优先选择现有默认构造规则，即使显式带参构造的全部参数可省略，也不执行它；class 必须满足已声明构造。多个构造按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，已有类型转换排序及泛型选择保持见 [RFC 0155](0155-constructor-overload-conversions.md)。params、scoped、ref readonly 参数、参数属性、完整上下文重载推断、构造链和记录显式构造仍未开放。
 
 ## 顺序、输出和资源
 

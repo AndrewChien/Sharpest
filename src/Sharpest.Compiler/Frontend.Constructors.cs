@@ -197,35 +197,20 @@ internal sealed partial class Frontend
                 if (supplied.Count != 0) frontend.Unsupported(context, "没有匹配的用户构造函数");
                 return null;
             }
-            var target = supplied.Count == 0 ? overloads.FirstOrDefault(candidate => candidate.Parameters.Count == 0) : null;
-            if (target is null && overloads.Count == 1) target = overloads[0];
-            if (target is null)
-            {
-                // Select without binding expressions: target-typed new, lambdas and out var
-                // must be bound once, in source order, after the target is known.
-                var candidates = overloads.Where(candidate =>
-                    BindNamedArgumentOrder(candidate, supplied, context, out var order, reportErrors: false) &&
-                    supplied.Select((argument, index) => MatchesArgumentMode(
-                        candidate.Parameters[order?[index] ?? index].Mode, argument.RefKindKeyword.Kind())).All(matches => matches)).ToArray();
-                if (candidates.Length != 1)
-                {
-                    diagnostics.Report(candidates.Length == 0 ? "SHP1004" : "SHP3060", candidates.Length == 0
-                        ? $"{type} 没有匹配实参个数、名称和修饰符的构造函数。"
-                        : $"{type} 有多个匹配的构造函数；当前需要实参个数、名称和修饰符唯一确定目标，尚不进行类型转换排序。", context);
-                    return null;
-                }
-                target = candidates[0];
-            }
+            var inferred = new Dictionary<int, HirExpression>();
+            var target = SelectConstructorOverload(type, overloads, supplied, context, inferred);
+            if (target is null) return null;
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
             if (!BindNamedArgumentOrder(target, supplied, context, out var order)) return null;
+            if (frontend.IsOpenFunction(function)) frontend.constructorBindings.TryAdd(context, target.Name);
             var values = new HirExpression[target.Parameters.Count];
             var evaluationOrder = new List<int>();
             for (int i = 0; i < supplied.Count; i++)
             {
                 var argument = supplied[i];
                 var position = order?[i] ?? i;
-                values[position] = BindCallArgument(argument, target.Parameters[position]);
+                values[position] = BindCallArgument(argument, target.Parameters[position], inferred.GetValueOrDefault(i));
                 evaluationOrder.Add(position);
             }
             if (supplied.Count < target.Parameters.Count)

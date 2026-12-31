@@ -4,7 +4,7 @@
 
 ## 声明和调用
 
-普通 class 和用户泛型 class 可以声明多个显式实例构造，按 [RFC 0154](0154-constructor-overload-shapes.md) 唯一选择，支持 public／internal／private、按值／in／ref／out 参数、具名与可选实参、语句体或表达式体。构造名称必须匹配本类型。静态构造、继承、完整构造类型转换排序、this／base 构造链、其他参数修饰符与参数属性继续拒绝；借用及输出参数契约见 [RFC 0153](0153-constructor-reference-parameters.md)，声明处初值见 [RFC 0100](0100-member-initializers.md)；class 仅 get 自动属性按后续 [RFC 0097](0097-class-auto-properties.md) 开放。已有表达式 getter／实例方法及 readonly 字段可以使用。
+普通 class 和用户泛型 class 可以声明多个显式实例构造，按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，并按 [RFC 0155](0155-constructor-overload-conversions.md) 比较已有类型转换，支持 public／internal／private、按值／in／ref／out 参数、具名与可选实参、语句体或表达式体。构造名称必须匹配本类型。静态构造、继承、完整上下文重载推断、this／base 构造链、其他参数修饰符与参数属性继续拒绝；借用及输出参数契约见 [RFC 0153](0153-constructor-reference-parameters.md)，声明处初值见 [RFC 0100](0100-member-initializers.md)；class 仅 get 自动属性按后续 [RFC 0097](0097-class-auto-properties.md) 开放。已有表达式 getter／实例方法及 readonly 字段可以使用。
 
 ```csharp
 class Entry {
