@@ -363,15 +363,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", declaringType,
             SourceLocation.At(method.Identifier.GetLocation()), readOnly ? ParameterMode.In : ParameterMode.Ref);
         if (receiver is not null) parameters.Add(receiver);
+        var extension = method.ParameterList.Parameters.Any(p => p.Modifiers.Any(SyntaxKind.ThisKeyword));
+        if (extension && (!isStatic || !declaringType.IsStatic || declaringType.TypeArguments.Count != 0 ||
+            method.Parent?.Parent is not (CompilationUnitSyntax or BaseNamespaceDeclarationSyntax) ||
+            !method.ParameterList.Parameters[0].Modifiers.Any(SyntaxKind.ThisKeyword)))
+            diagnostics.Report("SHP3054", "扩展方法需要非嵌套、非泛型 static class 中的 static 方法，this 只能修饰首个参数。", method);
         bool optionalSeen = false;
         foreach (var parameter in method.ParameterList.Parameters)
         {
-            var mode = parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.InKeyword)
-                ? ParameterMode.In : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.RefKeyword)
-                    ? ParameterMode.Ref : parameter.Modifiers.Count == 1 && parameter.Modifiers[0].IsKind(SyntaxKind.OutKeyword)
+            var modifiers = parameter.Modifiers.Where(m => !m.IsKind(SyntaxKind.ThisKeyword)).ToArray();
+            var mode = modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.InKeyword)
+                ? ParameterMode.In : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.RefKeyword)
+                    ? ParameterMode.Ref : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword)
                         ? ParameterMode.Out : ParameterMode.Value;
-            if ((parameter.Modifiers.Count != 0 && mode == ParameterMode.Value) || parameter.AttributeLists.Count != 0)
+            if ((modifiers.Length != 0 && mode == ParameterMode.Value) || parameter.AttributeLists.Count != 0)
                 Unsupported(parameter, "in/ref/out 之外的参数修饰符或属性");
+            if (parameter.Modifiers.Any(SyntaxKind.ThisKeyword) &&
+                (parameter != method.ParameterList.Parameters[0] || parameter.Modifiers.Count(m => m.IsKind(SyntaxKind.ThisKeyword)) != 1 ||
+                    mode == ParameterMode.Out || parameter.Default is not null))
+                diagnostics.Report("SHP3054", "扩展接收者只允许首个非可选的按值、in 或 ref 参数。", parameter);
             if (parameter.Default is not null)
             {
                 optionalSeen = true;
@@ -400,6 +410,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
             if (optionalSeen) optionalMethods.Add(symbol, method);
             LinkTypeMember(symbol, declaringType);
+            if (extension && genericBinding?.Definition is null) RegisterExtensionMethod(symbol, method);
             if (genericBinding is not null) genericBindings.Add(symbol, genericBinding);
         }
     }
@@ -1778,8 +1789,23 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
             {
                 instanceReceiver = BindExpression(instance.Expression);
-                if (instanceReceiver.Type is NamedTypeSymbol or TypeParameterSymbol)
+                if (instanceReceiver.Type is NamedTypeSymbol or TypeParameterSymbol ||
+                    frontend.IsConcreteGenericFunction(function) && frontend.extensionBindings.ContainsKey(invocation))
                     return BindUserCall(invocation, instanceReceiver);
+                // Inapplicable intrinsic names do not reserve that name on unrelated types.
+                var otherReceiver = instance.Name.Identifier.ValueText switch
+                {
+                    "AsBytes" => instanceReceiver.Type != TypeSymbol.String,
+                    "Unwrap" => instanceReceiver.Type is not VariantTypeSymbol { IsNullable: false },
+                    "UnwrapErr" => instanceReceiver.Type is not VariantTypeSymbol { IsNullable: false, IsOption: false },
+                    "IntoIter" => instanceReceiver.Type is not (ArrayTypeSymbol or ListTypeSymbol),
+                    "IntoArray" or "Add" => instanceReceiver.Type is not ListTypeSymbol,
+                    "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
+                    "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
+                    _ => false
+                };
+                if (otherReceiver && ResolveExtensionMethod(invocation, instanceReceiver.Type) is { } extensionTarget)
+                    return BindUserCall(invocation, instanceReceiver, extensionTarget);
             }
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
@@ -2055,7 +2081,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return MakeView(frontend.SpanOf(sequence.ElementType, receiver.Type is SpanTypeSymbol { ReadOnly: true }), receiver,
                     values.Length > 0 ? values[0] : null, values.Length > 1 ? values[1] : null, invocation);
             }
-            return BindUserCall(invocation);
+            return BindUserCall(invocation, instanceReceiver);
         }
 
         private HirExpression TextCall(string method, HirExpression[] values, SourceLocation location) =>

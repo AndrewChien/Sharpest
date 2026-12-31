@@ -215,7 +215,8 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private FunctionSymbol? BindGenericTarget(FunctionSymbol target, GenericNameSyntax? explicitName,
-            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues, IReadOnlyList<int>? parameterOrder)
+            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues, IReadOnlyList<int>? parameterOrder,
+            HirExpression? extensionReceiver = null)
         {
             if (!frontend.genericMethods.TryGetValue(target, out var definition))
             {
@@ -227,7 +228,8 @@ internal sealed partial class Frontend
             var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
             var valid = true;
             var supplied = invocation.ArgumentList.Arguments;
-            var offset = target.Receiver is null ? 0 : 1;
+            var offset = target.Receiver is not null || extensionReceiver is not null ? 1 : 0;
+            if (extensionReceiver is not null) Infer(target.Parameters[0].Type, extensionReceiver.Type);
             for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
             {
                 var parameterIndex = (parameterOrder?[index] ?? index) + offset;

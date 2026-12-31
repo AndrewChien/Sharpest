@@ -84,9 +84,12 @@ internal sealed partial class Frontend
             _ => false
         };
 
-        private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null)
+        private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null,
+            FunctionSymbol? extensionTarget = null)
         {
-            FunctionSymbol? target = null;
+            FunctionSymbol? target = extensionTarget;
+            var extension = extensionTarget is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
+                frontend.extensionBindings.TryGetValue(invocation, out target);
             if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
                 scope.NonlocalUses.Add(calledName.Identifier.ValueText);
             var explicitName = invocation.Expression as GenericNameSyntax ??
@@ -97,20 +100,20 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (receiver?.Type is TypeParameterSymbol parameterType && invocation.Expression is MemberAccessExpressionSyntax constrained)
+            if (!extension && receiver?.Type is TypeParameterSymbol parameterType && invocation.Expression is MemberAccessExpressionSyntax constrained)
             {
                 target = frontend.ResolveConstraintMethod(parameterType, constrained.Name.Identifier.ValueText, invocation);
             }
-            else if (receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
+            else if (!extension && receiver?.Type is NamedTypeSymbol type && invocation.Expression is MemberAccessExpressionSyntax member)
             {
                 target = frontend.functions.GetValueOrDefault(Join(type.FullName, member.Name.Identifier.ValueText));
             }
-            else if (invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
+            else if (!extension && invocation.Expression is MemberAccessExpressionSyntax staticMember && !IsValueReceiver(staticMember.Expression) &&
                 frontend.ResolveType(staticMember.Expression.ToString(), function.Container, staticMember.Expression) is NamedTypeSymbol owner)
             {
                 target = frontend.functions.GetValueOrDefault(Join(owner.FullName, staticMember.Name.Identifier.ValueText));
             }
-            else if ((invocation.Expression is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(invocation.Expression)) is { } name &&
+            else if (!extension && (invocation.Expression is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(invocation.Expression)) is { } name &&
                 !(invocation.Expression is SimpleNameSyntax id &&
                     (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)))
             {
@@ -121,33 +124,42 @@ internal sealed partial class Frontend
                 if (target?.Receiver is not null && invocation.Expression is SimpleNameSyntax && Receiver is not null)
                     receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             }
+            if (target is null && receiver is not null)
+            {
+                target = ResolveExtensionMethod(invocation, receiver.Type);
+                extension = target is not null;
+                if (extension && frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target!);
+            }
             int[]? parameterOrder = null;
-            if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder))
+            if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             Dictionary<int, HirExpression>? inferredValues = null;
             if (target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = [];
-                target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder);
+                target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder, extension ? receiver : null);
             }
+            if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target?.Receiver is not null && receiver is null)
             {
                 diagnostics.Report("SHP1004", "实例方法需要对象接收者。", invocation.Expression);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (target is { Receiver: null } && receiver is not null)
+            if (target is { Receiver: null } && receiver is not null && !extension)
                 diagnostics.Report("SHP1004", "static 方法必须通过类型或非限定名称调用。", invocation.Expression);
 
-            var offset = target?.Receiver is not null ? 1 : 0;
+            var offset = target?.Receiver is not null || extension ? 1 : 0;
             var arguments = new List<HirExpression>();
             if (offset != 0 && receiver is not null)
             {
-                var mode = target!.Receiver!.Mode;
+                var parameter = extension ? target!.Parameters[0] : target!.Receiver!;
+                var mode = parameter.Mode;
+                if (extension) RequireType(receiver, parameter.Type, invocation.Expression);
                 if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))
                     diagnostics.Report("SHP3004", "可写实例接收者需要变量、字段、数组元素或 ref 返回位置；请先保存临时值。", invocation.Expression);
-                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver)))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver) || extension && IsClassReceiver(receiver)))
                     diagnostics.Report("SHP3006", "不能通过只读接收者调用可写实例方法。", invocation.Expression);
-                arguments.Add(new HirBorrowArgument(receiver, mode, receiver.Location));
+                arguments.Add(mode == ParameterMode.Value ? receiver : new HirBorrowArgument(receiver, mode, receiver.Location));
             }
             var supplied = invocation.ArgumentList.Arguments;
             for (var index = 0; index < supplied.Count; index++)
