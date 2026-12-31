@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/user-conversion
 
 成功退出码为 0。Distance 是仅含 int 的 Copy 值，此例无需堆分配。非 Copy 输入按值转换时会移动，需要保留输入时可声明 in 参数；借用结果沿普通函数的来源检查。
 
-支持普通及泛型拥有类型中的转换，开放泛型体保留已选声明。静态抽象接口转换见[接口转换示例](../interface-conversions/README.md)；checked 转换及连续两个用户转换仍未开放；普通一元／二元运算符的可空提升也不在本功能范围。完整契约见 [RFC 0174](../../docs/rfcs/0174-user-defined-conversions.md)。
+支持普通及泛型拥有类型中的转换，开放泛型体保留已选声明。静态抽象接口转换见[接口转换示例](../interface-conversions/README.md)；checked 转换及连续两个用户转换仍未开放；普通一元／二元运算符的可空提升另见[可空运算符示例](../lifted-user-operators/README.md)。完整契约见 [RFC 0174](../../docs/rfcs/0174-user-defined-conversions.md)。

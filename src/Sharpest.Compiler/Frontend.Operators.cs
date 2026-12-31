@@ -9,8 +9,9 @@ internal sealed partial class Frontend
     private readonly HashSet<NamedTypeSymbol> collectedOperators = [];
     private readonly Dictionary<(NamedTypeSymbol Owner, SyntaxKind Token, int Arity), List<FunctionSymbol>> operators = [];
     private readonly List<(FunctionSymbol Symbol, OperatorDeclarationSyntax Syntax)> operatorDeclarations = [];
-    private readonly Dictionary<(SyntaxNode Site, string Path), FunctionSymbol> operatorBindings = [];
-    private sealed record ConstraintOperatorBinding(ConstraintCallBinding Call, int Operand);
+    private sealed record OperatorBinding(FunctionSymbol Function, bool Lifted);
+    private readonly Dictionary<(SyntaxNode Site, string Path), OperatorBinding> operatorBindings = [];
+    private sealed record ConstraintOperatorBinding(ConstraintCallBinding Call, int Operand, bool Lifted);
     private readonly Dictionary<(SyntaxNode Site, string Path), ConstraintOperatorBinding> constraintOperatorBindings = [];
 
     private static string OperatorSourceName(SyntaxKind token, int arity) => $"<operator:{token}:{arity}>";
@@ -91,8 +92,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3013", "借用值参数按值重借用；in 视图／借用聚合句柄尚未开放。", parameter);
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), mode));
         }
-        if (owner.GenericDefinition is null && !parameters.Any(p => p.Type == owner || owner.IsInterface &&
-            p.Type is TypeParameterSymbol self && InterfaceClosure(self.Interfaces).Any(contract => SameConstructorParameterType(contract, owner))))
+        if (owner.GenericDefinition is null && !parameters.Any(p => p.Type == owner || owner.IsStruct && ConversionUnderlying(p.Type) == owner || owner.IsInterface &&
+            ConversionUnderlying(p.Type) is TypeParameterSymbol self && InterfaceClosure(self.Interfaces).Any(contract => SameConstructorParameterType(contract, owner))))
             diagnostics.Report("SHP3064", "运算符至少一个参数须为声明类型，或具有该接口自身约束的类型参数。", syntax);
         var key = (owner, token, arity);
         if (!operators.TryGetValue(key, out var group)) operators.Add(key, group = []);
@@ -126,7 +127,7 @@ internal sealed partial class Frontend
             FunctionSymbol? rebound = null;
             var candidates = new List<FunctionSymbol>();
             var dispatchOperands = new Dictionary<FunctionSymbol, int>(ReferenceEqualityComparer.Instance);
-            if (constrained is not null && operands[constrained.Operand].Type is NamedTypeSymbol concrete)
+            if (constrained is not null && ConversionUnderlying(operands[constrained.Operand].Type) is NamedTypeSymbol concrete)
             {
                 rebound = frontend.ResolveConstraintImplementation(concrete, constrained.Call, ConstraintTypeContext(), syntax);
                 if (rebound is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
@@ -134,11 +135,11 @@ internal sealed partial class Frontend
             }
             else
             {
-                foreach (var owner in operands.Select(operand => operand.Type).OfType<NamedTypeSymbol>().Distinct())
+                foreach (var owner in operands.Select(operand => ConversionUnderlying(operand.Type)).OfType<NamedTypeSymbol>().Distinct())
                     candidates.AddRange(frontend.operators.GetValueOrDefault((owner, token, operands.Count)) ?? []);
                 for (int index = 0; index < operands.Count; index++)
                 {
-                    if (operands[index].Type is not TypeParameterSymbol parameter ||
+                    if (ConversionUnderlying(operands[index].Type) is not TypeParameterSymbol parameter ||
                         frontend.ResolveConstraintMethod(parameter, OperatorSourceName(token, operands.Count), syntax, staticMember: true) is not { } target)
                         continue;
                     foreach (var candidate in frontend.constraintOverloads.GetValueOrDefault(target) ?? [target])
@@ -161,32 +162,41 @@ internal sealed partial class Frontend
                 for (int index = 0; index < expressions.Length; index++) expressions[index] = sourceExpressions[index] ?? expressions[index];
             var supplied = SyntaxFactory.SeparatedList(operands.Select((_, index) => SyntaxFactory.Argument(SyntaxFactory.IdentifierName("operand" + index))));
             var inputs = operands.Select((operand, index) => (operand, index)).ToDictionary(pair => pair.index, pair => pair.operand);
-            FunctionSymbol? selected;
-            if (rebound is not null) selected = rebound;
+            var forms = candidates.SelectMany(candidate => UserOperatorForms(candidate, token)).ToArray();
+            bool Applicable(UserOperatorCandidate candidate) => operands.Select((operand, index) =>
+                IsNull(expressions[index]) && candidate.Signature.Parameters[index].Type is VariantTypeSymbol { IsNullable: true } ||
+                HasConstructorArgumentConversion(operand.Type, candidate.Signature.Parameters[index].Type, expressions[index])).All(valid => valid);
+            UserOperatorCandidate? selected;
+            if (rebound is not null) selected = forms.SingleOrDefault(candidate => candidate.Lifted == constrained!.Lifted);
             else if (constrained is not null)
-                selected = candidates.SingleOrDefault(candidate => dispatchOperands.GetValueOrDefault(candidate, -1) == constrained.Operand &&
-                    frontend.constraintDeclarations.TryGetValue(candidate, out var contract) &&
-                    ReferenceEquals(contract.GenericTemplate ?? contract, constrained.Call.Contract.GenericTemplate ?? constrained.Call.Contract) &&
-                    operands.Select((operand, index) => HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid));
+                selected = forms.SingleOrDefault(candidate => candidate.Lifted == constrained.Lifted &&
+                    dispatchOperands.GetValueOrDefault(candidate.Function, -1) == constrained.Operand &&
+                    frontend.constraintDeclarations.TryGetValue(candidate.Function, out var contract) &&
+                    ReferenceEquals(contract.GenericTemplate ?? contract, constrained.Call.Contract.GenericTemplate ?? constrained.Call.Contract) && Applicable(candidate));
             else if (frontend.operatorBindings.TryGetValue(key, out var original))
-                selected = candidates.SingleOrDefault(candidate => ReferenceEquals(candidate.GenericTemplate ?? candidate, original.GenericTemplate ?? original) &&
-                    operands.Select((operand, index) => HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid));
+                selected = forms.SingleOrDefault(candidate => candidate.Lifted == original.Lifted &&
+                    ReferenceEquals(candidate.Function.GenericTemplate ?? candidate.Function, original.Function.GenericTemplate ?? original.Function) && Applicable(candidate));
             else
             {
                 var positions = Enumerable.Range(0, operands.Count).ToArray();
-                var applicable = candidates.Where(candidate => operands.Select((operand, index) =>
-                    HasConstructorArgumentConversion(operand.Type, candidate.Parameters[index].Type, expressions[index])).All(valid => valid))
-                    .Select(candidate => new OverloadCandidate(candidate, positions)).ToArray();
+                var applicable = forms.Where(Applicable).ToArray();
                 if (applicable.Length == 0) return null;
                 var best = applicable.Where(candidate => applicable.All(other => ReferenceEquals(candidate, other) ||
-                    BetterConstructor(candidate, other, supplied, inputs, []))).ToArray();
+                    Better(candidate, other))).ToArray();
+
+                bool Better(UserOperatorCandidate first, UserOperatorCandidate second)
+                {
+                    if (first.Lifted != second.Lifted && first.Signature.Parameters.Zip(second.Signature.Parameters).All(pair => pair.First.Type == pair.Second.Type))
+                        return !first.Lifted;
+                    return BetterConstructor(new(first.Signature, positions), new(second.Signature, positions), supplied, inputs, []);
+                }
                 if (best.Length != 1)
                 {
                     diagnostics.Report(best.Length == 0 && applicable.Length == 0 ? "SHP1004" : "SHP3063",
                         "用户运算符需要唯一的适用重载。", syntax);
                     return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
                 }
-                selected = best[0].Function;
+                selected = best[0];
             }
             if (selected is null)
             {
@@ -195,19 +205,20 @@ internal sealed partial class Frontend
             }
             if (frontend.IsOpenFunction(function))
             {
-                if (frontend.constraintDeclarations.TryGetValue(selected, out var contract))
-                    frontend.constraintOperatorBindings.TryAdd(key, new(new(contract, ConstraintTypeContext()), dispatchOperands[selected]));
-                else if (constrained is null) frontend.operatorBindings.TryAdd(key, selected);
+                if (frontend.constraintDeclarations.TryGetValue(selected.Function, out var contract))
+                    frontend.constraintOperatorBindings.TryAdd(key, new(new(contract, ConstraintTypeContext()), dispatchOperands[selected.Function], selected.Lifted));
+                else if (constrained is null) frontend.operatorBindings.TryAdd(key, new(selected.Function, selected.Lifted));
             }
+            if (selected.Lifted) return BindLiftedUserOperator(selected.Function, token, operands, expressions, bindingPath);
             var arguments = operands.Select((operand, index) =>
             {
-                var parameter = selected.Parameters[index];
-                var value = ConvertExpression(operand, expressions[index], parameter.Type);
+                var parameter = selected.Function.Parameters[index];
+                var value = IsNull(expressions[index]) ? BindNull(parameter.Type, expressions[index]) : ConvertExpression(operand, expressions[index], parameter.Type, bindingPath + "/operand/" + index);
                 RequireType(value, parameter.Type, expressions[index]);
                 return parameter.Mode == ParameterMode.In
                     ? (HirExpression)new HirBorrowArgument(value, ParameterMode.In, value.Location) : value;
             }).ToArray();
-            return new HirCall(selected, arguments, SourceLocation.At(syntax));
+            return new HirCall(selected.Function, arguments, SourceLocation.At(syntax));
         }
     }
 }

@@ -8,4 +8,4 @@ Distance 是含一个 int 的只读值记录。二元 + 生成距离之和，一
 dotnet run --project src/Sharpest.Cli -c Release -- run examples/user-operators/Program.sp --profile release
 ```
 
-成功退出码为 0。非 Copy 类型的按值运算符会消费输入，需要保留拥有值时可按普通函数规则声明 in 形参。接口运算符见[静态抽象接口运算符示例](../interface-operators/README.md)；普通用户转换见[用户转换示例](../user-conversions/README.md)；用户复合赋值、普通一元／二元运算符的可空提升及 ++/-- 等形式仍待实现。完整契约见 [RFC 0172](../../docs/rfcs/0172-user-defined-operators.md)。
+成功退出码为 0。非 Copy 类型的按值运算符会消费输入，需要保留拥有值时可按普通函数规则声明 in 形参。接口运算符见[静态抽象接口运算符示例](../interface-operators/README.md)；普通用户转换见[用户转换示例](../user-conversions/README.md)；普通一元／二元运算符的可空提升见[可空运算符示例](../lifted-user-operators/README.md)；用户复合赋值及 ++/-- 等形式仍待实现。完整契约见 [RFC 0172](../../docs/rfcs/0172-user-defined-operators.md)。

@@ -3,11 +3,14 @@ namespace Sharpest.Compiler;
 public sealed partial class Interpreter
 {
     private RuntimeValue EvaluateTupleComparison(HirTupleComparison comparison, Frame frame)
+        => EvaluateSnapshots(comparison.Snapshots, comparison.Result, frame);
+
+    private RuntimeValue EvaluateSnapshots(IReadOnlyList<HirDeclare> snapshots, HirExpression expression, Frame frame)
     {
         frame.Scopes.Add([]);
         try
         {
-            foreach (var snapshot in comparison.Snapshots)
+            foreach (var snapshot in snapshots)
             {
                 if (snapshot.Initializer is HirBorrowArgument borrowed)
                 {
@@ -17,7 +20,7 @@ public sealed partial class Interpreter
                 else frame[snapshot.Variable.Id] = Evaluate(snapshot.Initializer!, frame);
                 frame.Scopes[^1].Add(snapshot.Variable.Id);
             }
-            return Evaluate(comparison.Result, frame);
+            return Evaluate(expression, frame);
         }
         finally { EndScope(frame); }
     }

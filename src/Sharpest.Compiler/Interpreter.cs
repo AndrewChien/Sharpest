@@ -814,17 +814,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirTupleComparison comparison:
                 return EvaluateTupleComparison(comparison, frame);
             case HirLiftedOperation lifted:
-                frame.Scopes.Add([]);
-                try
-                {
-                    foreach (var snapshot in lifted.Snapshots)
-                    {
-                        frame[snapshot.Variable.Id] = Evaluate(snapshot.Initializer!, frame);
-                        frame.Scopes[^1].Add(snapshot.Variable.Id);
-                    }
-                    return Evaluate(lifted.Result, frame);
-                }
-                finally { EndScope(frame); }
+                return EvaluateSnapshots(lifted.Snapshots, lifted.Result, frame);
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();

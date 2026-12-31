@@ -125,6 +125,15 @@ internal sealed partial class Frontend
             if (IsNull(syntax.Left) && IsNull(syntax.Right))
                 return new HirConstant(syntax.IsKind(SyntaxKind.EqualsExpression) ? 1 : 0, TypeSymbol.Bool, SourceLocation.At(syntax));
             var value = BindExpression(IsNull(syntax.Left) ? syntax.Right : syntax.Left);
+            var nullable = value.Type as VariantTypeSymbol;
+            if (nullable is not { IsNullable: true } && ConversionValueType(value.Type))
+                nullable = frontend.VariantOf(value.Type, null, nullable: true);
+            if (nullable is { IsNullable: true })
+            {
+                var empty = BindNull(nullable, IsNull(syntax.Left) ? syntax.Left : syntax.Right);
+                if (BindUserOperator(syntax.OperatorToken.Kind(), IsNull(syntax.Left) ? [empty, value] : [value, empty], syntax) is { } userOperator)
+                    return userOperator;
+            }
             if (value.Type is not VariantTypeSymbol { IsNullable: true })
                 diagnostics.Report("SHP3029", "null 比较需要 T?，不适用于普通拥有值或 Option。", syntax);
             return new HirVariantTest(value, syntax.IsKind(SyntaxKind.EqualsExpression) ? 0 : 1, SourceLocation.At(syntax));

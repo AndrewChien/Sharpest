@@ -1750,7 +1750,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return BindBinary(first, token, second, left.Parent!, location);
             var other = first ?? second;
             var nullable = other?.Type as VariantTypeSymbol;
-            if (nullable is not { IsNullable: true } && other is not null && IsScalar(other.Type))
+            if (nullable is not { IsNullable: true } && other is not null && ConversionValueType(other.Type))
                 nullable = frontend.VariantOf(other.Type, null, nullable: true);
             first ??= BindNull(nullable, left);
             second ??= BindNull(nullable, right);

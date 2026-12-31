@@ -3,9 +3,12 @@ namespace Sharpest.Compiler;
 internal sealed partial class Lowering
 {
     private Operand LowerTupleComparison(HirTupleComparison comparison)
+        => LowerSnapshots(comparison.Snapshots, comparison.Result, comparison.Location);
+
+    private Operand LowerSnapshots(IReadOnlyList<HirDeclare> snapshots, HirExpression expression, SourceLocation location)
     {
         scopes.Add([]);
-        foreach (var snapshot in comparison.Snapshots)
+        foreach (var snapshot in snapshots)
         {
             if (snapshot.Initializer is HirBorrowArgument borrowed)
             {
@@ -21,9 +24,9 @@ internal sealed partial class Lowering
                 Transfer(slot, LowerExpression(snapshot.Initializer!), snapshot.Location);
             }
         }
-        var result = LowerExpression(comparison.Result);
-        foreach (var snapshot in comparison.Snapshots) references.Remove(snapshot.Variable.Id);
-        EndScope(comparison.Location);
+        var result = LowerExpression(expression);
+        foreach (var snapshot in snapshots) references.Remove(snapshot.Variable.Id);
+        EndScope(location);
         return result;
     }
 
