@@ -735,6 +735,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirDefault value: return RuntimeValue.Default(value.Type);
             case HirTupleAssignment tuple:
                 return EvaluateTupleAssignment(tuple, frame, consume);
+            case HirDeconstruction deconstruction:
+                return EvaluateDeconstruction(deconstruction, frame);
             case HirTupleConvert tuple:
                 var tupleInput = Evaluate(tuple.Input, frame);
                 frame.Scopes.Add([tuple.Snapshot.Id]);

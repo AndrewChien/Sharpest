@@ -1033,6 +1033,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(created);
             case HirTupleAssignment tuple:
                 return LowerTupleAssignment(tuple);
+            case HirDeconstruction deconstruction:
+                return LowerDeconstruction(deconstruction);
             case HirTupleConvert tuple:
                 scopes.Add([]);
                 var tupleSnapshot = AddVariable(tuple.Snapshot);

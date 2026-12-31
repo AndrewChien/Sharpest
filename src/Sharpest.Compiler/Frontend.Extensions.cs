@@ -22,15 +22,20 @@ internal sealed partial class Frontend
     {
         private FunctionSymbol? ResolveExtensionMethod(InvocationExpressionSyntax invocation, TypeSymbol receiver)
         {
-            if (CalledMember(invocation) is not { } member ||
-                !frontend.extensionMethods.TryGetValue(member.Identifier.ValueText, out var methods)) return null;
-            var explicitArguments = (member as GenericNameSyntax)?.TypeArgumentList.Arguments.Count;
+            if (CalledMember(invocation) is not { } member) return null;
+            return ResolveExtensionMethod(member.Identifier.ValueText, receiver, invocation,
+                (member as GenericNameSyntax)?.TypeArgumentList.Arguments.Count);
+        }
+
+        private FunctionSymbol? ResolveExtensionMethod(string name, TypeSymbol receiver, SyntaxNode site, int? explicitArguments = null)
+        {
+            if (!frontend.extensionMethods.TryGetValue(name, out var methods)) return null;
             var eligible = methods.Where(method =>
                 (method.Symbol.IsAccessibleOutsideContainer || method.Symbol.Container == function.Container) &&
                 (explicitArguments is null || frontend.genericMethods.TryGetValue(method.Symbol, out var definition) &&
                     definition.Parameters.Count == explicitArguments) &&
                 Matches(method.Symbol.Parameters[0].Type, receiver, [])).ToArray();
-            var declarations = invocation.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
+            var declarations = site.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
             var ns = string.Join(".", declarations.Reverse().Select(declaration => declaration.Name.ToString()));
             while (true)
             {
@@ -38,7 +43,7 @@ internal sealed partial class Frontend
                 if (local.Length != 0) return Select(local);
                 var declaration = declarations.FirstOrDefault(declaration => string.Join(".", declaration.AncestorsAndSelf()
                     .OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(parent => parent.Name.ToString())) == ns);
-                var usings = declaration?.Usings ?? (ns.Length == 0 ? invocation.SyntaxTree.GetCompilationUnitRoot().Usings : default);
+                var usings = declaration?.Usings ?? (ns.Length == 0 ? site.SyntaxTree.GetCompilationUnitRoot().Usings : default);
                 var imports = usings.Where(directive => directive.Name is not null)
                     .Select(directive => ImportedNamespace(directive.Name!.ToString(), ns)).ToHashSet();
                 var imported = eligible.Where(method => imports.Contains(method.Namespace)).ToArray();
@@ -51,7 +56,7 @@ internal sealed partial class Frontend
             FunctionSymbol? Select(ExtensionMethod[] candidates)
             {
                 if (candidates.Length == 1) return candidates[0].Symbol;
-                diagnostics.Report("SHP3054", "存在多个可用的扩展接收者候选；当前不进行完整重载排序，请使用类型限定静态调用。", invocation);
+                diagnostics.Report("SHP3054", "存在多个可用的扩展接收者候选；当前不进行完整重载排序，请使用类型限定静态调用。", site);
                 return null;
             }
 

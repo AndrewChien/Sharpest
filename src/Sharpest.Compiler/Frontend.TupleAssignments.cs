@@ -18,7 +18,7 @@ internal sealed partial class Frontend
             }
             var places = new Dictionary<ExpressionSyntax, HirExpression?>();
             BindTargets(pattern);
-            var input = BindInput(pattern, syntax.Right);
+            var input = ExpandDeconstruction(BindInput(pattern, syntax.Right), pattern);
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<deconstruct>", input.Type, location);
             var targets = new List<HirExpression?>();
             var values = new List<HirDeclare>();
@@ -64,7 +64,7 @@ internal sealed partial class Frontend
             {
                 if (value.Type is not NamedTypeSymbol { IsTuple: true } type || type.Fields.Count != tuple.Arguments.Count)
                 {
-                    diagnostics.Report("SHP3052", "赋值解构需要数量一致的元组输入；用户 Deconstruct 模式尚未开放。", tuple);
+                    diagnostics.Report("SHP3052", "赋值解构需要数量一致的元组或 Deconstruct 展开结果。", tuple);
                     var invalid = frontend.TupleOf([TypeSymbol.Int, TypeSymbol.Int], [null, null], location);
                     return new HirNewStruct(invalid, [], location);
                 }

@@ -130,7 +130,7 @@ internal sealed partial class Frontend
             if (syntax.Ancestors().TakeWhile(n => n is not BlockSyntax).Any(n => n is SwitchSectionSyntax))
                 diagnostics.Report("SHP3025", "switch 分支中的解构声明需要显式大括号。", syntax);
             if (!syntax.IsKind(SyntaxKind.SimpleAssignmentExpression)) diagnostics.Report("SHP3052", "解构声明需要简单赋值。", syntax);
-            var input = BindInput(syntax.Left, syntax.Right);
+            var input = ExpandDeconstruction(BindInput(syntax.Left, syntax.Right), syntax.Left);
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<deconstruct>", input.Type, location);
             var declarations = new List<HirStatement>();
             var assignments = new List<HirStatement>();
@@ -169,7 +169,7 @@ internal sealed partial class Frontend
             {
                 if (value.Type is not NamedTypeSymbol { IsTuple: true } type || type.Fields.Count != parts.Count)
                 {
-                    diagnostics.Report("SHP3052", "声明解构需要数量一致的元组输入；用户 Deconstruct 模式尚未开放。", syntax);
+                    diagnostics.Report("SHP3052", "声明解构需要数量一致的元组或 Deconstruct 展开结果。", syntax);
                     return;
                 }
                 for (var i = 0; i < parts.Count; i++) bind(parts[i], new HirField(value, type.Fields[i], location));

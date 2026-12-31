@@ -261,6 +261,9 @@ internal static class BorrowReturns
                     Expression(tuple.Input.Initializer!);
                     foreach (var value in tuple.Values) Expression(value.Initializer!);
                     Expression(tuple.Result); break;
+                case HirDeconstruction deconstruction:
+                    foreach (var local in deconstruction.Locals) if (local.Initializer is not null) Expression(local.Initializer);
+                    Expression(deconstruction.Call); Expression(deconstruction.Result); break;
                 case HirTupleConvert tuple: Expression(tuple.Input); Expression(tuple.Result); break;
                 case HirNullableUpdate update: Expression(update.Target); Expression(update.Value); break;
                 case HirCoalesceAssign assign: Expression(assign.Target); Expression(assign.Value); break;

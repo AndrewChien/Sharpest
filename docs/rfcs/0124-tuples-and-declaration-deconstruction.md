@@ -39,7 +39,7 @@ int result = input.X + output.Right; // 7，Copy 转换不修改 input
 
 ## 声明式解构
 
-支持独立声明语句 `var (a, b) = expression`、`(int a, int b) = expression`、`(var a, int b) = expression`，以及对应的嵌套声明和丢弃。右侧必须是数量匹配的元组；当前不调用用户或记录的 Deconstruct 模式。
+支持独立声明语句 `var (a, b) = expression`、`(int a, int b) = expression`、`(var a, int b) = expression`，以及对应的嵌套声明和丢弃。右侧须展开为数量匹配的元组；用户、Copy 记录及扩展 Deconstruct 的声明／赋值语法由 [RFC 0128](0128-deconstruct-patterns.md) 接通。
 
 ```csharp
 var ((child, tag), code) = ((new Leaf { Value = 3 }, 4), 7);
