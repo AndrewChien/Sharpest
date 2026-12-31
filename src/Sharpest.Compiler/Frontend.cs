@@ -153,6 +153,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var (symbol, syntax) = declarations[index];
                     if (ShouldBind(symbol)) bodies.Add(BindMethodBody(symbol, syntax));
                 }
+                for (var index = 0; index < localFunctionInstances.Count; index++)
+                {
+                    var (symbol, context) = localFunctionInstances[index];
+                    if (ShouldBind(symbol)) bodies.Add(BindLocalFunctionBody(symbol, context));
+                }
                 for (var index = 0; index < propertyDeclarations.Count; index++)
                 {
                     var (symbol, syntax) = propertyDeclarations[index];

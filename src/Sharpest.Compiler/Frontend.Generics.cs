@@ -6,8 +6,8 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private sealed record GenericMethod(FunctionSymbol Symbol, MethodDeclarationSyntax Syntax,
-        IReadOnlyList<TypeParameterSymbol> Parameters);
+    private sealed record GenericMethod(FunctionSymbol Symbol, SyntaxNode Syntax,
+        IReadOnlyList<TypeParameterSymbol> Parameters, LocalFunctionContext? LocalContext = null);
     private sealed record GenericBinding(GenericMethod? Definition, IReadOnlyList<TypeSymbol> Arguments,
         string InstanceName, int Depth)
     {
@@ -215,7 +215,8 @@ internal sealed partial class Frontend
         }
         requestedGenericBodies.Add(symbol);
         genericBindings[symbol] = binding with { Depth = activeGenericDepth + 1 };
-        declarations.Add((symbol, definition.Syntax));
+        if (definition.Syntax is MethodDeclarationSyntax method) declarations.Add((symbol, method));
+        else localFunctionInstances.Add((symbol, definition.LocalContext!));
         return true;
     }
 

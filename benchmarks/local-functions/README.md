@@ -8,7 +8,7 @@
 ./benchmarks/local-functions/Compare-Codegen.ps1
 ```
 
-需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、Sharpest 导出库、Rust 优化对象和可调用库；Probe.cs 分别核对输入为 int.MinValue／-7／0／4／int.MaxValue、轮数为 -1／0／1／7／31 的全部 25 组完整整数结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/local-functions/`，不依赖历史产物。
+需要 Sharpest 构建依赖、Rust MSVC 工具链、PowerShell 和 Visual Studio C++ x64 工具。脚本构建 Release CLI、普通／泛型 Sharpest 导出库、对应 Rust 优化对象和可调用库；Probe.cs 分别核对输入为 int.MinValue／-7／0／4／int.MaxValue、轮数为 -1／0／1／7／31 的全部 25 组完整整数结果，不计时。IR、对象、DLL 和 dumpbin 反汇编留在 Git 忽略的 `artifacts/local-functions/`，不依赖历史产物。
 
 2026-12-31 本机使用 Sharpest release profile（LLVM 20.1.2，默认 x86-64）与 rustc 1.98.1、opt-level=2、panic=abort、target-cpu=x86-64，实际对象文件显示：
 
@@ -24,3 +24,11 @@
 两侧有效运算结构一致，部分短分支落点不同：Sharpest 的小正轮数先经过余数非零检查，Rust 直接进入余数循环。余数乘法的移位目标寄存器也不同，因此不能称为逐字节相同。Rust 使用 COMDAT 节，Sharpest 使用普通代码节；完整对象／DLL 仍包含各自不同元数据与链接内容。
 
 这里允许正常内联，以确认局部函数声明没有强制生成环境或调用间接层；没有测量未内联调用成本、长期吞吐、峰值内存或编译速度。契约见 [RFC 0142](../../docs/rfcs/0142-static-local-functions.md)，失败和修正见[进度](../../docs/进度.md)。
+
+## 局部泛型具体化
+
+`GenericKernels.sp` 让递推结果通过局部 Keep<T> 原样返回，`generic.rs` 使用自己的局部 fn keep<T>。两侧都以 i32／int 实际具体化，算术语义和25组探针保持一致；产物分别为 sharpest-generic 与 rust-generic。
+
+2026-12-31 同一工具链的实际对象显示：两侧的泛型局部辅助函数均完全内联，最终只保留导出函数，没有泛型字典、包装、环境、堆符号或辅助调用。Sharpest 泛型与非泛型内核的有效指令及代码节校验和一致；Rust 两种内核也一致，四者代码节均为79字节、无重定位。Sharpest 与 Rust 之间仍保留上表说明的短分支和移位寄存器差别，完整对象／DLL不据此等同。
+
+这个可内联的恒等函数探针检查具体化是否引入强制运行时负担，没有测量不可内联泛型调用、大量具体化的编译成本或完整程序内存。语言契约见 [RFC 0143](../../docs/rfcs/0143-generic-local-functions.md)。

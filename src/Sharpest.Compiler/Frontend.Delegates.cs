@@ -234,7 +234,7 @@ internal sealed partial class Frontend
 
         private HirExpression? BindMethodGroup(ExpressionSyntax syntax, DelegateTypeSymbol type)
         {
-            if (syntax is IdentifierNameSyntax id && scope.LookupFunction(id.Identifier.ValueText) is null &&
+            if (syntax is SimpleNameSyntax id && scope.LookupFunction(id.Identifier.ValueText) is null &&
                 (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
             var name = syntax is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(syntax);
             FunctionSymbol? target = null;

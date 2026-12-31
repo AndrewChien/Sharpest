@@ -77,7 +77,6 @@ public sealed class LocalFunctionTests
     [InlineData("int value=7;static void Change(){value++;}return 0;", "", "SHP3058")]
     [InlineData("Func<int> callback=static ()=>7;static int Read()=>callback();return 0;", "", "SHP3058")]
     [InlineData("int Read()=>7;return 0;", "", "SHP3059")]
-    [InlineData("static T Keep<T>(T value)=>value;return 0;", "", "SHP3059")]
     [InlineData("static int Read(int value=7)=>value;return 0;", "", "SHP3059")]
     [InlineData("static int Read()=>7;static int Read()=>8;return 0;", "", "SHP1003")]
     [InlineData("int Read=0;static int Read()=>7;return 0;", "", "SHP1003")]
