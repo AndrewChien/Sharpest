@@ -64,6 +64,12 @@ internal sealed partial class Frontend
                 var types = candidates.Select(candidate => candidate.Parameter(index).Type).Distinct().ToArray();
                 var shared = types.Length == 1 ? types[0] : null;
                 var isOut = argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword);
+                if (syntax is ConditionalExpressionSyntax conditional && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                {
+                    if (InferConditionalArgument(conditional, tupleElements, pendingOutputs) is { } natural) inferred.Add(index, natural);
+                    candidates.RemoveAll(candidate => !HasConditionalArgumentConversion(conditional, candidate.Parameter(index).Type));
+                    continue;
+                }
                 if (syntax is TupleExpressionSyntax tuple && shared is null && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                 {
                     InferConstructorTupleElements(tuple, types, tupleElements, pendingOutputs);
@@ -120,6 +126,7 @@ internal sealed partial class Frontend
             var syntax = WithoutParentheses(expression);
             if (syntax.IsKind(SyntaxKind.NullLiteralExpression)) return target is VariantTypeSymbol { IsNullable: true };
             if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression)) return target.HasDefaultValue;
+            if (syntax is ConditionalExpressionSyntax conditional) return HasConditionalArgumentConversion(conditional, target);
             if (syntax is LambdaExpressionSyntax lambda)
             {
                 var callable = target as DelegateTypeSymbol ?? (target as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;

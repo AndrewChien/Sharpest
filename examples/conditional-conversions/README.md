@@ -12,4 +12,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/conditional-con
 
 Read 的开放泛型体选择 T 到 int；Number 额外提供反向 int 到 Number 转换时，具体化仍使用原选择。直接在没有目标的普通表达式中选择这两个双向可转换类型，仍须消歧。
 
-逐分支目标转换、惰性执行、拥有移动、借用来源及尚未扩展的重载上下文范围见 [RFC 0185](../../docs/rfcs/0185-conditional-conversions.md)。
+逐分支目标转换、惰性执行、拥有移动与借用来源见 [RFC 0185](../../docs/rfcs/0185-conditional-conversions.md)。多个重载目标的转换判断与剩余上下文边界见 [RFC 0186](../../docs/rfcs/0186-conditional-overloads.md)及[条件重载示例](../conditional-overloads/README.md)。

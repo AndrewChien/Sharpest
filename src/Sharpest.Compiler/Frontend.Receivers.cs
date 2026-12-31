@@ -277,6 +277,7 @@ internal sealed partial class Frontend
             if (!MatchesArgumentMode(mode, modifier)) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
             var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
             var expected = explicitReference ? null : parameter?.Type;
+            if (expected?.IsBorrowedValue == true && WithoutParentheses(argument.Expression) is ConditionalExpressionSyntax) inferred = null;
             var value = inferred is not null ? ConvertExpression(inferred, argument.Expression, expected)
                 : mode == ParameterMode.Out && modifier == SyntaxKind.OutKeyword
                     ? BindOutputArgument(argument, parameter) : BindExpression(argument.Expression, expected);

@@ -86,7 +86,11 @@ internal sealed partial class Frontend
                 {
                     var argument = supplied[index];
                     var syntax = WithoutParentheses(argument.Expression);
-                    if (syntax is TupleExpressionSyntax tuple && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                    if (syntax is ConditionalExpressionSyntax conditional && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                    {
+                        if (InferConditionalArgument(conditional, tupleElements, pending) is { } natural) inputs.Add(index, natural);
+                    }
+                    else if (syntax is TupleExpressionSyntax tuple && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                         CacheTuple(tuple);
                     else if (!Deferred(argument.Expression, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)))
                         inputs.Add(index, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
@@ -140,6 +144,10 @@ internal sealed partial class Frontend
             {
                 foreach (var argument in tuple.Arguments)
                     if (WithoutParentheses(argument.Expression) is TupleExpressionSyntax nested) CacheTuple(nested);
+                    else if (WithoutParentheses(argument.Expression) is ConditionalExpressionSyntax conditional)
+                    {
+                        if (InferConditionalArgument(conditional, tupleElements, pending) is { } natural) tupleElements.Add(argument.Expression, natural);
+                    }
                     else if (!Deferred(argument.Expression)) tupleElements.Add(argument.Expression, BindExpression(argument.Expression));
             }
 

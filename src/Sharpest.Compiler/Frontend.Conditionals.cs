@@ -22,16 +22,64 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private HirExpression BindConditional(ConditionalExpressionSyntax syntax, TypeSymbol? expected)
+        private sealed record ConditionalInput(HirExpression Condition, Dictionary<ExpressionSyntax, HirExpression> Elements)
+        {
+            public HirExpression? Natural { get; set; }
+        }
+        private readonly Dictionary<ConditionalExpressionSyntax, ConditionalInput> conditionalInputs = [];
+
+        private HirExpression? InferConditionalArgument(ConditionalExpressionSyntax syntax,
+            Dictionary<ExpressionSyntax, HirExpression> elements, HashSet<string> pendingOutputs)
+        {
+            if (syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => pendingOutputs.Contains(id.Identifier.ValueText)))
+                return null;
+            if (conditionalInputs.TryGetValue(syntax, out var existing)) return existing.Natural;
+            var input = new ConditionalInput(BindCondition(syntax.Condition), elements);
+            conditionalInputs.Add(syntax, input);
+            return input.Natural = BindConditionalCore(syntax, null, inferOnly: true, pendingOutputs);
+        }
+
+        private bool HasConditionalArgumentConversion(ConditionalExpressionSyntax syntax, TypeSymbol target)
+        {
+            if (!conditionalInputs.TryGetValue(syntax, out var input)) return true;
+            if (input.Natural is { } natural) return HasConstructorArgumentConversion(natural.Type, target, syntax);
+            return Converts(syntax.WhenTrue) && Converts(syntax.WhenFalse);
+
+            bool Converts(ExpressionSyntax expression)
+            {
+                if (input.Elements.TryGetValue(expression, out var value))
+                    return HasConstructorArgumentConversion(value.Type, target, expression);
+                if (NeedsDelegateTarget(expression) && ResolveConstantValue(expression) is null &&
+                    target is not (DelegateTypeSymbol or VariantTypeSymbol { ValueType: DelegateTypeSymbol })) return false;
+                return WithoutParentheses(expression) switch
+                {
+                    ConditionalExpressionSyntax nested => HasConditionalArgumentConversion(nested, target),
+                    TupleExpressionSyntax tuple => HasConstructorTupleConversion(tuple, target, input.Elements),
+                    _ => AcceptsContextualConstructorArgument(expression, target)
+                };
+            }
+        }
+
+        private HirExpression BindConditional(ConditionalExpressionSyntax syntax, TypeSymbol? expected) =>
+            expected?.IsBorrowedValue != true && conditionalInputs.GetValueOrDefault(syntax)?.Natural is { } natural
+                ? natural : BindConditionalCore(syntax, expected, inferOnly: false)!;
+
+        private HirExpression? BindConditionalCore(ConditionalExpressionSyntax syntax, TypeSymbol? expected, bool inferOnly,
+            HashSet<string>? pendingOutputs = null)
         {
             var location = SourceLocation.At(syntax);
-            var condition = BindCondition(syntax.Condition);
-            var elements = new Dictionary<ExpressionSyntax, HirExpression>();
+            conditionalInputs.TryGetValue(syntax, out var prepared);
+            var condition = prepared?.Condition ?? BindCondition(syntax.Condition);
+            var elements = prepared?.Elements ?? new Dictionary<ExpressionSyntax, HirExpression>();
             var branches = new[] { syntax.WhenTrue, syntax.WhenFalse };
             var values = new HirExpression?[2];
+            pendingOutputs ??= [];
             // A borrowed target keeps both source loans instead of moving a chosen owner first.
             if (expected?.IsBorrowedValue == true)
-                for (int i = 0; i < 2; i++) values[i] = BindExpression(branches[i], expected);
+            {
+                for (int i = 0; i < 2; i++)
+                    if (BindOperand(branches[i], expected) is { } input) values[i] = ConvertExpression(input, branches[i], expected);
+            }
             else
             {
                 for (int i = 0; i < 2; i++)
@@ -40,8 +88,12 @@ internal sealed partial class Frontend
                 for (int i = 0; i < 2; i++)
                     values[i] ??= BindOperand(branches[i], values[1 - i]?.Type ?? expected);
             }
-            var first = values[0]!;
-            var second = values[1]!;
+            if (values[0] is not { } first || values[1] is not { } second)
+            {
+                if (inferOnly) return null;
+                diagnostics.Report("SHP1004", "条件分支需要一个适用的目标类型。", syntax);
+                return values[0] ?? values[1] ?? new HirConstant(0, TypeSymbol.Int, location);
+            }
             if (!frontend.conditionalBindings.TryGetValue(syntax, out var conversion))
             {
                 var identity = frontend.ConditionalIdentity(first.Type, second.Type, location);
@@ -57,12 +109,14 @@ internal sealed partial class Frontend
                     natural = ConditionalConversion.Target;
                 if (natural is null)
                 {
+                    if (inferOnly) return null;
                     diagnostics.Report("SHP1004", $"条件分支 {first.Type} 与 {second.Type} 没有唯一公共类型或适用的目标转换。", syntax);
                     return first;
                 }
                 conversion = natural.Value;
                 if (frontend.IsOpenFunction(function)) frontend.conditionalBindings.TryAdd(syntax, conversion);
             }
+            if (inferOnly && conversion == ConditionalConversion.Target) return null;
             var resultType = conversion switch
             {
                 ConditionalConversion.Identity => frontend.ConditionalIdentity(first.Type, second.Type, location)!,
@@ -88,17 +142,30 @@ internal sealed partial class Frontend
                 return NeedsConstructorArgumentTarget(WithoutParentheses(expression), false, hint is null ? [] : [hint]);
             }
 
-            HirExpression BindOperand(ExpressionSyntax expression, TypeSymbol? hint)
+            HirExpression? BindOperand(ExpressionSyntax expression, TypeSymbol? hint)
             {
-                if (WithoutParentheses(expression) is TupleExpressionSyntax tuple)
+                if (elements.TryGetValue(expression, out var cached)) return cached;
+                var operand = WithoutParentheses(expression);
+                if (operand is TupleExpressionSyntax tuple)
                 {
                     var target = hint is null ? null : ConstructorTupleTarget(hint);
-                    var index = 0;
-                    return BindTupleLiteral(tuple, null, (element, _) => BindOperand(element,
-                        target is not null && index < target.Fields.Count ? target.Fields[index++].Type : null));
+                    var inputs = tuple.Arguments.Select((argument, index) => BindOperand(argument.Expression,
+                        target is not null && index < target.Fields.Count ? target.Fields[index].Type : null)).ToArray();
+                    if (inputs.Any(input => input is null)) return null;
+                    var position = 0;
+                    return BindTupleLiteral(tuple, null, (_, _) => inputs[position++]!);
                 }
-                var input = WithoutParentheses(expression) is ConditionalExpressionSyntax nested
-                    ? BindConditional(nested, hint) : BindExpression(expression, NeedsTarget(expression, hint) ? hint : null);
+                if (operand is ConditionalExpressionSyntax nested)
+                    return inferOnly ? InferConditionalArgument(nested, elements, pendingOutputs) : BindConditional(nested, hint);
+                if (inferOnly && (hint is null && (NeedsTarget(expression, hint) ||
+                        NeedsDelegateTarget(operand) && ResolveConstantValue(operand) is null) ||
+                    operand.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => pendingOutputs.Contains(id.Identifier.ValueText))))
+                {
+                    foreach (var name in operand.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
+                        pendingOutputs.Add(name.Identifier.ValueText);
+                    return null;
+                }
+                var input = BindExpression(expression, NeedsTarget(expression, hint) ? hint : null);
                 elements.Add(expression, input);
                 return input;
             }

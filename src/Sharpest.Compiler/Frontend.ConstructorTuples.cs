@@ -22,6 +22,11 @@ internal sealed partial class Frontend
                 if (elements.ContainsKey(expression)) continue;
                 var valueSyntax = WithoutParentheses(expression);
                 var types = tuples.Select(tuple => tuple.Fields[index].Type).Distinct().ToArray();
+                if (valueSyntax is ConditionalExpressionSyntax conditional)
+                {
+                    if (InferConditionalArgument(conditional, elements, pendingOutputs) is { } natural) elements.Add(expression, natural);
+                    continue;
+                }
                 if (valueSyntax is TupleExpressionSyntax nested)
                 {
                     InferConstructorTupleElements(nested, types, elements, pendingOutputs);
@@ -64,6 +69,11 @@ internal sealed partial class Frontend
             Dictionary<ExpressionSyntax, HirExpression> elements)
         {
             if (SameConstructorParameterType(left, right)) return 0;
+            if (input is null && WithoutParentheses(syntax) is ConditionalExpressionSyntax choice)
+            {
+                if (!conditionalInputs.TryGetValue(choice, out var prepared)) return 2;
+                input = prepared.Natural;
+            }
             if (input is not null)
             {
                 if (input.Type == left) return 1;
@@ -86,7 +96,8 @@ internal sealed partial class Frontend
                 }
                 if (better || worse) return better == worse ? 0 : better ? 1 : -1;
             }
-            else if (WithoutParentheses(syntax).Kind() is not (SyntaxKind.NullLiteralExpression or SyntaxKind.DefaultLiteralExpression))
+            else if (WithoutParentheses(syntax) is not ConditionalExpressionSyntax &&
+                WithoutParentheses(syntax).Kind() is not (SyntaxKind.NullLiteralExpression or SyntaxKind.DefaultLiteralExpression))
                 return 2;
             var forward = BetterConstructorTarget(left, right); var backward = BetterConstructorTarget(right, left);
             return forward == backward ? 0 : forward ? 1 : -1;
