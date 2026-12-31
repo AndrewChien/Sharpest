@@ -69,16 +69,25 @@ internal sealed partial class Frontend
         bool optionalSeen = false;
         foreach (var parameter in syntax.ParameterList.Parameters)
         {
-            if (parameter.Modifiers.Count != 0 || parameter.AttributeLists.Count != 0)
-                Unsupported(parameter, "构造参数当前按值传递，不支持修饰符或属性");
-            if (parameter.Default is not null) optionalSeen = true;
+            var mode = DelegateParameterMode(parameter);
+            if (parameter.Modifiers.Count > 1 || parameter.Modifiers.Count != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0)
+                Unsupported(parameter, "构造参数只支持按值或单个 in/ref/out 修饰符，不支持属性");
+            if (parameter.Default is not null)
+            {
+                optionalSeen = true;
+                if (mode is ParameterMode.Ref or ParameterMode.Out)
+                    diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
+            }
             else if (optionalSeen) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             var name = parameter.Identifier.ValueText;
             if (parameters.Any(p => p.Name == name)) diagnostics.Report("SHP1003", "构造参数名称重复。", parameter);
-            parameters.Add(new(nextVariable++, name, BindType(parameter.Type!, false, owner.FullName), SourceLocation.At(parameter)));
+            var type = BindType(parameter.Type!, false, owner.FullName);
+            if (type.IsBorrowedValue && mode != ParameterMode.Value)
+                diagnostics.Report("SHP3013", "借用值构造参数按值重借用；in/ref/out 借用句柄尚未开放。", parameter);
+            parameters.Add(new(nextVariable++, name, type, SourceLocation.At(parameter), mode));
         }
-        if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue))
-            diagnostics.Report("SHP3034", "借用聚合构造函数需要按值视图或借用聚合输入。", syntax);
+        if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue || p.Mode is ParameterMode.In or ParameterMode.Ref))
+            diagnostics.Report("SHP3034", "借用聚合构造函数需要按值借用值或 in/ref 输入。", syntax);
         if (owner.IsStruct && parameters.Count == 0 && !syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
             diagnostics.Report("SHP3033", "显式无参数 struct 构造函数必须为 public。", syntax);
         var function = new FunctionSymbol(functions.Count, "<new>", owner.FullName, owner, parameters, SourceLocation.At(syntax),
@@ -163,13 +172,8 @@ internal sealed partial class Frontend
             for (int i = 0; i < supplied.Count; i++)
             {
                 var argument = supplied[i];
-                if (!argument.RefKindKeyword.IsKind(SyntaxKind.None))
-                    diagnostics.Report("SHP1004", "构造实参需要按值传递。", argument);
                 var position = order?[i] ?? i;
-                var expected = target.Parameters[position].Type;
-                var value = BindExpression(argument.Expression, expected);
-                RequireType(value, expected, argument);
-                values[position] = value;
+                values[position] = BindCallArgument(argument, target.Parameters[position]);
                 evaluationOrder.Add(position);
             }
             if (supplied.Count < target.Parameters.Count)
@@ -178,7 +182,8 @@ internal sealed partial class Frontend
                 for (int i = 0; i < values.Length; i++)
                     if (values[i] is null && defaults[i] is { } fallback)
                     {
-                        values[i] = fallback;
+                        var mode = target.Parameters[i].Mode;
+                        values[i] = mode == ParameterMode.Value ? fallback : new HirBorrowArgument(fallback, mode, fallback.Location);
                         evaluationOrder.Add(i);
                     }
             }

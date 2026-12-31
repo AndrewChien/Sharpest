@@ -286,7 +286,7 @@ static int Example()
 
 所有结构体字段按声明次序形成逻辑布局；常规内存填充按目标 ABI 的对齐规则计算。为了降低推理和调试成本，首版不进行对用户字段顺序可见的自动重排。空 struct／record struct 及仅含零大小字段的值为0 B／align1，零大小字段不增加存储；空 class payload 继续至少1 B。零大小元素的集合保留逻辑长度、容量、边界及所有权检查，但不为元素存储分配堆内存；变体仍保留必要判别信息。内部 ABI 与具体约束见 [RFC 0071](docs/rfcs/0071-zero-sized-values.md)。
 
-普通 struct 的显式构造与只读成员契约见 [RFC 0058](docs/rfcs/0058-struct-constructors.md)：支持单个按值参数构造、readonly struct/字段、仅有 get 的自动属性与 readonly 实例方法。构造参数、构造体和对象初始化器依序执行；可默认存储在入口初始化，其他拥有叶位置须在所有正常返回路径上有效，沿用移动与确定性清理。default 和数组默认初始化不执行用户构造。只读拥有成员提供共享读取，不能隐式移动或修改可达负载。受限 readonly ref struct 的借用字段、构造、复制/传参/返回及保守整体来源集合见 [RFC 0059](docs/rfcs/0059-readonly-ref-structs.md)；嵌套只读借用成员按 [RFC 0151](docs/rfcs/0151-nested-readonly-borrowed-aggregates.md) 内嵌表示、整体构造并保持全部来源。可写借用字段、拥有成员和一般句柄重新绑定仍未开放。
+普通 struct 的显式构造与只读成员契约见 [RFC 0058](docs/rfcs/0058-struct-constructors.md)：支持单个显式构造、readonly struct/字段、仅有 get 的自动属性与 readonly 实例方法。普通／泛型 class、struct 和借用结构构造的 in/ref/out 参数按 [RFC 0153](docs/rfcs/0153-constructor-reference-parameters.md) 复用方法的只读／独占／输出协议；借用构造结果保守关联全部借用输入，out 不作为返回来源。构造参数、构造体和对象初始化器依序执行；可默认存储在入口初始化，其他拥有叶位置须在所有正常返回路径上有效，沿用移动与确定性清理。default 和数组默认初始化不执行用户构造。只读拥有成员提供共享读取，不能隐式移动或修改可达负载。受限 readonly ref struct 的借用字段、构造、复制/传参/返回及保守整体来源集合见 [RFC 0059](docs/rfcs/0059-readonly-ref-structs.md)；嵌套只读借用成员按 [RFC 0151](docs/rfcs/0151-nested-readonly-borrowed-aggregates.md) 内嵌表示、整体构造并保持全部来源。可写借用字段、拥有成员和一般句柄重新绑定仍未开放。
 
 对外使用的结构体必须显式声明稳定布局，例如沿用 `[StructLayout(LayoutKind.Sequential)]` 的语法和受支持子集。原生内部布局不是跨编译器版本的稳定 ABI；包需要重新编译。包含泛型、借用、原生字符串、集合或内部枚举的类型，不能未经适配直接作为 C ABI 参数。
 

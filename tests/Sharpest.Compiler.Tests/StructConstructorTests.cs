@@ -187,7 +187,7 @@ public sealed class StructConstructorTests
     [InlineData("struct R {public Other(){}}")]
     [InlineData("struct R {public R(int n):this(){}}")]
     [InlineData("struct R {public R(int n){}public R(bool n){}}")]
-    [InlineData("struct R {public R(ref int n){}}")]
+    [InlineData("struct R {public R(ref int n=7){}}")]
     [InlineData("struct R {public readonly static int Read()=>7;}")]
     [InlineData("class R {public readonly int Read()=>7;}")]
     [InlineData("struct R {public R(int n){return 7;}}")]

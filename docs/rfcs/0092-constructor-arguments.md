@@ -4,7 +4,7 @@
 
 ## 声明和调用
 
-普通 struct、用户泛型 struct 及已有 readonly ref struct 的单个显式构造支持按值可选参数和 `name: expression`。名称区分大小写，转义标识符按实际名称匹配。必需参数在全部可选参数之前；重复／未知名称及乱序具名之后的位置实参报 SHP3049，非零实参调用缺少必需参数或过多实参报 SHP1004。class 显式构造及其零实参选择由 [RFC 0096](0096-class-constructors.md) 接续。参数修饰符、参数属性、params、构造重载／构造链和记录显式构造仍不支持。
+普通 struct、用户泛型 struct 及已有 readonly ref struct 的单个显式构造支持按值可选参数和 `name: expression`。名称区分大小写，转义标识符按实际名称匹配。必需参数在全部可选参数之前；重复／未知名称及乱序具名之后的位置实参报 SHP3049，非零实参调用缺少必需参数或过多实参报 SHP1004。class 显式构造及其零实参选择由 [RFC 0096](0096-class-constructors.md) 接续。in/ref/out 参数模式及 in 默认值由 [RFC 0153](0153-constructor-reference-parameters.md) 扩展。参数属性、params、其他参数修饰符、构造重载／构造链和记录显式构造仍不支持。
 
 ```csharp
 struct Position {

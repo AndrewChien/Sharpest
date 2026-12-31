@@ -534,7 +534,9 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 {
                     // Constructor this is physical storage. Its referents are conservatively
                     // all borrowed inputs, independently of field assignment order or branches.
-                    var sources = views.Values.SelectMany(v => v.Source.Sources).ToArray();
+                    var sources = views.Values.SelectMany(v => v.Source.Sources)
+                        .Concat(variables.Values.Where(slot => slot.IsParameter && slot.Mode is ParameterMode.In or ParameterMode.Ref)
+                            .Select(slot => new Place(slot, []))).ToArray();
                     var receiver = AddVariable(declaration.Variable);
                     current.Instructions.Add(new LirStorageLive(receiver, statement.Location));
                     views.Add(declaration.Variable.Id, BorrowView(receiver, sources[0] with { Alternatives = sources },

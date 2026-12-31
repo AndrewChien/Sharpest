@@ -174,29 +174,7 @@ internal sealed partial class Frontend
                 var argument = supplied[index];
                 var parameterIndex = (parameterOrder?[index] ?? index) + offset;
                 var parameter = target is not null && parameterIndex < target.Parameters.Count ? target.Parameters[parameterIndex] : null;
-                var mode = parameter?.Mode ?? ParameterMode.Value;
-                var modifier = argument.RefKindKeyword.Kind();
-                var matches = mode switch
-                {
-                    ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
-                    ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
-                    ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
-                    _ => modifier == SyntaxKind.None
-                };
-                if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
-                var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
-                var expected = explicitReference ? null : parameter?.Type;
-                var value = inferredValues is not null && inferredValues.TryGetValue(index, out var inferred)
-                    ? ConvertExpression(inferred, argument.Expression, expected)
-                    : mode == ParameterMode.Out && modifier == SyntaxKind.OutKeyword
-                        ? BindOutputArgument(argument, parameter) : BindExpression(argument.Expression, expected);
-                if (explicitReference && !IsBorrowPlace(value))
-                    diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
-                if (mode is ParameterMode.Ref or ParameterMode.Out &&
-                    (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value)))
-                    diagnostics.Report("SHP3006", "不能将只读借用或 class this 再借用为 ref/out。", argument);
-                if (parameter is not null) RequireType(value, parameter.Type, argument);
-                arguments.Add(mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument)));
+                arguments.Add(BindCallArgument(argument, parameter, inferredValues?.GetValueOrDefault(index)));
             }
             if (target is null)
             {
@@ -230,6 +208,32 @@ internal sealed partial class Frontend
                 return new HirCall(target, ordered, SourceLocation.At(invocation)){ArgumentEvaluationOrder=evaluationOrder, Callable=callable};
             }
             return new HirCall(target, arguments, SourceLocation.At(invocation)) { Callable = callable };
+        }
+
+        private HirExpression BindCallArgument(ArgumentSyntax argument, VariableSymbol? parameter, HirExpression? inferred = null)
+        {
+            var mode = parameter?.Mode ?? ParameterMode.Value;
+            var modifier = argument.RefKindKeyword.Kind();
+            var matches = mode switch
+            {
+                ParameterMode.Ref => modifier == SyntaxKind.RefKeyword,
+                ParameterMode.Out => modifier == SyntaxKind.OutKeyword,
+                ParameterMode.In => modifier is SyntaxKind.None or SyntaxKind.InKeyword,
+                _ => modifier == SyntaxKind.None
+            };
+            if (!matches) diagnostics.Report("SHP1004", $"实参修饰符与 {mode} 参数不匹配。", argument);
+            var explicitReference = mode is ParameterMode.Ref or ParameterMode.Out || modifier == SyntaxKind.InKeyword;
+            var expected = explicitReference ? null : parameter?.Type;
+            var value = inferred is not null ? ConvertExpression(inferred, argument.Expression, expected)
+                : mode == ParameterMode.Out && modifier == SyntaxKind.OutKeyword
+                    ? BindOutputArgument(argument, parameter) : BindExpression(argument.Expression, expected);
+            if (explicitReference && !IsBorrowPlace(value))
+                diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
+            if (mode is ParameterMode.Ref or ParameterMode.Out &&
+                (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value)))
+                diagnostics.Report("SHP3006", "不能将只读借用或 class this 再借用为 ref/out。", argument);
+            if (parameter is not null) RequireType(value, parameter.Type, argument);
+            return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));
         }
     }
 }

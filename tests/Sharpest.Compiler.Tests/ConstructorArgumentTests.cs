@@ -124,7 +124,7 @@ public sealed class ConstructorArgumentTests
     [InlineData("return 0;","struct R<T> where T:struct{public R(T n=default){}}","SHP3005")]
     [InlineData("return 0;","struct R{public R(string n=null){}}","SHP1004")]
     [InlineData("return 0;","struct R{public R(int n=new int()){}}","SHP3032")]
-    [InlineData("return 0;","struct R{public R(ref int n){}}","SHP0002")]
+    [InlineData("return 0;","struct R{public R(ref int n=7){}}","SHP3050")]
     [InlineData("return 0;","struct R{public R(params int[] n){}}","SHP0002")]
     [InlineData("return 0;","struct R{public R(int n,int n){}}","SHP1003")]
     [InlineData("R value=new(n:7);return 0;","struct R{private R(int n=7){}}","SHP1006")]

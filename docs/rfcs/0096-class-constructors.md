@@ -4,7 +4,7 @@
 
 ## 声明和调用
 
-普通 class 和用户泛型 class 可以声明一个显式实例构造，支持 public／internal／private、按值参数、具名与可选实参、语句体或表达式体。构造名称必须匹配本类型。静态构造、继承、构造重载、this／base 构造链、参数修饰符、参数属性、声明处字段初始化继续拒绝；class 仅 get 自动属性按后续 [RFC 0097](0097-class-auto-properties.md) 开放。已有表达式 getter／实例方法及 readonly 字段可以使用。
+普通 class 和用户泛型 class 可以声明一个显式实例构造，支持 public／internal／private、按值／in／ref／out 参数、具名与可选实参、语句体或表达式体。构造名称必须匹配本类型。静态构造、继承、构造重载、this／base 构造链、其他参数修饰符与参数属性继续拒绝；借用及输出参数契约见 [RFC 0153](0153-constructor-reference-parameters.md)，声明处初值见 [RFC 0100](0100-member-initializers.md)；class 仅 get 自动属性按后续 [RFC 0097](0097-class-auto-properties.md) 开放。已有表达式 getter／实例方法及 readonly 字段可以使用。
 
 ```csharp
 class Entry {

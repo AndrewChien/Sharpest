@@ -80,6 +80,7 @@
 | [委托可选参数](rfcs/0150-delegate-optional-arguments.md) | 声明处默认值、泛型具体化、具名跳参与无包装调用 |
 | [嵌套只读借用聚合](rfcs/0151-nested-readonly-borrowed-aggregates.md) | 内嵌字段、整体构造、多层投影与完整来源保护 |
 | [锯齿拥有数组](rfcs/0152-jagged-owned-arrays.md) | 内嵌行句柄、独立所有权、行视图返回与递归释放 |
+| [构造借用与输出参数](rfcs/0153-constructor-reference-parameters.md) | in/ref/out、具名与默认值、拥有恢复及借用结果来源 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

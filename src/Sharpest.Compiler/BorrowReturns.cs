@@ -98,7 +98,8 @@ internal static class BorrowReturns
             {
                 case HirVariable variable:
                     if (variable.Variable == function.ConstructorReceiver && variable.Type is NamedTypeSymbol { IsRefLike: true })
-                        return function.Parameters.Select((p, i) => (p, i)).Where(x => x.p.Type.IsBorrowedValue)
+                        return function.Parameters.Select((p, i) => (p, i))
+                            .Where(x => x.p.Type.IsBorrowedValue || x.p.Mode is ParameterMode.In or ParameterMode.Ref)
                             .Select(x => new BorrowReturnSource(x.i, [])).ToArray();
                     if (aliases.TryGetValue(variable.Variable.Id, out var source)) return Origins(source, function, requireAll);
                     for (var i = 0; i < function.Parameters.Count; i++)
