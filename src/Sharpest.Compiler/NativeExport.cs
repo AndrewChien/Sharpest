@@ -13,7 +13,11 @@ public sealed record NativeExport(string Name, string Function)
                 export.Name.Any(c => !IsFirst(c) && c is not (>= '0' and <= '9')))
                 throw new ArgumentException($"导出名必须是 ASCII 标识符：{export.Name}", nameof(exports));
             if (!names.Add(export.Name)) throw new ArgumentException($"重复的导出名：{export.Name}", nameof(exports));
-            var function = program.Functions.Select(f => f.Symbol).SingleOrDefault(f => f.FullName == export.Function)
+            var candidates = program.Functions.Select(f => f.Symbol)
+                .Where(f => $"{f.Container}.{f.SourceName}" == export.Function).ToArray();
+            if (candidates.Length > 1)
+                throw new ArgumentException($"导出目标是重载方法组，请提供名称唯一的 static C ABI 包装函数：{export.Function}", nameof(exports));
+            var function = candidates.SingleOrDefault()
                 ?? throw new ArgumentException($"找不到导出函数：{export.Function}", nameof(exports));
             if (!function.IsAccessibleOutsideContainer)
                 throw new ArgumentException($"导出函数必须是 public 或 internal：{export.Function}", nameof(exports));

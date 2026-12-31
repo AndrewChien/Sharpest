@@ -101,7 +101,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
-            entries = functions.Values.Where(f => f.Name == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
+            entries = functions.Values.Where(f => f.SourceName == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
             if (requireEntryPoint && entries.Length != 1)
             {
@@ -413,16 +413,38 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
         foreach (var parameter in parameters.Where(p => p.Type.IsBorrowedValue && p.Mode != ParameterMode.Value && p != receiver))
             diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
-        var symbol = new FunctionSymbol(functions.Count, genericBinding?.InstanceName ?? method.Identifier.ValueText, container,
+        var sourceName = method.Identifier.ValueText;
+        var groupName = Join(container, sourceName);
+        if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
+        var restricted = genericBinding is not null || extension || declaringType.IsInterface ||
+            declaringType.IsReadOnlyRecord || declaringType.Interfaces.Count != 0;
+        if (group.Count != 0 && (restricted || restrictedMethodGroups.Contains(groupName)))
+        {
+            diagnostics.Report("SHP3062", "当前重载组只支持普通方法；泛型方法、接口及其实现类型、记录和扩展方法的重载尚未开放。", method);
+            return;
+        }
+        if (declaringType.GenericDefinition is null && group.Any(existing =>
+            existing.Parameters.Skip(existing.Receiver is null ? 0 : 1).Count() == parameters.Count - (receiver is null ? 0 : 1) &&
+            existing.Parameters.Skip(existing.Receiver is null ? 0 : 1).Zip(parameters.Skip(receiver is null ? 0 : 1)).All(pair =>
+                SameConstructorParameterType(pair.First.Type, pair.Second.Type) &&
+                (pair.First.Mode == ParameterMode.Value) == (pair.Second.Mode == ParameterMode.Value))))
+        {
+            diagnostics.Report("SHP1003", "方法签名重复；返回类型、参数名称、默认值、接收者及 in/ref/out 之间的差异不能区分签名。", method);
+            return;
+        }
+        var internalName = group.Count == 0 ? genericBinding?.InstanceName ?? sourceName : $"<overload:{sourceName}:{group.Count}>";
+        var symbol = new FunctionSymbol(functions.Count, internalName, container,
             resultType, parameters, SourceLocation.At(method),
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
-            { Receiver = receiver, NoInlining = noInlining,
+            { Receiver = receiver, NoInlining = noInlining, SourceName = sourceName,
                 TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol };
         if (declaringType.IsInterface) BindBorrowContract(symbol, method);
         if (!functions.TryAdd(symbol.FullName, symbol))
-            diagnostics.Report("SHP1003", $"重复的方法 {symbol.FullName}；当前尚不支持重载。", method);
+            diagnostics.Report("SHP1003", $"重复的成员 {symbol.FullName}。", method);
         else
         {
+            group.Add(symbol);
+            if (restricted) restrictedMethodGroups.Add(groupName);
             if (!declaringType.IsInterface) declarations.Add((symbol, method));
             if (optionalSeen) optionalMethods.Add(symbol, (method.ParameterList, null));
             LinkTypeMember(symbol, declaringType);

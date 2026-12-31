@@ -125,8 +125,6 @@ internal sealed partial class Frontend
                 var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
                 target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
-                if (target?.Receiver is not null && invocation.Expression is SimpleNameSyntax && Receiver is not null)
-                    receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             }
             if (target is null && receiver is not null)
             {
@@ -134,10 +132,24 @@ internal sealed partial class Frontend
                 extension = target is not null;
                 if (extension && frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target!);
             }
+            Dictionary<int, HirExpression>? inferredValues = null;
+            Dictionary<ExpressionSyntax, HirExpression>? tupleElements = null;
+            if (!extension && delegateTarget is null && localTarget is null && target is not null &&
+                frontend.MethodOverloads(target) is { } group)
+            {
+                inferredValues = []; tupleElements = [];
+                target = SelectOverload(Join(target.Container, target.SourceName), group, invocation.ArgumentList.Arguments,
+                    invocation, inferredValues, tupleElements, constructor: false);
+                if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(invocation, target.Name);
+            }
+            if (!extension && target?.Receiver is not null && receiver is null &&
+                invocation.Expression is SimpleNameSyntax && Receiver is not null)
+                receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
             int[]? parameterOrder = null;
             if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
-            Dictionary<int, HirExpression>? inferredValues = null;
+
             if (target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = [];
@@ -174,7 +186,11 @@ internal sealed partial class Frontend
                 var argument = supplied[index];
                 var parameterIndex = (parameterOrder?[index] ?? index) + offset;
                 var parameter = target is not null && parameterIndex < target.Parameters.Count ? target.Parameters[parameterIndex] : null;
-                arguments.Add(BindCallArgument(argument, parameter, inferredValues?.GetValueOrDefault(index)));
+                var input = inferredValues?.GetValueOrDefault(index);
+                if (input is null && tupleElements is not null && parameter is not null &&
+                    argument.RefKindKeyword.IsKind(SyntaxKind.None) && WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                    input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tupleElements);
+                arguments.Add(BindCallArgument(argument, parameter, input));
             }
             if (target is null)
             {

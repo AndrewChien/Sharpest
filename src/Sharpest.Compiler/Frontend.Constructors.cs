@@ -224,12 +224,12 @@ internal sealed partial class Frontend
             }
             var inferred = new Dictionary<int, HirExpression>();
             var tupleElements = new Dictionary<ExpressionSyntax, HirExpression>();
-            var target = SelectConstructorOverload(type, overloads, supplied, context, inferred, tupleElements);
+            var target = SelectOverload(type.ToString(), overloads, supplied, context, inferred, tupleElements);
             if (target is null) return null;
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
             if (!BindNamedArgumentOrder(target, supplied, context, out var order)) return null;
-            if (frontend.IsOpenFunction(function)) frontend.constructorBindings.TryAdd(context, target.Name);
+            if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(context, target.Name);
             var values = new HirExpression[target.Parameters.Count];
             var evaluationOrder = new List<int>();
             for (int i = 0; i < supplied.Count; i++)

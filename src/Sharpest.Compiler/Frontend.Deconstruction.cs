@@ -59,6 +59,7 @@ internal sealed partial class Frontend
                     if (extension && frontend.IsOpenFunction(function)) frontend.deconstructionExtensions.TryAdd(site, target!);
                 }
             }
+            if (RejectImplicitMethodOverloads(target, site)) return null;
             if (target is not null && frontend.genericMethods.TryGetValue(target, out var generic))
             {
                 var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();

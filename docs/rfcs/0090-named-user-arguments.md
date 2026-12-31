@@ -12,7 +12,7 @@
 
 在 `where T:IContract` 的开放模板中，名称来自接口声明。实现类型可以采用不同的形参名称；具体化保留已在接口契约上检查的实参映射。直接对具体类型调用时使用具体方法声明的形参名。
 
-普通方法可选／默认参数由 [RFC 0091](0091-optional-user-arguments.md) 扩展，struct 构造具名／可选实参见 [RFC 0092](0092-constructor-arguments.md)。重载解析与params尚未开放。记录位置构造已有的具名／可选参数规则沿用 RFC 0047、0051、0078；既有内建方法自己的具名规则保持，不因本 RFC 自动扩大接口范围。
+普通方法可选／默认参数由 [RFC 0091](0091-optional-user-arguments.md) 扩展，struct 构造具名／可选实参见 [RFC 0092](0092-constructor-arguments.md)。普通非泛型方法重载由 [RFC 0158](0158-ordinary-method-overloads.md) 接续，params 及更广重载组合尚未开放。记录位置构造已有的具名／可选参数规则沿用 RFC 0047、0051、0078；既有内建方法自己的具名规则保持，不因本 RFC 自动扩大接口范围。
 
 ## 求值与内存契约
 

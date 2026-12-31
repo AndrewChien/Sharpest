@@ -23,6 +23,7 @@ public sealed record FunctionSymbol(
     IReadOnlyList<VariableSymbol> Parameters, SourceLocation Location, bool IsAccessibleOutsideContainer = false,
     ParameterMode ReturnMode = ParameterMode.Value)
 {
+    public string SourceName { get; init; } = Name;
     public VariableSymbol? Receiver { get; init; }
     internal VariableSymbol? ConstructorReceiver { get; set; }
     public bool NoInlining { get; init; }

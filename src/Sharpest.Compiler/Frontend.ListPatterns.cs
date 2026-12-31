@@ -69,6 +69,7 @@ internal sealed partial class Frontend
                     : new HirListSlice((ListTypeSymbol)source.Type, view, location);
             }
             var method = ListPatternMember(source.Type, "Slice", site, getter: false);
+            if (RejectImplicitMethodOverloads(method, site)) return new HirConstant(0, TypeSymbol.Int, location);
             if (method is { Receiver: not null, Parameters.Count: 3, ReturnMode: ParameterMode.Value } && method.ReturnType != TypeSymbol.Void &&
                 method.Parameters.Skip(1).All(parameter => parameter.Mode == ParameterMode.Value && parameter.Type == TypeSymbol.Int))
                 return ReadInstanceProperty(method, source, [start, count], site);

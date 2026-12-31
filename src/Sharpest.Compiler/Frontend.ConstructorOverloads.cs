@@ -7,41 +7,44 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     // Concrete rebinding must preserve the overload selected by the checked open body.
-    private readonly Dictionary<SyntaxNode, string> constructorBindings = [];
+    private readonly Dictionary<SyntaxNode, string> overloadBindings = [];
 
     private sealed partial class BodyBinder
     {
-        private sealed record ConstructorCandidate(FunctionSymbol Function, int[] Positions)
+        private sealed record OverloadCandidate(FunctionSymbol Function, int[] Positions)
         {
-            public VariableSymbol Parameter(int index) => Function.Parameters[Positions[index]];
+            public int Offset => Function.Receiver is null ? 0 : 1;
+            public int Arity => Function.Parameters.Count - Offset;
+            public VariableSymbol Parameter(int index) => Function.Parameters[Positions[index] + Offset];
         }
 
-        private FunctionSymbol? SelectConstructorOverload(NamedTypeSymbol type, List<FunctionSymbol> overloads,
+        private FunctionSymbol? SelectOverload(string displayName, List<FunctionSymbol> overloads,
             SeparatedSyntaxList<ArgumentSyntax> supplied, SyntaxNode context, Dictionary<int, HirExpression> inferred,
-            Dictionary<ExpressionSyntax, HirExpression> tupleElements)
+            Dictionary<ExpressionSyntax, HirExpression> tupleElements, bool constructor = true)
         {
-            if (frontend.IsConcreteGenericFunction(function) && frontend.constructorBindings.TryGetValue(context, out var original))
+            if (frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(context, out var original))
                 return overloads.Single(candidate => candidate.Name == original);
             if (overloads.Count == 1) return overloads[0];
+            var kind = constructor ? "构造函数" : "方法";
             var accessible = overloads.Where(candidate => candidate.IsAccessibleOutsideContainer ||
                 frontend.SameTypeDefinition(function.Container, candidate.Container)).ToArray();
             if (accessible.Length == 0)
             {
-                diagnostics.Report("SHP1006", $"无法访问 {type} 的构造函数。", context);
+                diagnostics.Report("SHP1006", $"无法访问 {displayName} 的{kind}。", context);
                 return null;
             }
-            if (supplied.Count == 0 && accessible.FirstOrDefault(candidate => candidate.Parameters.Count == 0) is { } parameterless)
+            if (supplied.Count == 0 && accessible.FirstOrDefault(candidate => candidate.Parameters.Count == (candidate.Receiver is null ? 0 : 1)) is { } parameterless)
                 return parameterless;
-            var candidates = new List<ConstructorCandidate>();
+            var candidates = new List<OverloadCandidate>();
             foreach (var candidate in accessible)
                 if (BindNamedArgumentOrder(candidate, supplied, context, out var order, reportErrors: false) &&
                     supplied.Select((argument, index) => MatchesArgumentMode(
-                        candidate.Parameters[order?[index] ?? index].Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
+                        candidate.Parameters[(order?[index] ?? index) + (candidate.Receiver is null ? 0 : 1)].Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
                     candidates.Add(new(candidate, order ?? Enumerable.Range(0, supplied.Count).ToArray()));
             if (candidates.Count == 0 && overloads.Except(accessible).Any(candidate =>
                 BindNamedArgumentOrder(candidate, supplied, context, out _, reportErrors: false)))
             {
-                diagnostics.Report("SHP1006", $"无法访问 {type} 的匹配构造函数。", context);
+                diagnostics.Report("SHP1006", $"无法访问 {displayName} 的匹配{kind}。", context);
                 return null;
             }
 
@@ -83,9 +86,9 @@ internal sealed partial class Frontend
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate, other) ||
                 BetterConstructor(candidate, other, supplied, inferred, tupleElements))).ToArray();
             if (best.Length == 1) return best[0].Function;
-            diagnostics.Report(candidates.Count == 0 ? "SHP1004" : "SHP3060", candidates.Count == 0
-                ? $"{type} 没有匹配实参的构造函数。"
-                : $"{type} 的构造调用存在歧义，或需要尚未支持的上下文转换排序；请显式标注类型或使用具名实参消歧。", context);
+            diagnostics.Report(candidates.Count == 0 ? "SHP1004" : constructor ? "SHP3060" : "SHP3063", candidates.Count == 0
+                ? $"{displayName} 没有匹配实参的{kind}。"
+                : $"{displayName} 的调用存在歧义，或需要尚未支持的上下文转换排序；请显式标注类型或使用具名实参消歧。", context);
             return null;
         }
 
@@ -160,7 +163,7 @@ internal sealed partial class Frontend
             return false;
         }
 
-        private bool BetterConstructor(ConstructorCandidate left, ConstructorCandidate right, SeparatedSyntaxList<ArgumentSyntax> supplied,
+        private bool BetterConstructor(OverloadCandidate left, OverloadCandidate right, SeparatedSyntaxList<ArgumentSyntax> supplied,
             Dictionary<int, HirExpression> inferred, Dictionary<ExpressionSyntax, HirExpression> tupleElements)
         {
             bool better = false;
@@ -175,11 +178,11 @@ internal sealed partial class Frontend
             if (!supplied.Select((_, index) => SameConstructorParameterType(left.Parameter(index).Type, right.Parameter(index).Type)).All(same => same))
                 return false;
             bool specific = false, lessSpecific = false, incomparable = false;
-            if (left.Function.Parameters.Count == right.Function.Parameters.Count)
+            if (left.Arity == right.Arity)
                 for (int index = 0; index < supplied.Count; index++)
                 {
-                    var a = (left.Function.GenericTemplate ?? left.Function).Parameters[left.Positions[index]].Type;
-                    var b = (right.Function.GenericTemplate ?? right.Function).Parameters[right.Positions[index]].Type;
+                    var a = (left.Function.GenericTemplate ?? left.Function).Parameters[left.Positions[index] + left.Offset].Type;
+                    var b = (right.Function.GenericTemplate ?? right.Function).Parameters[right.Positions[index] + right.Offset].Type;
                     var comparison = ConstructorTypeSpecificity(a, b);
                     if (comparison == 2) incomparable = true;
                     else if (comparison < 0) lessSpecific = true;
@@ -187,8 +190,8 @@ internal sealed partial class Frontend
                 }
             if (!incomparable && specific && !lessSpecific) return true;
             if (!incomparable && lessSpecific && !specific) return false;
-            if (left.Function.Parameters.Count == supplied.Count && right.Function.Parameters.Count != supplied.Count) return true;
-            if (right.Function.Parameters.Count == supplied.Count && left.Function.Parameters.Count != supplied.Count) return false;
+            if (left.Arity == supplied.Count && right.Arity != supplied.Count) return true;
+            if (right.Arity == supplied.Count && left.Arity != supplied.Count) return false;
             bool valueBetter = false;
             for (int index = 0; index < supplied.Count; index++)
             {

@@ -1,0 +1,13 @@
+# 普通静态与实例方法重载
+
+Counter.Add 根据 int／bool 实参选择实例方法；Map 根据委托的形参选择静态方法地址。Read 根据元组元素选择，并在确定目标后绑定上下文 new、移交 Leaf 所有权。Ranked 展示直接调用与开放泛型模板中的选择可以不同：Forward<int> 保持模板已经选定的 T 形参声明。
+
+在仓库根目录运行：
+
+```powershell
+dotnet run --project src/Sharpest.Cli -c Release -- run examples/method-overloads/Program.sp --profile release
+```
+
+成功退出码为 0。方法自身带泛型参数、接口及其实现类型、记录、扩展和局部函数的重载仍有限制；隐式 Deconstruct／Slice 重载选择尚未开放。原生导出遇到同名方法组时需要提供名称唯一的包装函数。
+
+规则见 [RFC 0158](../../docs/rfcs/0158-ordinary-method-overloads.md)，共享转换和元组规则见 [RFC 0155](../../docs/rfcs/0155-constructor-overload-conversions.md)、[RFC 0156](../../docs/rfcs/0156-constructor-tuple-arguments.md)。
