@@ -67,6 +67,7 @@
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
 | [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
 | [List 连续批次插入](rfcs/0139-list-insert-range.md) | InsertRange、顺序求值、一次后缀搬移与无临时缓冲区自身插入 |
+| [无捕获单播委托](rfcs/0140-noncapturing-delegates.md) | static 方法组、lambda、函数指针表示、所有权调用与显式可空值 |
 | [List 连续批次追加](rfcs/0138-list-add-range.md) | AddRange、整批预留、Copy 来源与扩容后的自身追加 |
 | [集合展开批量复制](rfcs/0137-collection-bulk-copy.md) | 连续 Copy 复制、直接 List 初始化、完整长度与来源证明 |
 | [常量 ReadOnlySpan 静态数据](rfcs/0136-static-readonly-span-data.md) | 静态只读区、布局与去重、安全返回和动态栈回退 |

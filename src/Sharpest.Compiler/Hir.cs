@@ -76,6 +76,8 @@ public sealed record HirStringFromUtf8(VariantTypeSymbol ResultType, HirExpressi
     : HirExpression(ResultType, Location);
 public sealed record HirVariable(VariableSymbol Variable, SourceLocation Location)
     : HirExpression(Variable.Type, Location);
+public sealed record HirFunctionAddress(DelegateTypeSymbol DelegateType, FunctionSymbol Function, SourceLocation Location)
+    : HirExpression(DelegateType, Location);
 public sealed record HirIsPattern(HirExpression Input, IReadOnlyList<ScalarPatternRange> Matches,
     IReadOnlyList<VariableSymbol> Bindings, bool IsIrrefutable, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
@@ -191,6 +193,7 @@ public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpressio
 {
     // Arguments use formal parameter order; this permutation retains source evaluation order.
     internal IReadOnlyList<int>? ArgumentEvaluationOrder { get; init; }
+    public HirExpression? Callable { get; init; }
 }
 public sealed record HirBorrowArgument(HirExpression Value, ParameterMode Mode, SourceLocation Location)
     : HirExpression(Value.Type, Location);

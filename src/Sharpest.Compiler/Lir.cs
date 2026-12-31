@@ -325,11 +325,18 @@ public sealed record LirArgument(Operand? Value, Place? Reference = null, string
     public TypeSymbol Type => Reference?.Type ?? Value!.Value.Type;
 }
 public sealed record LirCall(Slot? Target, FunctionSymbol Function, IReadOnlyList<LirArgument> Arguments, SourceLocation Location,
-    ReferenceValue? ReferenceTarget = null)
+    ReferenceValue? ReferenceTarget = null, Operand? Callable = null)
     : LirInstruction(Location)
 {
     public override Slot? Destination => Target;
-    public override IEnumerable<Operand> Inputs => Arguments.Where(a => a.Value.HasValue).Select(a => a.Value!.Value);
+    public override IEnumerable<Operand> Inputs => (Callable is { } callable ? new[] { callable } : [])
+        .Concat(Arguments.Where(a => a.Value.HasValue).Select(a => a.Value!.Value));
+}
+
+public sealed record LirFunctionAddress(Slot Target, FunctionSymbol Function, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
 }
 
 public abstract record LirTerminator(SourceLocation Location)
@@ -1159,11 +1166,16 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(result);
             case HirCall call:
                 if (call.Function.ReturnMode != ParameterMode.Value) return Load(LowerReferenceCall(call), call.Location);
+                Operand? callable = call.Callable is null ? null : LowerExpression(call.Callable);
                 var arguments = LowerArguments(call);
                 var target = call.Type == TypeSymbol.Void ? null : Temporary(call.Type, call.Location);
-                current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location));
+                current.Instructions.Add(new LirCall(target, call.Function, arguments, call.Location, Callable: callable));
                 EndArguments(arguments, call.Location);
                 return target is null ? new(TypeSymbol.Void, null, 0) : Operand.From(target);
+            case HirFunctionAddress address:
+                var functionPointer = Temporary(address.Type, address.Location);
+                current.Instructions.Add(new LirFunctionAddress(functionPointer, address.Function, address.Location));
+                return Operand.From(functionPointer);
             case HirVariantSwitch variantSelection:
                 return LowerVariantSwitch(variantSelection);
             case HirIsPattern pattern:

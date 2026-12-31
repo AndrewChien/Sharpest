@@ -85,9 +85,10 @@ internal sealed partial class Frontend
         };
 
         private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null,
-            FunctionSymbol? extensionTarget = null)
+            FunctionSymbol? extensionTarget = null, HirExpression? callable = null)
         {
-            FunctionSymbol? target = extensionTarget;
+            var delegateTarget = (callable?.Type as DelegateTypeSymbol)?.Invoke;
+            FunctionSymbol? target = delegateTarget ?? extensionTarget;
             var extension = extensionTarget is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
                 frontend.extensionBindings.TryGetValue(invocation, out target);
             if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
@@ -100,7 +101,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3038", "类型参数没有静态成员约束，不能通过同名普通类型解析调用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (!extension && receiver?.Type is TypeParameterSymbol parameterType && CalledMember(invocation) is { } constrained)
+            if (delegateTarget is not null) { }
+            else if (!extension && receiver?.Type is TypeParameterSymbol parameterType && CalledMember(invocation) is { } constrained)
             {
                 target = frontend.ResolveConstraintMethod(parameterType, constrained.Identifier.ValueText, invocation);
             }
@@ -203,7 +205,7 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
             if (arguments.Count == target.Parameters.Count &&
                 (parameterOrder is null || !parameterOrder.Where((position,index)=>position!=index).Any()))
-                return new HirCall(target, arguments, SourceLocation.At(invocation));
+                return new HirCall(target, arguments, SourceLocation.At(invocation)) { Callable = callable };
             var evaluationOrder = Enumerable.Range(0,offset).Concat(Enumerable.Range(0,supplied.Count)
                 .Select(index=>(parameterOrder?[index] ?? index)+offset)).ToList();
             if (arguments.Count < target.Parameters.Count)
@@ -223,9 +225,9 @@ internal sealed partial class Frontend
             {
                 var ordered = new HirExpression[arguments.Count];
                 for (int index = 0; index < arguments.Count; index++) ordered[evaluationOrder[index]]=arguments[index];
-                return new HirCall(target, ordered, SourceLocation.At(invocation)){ArgumentEvaluationOrder=evaluationOrder};
+                return new HirCall(target, ordered, SourceLocation.At(invocation)){ArgumentEvaluationOrder=evaluationOrder, Callable=callable};
             }
-            return new HirCall(target, arguments, SourceLocation.At(invocation));
+            return new HirCall(target, arguments, SourceLocation.At(invocation)) { Callable = callable };
         }
     }
 }

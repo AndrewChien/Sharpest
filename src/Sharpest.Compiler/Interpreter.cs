@@ -499,6 +499,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, constant.Value);
+            case HirFunctionAddress address: return new(address.Type, Callable: address.Function);
             case HirCollection collection: return EvaluateCollection(collection, frame);
             case HirStringLiteral literal:
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
@@ -1007,6 +1008,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 
     private RuntimeArgument Invoke(HirCall call, Frame frame)
     {
+        var target = call.Callable is null ? call.Function : Evaluate(call.Callable, frame).Callable!;
         var arguments = new RuntimeArgument[call.Arguments.Count];
         for (var index = 0; index < arguments.Length; index++)
         {
@@ -1019,7 +1021,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         for (var i = 0; i < arguments.Length; i++)
             if (call.Function.Parameters[i].Mode == ParameterMode.Out)
                 Assign(arguments[i].Reference!, RuntimeValue.Uninitialized(call.Function.Parameters[i].Type));
-        var result = Call(call.Function, arguments);
+        var result = Call(target, arguments);
         for (var i = 0; i < arguments.Length; i++)
             if (call.Arguments[i] is HirBorrowArgument { Value: HirVariable { Variable.IsDiscard: true } } && !call.Arguments[i].Type.IsCopy)
                 expressionRoots.Peek().Add(arguments[i].Reference!.Read());
@@ -1245,7 +1247,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
     private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
-        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null, int? TextLength = null)
+        OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null, int? TextLength = null, FunctionSymbol? Callable = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
         {

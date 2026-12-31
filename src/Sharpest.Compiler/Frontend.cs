@@ -54,6 +54,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
+            BindDelegateSignatures();
             for (var index = 0; index < typeDeclarations.Count; index++)
                 CollectMemberConstants(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
             BindEnumMembers();
@@ -182,6 +183,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
+                for (var index = 0; index < lambdaFunctions.Count; index++)
+                {
+                    var body = lambdaFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
+                }
             } while (!diagnostics.HasErrors && before != bound.Count);
 
             bool ShouldBind(FunctionSymbol symbol)
@@ -222,6 +228,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             switch (member)
             {
+                case DelegateDeclarationSyntax callable:
+                    CollectDelegate(callable, prefix);
+                    break;
                 case RecordDeclarationSyntax record:
                     CollectRecord(record, prefix);
                     break;
@@ -259,6 +268,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         }
                     }
                     foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
+                    foreach (var nested in type.Members.OfType<DelegateDeclarationSyntax>()) CollectDelegate(nested, fullName);
                     break;
                 case EnumDeclarationSyntax enumeration:
                     CollectEnum(enumeration, prefix, nested: false);
@@ -297,7 +307,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectAutoProperty(symbol, property, fields);
                 continue;
             }
-            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or ConstructorDeclarationSyntax) continue;
+            if (member is MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or EnumDeclarationSyntax or DelegateDeclarationSyntax or ConstructorDeclarationSyntax) continue;
             if (member is not FieldDeclarationSyntax field)
             {
                 Unsupported(member, "构造函数、属性或嵌套类型");
@@ -430,6 +440,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (VariantName(syntax) is { } variant) return BindVariant(variant, container);
         var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
             ? qualified : syntax as GenericNameSyntax;
+        if (generic is not null && (generic.Identifier.ValueText == "Func" && generic.TypeArgumentList.Arguments.Count >= 1 ||
+            generic.Identifier.ValueText == "Action"))
+            return BuiltinDelegate(generic.Identifier.ValueText == "Action", generic.TypeArgumentList.Arguments.Select(a => BindType(a, false, container)).ToArray(), SourceLocation.At(syntax));
+        if (syntax.ToString() is "Action" or "System.Action") return BuiltinDelegate(true, [], SourceLocation.At(syntax));
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
             return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
         var listGeneric = syntax is QualifiedNameSyntax { Right: GenericNameSyntax listName } listQualified &&
@@ -461,6 +475,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3040", "当前接口用于实现和泛型约束；动态接口值、借用与装箱尚未开放。", syntax);
             if (named is NamedTypeSymbol { IsStatic: true }) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
             if (named is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
+            if (named is DelegateTypeSymbol { Owner: { } owner, IsAccessibleOutsideOwner: false } && container != owner)
+                diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);
             return named;
         }
         Unsupported(syntax, $"类型 {syntax}");
@@ -853,6 +869,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
+            var callableType = expectedType as DelegateTypeSymbol ?? (expectedType as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
+            if (expression is LambdaExpressionSyntax lambda) return BindLambda(lambda, callableType);
+            if (callableType is not null && expression is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax &&
+                BindMethodGroup(expression, callableType) is { } methodGroup) return methodGroup;
             var location = SourceLocation.At(expression);
             switch (expression)
             {
@@ -878,6 +898,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case InterpolatedStringExpressionSyntax interpolation:
                     return BindStringInterpolation(interpolation);
                 case IdentifierNameSyntax identifier:
+                    if (scope.Lookup(identifier.Identifier.ValueText) is { } captured && Captures(captured, identifier))
+                        return new HirConstant(0, TypeSymbol.Int, location);
                     return BindIdentifier(identifier);
                 case ThisExpressionSyntax self:
                     return BindThis(self);
@@ -1222,7 +1244,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private VariableSymbol Lookup(ExpressionSyntax expression)
         {
             if (expression is IdentifierNameSyntax name && scope.Lookup(name.Identifier.ValueText) is { } variable)
+            {
+                Captures(variable, name);
                 return variable;
+            }
             diagnostics.Report("SHP1002", $"找不到可赋值的局部变量 {expression}。", expression);
             return new(-1, "<error>", TypeSymbol.Int, SourceLocation.At(expression));
         }
@@ -1544,6 +1569,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindNewStruct(TypeSymbol type, ArgumentListSyntax? arguments,
             InitializerExpressionSyntax? initializer, SyntaxNode syntax)
         {
+            if (type is DelegateTypeSymbol callable) return BindDelegateCreation(callable, arguments, initializer, syntax);
             if (type is ListTypeSymbol list)
             {
                 var args = arguments?.Arguments ?? default;
@@ -1844,6 +1870,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (invocation.Expression is MemberAccessExpressionSyntax instance &&
                 instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
                 instanceReceiver = BindExpression(instance.Expression);
+            if (BindDelegateCall(invocation, instanceReceiver) is { } delegateCall) return delegateCall;
             if (instanceReceiver is not null)
             {
                 if (instanceReceiver.Type is NamedTypeSymbol or TypeParameterSymbol ||

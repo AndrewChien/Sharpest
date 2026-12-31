@@ -947,7 +947,7 @@ internal sealed partial class LlvmEmitter
                 // from its arguments and any later assignment destination.
                 if (UsesIndirectVariantReturn(call.Function))
                     arguments = arguments.Prepend($"ptr sret({Type(call.Function.ReturnType)}) %v{call.Target!.Id}").ToArray();
-                var invocation = $"call {ReturnType(call.Function)} @s{call.Function.Id}({string.Join(", ", arguments)})";
+                var invocation = $"call {ReturnType(call.Function)} {(call.Callable is { } callable ? Read(callable) : $"@s{call.Function.Id}")}({string.Join(", ", arguments)})";
                 if (UsesIndirectVariantReturn(call.Function)) { Line($"  {invocation}"); break; }
                 if (outputIndex >= 0)
                 {
@@ -957,6 +957,9 @@ internal sealed partial class LlvmEmitter
                 else if (call.ReferenceTarget is { } referenceTarget) Line($"  %ref{referenceTarget.Id} = {invocation}");
                 else if (call.Target is { } target) Store(target, Register(invocation));
                 else Line($"  {invocation}");
+                break;
+            case LirFunctionAddress address:
+                Store(address.Target, $"@s{address.Function.Id}");
                 break;
             default: throw new InvalidOperationException($"Unhandled LIR instruction {instruction.GetType().Name}.");
         }
@@ -1364,6 +1367,7 @@ internal sealed partial class LlvmEmitter
 
     internal static string Type(TypeSymbol type)
     {
+        if (type is DelegateTypeSymbol) return "ptr";
         if (type is VariantTypeSymbol variant) return variant.UsesNullNiche ? "ptr" : $"%sharpest.variant{variant.Id}";
         if (type is IteratorTypeSymbol) return "%sharpest.iterator";
         if (type is ListTypeSymbol) return "%sharpest.list";

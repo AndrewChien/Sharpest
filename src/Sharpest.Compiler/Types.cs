@@ -86,6 +86,18 @@ public sealed class StringTypeSymbol() : TypeSymbol("string")
     public override bool IsCopy => false;
 }
 
+public sealed class DelegateTypeSymbol(string name, string fullName) : TypeSymbol(name)
+{
+    public string FullName { get; } = fullName;
+    public FunctionSymbol Invoke { get; internal set; } = null!;
+    public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
+    internal bool IsBuiltin { get; init; }
+    internal string? Owner { get; init; }
+    internal bool IsAccessibleOutsideOwner { get; init; }
+    public override bool HasDefaultValue => false;
+    public override string ToString() => FullName;
+}
+
 public abstract class SequenceTypeSymbol(string name, TypeSymbol elementType) : TypeSymbol(name)
 {
     public TypeSymbol ElementType { get; } = elementType;
@@ -126,7 +138,7 @@ public sealed class VariantTypeSymbol(int id, TypeSymbol valueType, TypeSymbol? 
     public TypeSymbol? ErrorType { get; } = errorType;
     public bool IsNullable { get; } = isNullable;
     public bool IsOption => ErrorType is null;
-    public bool UsesNullNiche => IsOption && ValueType is NamedTypeSymbol { IsStruct: false, IsStatic: false };
+    public bool UsesNullNiche => IsOption && ValueType is (DelegateTypeSymbol or NamedTypeSymbol { IsStruct: false, IsStatic: false });
     public override bool IsCopy
     {
         get
@@ -153,6 +165,7 @@ internal static class TypeClosure
             IEnumerable<TypeSymbol> children = result[i] switch
             {
                 NamedTypeSymbol named => named.Fields.Select(f => f.Type),
+                DelegateTypeSymbol callable => callable.Invoke.Parameters.Select(p => p.Type).Append(callable.Invoke.ReturnType).Where(t => t != TypeSymbol.Void),
                 SequenceTypeSymbol sequence => [sequence.ElementType],
                 IteratorTypeSymbol iterator => [iterator.ElementType],
                 VariantTypeSymbol variant => variant.ErrorType is { } error ? [variant.ValueType, error] : [variant.ValueType],
@@ -193,6 +206,7 @@ public static class TargetLayout
         if (type == TypeSymbol.Byte) return new(1, 1, []);
         if (type == TypeSymbol.Char) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
+        if (type is DelegateTypeSymbol) return new(8, 8, [], new(0, 8, 0, 1));
         if (type is SequenceTypeSymbol or IteratorTypeSymbol or StringTypeSymbol) return new(16, 8, []);
         if (type is NamedTypeSymbol { IsInterface: true }) throw new ArgumentException("静态接口契约没有值布局。", nameof(type));
         if (type is NamedTypeSymbol { IsStruct: false, IsStatic: false }) return new(8, 8, [], new(0, 8, 0, 1));

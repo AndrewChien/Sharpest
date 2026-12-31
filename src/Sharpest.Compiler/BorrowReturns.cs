@@ -208,7 +208,11 @@ internal static class BorrowReturns
         {
             switch (expression)
             {
-                case HirCall call: calls.Add(call); foreach (var argument in call.Arguments) Expression(argument); break;
+                case HirCall call:
+                    calls.Add(call);
+                    if (call.Callable is { } callable) Expression(callable);
+                    foreach (var argument in call.Arguments) Expression(argument);
+                    break;
                 case HirBorrowArgument borrowed: Expression(borrowed.Value); break;
                 case HirField field: Expression(field.Receiver); break;
                 case HirIndex index: Expression(index.Receiver); Expression(index.Index); break;
