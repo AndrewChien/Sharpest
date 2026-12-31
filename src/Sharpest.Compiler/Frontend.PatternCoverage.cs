@@ -69,6 +69,7 @@ internal sealed partial class Frontend
                     ? payload.Select(box => (ScalarPatternRange[])[new(1, 1), .. box]).ToArray() : null;
             }
             if (pattern is DeclarationPatternSyntax or TypePatternSyntax) return [domain];
+            if (pattern is RecursivePatternSyntax { PropertyPatternClause.Subpatterns.Count: > 0 }) return null;
             if (type is NamedTypeSymbol { IsTuple: true } tuple && pattern is RecursivePatternSyntax { PositionalPatternClause: { } positional })
             {
                 if (positional.Subpatterns.Count != tuple.Fields.Count) return null;

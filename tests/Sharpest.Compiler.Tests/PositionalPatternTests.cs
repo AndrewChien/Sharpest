@@ -115,7 +115,7 @@ public sealed class PositionalPatternTests
     [InlineData("return (3,4) is (var x,var y,var z)?0:7;", "SHP3052")]
     [InlineData("return (3,4) is (byte x,var y)?0:7;", "SHP3020")]
     [InlineData("return (3,4) is (bad:var x,var y)?0:7;", "SHP3052")]
-    [InlineData("return new Point(3,4) is Point(var x,var y){X:3}?7:0;", "SHP3052")]
+    [InlineData("return new Point(3,4) is Point(var x,var y){Missing:3}?7:0;", "SHP3003")]
     [InlineData("return (3,4) is (var x,var x)?7:0;", "SHP1003")]
     [InlineData("int x=0;return (3,4) is (var x,var y)?7:0;", "SHP1003")]
     [InlineData("int old=x;return (3,4) is (var x,var y)?7:0;", "SHP1002")]

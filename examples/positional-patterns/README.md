@@ -15,4 +15,4 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- build examples/po
 
 可写 Copy struct 的普通局部直接作为实例接收者，因此本例 mutable.X 变为 4。字段／元素／ref 位置等 Copy 表达式先取值，只读 Copy 来源也允许防御性复制；拥有 struct 需要只读 Deconstruct 才能非消费查询。该规则与[声明解构](../deconstruction/README.md)不同。
 
-switch 位置分支见[示例](../positional-switches/README.md)；用户属性／列表模式和拥有捕获尚未开放。完整范围与求值、资源规则见 [RFC 0131](../../docs/rfcs/0131-positional-is-patterns.md)。
+switch 位置分支见[示例](../positional-switches/README.md)；属性模式见[示例](../property-patterns/README.md)；列表模式和拥有捕获尚未开放。完整范围与求值、资源规则见 [RFC 0131](../../docs/rfcs/0131-positional-is-patterns.md)。

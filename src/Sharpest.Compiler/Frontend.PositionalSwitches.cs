@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -8,8 +7,7 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private static bool IsPositionalSwitch(TypeSymbol type, IEnumerable<PatternSyntax> patterns) =>
-            type is NamedTypeSymbol or TypeParameterSymbol || type is VariantTypeSymbol { IsNullable: true } &&
-            patterns.Any(pattern => pattern.DescendantNodesAndSelf().OfType<RecursivePatternSyntax>().Any(item => item.PositionalPatternClause is not null));
+            type is NamedTypeSymbol or TypeParameterSymbol || patterns.Any(pattern => UsesRecursiveQuery(type, pattern));
 
         private static bool PreserveSwitchReceiver(HirExpression input) => input is HirVariable { Variable.Mode: ParameterMode.Value,
             Variable.IsIterationVariable: false, Type: NamedTypeSymbol { IsCopy: true, IsTuple: false } };

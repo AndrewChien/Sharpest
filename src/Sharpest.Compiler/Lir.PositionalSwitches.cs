@@ -8,7 +8,8 @@ internal sealed partial class Lowering
         var enclosingOwners = expressionOwners.ToArray();
         expressionOwners.Clear();
         scopes.Add([]);
-        if (selection.PreservesCopyReceiver)
+        if (selection.Variable.Type.IsBorrowedValue) LowerPatternView(selection.Variable, selection.Input);
+        else if (selection.PreservesCopyReceiver)
         {
             var source = LowerPlace(selection.Input);
             references.Add(selection.Variable.Id, source);

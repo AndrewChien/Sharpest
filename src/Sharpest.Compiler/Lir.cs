@@ -648,6 +648,12 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             references.Add(alias.Id, source);
             input = Load(source, location);
         }
+        else if (selection.Variable is { Type.IsBorrowedValue: true } viewVariable)
+        {
+            LowerPatternView(viewVariable, selection.Input);
+            EndExpression(location);
+            input = Operand.From(variables[viewVariable.Id]);
+        }
         else if (selection.Variable is { } inputVariable)
         {
             var snapshot = AddVariable(inputVariable);

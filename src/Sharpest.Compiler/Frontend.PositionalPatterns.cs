@@ -8,6 +8,11 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
+        private static bool UsesRecursiveQuery(TypeSymbol type, PatternSyntax pattern) => pattern.DescendantNodesAndSelf()
+            .OfType<RecursivePatternSyntax>().Any(recursive => type is not VariantTypeSymbol { IsNullable: false } ||
+                recursive.PositionalPatternClause is not null || recursive.DescendantNodes().OfType<RecursivePatternSyntax>().Any() ||
+                recursive.PropertyPatternClause?.Subpatterns.Any(property => property.ExpressionColon?.Expression is MemberAccessExpressionSyntax) == true);
+
         private HirExpression BindPositionalIsPattern(IsPatternExpressionSyntax syntax, HirExpression input)
         {
             if (syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any()) CheckIsCaptureScope(syntax);
@@ -73,33 +78,36 @@ internal sealed partial class Frontend
                 return Stage(variable);
             }
 
-            HirDeclare Save(HirExpression value, bool preserveReceiver = false)
+            HirDeclare Save(HirExpression value, bool preserveReceiver = false, bool ownResult = false)
             {
                 var mode = ParameterMode.Value;
-                if (!value.Type.IsCopy) mode = IsReadOnlyPlace(value) || IsIterationStorage(value) ? ParameterMode.In : ParameterMode.Ref;
-                else if (preserveReceiver && value is HirVariable && !IsReadOnlyPlace(value) && !IsIterationStorage(value)) mode = ParameterMode.Ref;
+                if (!ownResult && !value.Type.IsBorrowedValue)
+                {
+                    if (!value.Type.IsCopy) mode = IsReadOnlyPlace(value) || IsIterationStorage(value) ? ParameterMode.In : ParameterMode.Ref;
+                    else if (preserveReceiver && value is HirVariable && !IsReadOnlyPlace(value) && !IsIterationStorage(value)) mode = ParameterMode.Ref;
+                }
                 var variable = new VariableSymbol(frontend.nextVariable++, "<query>", value.Type, value.Location, mode);
                 return new(variable, mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, value.Location), value.Location);
             }
 
             HirExpression Pattern(HirExpression value, PatternSyntax shape, bool allowBinding)
             {
-                if (IsScalar(value.Type))
+                var recursiveQuery = UsesRecursiveQuery(value.Type, shape);
+                if (IsScalar(value.Type) && !recursiveQuery)
                 {
                     var captures = new List<VariableSymbol>();
                     var matches = BindScalarPattern(shape, value.Type, captures, allowBinding);
                     return new HirIsPattern(value, matches, captures.Select(Stage).ToArray(),
                         ScalarPatterns.Except([ScalarDomain(value.Type)], matches).Count == 0, location);
                 }
-                if (value.Type is VariantTypeSymbol variant && !shape.DescendantNodesAndSelf().OfType<RecursivePatternSyntax>()
-                    .Any(item => item.PositionalPatternClause is not null))
+                if (value.Type is VariantTypeSymbol variant && !recursiveQuery)
                 {
                     var captures = new List<VariantPatternBinding>();
                     var cases = BindVariantPattern(shape, variant, captures, allowOwnedCaptures: false);
                     if (!allowBinding && captures.Count != 0) diagnostics.Report("SHP3020", "内部 not/or 模式中不能声明变量。", shape);
                     return new HirVariantIsPattern(value, cases, captures.Select(item => item with { Variable = Stage(item.Variable) }).ToArray(), location);
                 }
-                if (value.Type == TypeSymbol.String)
+                if (value.Type == TypeSymbol.String && !recursiveQuery)
                 {
                     var text = BindStringDiscriminant(value, shape.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>()
                         .Select(item => item.Expression), out var labels);
@@ -112,7 +120,9 @@ internal sealed partial class Frontend
                     case UnaryPatternSyntax unary when unary.IsKind(SyntaxKind.NotPattern): return Not(Pattern(value, unary.Pattern, false));
                     case BinaryPatternSyntax binary:
                         var and = binary.IsKind(SyntaxKind.AndPattern);
-                        return Combine(Pattern(value, binary.Left, allowBinding && and), Pattern(value, binary.Right, allowBinding && and), and);
+                        var right = and && value.Type is VariantTypeSymbol { IsNullable: true } && NarrowsNullablePattern(binary.Left)
+                            ? new HirVariantPeek(value, 1, location) : value;
+                        return Combine(Pattern(value, binary.Left, allowBinding && and), Pattern(right, binary.Right, allowBinding && and), and);
                     case RecursivePatternSyntax recursive:
                     {
                         var saved = Save(value, preserveReceiver: value.Type is not NamedTypeSymbol { IsTuple: true });
@@ -121,8 +131,6 @@ internal sealed partial class Frontend
                             return new HirPatternQuery([saved], Combine(new HirVariantTest(source, 1, location),
                                 Pattern(new HirVariantPeek(source, 1, location), shape, allowBinding)), [], location);
                         if (recursive.Type is not null) RequirePatternType(recursive.Type, value.Type);
-                        if (recursive.PropertyPatternClause is { Subpatterns.Count: > 0 })
-                            diagnostics.Report("SHP3052", "位置查询中的用户属性子模式尚未开放。", recursive.PropertyPatternClause);
                         var locals = new List<HirDeclare> { saved };
                         HirExpression parts = source;
                         var tests = new List<HirExpression>();
@@ -152,6 +160,41 @@ internal sealed partial class Frontend
                                 tests.Add(Pattern(new HirField(parts, tuple.Fields[i], location), item.Pattern, allowBinding));
                             }
                         }
+                        if (recursive.PropertyPatternClause is { } properties)
+                        {
+                            var payloadTag = -1;
+                            if (value.Type is VariantTypeSymbol variantInput)
+                            {
+                                var statuses = properties.Subpatterns.Where(property => property.NameColon?.Name.Identifier.ValueText is
+                                    "IsSome" or "IsNone" or "IsOk" or "IsErr").ToArray();
+                                var statusPattern = recursive.WithDesignation(null).WithPropertyPatternClause(properties.WithSubpatterns(SyntaxFactory.SeparatedList(statuses)));
+                                var cases = BindVariantPattern(statusPattern, variantInput, [], allowOwnedCaptures: false);
+                                tests.Add(new HirVariantIsPattern(source, cases, [], location));
+                                if (cases.Count == 1) payloadTag = cases[0].Tag;
+                            }
+                            foreach (var property in properties.Subpatterns)
+                            {
+                                var path = PropertyPath(property);
+                                if (path.Count == 0) continue;
+                                if (value.Type is VariantTypeSymbol tagged)
+                                {
+                                    if (path[0].Identifier.ValueText is "IsSome" or "IsNone" or "IsOk" or "IsErr")
+                                    {
+                                        if (path.Count != 1) diagnostics.Report("SHP3023", "活动状态需要直接的 bool 常量属性模式。", property);
+                                        continue;
+                                    }
+                                    var tag = path[0].Identifier.ValueText == "Value" ? 1 : path[0].Identifier.ValueText == "Error" && !tagged.IsOption ? 2 : -1;
+                                    if (tag < 0 || tag != payloadTag)
+                                    {
+                                        diagnostics.Report("SHP3023", "Value/Error 负载模式需要在同一属性模式中明确唯一且匹配的活动状态。", property);
+                                        continue;
+                                    }
+                                    var payload = new HirVariantPeek(source, tag, location);
+                                    tests.Add(path.Count == 1 ? Pattern(payload, property.Pattern, allowBinding) : Property(payload, path, 1, property, allowBinding));
+                                }
+                                else tests.Add(Property(source, path, 0, property, allowBinding));
+                            }
+                        }
                         var capture = Capture(recursive.Designation, value.Type, allowBinding);
                         return new HirPatternQuery(locals, tests.Aggregate(True(), (left, right) => Combine(left, right)),
                             capture is null ? [] : [new(capture, source)], location);
@@ -168,7 +211,7 @@ internal sealed partial class Frontend
                         if (type != value.Type) diagnostics.Report("SHP3052", "位置查询的静态类型必须相同。", constant);
                         return new HirPatternQuery([Save(value)], True(), [], location);
                     default:
-                        diagnostics.Report("SHP3052", "位置查询支持元组／Deconstruct、Copy 捕获及现有标量／字符串／分支叶模式。", shape);
+                        diagnostics.Report("SHP3052", "递归查询支持位置／属性模式、Copy 捕获及现有标量／字符串／分支叶模式。", shape);
                         return False();
                 }
 
@@ -180,11 +223,51 @@ internal sealed partial class Frontend
                 }
             }
 
+            IReadOnlyList<SimpleNameSyntax> PropertyPath(SubpatternSyntax property)
+            {
+                var names = new List<SimpleNameSyntax>();
+                void Visit(ExpressionSyntax? name)
+                {
+                    if (name is IdentifierNameSyntax identifier) names.Add(identifier);
+                    else if (name is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax member } access)
+                    {
+                        Visit(access.Expression);
+                        names.Add(member);
+                    }
+                    else diagnostics.Report("SHP3052", "属性子模式需要实例成员名或点分成员路径。", property);
+                }
+                Visit(property.NameColon?.Name ?? property.ExpressionColon?.Expression);
+                return names;
+            }
+
+            HirExpression Property(HirExpression receiver, IReadOnlyList<SimpleNameSyntax> path, int index, SubpatternSyntax property, bool allowBinding)
+            {
+                if (receiver.Type is VariantTypeSymbol { IsNullable: true })
+                    return Combine(new HirVariantTest(receiver, 1, location), Property(new HirVariantPeek(receiver, 1, location), path, index, property, allowBinding));
+                var member = BindMember(receiver, path[index], property);
+                // A by-value getter owns its result; a field remains a borrowed source.
+                var saved = Save(member, ownResult: member is HirCall { Function.ReturnMode: ParameterMode.Value });
+                var source = new HirVariable(saved.Variable, SourceLocation.At(property));
+                var test = index + 1 == path.Count ? Pattern(source, property.Pattern, allowBinding)
+                    : Property(source, path, index + 1, property, allowBinding);
+                return new HirPatternQuery([saved], test, [], SourceLocation.At(property));
+            }
+
             void RequirePatternType(TypeSyntax type, TypeSymbol expected)
             {
                 if (frontend.BindType(type, false, function.Container) != expected)
                     diagnostics.Report("SHP3052", "位置查询的静态类型必须相同。", type);
             }
         }
+
+        private static bool NarrowsNullablePattern(PatternSyntax pattern) => pattern switch
+        {
+            ParenthesizedPatternSyntax parentheses => NarrowsNullablePattern(parentheses.Pattern),
+            BinaryPatternSyntax binary when binary.IsKind(SyntaxKind.AndPattern) => NarrowsNullablePattern(binary.Left) || NarrowsNullablePattern(binary.Right),
+            BinaryPatternSyntax binary => NarrowsNullablePattern(binary.Left) && NarrowsNullablePattern(binary.Right),
+            ConstantPatternSyntax constant => !IsNull(constant.Expression),
+            RelationalPatternSyntax or DeclarationPatternSyntax or TypePatternSyntax or RecursivePatternSyntax => true,
+            _ => false
+        };
     }
 }

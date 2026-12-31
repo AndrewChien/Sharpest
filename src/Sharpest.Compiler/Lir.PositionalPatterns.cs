@@ -8,7 +8,9 @@ internal sealed partial class Lowering
         var loans = new List<(int Variable, string Loan)>();
         foreach (var declaration in query.Locals)
         {
-            if (declaration.Initializer is HirBorrowArgument borrowed)
+            if (declaration.Variable.Type.IsBorrowedValue)
+                LowerPatternView(declaration.Variable, declaration.Initializer!);
+            else if (declaration.Initializer is HirBorrowArgument borrowed)
             {
                 var source = LowerBorrowPlace(borrowed.Value);
                 var id = $"query{loan++}";
@@ -42,5 +44,14 @@ internal sealed partial class Lowering
                 current.Instructions.Add(new LirBorrowEnd(item.Loan, query.Location));
             Goto(target, query.Location);
         }
+    }
+
+    private void LowerPatternView(VariableSymbol variable, HirExpression input)
+    {
+        var source = LowerView(input);
+        var slot = AddVariable(variable);
+        current.Instructions.Add(new LirStorageLive(slot, variable.Location));
+        current.Instructions.Add(new LirViewCopy(slot, Operand.From(source.Value), variable.Location));
+        views.Add(variable.Id, BorrowView(slot, ViewPlace(source), variable.Type, variable.Location));
     }
 }

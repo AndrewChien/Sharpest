@@ -1322,6 +1322,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             HirAssign { Target: HirField { IsPropertySetTarget: true } } => true,
             HirCoalesceAssign { Type.IsCopy: false } => true,
             HirIndex index => index.Receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(index.Receiver),
+            HirVariantPeek peek => IsReadOnlyPlace(peek.Receiver),
             HirCall call => call.Function.ReturnMode == ParameterMode.In,
             HirConditionalReference choice => IsReadOnlyPlace(choice.WhenTrue) || IsReadOnlyPlace(choice.WhenFalse),
             _ => false
@@ -1330,6 +1331,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsIterationStorage(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.IsIterationVariable,
+            HirVariantPeek peek => IsIterationStorage(peek.Receiver),
             HirConditionalReference choice => IsIterationStorage(choice.WhenTrue) || IsIterationStorage(choice.WhenFalse),
             HirField { Receiver.Type: NamedTypeSymbol { IsStruct: true } } field => IsIterationStorage(field.Receiver),
             _ => false
@@ -1348,6 +1350,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsBorrowPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
+            HirVariantPeek peek => IsBorrowPlace(peek.Receiver),
             HirField field => !field.Field.IsAutoProperty && (field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver)),
             HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
