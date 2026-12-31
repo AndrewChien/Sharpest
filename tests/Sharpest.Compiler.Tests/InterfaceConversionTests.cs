@@ -16,6 +16,16 @@ public sealed class InterfaceConversionTests
 
     public static IEnumerable<object[]> Values()
     {
+        const string Scalar = "interface I<T>where T:I<T>{static abstract implicit operator int(T value);}struct N:I<N>{public static implicit operator int(N value)=>7;public static implicit operator bool(N value)=>true;public static int operator +(N value,int right)=>0;public static int operator checked +(N value,int right)=>0;public static int operator >>(N value,int right)=>0;public static bool operator ==(N value,int right)=>false;public static bool operator !=(N value,int right)=>true;}";
+        yield return Case("predefined_add_frozen", Scalar, "static int Read<T>(T value)where T:I<T> =>value+0;", "return Read(new N());");
+        yield return Case("predefined_checked_frozen", Scalar, "static int Read<T>(T value)where T:I<T> =>checked(value+0);", "return Read(new N());");
+        yield return Case("predefined_shift_frozen", Scalar, "static int Read<T>(T value)where T:I<T> =>value>>0;", "return Read(new N());");
+        yield return Case("predefined_equality_frozen", Scalar, "static int Read<T>(T value)where T:I<T> =>value==7?7:0;", "return Read(new N());");
+        yield return Case("predefined_bitwise_type_frozen", Scalar, "static int Read<T>(T a,T b)where T:I<T> =>a&b;", "return Read(new N(),new N());");
+        const string Mixed = Scalar + "interface J<T>where T:J<T>{static abstract bool operator ==(T value,int right);static abstract bool operator !=(T value,int right);}struct M:J<M>{public static bool operator ==(M value,int right)=>true;public static bool operator !=(M value,int right)=>false;}";
+        yield return Case("predefined_tuple_then_user", Mixed, "static int Read<T,U>(T a,U b)where T:unmanaged,I<T>where U:unmanaged,J<U> =>(a,b)==(7,7)?7:0;", "return Read(new N(),new M());");
+        yield return Case("predefined_tuple_after_user", Mixed, "static int Read<T,U>(T a,U b)where T:unmanaged,I<T>where U:unmanaged,J<U> =>(b,a)==(7,7)?7:0;", "return Read(new N(),new M());");
+        yield return Case("predefined_nested_nullable_tuple", Mixed, "static int Read<T,U>(T a,U b)where T:unmanaged,I<T>where U:unmanaged,J<U> =>((a,(int?)7),b)==((7,7),7)?7:0;", "return Read(new N(),new M());");
         yield return Case("implicit_target", From, Make, "return Make<N>(7).Value;");
         yield return Case("method_argument", From, "static T Make<T>(int value)where T:I<T> =>Take<T>(value);static V Take<V>(V value)=>value;", "return Make<N>(7).Value;");
         yield return Case("constructor_argument", From + "struct Box<T>{public T Value;public Box(T value){Value=value;}}", "static Box<T> Make<T>(int value)where T:I<T> =>new(value);", "return Make<N>(7).Value.Value;");

@@ -5,7 +5,7 @@ public enum BinaryOperator
 {
     Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,
     BitAnd, BitOr, BitXor, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual,
-    LogicalAnd, LogicalOr
+    LogicalAnd, LogicalOr, UnsignedShiftRight
 }
 
 public enum ParameterMode { Value, In, Ref, Out }

@@ -168,6 +168,7 @@ internal static class ScalarPatterns
                 SyntaxKind.ModuloExpression => a == int.MinValue && b == -1 ? 0 : a % b,
                 SyntaxKind.LeftShiftExpression => a << b,
                 SyntaxKind.RightShiftExpression => a >> b,
+                SyntaxKind.UnsignedRightShiftExpression => unchecked((int)((uint)a >> b)),
                 SyntaxKind.BitwiseAndExpression => a & b,
                 SyntaxKind.BitwiseOrExpression => a | b,
                 SyntaxKind.ExclusiveOrExpression => a ^ b,

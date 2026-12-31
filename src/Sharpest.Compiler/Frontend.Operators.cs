@@ -11,6 +11,7 @@ internal sealed partial class Frontend
     private readonly List<(FunctionSymbol Symbol, OperatorDeclarationSyntax Syntax)> operatorDeclarations = [];
     private sealed record OperatorBinding(FunctionSymbol Function, bool Lifted);
     private readonly Dictionary<(SyntaxNode Site, string Path), OperatorBinding> operatorBindings = [];
+    private readonly Dictionary<(SyntaxNode Site, string Path), TypeSymbol> predefinedBinaryBindings = [];
     private sealed record ConstraintOperatorBinding(ConstraintCallBinding Call, int Operand, bool Lifted);
     private readonly Dictionary<(SyntaxNode Site, string Path), ConstraintOperatorBinding> constraintOperatorBindings = [];
 
@@ -136,6 +137,7 @@ internal sealed partial class Frontend
             IReadOnlyList<ExpressionSyntax?>? sourceExpressions = null, string bindingPath = "")
         {
             var key = (syntax, bindingPath);
+            if (operands.Count == 2 && frontend.predefinedBinaryBindings.ContainsKey(key)) return null;
             frontend.constraintOperatorBindings.TryGetValue(key, out var constrained);
             FunctionSymbol? rebound = null;
             var candidates = new List<FunctionSymbol>();

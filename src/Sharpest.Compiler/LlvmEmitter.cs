@@ -1292,7 +1292,7 @@ internal sealed partial class LlvmEmitter
                 Line($"ok{id}:");
             }
         }
-        if (binary.Operator is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight)
+        if (binary.Operator is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight)
             right = Register($"and i32 {right}, 31");
         var opcode = binary.Operator switch
         {
@@ -1300,7 +1300,7 @@ internal sealed partial class LlvmEmitter
             BinaryOperator.Divide => "sdiv",
             BinaryOperator.Remainder when unsignedRemainders.Contains(binary) => "urem",
             BinaryOperator.Remainder => "srem",
-            BinaryOperator.ShiftLeft => "shl", BinaryOperator.ShiftRight => "ashr",
+            BinaryOperator.ShiftLeft => "shl", BinaryOperator.ShiftRight => "ashr", BinaryOperator.UnsignedShiftRight => "lshr",
             BinaryOperator.BitAnd => "and", BinaryOperator.BitOr => "or", BinaryOperator.BitXor => "xor",
             BinaryOperator.Equal => "icmp eq", BinaryOperator.NotEqual => "icmp ne",
             BinaryOperator.Less => "icmp slt", BinaryOperator.LessOrEqual => "icmp sle",

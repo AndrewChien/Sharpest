@@ -1385,7 +1385,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
                 }
                 var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
-                    op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken);
+                    op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken);
                 var right = BindExpression(assignment.Right, IsNull(assignment.Right)
                     ? target.Type is VariantTypeSymbol { IsNullable: true } ? target.Type : frontend.VariantOf(target.Type, null, nullable: true) : null);
                 if (BindUserCompound(target, op, right, assignment) is { } userCompound) return userCompound;
@@ -1773,13 +1773,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             if (token is SyntaxKind.AmpersandAmpersandToken or SyntaxKind.BarBarToken &&
                 BindUserLogical(token, left, right, node) is { } userLogical) return userLogical;
-            if (BindUserOperator(token, [left, right], node) is { } userOperator) return userOperator;
+            if (BindUserOperator(token, [left, right], node, bindingPath: conversionPath) is { } userOperator) return userOperator;
             var op = token switch
             {
                 SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
                 SyntaxKind.AsteriskToken => BinaryOperator.Multiply, SyntaxKind.SlashToken => BinaryOperator.Divide,
                 SyntaxKind.PercentToken => BinaryOperator.Remainder, SyntaxKind.LessThanLessThanToken => BinaryOperator.ShiftLeft,
-                SyntaxKind.GreaterThanGreaterThanToken => BinaryOperator.ShiftRight, SyntaxKind.AmpersandToken => BinaryOperator.BitAnd,
+                SyntaxKind.GreaterThanGreaterThanToken => BinaryOperator.ShiftRight,
+                SyntaxKind.GreaterThanGreaterThanGreaterThanToken => BinaryOperator.UnsignedShiftRight, SyntaxKind.AmpersandToken => BinaryOperator.BitAnd,
                 SyntaxKind.BarToken => BinaryOperator.BitOr, SyntaxKind.CaretToken => BinaryOperator.BitXor,
                 SyntaxKind.EqualsEqualsToken => BinaryOperator.Equal, SyntaxKind.ExclamationEqualsToken => BinaryOperator.NotEqual,
                 SyntaxKind.LessThanToken => BinaryOperator.Less, SyntaxKind.LessThanEqualsToken => BinaryOperator.LessOrEqual,
@@ -1795,7 +1796,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (op is BinaryOperator.Equal or BinaryOperator.NotEqual && (IsTupleValue(left.Type) || IsTupleValue(right.Type)))
                 return BindTupleComparison(new(left), token, new(right), node, location ?? SourceLocation.At(node));
             if (left.Type is VariantTypeSymbol { IsNullable: true } || right.Type is VariantTypeSymbol { IsNullable: true })
-                return BindLiftedBinary(left, token, right, op.Value, node, location ?? SourceLocation.At(node));
+                return BindLiftedBinary(left, token, right, op.Value, node, location ?? SourceLocation.At(node), conversionPath);
             if (left.Type is NamedTypeSymbol { IsReadOnlyRecord: true } record && left.Type == right.Type && op is BinaryOperator.Equal or BinaryOperator.NotEqual)
             {
                 if (!frontend.recordEquality.TryGetValue(record, out var comparisonFunction))
@@ -1839,7 +1840,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var bitwise = op is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor;
             if (node is BinaryExpressionSyntax binary && (!IsScalar(left.Type) || !IsScalar(right.Type)))
             {
-                TypeSymbol[] targets = logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.Bool] : [TypeSymbol.Int];
+                TypeSymbol[] targets = frontend.predefinedBinaryBindings.TryGetValue((node, conversionPath), out var predefined)
+                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.Bool] : [TypeSymbol.Int];
                 var applicable = targets.Where(target => HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
                     HasConstructorArgumentConversion(right.Type, target, binary.Right)).ToArray();
                 if (applicable.Length == 1)
@@ -1855,8 +1857,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 (logical && left.Type != TypeSymbol.Bool) ||
                 (!equality && !logical && !bitwise && left.Type != TypeSymbol.Int))
                 diagnostics.Report("SHP1004", $"运算符 {token} 不适用于 {left.Type} 与 {right.Type}。", node);
-            if (logical && left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool && frontend.IsOpenFunction(function))
-                frontend.booleanLogicalBindings.Add(node);
+            if (frontend.IsOpenFunction(function))
+            {
+                // Keep both the predefined choice and operand type during concrete rebinding.
+                frontend.predefinedBinaryBindings.TryAdd((node, conversionPath), left.Type);
+                if (logical && left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool) frontend.booleanLogicalBindings.Add(node);
+            }
             if (op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply) CheckConstantArithmetic(node);
             return new HirBinary(left, op.Value, right,
                 equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node)) { IsChecked = IsChecked(node) };

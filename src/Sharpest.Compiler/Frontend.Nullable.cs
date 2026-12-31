@@ -175,7 +175,7 @@ internal sealed partial class Frontend
         }
 
         private HirExpression BindLiftedBinary(HirExpression left, SyntaxKind token, HirExpression right,
-            BinaryOperator op, SyntaxNode syntax, SourceLocation location)
+            BinaryOperator op, SyntaxNode syntax, SourceLocation location, string conversionPath)
         {
             static TypeSymbol Payload(TypeSymbol type) => type is VariantTypeSymbol { IsNullable: true } nullable ? nullable.ValueType : type;
             if (!IsScalar(Payload(left.Type)) || !IsScalar(Payload(right.Type)) || op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr)
@@ -196,7 +196,7 @@ internal sealed partial class Frontend
             // Both inputs are saved before any tag test, including for bool? & and |.
             var first = Snapshot(left);
             var second = Snapshot(right);
-            var operation = BindBinary(first.Value, token, second.Value, syntax, location);
+            var operation = BindBinary(first.Value, token, second.Value, syntax, location, conversionPath);
             HirExpression Both() => new HirBinary(first.Present, BinaryOperator.LogicalAnd, second.Present, TypeSymbol.Bool, location);
             HirExpression result;
             if (op is BinaryOperator.Equal or BinaryOperator.NotEqual)
@@ -245,7 +245,7 @@ internal sealed partial class Frontend
                 return target;
             }
             var value = BindBinary(new HirVariable(previous, location), token, right, syntax, location);
-            if (value.Type != type && token is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken))
+            if (value.Type != type && token is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken))
             {
                 // A predefined narrowing compound assignment also requires an
                 // implicit RHS-to-target conversion (shifts are the exception).
