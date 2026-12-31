@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -42,43 +43,110 @@ internal sealed partial class Frontend
             }
         }
 
+        private FunctionSymbol? SelectDeconstructionMethod(List<FunctionSymbol> methods, TypeSymbol receiver,
+            int count, SyntaxNode site, bool extension)
+        {
+            var candidates = new List<MethodCandidate>();
+            var inaccessible = false;
+            var uninferred = false;
+            foreach (var method in methods)
+            {
+                if ((!extension && method.Receiver is null) || method.Parameters.Count != count+1 ||
+                    extension && method.Parameters[0].Mode is ParameterMode.Ref or ParameterMode.Out ||
+                    method.Parameters.Skip(1).Any(p => p.Mode != ParameterMode.Out)) continue;
+                if (!method.IsAccessibleOutsideContainer && !frontend.SameTypeDefinition(function.Container, method.Container))
+                {
+                    inaccessible = true;
+                    continue;
+                }
+                IReadOnlyList<TypeSymbol> types = [];
+                if (frontend.genericMethods.TryGetValue(method, out var definition))
+                {
+                    var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+                    if (!extension || !Matches(method.Parameters[0].Type, receiver, inferred) ||
+                        definition.Parameters.Any(p => !inferred.ContainsKey(p)))
+                    {
+                        uninferred = true;
+                        continue;
+                    }
+                    types = definition.Parameters.Select(p => inferred[p]).ToArray();
+                }
+                if (ProjectMethodCandidate(method, types, site) is { } candidate) candidates.Add(candidate);
+                else uninferred = true;
+            }
+            if (candidates.Count == 0)
+            {
+                diagnostics.Report(inaccessible ? "SHP1006" : uninferred ? "SHP3038" : "SHP3052",
+                    inaccessible ? "不能访问匹配的 Deconstruct 方法。" : uninferred
+                        ? "解构不能从输出目标推断泛型方法；扩展方法的全部类型参数须由接收者推断并满足约束。"
+                        : "解构需要数量匹配的实例方法或可用扩展方法，全部显式参数须为 out。", site);
+                return null;
+            }
+            // Outputs have no input type, including explicitly typed deconstruction targets.
+            // Reuse ordinary tie-breaking without binding synthetic locals into the user scope.
+            var outputs = SyntaxFactory.SeparatedList(Enumerable.Range(0,count).Select(_ =>
+                SyntaxFactory.Argument(SyntaxFactory.DeclarationExpression(SyntaxFactory.IdentifierName("var"),
+                    SyntaxFactory.DiscardDesignation())).WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.OutKeyword))));
+            var positions = Enumerable.Range(0,count).ToArray();
+            var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate,other) ||
+                BetterConstructor(new(candidate.Signature,positions,extension), new(other.Signature,positions,extension), outputs, [], []))).ToArray();
+            if (best.Length != 1)
+            {
+                diagnostics.Report(extension ? "SHP3054" : "SHP3063", "Deconstruct 没有唯一更优重载；输出目标和子模式不参与消歧。", site);
+                return null;
+            }
+            var selected = best[0];
+            if (frontend.IsOpenFunction(function))
+            {
+                if (extension) frontend.deconstructionExtensions.TryAdd(site, selected.Definition);
+                else if (frontend.constraintDeclarations.TryGetValue(selected.Definition, out var contract))
+                    frontend.constraintCallBindings.TryAdd(site, new(contract, ConstraintTypeContext()));
+                else frontend.overloadBindings.TryAdd(site, selected.Definition.Name);
+            }
+            return frontend.genericMethods.TryGetValue(selected.Definition, out var generic)
+                ? frontend.Instantiate(generic, selected.Types, site) : selected.Definition;
+        }
+
         private HirExpression? BindDeconstructionCall(HirExpression receiver, int count, SyntaxNode site, bool query = false)
         {
             FunctionSymbol? target = null;
-            var extension = frontend.IsConcreteGenericFunction(function) && frontend.deconstructionExtensions.TryGetValue(site, out target);
-            if (!extension)
+            var concrete = frontend.IsConcreteGenericFunction(function);
+            var extension = concrete && frontend.deconstructionExtensions.TryGetValue(site, out target);
+            List<FunctionSymbol> candidates;
+            if (extension) candidates = [target!];
+            else if (concrete && receiver.Type is NamedTypeSymbol implementation &&
+                frontend.constraintCallBindings.TryGetValue(site, out var binding))
+            {
+                target = frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), site);
+                candidates = target is null ? [] : [target];
+            }
+            else
             {
                 target = receiver.Type is TypeParameterSymbol parameter
                     ? frontend.ResolveConstraintMethod(parameter, "Deconstruct", site)
                     : receiver.Type is NamedTypeSymbol type
                         ? frontend.functions.GetValueOrDefault(Join(type.FullName, "Deconstruct")) : null;
-                if (target is null)
+                if (target is not null)
                 {
-                    target = ResolveExtensionMethod("Deconstruct", receiver.Type, site);
-                    extension = target is not null;
-                    if (extension && frontend.IsOpenFunction(function)) frontend.deconstructionExtensions.TryAdd(site, target!);
+                    candidates = frontend.MethodOverloads(target) ?? [target];
+                    if (concrete && frontend.overloadBindings.TryGetValue(site, out var original))
+                        candidates = candidates.Where(candidate => candidate.Name == original).ToList();
+                }
+                else
+                {
+                    candidates = FindExtensionMethods("Deconstruct", receiver.Type, site);
+                    extension = candidates.Count != 0;
                 }
             }
-            if (RejectImplicitMethodOverloads(target, site)) return null;
-            if (target is not null && frontend.genericMethods.TryGetValue(target, out var generic))
-            {
-                var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-                if (!extension || !Matches(target.Parameters[0].Type, receiver.Type, inferred) || generic.Parameters.Any(p => !inferred.ContainsKey(p)))
-                {
-                    diagnostics.Report("SHP3038", "解构不能从输出目标推断泛型方法；扩展方法的全部类型参数须由接收者推断。", site);
-                    return null;
-                }
-                target = frontend.Instantiate(generic, generic.Parameters.Select(p => inferred[p]).ToArray(), site);
-            }
-            if (target is null || target.Receiver is null && !extension || target.ReturnType != TypeSymbol.Void ||
+            target = SelectDeconstructionMethod(candidates, receiver.Type, count, site, extension);
+            if (target is null) return null;
+            if (target.Receiver is null && !extension || target.ReturnType != TypeSymbol.Void ||
                 target.Parameters.Count != count + 1 || extension && target.Parameters[0].Mode is ParameterMode.Ref or ParameterMode.Out ||
                 target.Parameters.Skip(1).Any(p => p.Mode != ParameterMode.Out || p.Type.IsBorrowedValue))
             {
                 diagnostics.Report("SHP3052", "解构需要可用的 void Deconstruct 和数量匹配的非借用 out 输出。", site);
                 return null;
             }
-            if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
-                diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有解构方法 {target.FullName}。", site);
             var location = SourceLocation.At(site);
             var mode = target.Parameters[0].Mode;
             if (extension) RequireType(receiver, target.Parameters[0].Type, site);

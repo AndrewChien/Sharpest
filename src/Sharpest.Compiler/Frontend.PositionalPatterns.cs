@@ -142,7 +142,8 @@ internal sealed partial class Frontend
                             {
                                 if (BindDeconstructionCall(source, positional.Subpatterns.Count, recursive, query: true) is not HirDeconstruction expanded)
                                     return False();
-                                names = expanded.Call.Function.Parameters.Skip(1).Select(parameter => parameter.Name).ToArray();
+                                var contract = frontend.constraintCallBindings.GetValueOrDefault(recursive)?.Contract ?? expanded.Call.Function;
+                                names = contract.Parameters.Skip(1).Select(parameter => parameter.Name).ToArray();
                                 var output = new VariableSymbol(frontend.nextVariable++, "<parts>", expanded.Type, location);
                                 locals.Add(new(output, expanded, location));
                                 parts = new HirVariable(output, location);

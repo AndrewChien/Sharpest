@@ -92,7 +92,6 @@ public sealed class ExtensionOverloadTests
     [InlineData("public static ref int Pick(this ref Counter n,int tag)=>ref n.Value;public static int Pick(this ref Counter n,bool tag)=>0;","return 0;","static class More{public static ref int Escape(){Counter n=new();return ref n.Pick(0);}}","SHP3010")]
     [InlineData("public static int Pick<T>(this T n,T other)=>0;public static int Pick(this int n,bool other,int tag)=>0;","return 0.Pick(true);","","SHP1004")]
     [InlineData("public static int Pick<T>(this T n)where T:class=>0;public static int Pick(this int n,bool other)=>0;","return 0.Pick();","","SHP1004")]
-    [InlineData("public static void Deconstruct(this in Counter n,out int a,out int b){a=3;b=4;}public static void Deconstruct(this in Counter n,out int a,out int b,out int c){a=0;b=0;c=0;}","Counter n=new();var(a,b)=n;return a+b;","","SHP3054")]
     public void Invalid_calls_and_lifetimes_are_rejected(string methods,string body,string more,string code)
     {
         var compilation=FrontendTests.Compile(Source(methods,body,more));

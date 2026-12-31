@@ -12,7 +12,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<FunctionSymbol, FunctionSymbol> constraintDeclarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FunctionSymbol, List<FunctionSymbol>> constraintOverloads = new(ReferenceEqualityComparer.Instance);
     private sealed record ConstraintCallBinding(FunctionSymbol Contract, IReadOnlyDictionary<string, TypeSymbol> TypeArguments);
-    private readonly Dictionary<InvocationExpressionSyntax, ConstraintCallBinding> constraintCallBindings = [];
+    private readonly Dictionary<SyntaxNode, ConstraintCallBinding> constraintCallBindings = [];
     private bool bindingInterfaceType;
     private bool bindingConstraintShape;
 

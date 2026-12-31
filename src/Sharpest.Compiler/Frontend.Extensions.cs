@@ -27,14 +27,6 @@ internal sealed partial class Frontend
                 (member as GenericNameSyntax)?.TypeArgumentList.Arguments.Count);
         }
 
-        private FunctionSymbol? ResolveExtensionMethod(string name, TypeSymbol receiver, SyntaxNode site)
-        {
-            var candidates = FindExtensionMethods(name, receiver, site);
-            if (candidates.Count <= 1) return candidates.FirstOrDefault();
-            diagnostics.Report("SHP3054", "隐式扩展模式调用的重载选择尚未开放；请显式调用所需方法。", site);
-            return null;
-        }
-
         private List<FunctionSymbol> FindExtensionMethods(string name, TypeSymbol receiver, SyntaxNode site, int? explicitArguments = null)
         {
             if (!frontend.extensionMethods.TryGetValue(name, out var methods)) return [];
