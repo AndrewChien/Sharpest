@@ -622,6 +622,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case WhileStatementSyntax loop: return BindWhile(loop);
                 case DoStatementSyntax loop: return BindDoWhile(loop);
                 case SwitchStatementSyntax selection: return BindSwitchStatement(selection);
+                case GotoStatementSyntax jump when jump.IsKind(SyntaxKind.GotoCaseStatement) || jump.IsKind(SyntaxKind.GotoDefaultStatement):
+                    return BindGotoCase(jump);
                 case ForStatementSyntax loop: return BindFor(loop);
                 case ForEachStatementSyntax loop: return BindForEach(loop);
                 case BreakStatementSyntax:

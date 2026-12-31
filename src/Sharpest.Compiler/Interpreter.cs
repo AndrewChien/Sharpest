@@ -131,8 +131,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
         }
     }
 
-    private enum Flow { Normal, Return, Break, Continue }
-    private readonly record struct Completion(Flow Flow, RuntimeValue? Value = null, RuntimePlace? Reference = null);
+    private enum Flow { Normal, Return, Break, Continue, SwitchJump }
+    private readonly record struct Completion(Flow Flow, RuntimeValue? Value = null, RuntimePlace? Reference = null, int Section = -1);
 
     private Completion Execute(HirStatement statement, Frame frame)
     {
@@ -178,6 +178,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             case HirReturn ret: return new(Flow.Return, ret.Value is null ? null : FullExpression(ret.Value, frame, escape: true));
             case HirBreak: return new(Flow.Break);
             case HirContinue: return new(Flow.Continue);
+            case HirGotoCase jump: return new(Flow.SwitchJump, Section: jump.Section);
             case HirIf branch:
                 return FullExpression(branch.Condition, frame).Scalar != 0 ? Execute(branch.Then, frame)
                     : branch.Else is not null ? Execute(branch.Else, frame) : default;
@@ -198,11 +199,17 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
     private Completion ExecuteSwitchStatement(HirSwitchStatement selection, Frame frame)
     {
         var input = FullExpression(selection.Input, frame).Scalar;
-        var section = selection.Sections.FirstOrDefault(s => s.Matches.Any(r => input >= r.Min && input <= r.Max))
-            ?? selection.Sections.FirstOrDefault(s => s.IsDefault);
-        if (section is null) return default;
-        var completion = Execute(section.Body, frame);
-        return completion.Flow == Flow.Break ? default : completion;
+        var index = -1;
+        for (var i = 0; i < selection.Sections.Count; i++)
+            if (selection.Sections[i].Matches.Any(r => input >= r.Min && input <= r.Max)) { index = i; break; }
+        if (index < 0) index = Array.FindIndex(selection.Sections.ToArray(), section => section.IsDefault);
+        while (index >= 0)
+        {
+            var completion = Execute(selection.Sections[index].Body, frame);
+            if (completion.Flow != Flow.SwitchJump) return completion.Flow == Flow.Break ? default : completion;
+            index = completion.Section;
+        }
+        return default;
     }
 
     private Completion ExecuteLoop(HirStatement? initializer, HirExpression? condition,
@@ -218,7 +225,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             enterBody = false;
             Step();
             var completion = Execute(body, frame);
-            if (completion.Flow == Flow.Return) return completion;
+            if (completion.Flow is Flow.Return or Flow.SwitchJump) return completion;
             if (completion.Flow == Flow.Break) break;
             foreach (var incrementor in incrementors) FullExpression(incrementor, frame, consume: false);
         }
@@ -246,7 +253,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 Completion completion;
                 try { completion = Execute(loop.Body, frame); }
                 finally { EndScope(frame); }
-                if (completion.Flow == Flow.Return) return completion;
+                if (completion.Flow is Flow.Return or Flow.SwitchJump) return completion;
                 if (completion.Flow == Flow.Break) break;
             }
             return default;
@@ -293,7 +300,7 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 Completion completion;
                 try { completion = Execute(loop.Body, frame); }
                 finally { EndScope(frame); }
-                if (completion.Flow == Flow.Return) return completion;
+                if (completion.Flow is Flow.Return or Flow.SwitchJump) return completion;
                 if (completion.Flow == Flow.Break) break;
             }
             return default;

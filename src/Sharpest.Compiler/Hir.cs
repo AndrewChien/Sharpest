@@ -204,6 +204,7 @@ public sealed record HirForEach(VariableSymbol Variable, HirExpression Source, H
 public sealed record HirReturn(HirExpression? Value, SourceLocation Location, ParameterMode Mode = ParameterMode.Value) : HirStatement(Location);
 public sealed record HirBreak(SourceLocation Location) : HirStatement(Location);
 public sealed record HirContinue(SourceLocation Location) : HirStatement(Location);
+public sealed record HirGotoCase(int Section, SourceLocation Location) : HirStatement(Location);
 public sealed record HirEmpty(SourceLocation Location) : HirStatement(Location);
 public sealed record HirFunction(FunctionSymbol Symbol, HirBlock Body);
 public sealed record HirProgram(IReadOnlyList<HirFunction> Functions, FunctionSymbol? EntryPoint,

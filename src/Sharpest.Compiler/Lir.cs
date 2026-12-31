@@ -368,6 +368,7 @@ internal sealed class Lowering
     private readonly Dictionary<int, ViewValue> views = [];
     private readonly List<LirBlock> blocks = [];
     private readonly Stack<(int Break, int? Continue, int ScopeDepth)> controls = [];
+    private readonly Stack<(IReadOnlyList<LirBlock> Bodies, int ScopeDepth)> switchJumps = [];
     private readonly List<List<Slot>> scopes = [];
     private readonly List<Slot> expressionOwners = [];
     private readonly HashSet<HirNewArray> overwrittenArrays = new(ReferenceEqualityComparer.Instance);
@@ -606,6 +607,11 @@ internal sealed class Lowering
                 EmitScopeExits(loopTarget.ScopeDepth, statement.Location);
                 current.Terminator = new LirGoto(loopTarget.Continue!.Value, statement.Location);
                 break;
+            case HirGotoCase jump:
+                var switchTarget = switchJumps.Peek();
+                EmitScopeExits(switchTarget.ScopeDepth, jump.Location);
+                current.Terminator = new LirGoto(switchTarget.Bodies[jump.Section].Id, jump.Location);
+                break;
             case HirEmpty: break;
             default: throw new InvalidOperationException($"Unhandled HIR statement {statement.GetType().Name}.");
         }
@@ -636,6 +642,7 @@ internal sealed class Lowering
         }
         Goto(fallback < 0 ? after : bodies[fallback], location);
         controls.Push((after.Id, null, scopes.Count));
+        switchJumps.Push((bodies, scopes.Count));
         for (var i = 0; i < bodies.Length; i++)
         {
             current = bodies[i];
@@ -643,6 +650,7 @@ internal sealed class Lowering
             current.Terminator ??= new LirSwitchFallthrough(selection.Sections[i].Body.Location);
         }
         controls.Pop();
+        switchJumps.Pop();
         current = after;
     }
 

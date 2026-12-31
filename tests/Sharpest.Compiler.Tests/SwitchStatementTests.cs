@@ -54,7 +54,6 @@ public sealed class SwitchStatementTests
     [InlineData("switch(1) { case >0: break; } return 0;", "", "SHP3025")]
     [InlineData("switch(1) { case 1 when true: break; } return 0;", "", "SHP3025")]
     [InlineData("switch(1) { case var x: break; } return 0;", "", "SHP3025")]
-    [InlineData("switch(1) { case 1: goto case 2; case 2: break; } return 0;", "", "SHP0002")]
     [InlineData("switch(1) { default: continue; } return 0;", "", "SHP1005")]
     [InlineData("switch(1) { case 1: if(Test()) break; } return 0;", "", "SHP3026")]
     [InlineData("switch(1) { case 1: while(Test()) { break; } } return 0;", "", "SHP3026")]
