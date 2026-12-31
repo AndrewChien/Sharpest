@@ -4,7 +4,7 @@
 
 ## 接口声明与实现
 
-使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体，当前只支持按值返回、单个无修饰符的 int 下标；getter 没有类型参数。接口属性支持 public／abstract／new，与既有接口方法一样默认 public。set／init、默认实现、static abstract、显式接口实现和重载仍待实现。
+使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体，当前只支持按值返回、单个无修饰符的 int 下标；getter 没有类型参数。接口实例属性支持 public／abstract／new，与既有接口方法一样默认 public。静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续，显式声明 static abstract 并通过类型参数读取。set／init、静态索引器、默认实现、显式接口实现和重载仍待实现。
 
 ```csharp
 interface IColumn
@@ -26,7 +26,7 @@ static class Columns
 }
 ```
 
-实现必须为真正的 public 实例属性／索引器，返回类型、参数及模式精确匹配；普通同名字段、同名方法、internal 或 static 属性不能充当实现。既有 readonly record struct 可声明接口，位置参数生成的 public 属性参与实现匹配；泛型记录和 class 基类仍待实现。
+本节实例契约的实现必须为真正的 public 实例属性／索引器，返回类型、参数及模式精确匹配；普通同名字段、同名方法、internal 或 static 属性不能充当实现。既有 readonly record struct 可声明接口，位置参数生成的 public 属性参与实现匹配；泛型记录和 class 基类仍待实现。
 
 计算 getter 的接收者默认 ref，即使属性只有 get，也允许在函数体内修改接收者。`readonly` struct／成员以及属性声明上的 ReadOnlyReceiver 使用 in；只读实现可以满足 ref 契约，反向不允许。ReadOnlyReceiver 标注在属性／索引器声明上，不放在 get 访问器上；C# 比较宿主的属性定义须允许 AttributeTargets.Property。该效果属性不代表 .NET C# 编译器会检查相同的所有权规则。
 

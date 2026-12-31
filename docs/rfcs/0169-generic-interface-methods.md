@@ -43,7 +43,7 @@ static V Apply<C, V>(ref C identity, V value) where C : IIdentity
 
 调用保守保护接口允许的全部来源。局部／临时存储逃逸、只读写入、活跃借用期间来源替换、未恢复 ref 输入及无约束值重复使用继续拒绝。集合元素引用沿 [RFC 0167](0167-element-reference-returns.md) 保持真实元素指针与完整来源锚点。
 
-默认接口实现、static abstract 属性／运算符、显式接口实现、接口变型、动态接口值及跨包泛型 IR 仍待独立实现。接口泛型方法的静态分派不表示可以生成有限的动态方法表。
+静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续。默认接口实现、static abstract 运算符、显式接口实现、接口变型、动态接口值及跨包泛型 IR 仍待独立实现。接口泛型方法的静态分派不表示可以生成有限的动态方法表。
 
 ## 验证与示例
 

@@ -8,21 +8,26 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private bool ResolveStaticConstraintMember(ExpressionSyntax expression, SyntaxNode site,
-            out FunctionSymbol? target, out bool rebound)
+            out FunctionSymbol? target, out bool rebound, bool? getter = false)
         {
             target = null; rebound = false;
             if (expression is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax name } member ||
                 IsValueReceiver(name) || frontend.activeTypeArguments?.GetValueOrDefault(name.Identifier.ValueText) is not { } type)
                 return false;
             if (type is TypeParameterSymbol parameter)
-                target = frontend.ResolveConstraintMethod(parameter, member.Name.Identifier.ValueText, site, staticMember: true);
+                target = frontend.ResolveConstraintMethod(parameter, member.Name.Identifier.ValueText, site, getter, staticMember: true);
             else if (type is NamedTypeSymbol concrete && frontend.constraintCallBindings.TryGetValue(site, out var binding))
             {
                 target = frontend.ResolveConstraintImplementation(concrete, binding, ConstraintTypeContext(), site);
                 rebound = true;
             }
+            if (target?.Name.StartsWith("<get_", StringComparison.Ordinal) == true && member.Name is GenericNameSyntax)
+            {
+                diagnostics.Report("SHP1004", "属性读取不能提供方法类型实参。", site);
+                target = null;
+            }
             if (target is null)
-                diagnostics.Report("SHP3038", "类型参数需要匹配的 static abstract 接口方法约束；不能回退到同名普通类型。", site);
+                diagnostics.Report("SHP3038", "类型参数需要匹配的 static abstract 接口成员约束；不能回退到同名普通类型。", site);
             return true;
         }
 

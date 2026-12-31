@@ -266,7 +266,11 @@ internal sealed partial class Frontend
             {
                 if (IsValueReceiver(member.Expression)) return null;
                 explicitArguments = member.Name as GenericNameSyntax;
-                if (ResolveStaticConstraintMember(syntax, syntax, out var constrained, out constrainedRebind)) target = constrained;
+                if (ResolveStaticConstraintMember(syntax, syntax, out var constrained, out constrainedRebind, getter: null))
+                {
+                    target = constrained;
+                    if (target?.Name.StartsWith("<get_", StringComparison.Ordinal) == true) return ReadStaticProperty(target, syntax);
+                }
                 else if (frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner)
                 {
                     if (owner.IsInterface)

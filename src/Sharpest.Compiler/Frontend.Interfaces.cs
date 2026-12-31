@@ -182,7 +182,7 @@ internal sealed partial class Frontend
                 : implementation;
     }
 
-    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool getter = false,
+    private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool? getter = false,
         bool staticMember = false)
     {
         var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract =>
@@ -197,7 +197,7 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3042", $"{parameter} 的接口约束中存在多个 {name} 成员；当前调用有歧义。", site);
             return null;
         }
-        if (getter != candidates[0].Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
+        if (getter is { } isGetter && isGetter != candidates[0].Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
         candidates = candidates.Where(method => (method.Receiver is null) == staticMember).ToArray();
         if (candidates.Length == 0) return null;
         var signatures = new List<FunctionSymbol>();

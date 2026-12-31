@@ -77,7 +77,6 @@ public sealed class InterfaceGetterTests
     [InlineData("interface I{int Value{get;init;}}","","SHP0002")]
     [InlineData("interface I{int Value=>7;}","","SHP0002")]
     [InlineData("interface I{int Value{get=>7;}}","","SHP0002")]
-    [InlineData("interface I{static abstract int Value{get;}}","","SHP0002")]
     [InlineData("interface I{int this[byte i]{get;}}","","SHP0002")]
     [InlineData("interface I{int this[int i,int j]{get;}}","","SHP0002")]
     [InlineData("interface I{ref int Value{get;}}","","SHP3040")]

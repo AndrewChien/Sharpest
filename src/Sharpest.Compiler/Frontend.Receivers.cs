@@ -98,9 +98,21 @@ internal sealed partial class Frontend
             var explicitName = invocation.Expression as GenericNameSyntax ??
                 CalledMember(invocation) as GenericNameSyntax;
             var constrainedRebind = false;
-            if (receiver is null && ResolveStaticConstraintMember(invocation.Expression, invocation, out var staticTarget, out constrainedRebind))
+            if (receiver is null && callable is null && ResolveStaticConstraintMember(invocation.Expression, invocation, out var staticTarget, out constrainedRebind, getter: null))
             {
-                target = staticTarget;
+                if (staticTarget?.Name.StartsWith("<get_", StringComparison.Ordinal) == true)
+                {
+                    callable = ReadStaticProperty(staticTarget, invocation);
+                    if (callable.Type is not DelegateTypeSymbol callableType)
+                    {
+                        diagnostics.Report("SHP1004", "属性返回值不是委托，不能调用。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    delegateTarget = callableType.Invoke;
+                    target = delegateTarget;
+                    constrainedRebind = false;
+                }
+                else target = staticTarget;
                 if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             else if (delegateTarget is not null || localTarget is not null) { }

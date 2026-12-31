@@ -1452,6 +1452,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindField(MemberAccessExpressionSyntax syntax)
         {
+            if (ResolveStaticConstraintMember(syntax, syntax, out var constrainedGetter, out _, getter: true))
+                return constrainedGetter is not null ? ReadStaticProperty(constrainedGetter, syntax) :
+                    new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             if ((ResolveConstantValue(syntax) ?? Constant(syntax)) is { } constant) return constant;
             if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Empty" } && EmptyViewType(syntax.Expression) is { } emptyType)
                 return new HirEmptyView(emptyType, SourceLocation.At(syntax));
@@ -2246,6 +2249,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             GenericNameSyntax generic => frontend.ResolveGenericType(generic.ToString(), function.Container, generic) is null,
             AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||
+                member.Expression is IdentifierNameSyntax parameter && frontend.activeTypeArguments?.ContainsKey(parameter.Identifier.ValueText) == true ||
                 frontend.ResolveMemberConstant(member, function.Container) is not null ||
                 frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner &&
                 frontend.staticProperties.ContainsKey(Join(owner.FullName, member.Name.Identifier.ValueText)),

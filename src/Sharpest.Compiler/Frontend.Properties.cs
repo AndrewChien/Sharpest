@@ -27,7 +27,7 @@ internal sealed partial class Frontend
             return;
         }
         CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
-            ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.NewKeyword]
+            ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.StaticKeyword, SyntaxKind.NewKeyword]
             : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
         var accessor = syntax.AccessorList?.Accessors;
         bool expression = GetterExpression(syntax) is not null && accessor is null;
@@ -37,13 +37,15 @@ internal sealed partial class Frontend
             (owner.IsInterface ? accessor.Value[0].Body is null && accessor.Value[0].ExpressionBody is null
                 : accessor.Value[0].Body is not null ^ accessor.Value[0].ExpressionBody is not null);
         bool isStatic = syntax.Modifiers.Any(SyntaxKind.StaticKeyword);
+        if (owner.IsInterface && isStatic && !syntax.Modifiers.Any(SyntaxKind.AbstractKeyword))
+            diagnostics.Report("SHP3040", "静态接口属性须声明为无函数体的 static abstract getter。", syntax);
         var (receiverReadOnly, _) = BindMemberAttributes(syntax, isStatic);
         bool readOnly = receiverReadOnly || syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var indexer = syntax as IndexerDeclarationSyntax;
         if (syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !getter ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
-            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || isStatic))
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && expression)
         {
             Unsupported(syntax, "用户属性/索引器需要单个 getter；readonly 仅用于 struct 实例，set/init、属性初始化和静态索引器尚未开放");
             return;
@@ -80,7 +82,11 @@ internal sealed partial class Frontend
         }
         var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
             owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode) { Receiver = receiver };
-        if (owner.IsInterface) BindBorrowContract(symbol, syntax);
+        if (owner.IsInterface)
+        {
+            interfaceMethods.Add(symbol);
+            BindBorrowContract(symbol, syntax);
+        }
         functions.Add(symbol.FullName, symbol);
         LinkTypeMember(symbol, owner);
         if (indexer is not null) indexers.Add(owner, symbol);
@@ -135,6 +141,9 @@ internal sealed partial class Frontend
         {
             if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有属性 {getter.FullName}。", syntax);
+            if (frontend.interfaceMethods.Contains(getter))
+                diagnostics.Report("SHP3040", "静态抽象接口属性只能通过受接口约束的类型参数读取。", syntax);
+            RecordConstraintBinding(getter, syntax);
             return new HirCall(getter, [], SourceLocation.At(syntax));
         }
 
