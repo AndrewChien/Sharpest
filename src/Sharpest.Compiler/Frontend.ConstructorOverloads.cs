@@ -49,7 +49,7 @@ internal sealed partial class Frontend
             }
 
             if (extensionReceiver is not null)
-                candidates.RemoveAll(candidate => !SameConstructorParameterType(extensionReceiver.Type, candidate.Function.Parameters[0].Type));
+                candidates.RemoveAll(candidate => !HasConstructorArgumentConversion(extensionReceiver.Type, candidate.Function.Parameters[0].Type, null, candidate.Function.Parameters[0].Mode != ParameterMode.Value));
             candidates.RemoveAll(candidate => inferred.Any(input => !HasConstructorArgumentConversion(input.Value.Type,
                 candidate.Parameter(input.Key).Type, supplied[input.Key].Expression,
                 supplied[input.Key].RefKindKeyword.Kind() is SyntaxKind.InKeyword or SyntaxKind.RefKeyword or SyntaxKind.OutKeyword)));
@@ -90,7 +90,7 @@ internal sealed partial class Frontend
                 !AcceptsContextualConstructorArgument(argument.Expression, candidate.Parameter(index).Type)).Any());
             if (candidates.Count == 1) return candidates[0].Function;
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate, other) ||
-                BetterConstructor(candidate, other, supplied, inferred, tupleElements))).ToArray();
+                BetterConstructor(candidate, other, supplied, inferred, tupleElements, extensionReceiver?.Type))).ToArray();
             if (best.Length == 1) return best[0].Function;
             diagnostics.Report(candidates.Count == 0 ? "SHP1004" : constructor ? "SHP3060" : extensionReceiver is not null ? "SHP3054" : "SHP3063", candidates.Count == 0
                 ? $"{displayName} 没有匹配实参的{kind}。"
@@ -170,9 +170,17 @@ internal sealed partial class Frontend
         }
 
         private bool BetterConstructor(OverloadCandidate left, OverloadCandidate right, SeparatedSyntaxList<ArgumentSyntax> supplied,
-            Dictionary<int, HirExpression> inferred, Dictionary<ExpressionSyntax, HirExpression> tupleElements)
+            Dictionary<int, HirExpression> inferred, Dictionary<ExpressionSyntax, HirExpression> tupleElements, TypeSymbol? extensionReceiver = null)
         {
             bool better = false;
+            if (extensionReceiver is not null)
+            {
+                var first = left.Parameter(-1).Type; var second = right.Parameter(-1).Type;
+                var forward = extensionReceiver == first || extensionReceiver != second && BetterConstructorTarget(first, second);
+                var backward = extensionReceiver == second || extensionReceiver != first && BetterConstructorTarget(second, first);
+                if (backward && !forward) return false;
+                better = forward && !backward;
+            }
             for (int index = 0; index < supplied.Count; index++)
             {
                 var comparison = CompareConstructorConversions(supplied[index].Expression, left.Parameter(index).Type,
@@ -181,7 +189,8 @@ internal sealed partial class Frontend
                 if (comparison == 1) better = true;
             }
             if (better) return true;
-            if (!supplied.Select((_, index) => SameConstructorParameterType(left.Parameter(index).Type, right.Parameter(index).Type)).All(same => same))
+            if (extensionReceiver is not null && !SameConstructorParameterType(left.Parameter(-1).Type, right.Parameter(-1).Type) ||
+                !supplied.Select((_, index) => SameConstructorParameterType(left.Parameter(index).Type, right.Parameter(index).Type)).All(same => same))
                 return false;
             var leftGeneric = frontend.IsGenericMethodSignature(left.Function);
             var rightGeneric = frontend.IsGenericMethodSignature(right.Function);

@@ -100,12 +100,12 @@ internal sealed partial class Frontend
                 {
                     var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
                     var valid = extensionReceiver is null || InferTypeArguments(shape.Function.Parameters[0].Type,
-                        extensionReceiver.Type, definition.Parameters, inferred);
+                        extensionReceiver.Type, definition.Parameters, inferred, shape.Function.Parameters[0].Mode == ParameterMode.Value);
                     for (int index = 0; index < supplied.Count; index++)
                     {
                         var pattern = shape.Parameter(index).Type;
                         if (inputs.TryGetValue(index, out var input))
-                            valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred);
+                            valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred, shape.Parameter(index).Mode == ParameterMode.Value);
                         else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
                             valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
                     }
@@ -149,10 +149,10 @@ internal sealed partial class Frontend
                 if (pattern is NamedTypeSymbol { IsTuple: true } targetTuple && targetTuple.Fields.Count == tuple.Arguments.Count)
                     return tuple.Arguments.Select((argument, index) =>
                         tupleElements.TryGetValue(argument.Expression, out var input)
-                            ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred)
+                            ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred, spanConversions: true)
                             : WithoutParentheses(argument.Expression) is not TupleExpressionSyntax nested ||
                                 InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred)).All(valid => valid);
-                return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred);
+                return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred, spanConversions: true);
             }
 
             TypeSymbol? NaturalTupleType(TupleExpressionSyntax tuple)

@@ -34,7 +34,7 @@ internal sealed partial class Frontend
                 (method.Symbol.IsAccessibleOutsideContainer || method.Symbol.Container == function.Container) &&
                 (explicitArguments is null || frontend.genericMethods.TryGetValue(method.Symbol, out var definition) &&
                     definition.Parameters.Count == explicitArguments) &&
-                Matches(method.Symbol.Parameters[0].Type, receiver, [])).ToArray();
+                Matches(method.Symbol.Parameters[0].Type, receiver, [], method.Symbol.Parameters[0].Mode == ParameterMode.Value)).ToArray();
             var declarations = site.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
             var ns = string.Join(".", declarations.Reverse().Select(declaration => declaration.Name.ToString()));
             while (true)
@@ -68,7 +68,7 @@ internal sealed partial class Frontend
         }
 
 
-        private static bool Matches(TypeSymbol pattern, TypeSymbol actual, Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
+        private static bool Matches(TypeSymbol pattern, TypeSymbol actual, Dictionary<TypeParameterSymbol, TypeSymbol> inferred, bool spanConversions = false)
         {
             if (pattern is TypeParameterSymbol parameter)
             {
@@ -81,10 +81,13 @@ internal sealed partial class Frontend
                 return expectedDelegate.TypeArguments.Zip(actualDelegate.TypeArguments).All(pair => Matches(pair.First, pair.Second, inferred));
             if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple)
                 return expectedTuple.Fields.Count == actualTuple.Fields.Count && expectedTuple.Fields.Zip(actualTuple.Fields)
-                    .All(pair => Matches(pair.First.Type, pair.Second.Type, inferred));
+                    .All(pair => Matches(pair.First.Type, pair.Second.Type, inferred, spanConversions));
             if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol named && expected.TypeArguments.Count != 0 &&
                 (expected.GenericDefinition ?? expected) == (named.GenericDefinition ?? named))
                 return expected.TypeArguments.Zip(named.TypeArguments).All(pair => Matches(pair.First, pair.Second, inferred));
+            if (spanConversions && pattern is SpanTypeSymbol view && actual is SequenceTypeSymbol sourceView &&
+                (actual is ArrayTypeSymbol || view.ReadOnly && actual is SpanTypeSymbol { ReadOnly: false }))
+                return Matches(view.ElementType, sourceView.ElementType, inferred);
             if (pattern is SequenceTypeSymbol sequence && actual is SequenceTypeSymbol input && pattern.GetType() == actual.GetType() &&
                 (pattern is not SpanTypeSymbol span || span.ReadOnly == ((SpanTypeSymbol)actual).ReadOnly))
                 return Matches(sequence.ElementType, input.ElementType, inferred);

@@ -50,6 +50,6 @@ HirIndex 的来源推断统一使用完整锚点。LIR 继续由 LirElementAddre
 
 ## 范围与验证
 
-接口 getter／方法的 BorrowedFrom、泛型开放体、只读权限、临时来源检查和 C ABI 限制沿用原契约。Span<T> 转为 ReadOnlySpan<T> 时的泛型推断仍受现有范围限制，必要时显式提供类型实参。仍不支持动态接口值、ref 视图句柄、一般来源相关性细化，或用某次运行的索引值证明不同元素互不干扰。
+接口 getter／方法的 BorrowedFrom、泛型开放体、只读权限、临时来源检查和 C ABI 限制沿用原契约。按值调用的数组到视图及 Span<T> 到 ReadOnlySpan<T> 元素推断见 [RFC 0168](0168-span-call-inference.md)，无需仅为这些转换显式提供类型实参。仍不支持动态接口值、ref 视图句柄、一般来源相关性细化，或用某次运行的索引值证明不同元素互不干扰。
 
 [元素引用示例](../../examples/element-references/README.md)展示数组索引器和调用者栈缓冲区。ElementReferenceReturnTests 覆盖共同 C#／适配后的 List 值、独立 HIR 资源计数、泛型与来源转发、只读／拥有／寿命拒绝、LLVM 指针结构、少量 Dev／Release 原生结果和越界 panic。相关短测与首次集成失败写入[进度](../进度.md)；没有由这些功能检查推导 Rust 吞吐、总内存或编译速度已经达标。

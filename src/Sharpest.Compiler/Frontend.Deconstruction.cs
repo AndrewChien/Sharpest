@@ -63,7 +63,7 @@ internal sealed partial class Frontend
                 if (frontend.genericMethods.TryGetValue(method, out var definition))
                 {
                     var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-                    if (!extension || !Matches(method.Parameters[0].Type, receiver, inferred) ||
+                    if (!extension || !Matches(method.Parameters[0].Type, receiver, inferred, method.Parameters[0].Mode == ParameterMode.Value) ||
                         definition.Parameters.Any(p => !inferred.ContainsKey(p)))
                     {
                         uninferred = true;
@@ -89,7 +89,7 @@ internal sealed partial class Frontend
                     SyntaxFactory.DiscardDesignation())).WithRefKindKeyword(SyntaxFactory.Token(SyntaxKind.OutKeyword))));
             var positions = Enumerable.Range(0,count).ToArray();
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate,other) ||
-                BetterConstructor(new(candidate.Signature,positions,extension), new(other.Signature,positions,extension), outputs, [], []))).ToArray();
+                BetterConstructor(new(candidate.Signature,positions,extension), new(other.Signature,positions,extension), outputs, [], [], extension ? receiver : null))).ToArray();
             if (best.Length != 1)
             {
                 diagnostics.Report(extension ? "SHP3054" : "SHP3063", "Deconstruct 没有唯一更优重载；输出目标和子模式不参与消歧。", site);
@@ -149,6 +149,7 @@ internal sealed partial class Frontend
             }
             var location = SourceLocation.At(site);
             var mode = target.Parameters[0].Mode;
+            if (extension && mode == ParameterMode.Value) receiver = ConvertView(receiver, target.Parameters[0].Type, site);
             if (extension) RequireType(receiver, target.Parameters[0].Type, site);
             var locals = new List<HirDeclare>();
             var capture = mode != ParameterMode.Value && (receiver.Type is NamedTypeSymbol { IsStruct: true } ||

@@ -192,8 +192,7 @@ internal sealed partial class Frontend
             {
                 var parameter = extension ? target!.Parameters[0] : target!.Receiver!;
                 var mode = parameter.Mode;
-                if (extension && mode == ParameterMode.Value && receiver.Type is NamedTypeSymbol { IsTuple: true } &&
-                    parameter.Type is NamedTypeSymbol { IsTuple: true })
+                if (extension && mode == ParameterMode.Value)
                     receiver = ConvertExpression(receiver, invocation.Expression, parameter.Type);
                 if (extension) RequireType(receiver, parameter.Type, invocation.Expression);
                 if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))

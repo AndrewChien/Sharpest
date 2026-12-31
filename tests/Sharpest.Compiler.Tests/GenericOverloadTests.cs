@@ -106,7 +106,6 @@ public sealed class GenericOverloadTests
     [InlineData("static T Pick<T>(T n)=>n;static int Pick(int n)=>0;", "Func<int,bool> map=Pick;return 0;", "SHP3058")]
     [InlineData("static int Pick<T>(T n)=>0;static int Pick(bool n)=>0;", "int n;return Pick(n);", "SHP2001")]
     [InlineData("static int Pick<T>(T n)=>0;static int Pick(bool n,int tag)=>0;", "return Pick(default);", "SHP1004")]
-    [InlineData("static int Pick<T>(ReadOnlySpan<T> n)=>0;static int Pick(bool n)=>0;", "int[] a=[7];return Pick(a);", "SHP1004")]
     public void Invalid_signatures_and_calls_are_rejected(string methods, string body, string code)
     {
         var compilation = FrontendTests.Compile(Source(methods, body));

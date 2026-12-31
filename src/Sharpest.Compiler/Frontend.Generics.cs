@@ -179,7 +179,7 @@ internal sealed partial class Frontend
         };
 
     private static bool InferTypeArguments(TypeSymbol pattern, TypeSymbol actual,
-        IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
+        IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred, bool spanConversions = false)
     {
         if (pattern is TypeParameterSymbol parameter && parameters.Contains(parameter))
         {
@@ -196,7 +196,7 @@ internal sealed partial class Frontend
             expectedTuple.Fields.Count == actualTuple.Fields.Count)
         {
             for (var i = 0; i < expectedTuple.Fields.Count; i++)
-                if (!InferTypeArguments(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type, parameters, inferred)) return false;
+                if (!InferTypeArguments(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type, parameters, inferred, spanConversions)) return false;
         }
         else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
             expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))
@@ -204,6 +204,10 @@ internal sealed partial class Frontend
             for (var i = 0; i < expected.TypeArguments.Count; i++)
                 if (!InferTypeArguments(expected.TypeArguments[i], actualNamed.TypeArguments[i], parameters, inferred)) return false;
         }
+        // A call may convert the outer view; its element type remains invariant.
+        else if (spanConversions && pattern is SpanTypeSymbol view && actual is SequenceTypeSymbol sourceView &&
+            (actual is ArrayTypeSymbol || view.ReadOnly && actual is SpanTypeSymbol { ReadOnly: false }))
+            return InferTypeArguments(view.ElementType, sourceView.ElementType, parameters, inferred);
         else if (pattern is SequenceTypeSymbol sequence && actual is SequenceTypeSymbol input && pattern.GetType() == actual.GetType() &&
             (pattern is not SpanTypeSymbol expectedSpan || actual is SpanTypeSymbol actualSpan && expectedSpan.ReadOnly == actualSpan.ReadOnly))
             return InferTypeArguments(sequence.ElementType, input.ElementType, parameters, inferred);
@@ -277,7 +281,7 @@ internal sealed partial class Frontend
             var valid = true;
             var supplied = invocation.ArgumentList.Arguments;
             var offset = target.Receiver is not null || extensionReceiver is not null ? 1 : 0;
-            if (extensionReceiver is not null) Infer(target.Parameters[0].Type, extensionReceiver.Type);
+            if (extensionReceiver is not null) Infer(target.Parameters[0].Type, extensionReceiver.Type, target.Parameters[0].Mode == ParameterMode.Value);
             for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
             {
                 var parameterIndex = (parameterOrder?[index] ?? index) + offset;
@@ -295,7 +299,7 @@ internal sealed partial class Frontend
                     continue;
                 var value = BindExpression(syntax);
                 inferredValues.Add(index, value);
-                Infer(target.Parameters[parameterIndex].Type, value.Type);
+                Infer(target.Parameters[parameterIndex].Type, value.Type, target.Parameters[parameterIndex].Mode == ParameterMode.Value);
             }
             if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p)))
             {
@@ -304,7 +308,7 @@ internal sealed partial class Frontend
             }
             return frontend.Instantiate(definition, definition.Parameters.Select(p => inferred[p]).ToArray(), invocation);
 
-            void Infer(TypeSymbol pattern, TypeSymbol actual) => valid &= InferTypeArguments(pattern, actual, definition.Parameters, inferred);
+            void Infer(TypeSymbol pattern, TypeSymbol actual, bool spanConversions = false) => valid &= InferTypeArguments(pattern, actual, definition.Parameters, inferred, spanConversions);
         }
     }
 }

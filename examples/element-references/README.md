@@ -1,6 +1,6 @@
 # 集合元素的引用返回
 
-Buffer<T> 的 ref 索引器直接返回数组元素位置；At／Peek 分别从 Span／ReadOnlySpan 返回可写／只读元素引用。Main 使用泛型索引器原位更新数组，并通过借用函数修改调用者的 stackalloc 缓冲区。
+Buffer<T> 的 ref 索引器直接返回数组元素位置；At／Peek 分别从 Span／ReadOnlySpan 返回可写／只读元素引用。Main 使用泛型索引器原位更新数组，并通过借用函数修改调用者的 stackalloc 缓冲区。Peek(scratch, 1) 从 Span<int> 到 ReadOnlySpan<T> 推断 T，无需显式类型实参；推断和重载边界见 [RFC 0168](../../docs/rfcs/0168-span-call-inference.md)。
 
 在仓库根目录运行：
 

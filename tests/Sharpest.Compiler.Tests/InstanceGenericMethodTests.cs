@@ -99,7 +99,6 @@ public sealed class InstanceGenericMethodTests
     [InlineData("return Make().Id(7);","","SHP3004")]
     [InlineData("Ops o=new();return o.NoArgs();","","SHP3038")]
     [InlineData("Ops o=new();return o.Id<int,bool>(7);","","SHP3038")]
-    [InlineData("Ops o=new();int[] a={7};Span<int> s=a;return o.First(s);","","SHP3038")]
     public void Invalid_calls_preserve_existing_boundaries(string body,string helpers,string code)
     {
         var c=FrontendTests.Compile(Source(body,helpers:helpers));Assert.False(c.Success);

@@ -105,7 +105,7 @@ public sealed class GenericMethodTests
     [InlineData("Leaf a=new(){Value=7};ref Leaf b=ref Get(ref a);Leaf c=a;return b.Value+c.Value;","static ref T Get<T>(ref T value)=>ref value;","OWN2002")]
     [InlineData("int Id=3;return Id<int>(7);","static T Id<T>(T value)=>value;","SHP1002")]
     [InlineData("int a=3;Swap(ref a,ref a);return a;","static void Swap<T>(ref T a,ref T b){T t=a;a=b;b=t;}","OWN2002")]
-    [InlineData("int[] a={7};ref readonly int value=ref First<int>(a);a=new int[]{3};return value;","static ref readonly T First<T>(ReadOnlySpan<T> values)=>ref values[0];","SHP3010")]
+    [InlineData("int[] a={7};ref readonly int value=ref First<int>(a);a=new int[]{3};return value;","static ref readonly T First<T>(ReadOnlySpan<T> values)=>ref values[0];","OWN2002")]
     public void Invalid_calls_are_rejected(string body,string methods,string code)
     {
         var c=FrontendTests.Compile(Source(body,methods));Assert.False(c.Success);
@@ -193,7 +193,6 @@ public sealed class GenericMethodTests
     }
 
     [Theory]
-    [InlineData("int[] a={7};return First(a);","static T First<T>(ReadOnlySpan<T> values) where T:unmanaged=>values[0];","SHP3038")]
     [InlineData("return Id(7);","static T Id<T>(T value) where T:struct{T other=value;return value;}","OWN2001")]
     [InlineData("return First(7);","static int First<T>(T value){T[] values=new T[2];return values.Length;}","SHP3012")]
     [InlineData("return Read(7);","static int Read<T>(T value)=>value.Value;","SHP3003")]
@@ -258,17 +257,17 @@ public sealed class GenericMethodTests
     }
 
     [Fact]
-    public void Csharp12_inference_does_not_cross_writable_to_readonly_view_conversion()
+    public void Inference_crosses_writable_to_readonly_view_conversion()
     {
         var c=FrontendTests.Compile(Source("int[] a={7};Span<int> s=a;return First(s);","static T First<T>(ReadOnlySpan<T> s) where T:unmanaged=>s[0];"));
-        Assert.False(c.Success);Assert.Contains(c.Diagnostics,d=>d.Code=="SHP3038");
+        Assert.True(c.Success,string.Join("\n",c.Diagnostics));Assert.Equal(7,c.Interpret());c.EmitLlvm();
     }
 
     [Theory] [InlineData(false)] [InlineData(true)]
-    public void Existing_element_reference_return_boundary_is_preserved(bool generic)
+    public void Element_reference_returns_preserve_the_call_source(bool generic)
     {
         var method=generic?"static ref readonly T First<T>(ReadOnlySpan<T> values)=>ref values[0];":"static ref readonly int First(ReadOnlySpan<int> values)=>ref values[0];";
-        var c=FrontendTests.Compile(Source("return 0;",method));Assert.False(c.Success);
-        Assert.Contains(c.Diagnostics,d=>d.Code=="SHP3010");Assert.Throws<InvalidOperationException>(()=>c.EmitLlvm());
+        var c=FrontendTests.Compile(Source("int[] values={7};ref readonly int saved=ref First(values);return saved;",method));
+        Assert.True(c.Success,string.Join("\n",c.Diagnostics));Assert.Equal(7,c.Interpret());c.EmitLlvm();
     }
 }

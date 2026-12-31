@@ -20,7 +20,7 @@ static class Program
 
         Span<int> scratch = stackalloc int[] { 11, 13 };
         At(scratch, 1) = result;
-        ref readonly int saved = ref Peek<int>(scratch, 1);
+        ref readonly int saved = ref Peek(scratch, 1);
         return result == 7 && saved == 7 && buffer.Values[0] == 1 ? 0 : 1;
     }
 }
