@@ -100,7 +100,6 @@ public sealed class LocalConstantTests
     }
 
     [Theory]
-    [InlineData("const string Text=\"abc\"; return 0;")]
     [InlineData("const int? Value=null; return 0;")]
     [InlineData("const Leaf Value=null; return 0;")]
     public void Non_scalar_constants_are_explicitly_outside_this_subset(string body)

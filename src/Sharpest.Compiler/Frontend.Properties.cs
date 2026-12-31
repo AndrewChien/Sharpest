@@ -175,12 +175,14 @@ internal sealed partial class Frontend
                     value = ConvertScalar(value, type, value.Location);
                 else if (type is EnumTypeSymbol && EnumOperations.IsZero(number)) value = ConvertScalar(value, type, value.Location);
             }
+            else if (StringConstant(syntax) is { } text)
+                value = ConvertExpression(text, syntax, type);
             else if (syntax is DefaultExpressionSyntax || syntax.IsKind(SyntaxKind.DefaultLiteralExpression) ||
                 syntax is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression) || IsNull(syntax))
                 value = BindExpression(syntax, type);
             else
             {
-                diagnostics.Report("SHP3032", "参数默认值需要受支持的常量、字符串字面量、null 或 default；不能调用 getter/函数或构造拥有资源。", syntax);
+                diagnostics.Report("SHP3032", "参数默认值需要受支持的常量、null 或 default；不能调用 getter/函数或构造拥有资源。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             RequireType(value, type, syntax);

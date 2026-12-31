@@ -11,7 +11,7 @@ internal sealed partial class Frontend
         public NamedTypeSymbol Owner { get; } = owner;
         public FieldDeclarationSyntax Field { get; } = field;
         public VariableDeclaratorSyntax Syntax { get; } = syntax;
-        public HirConstant? Value { get; set; }
+        public HirExpression? Value { get; set; }
         public int State { get; set; }
         public bool IsAccessibleOutsideType => Field.Modifiers.Any(SyntaxKind.PublicKeyword) || Field.Modifiers.Any(SyntaxKind.InternalKeyword);
     }
@@ -62,7 +62,7 @@ internal sealed partial class Frontend
             }
     }
 
-    private HirConstant? EvaluateMemberConstant(MemberConstant constant)
+    private HirExpression? EvaluateMemberConstant(MemberConstant constant)
     {
         if (constant.State == 2) return constant.Value;
         if (constant.State == 1 || memberConstantDepth >= 256)
@@ -80,7 +80,7 @@ internal sealed partial class Frontend
             {
                 var type = BindType(constant.Field.Declaration.Type, false, constant.Owner.FullName);
                 var context = new FunctionSymbol(-1, "<constant>", constant.Owner.FullName, TypeSymbol.Void, [], SourceLocation.At(constant.Syntax));
-                constant.Value = new BodyBinder(this, diagnostics, context).BindScalarConstant(type, constant.Syntax);
+                constant.Value = new BodyBinder(this, diagnostics, context).BindConstantValue(type, constant.Syntax);
             });
             constant.State = 2;
             return constant.Value;
@@ -105,7 +105,7 @@ internal sealed partial class Frontend
         }
     }
 
-    private HirConstant? ResolveMemberConstant(ExpressionSyntax syntax, string container)
+    private HirExpression? ResolveMemberConstant(ExpressionSyntax syntax, string container)
     {
         var constant = syntax switch
         {
@@ -119,6 +119,6 @@ internal sealed partial class Frontend
             !container.StartsWith(constant.Owner.FullName + ".", StringComparison.Ordinal))
             diagnostics.Report("SHP1006", $"无法从 {container} 访问私有常量 {constant.Owner}.{constant.Syntax.Identifier.ValueText}。", syntax);
         var value = EvaluateMemberConstant(constant);
-        return value is null ? null : new(value.Value, value.Type, SourceLocation.At(syntax));
+        return value is null ? null : value with { Location = SourceLocation.At(syntax) };
     }
 }

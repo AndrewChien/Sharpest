@@ -100,7 +100,6 @@ public sealed class MemberConstantTests
     }
 
     [Theory]
-    [InlineData("const string Value=\"abc\";")]
     [InlineData("const int? Value=null;")]
     [InlineData("const Leaf Value=null;")]
     public void Non_scalar_members_remain_explicitly_unsupported(string member)

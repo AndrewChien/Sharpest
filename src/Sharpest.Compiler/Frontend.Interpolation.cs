@@ -8,7 +8,8 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private HirExpression BindStringInterpolation(InterpolatedStringExpressionSyntax syntax)
+        private HirExpression BindStringInterpolation(InterpolatedStringExpressionSyntax syntax,
+            Func<ExpressionSyntax, HirExpression>? bindHole = null)
         {
             var parts = new List<HirExpression>();
             foreach (var content in syntax.Contents)
@@ -37,7 +38,7 @@ internal sealed partial class Frontend
                 {
                     if (hole.AlignmentClause is not null || hole.FormatClause is not null)
                         diagnostics.Report("SHP3030", "基础插值暂不支持对齐、格式说明符或文化转换。", hole);
-                    var value = BindExpression(hole.Expression);
+                    var value = bindHole is null ? BindExpression(hole.Expression) : bindHole(hole.Expression);
                     if (value.Type != TypeSymbol.String && value.Type != TypeSymbol.Int && value.Type != TypeSymbol.Byte &&
                         value.Type != TypeSymbol.Char && value.Type != TypeSymbol.Bool)
                         diagnostics.Report("SHP3030", "基础插值支持 string、int、byte、char 与 bool；不隐式装箱或调用用户 ToString。", hole);

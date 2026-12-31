@@ -54,7 +54,7 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(identifier);
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable)
                 return localConstants.TryGetValue(variable, out var constant)
-                    ? new HirConstant(constant.Value, constant.Type, location) : new HirVariable(variable, location);
+                    ? constant with { Location = location } : new HirVariable(variable, location);
             if (frontend.ResolveMemberConstant(identifier, function.Container) is { } memberConstant) return memberConstant;
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
                 return ReadField(new HirVariable(Receiver!, location), field, location);
