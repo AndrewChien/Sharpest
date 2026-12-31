@@ -31,7 +31,7 @@ public sealed class ArrayTests
     [InlineData("Holder[] a=new Holder[2]; return 0;", "SHP3012")]
     [InlineData("Owner[] a=new Owner[2]; return 0;", "SHP3012")]
     [InlineData("int[,] a=new int[2,2]; return 0;", "SHP0002")]
-    [InlineData("int[][] a=new int[2][]; return 0;", "SHP0002")]
+    [InlineData("int[][] a=new int[2][]; return 0;", "SHP3012")]
     public void Invalid_array_ownership_and_addresses_are_rejected(string body,string code)
     {
         var compilation=FrontendTests.Compile(ArrayCases.Source(body));

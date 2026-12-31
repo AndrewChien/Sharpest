@@ -336,6 +336,8 @@ internal sealed partial class LlvmEmitter
                 Line("  call void @sharpest_drop_string(ptr %slot)");
             else if (elementType is VariantTypeSymbol variant)
                 Line($"  call void @sharpest_drop_variant{variant.Id}(ptr %slot)");
+            else if (elementType is ArrayTypeSymbol)
+                DropAt(elementType, "%slot");
             else
             {
                 var named = (NamedTypeSymbol)elementType;
@@ -477,6 +479,8 @@ internal sealed partial class LlvmEmitter
                     Line("  call void @sharpest_drop_string(ptr %slot)");
                 else if (element is VariantTypeSymbol variant)
                     Line($"  call void @sharpest_drop_variant{variant.Id}(ptr %slot)");
+                else if (element is ArrayTypeSymbol)
+                    DropAt(element, "%slot");
                 else
                 {
                     var named = (NamedTypeSymbol)element;

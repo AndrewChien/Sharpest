@@ -122,6 +122,9 @@ internal static class BorrowReturns
                 case HirEmptyView or HirStaticView: return [new(-1, [])];
                 case HirRange range: return Origins(range.Receiver, function, requireAll);
                 case HirView view: return Origins(view.Receiver, function, requireAll);
+                case HirIndex { Type: ArrayTypeSymbol } index:
+                    return Normalize(Origins(index.Receiver, function, requireAll)
+                        .Select(owner => owner with { IsWholeSource = true }));
                 case HirAssign { Target: HirField { IsPropertySetTarget: true } } assignment:
                     return Origins(assignment.Target, function, requireAll);
                 case HirCoalesceAssign assignment:

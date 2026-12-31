@@ -204,8 +204,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
         foreach (var element in arrays.Values.Cast<SequenceTypeSymbol>().Concat(spans.Values).Concat(lists.Values).Select(s => s.ElementType)
             .Concat(iterators.Values.Select(i => i.ElementType)))
-            if (element is SequenceTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true } or NamedTypeSymbol { IsRefLike: true })
-                diagnostics.Report("SHP3012", "当前连续存储的元素需要标量或非静态 class/struct；嵌套数组和视图元素尚未开放。",
+            if (element is SpanTypeSymbol or ListTypeSymbol or IteratorTypeSymbol or NamedTypeSymbol { IsStatic: true } or NamedTypeSymbol { IsRefLike: true })
+                diagnostics.Report("SHP3012", "当前连续存储的元素需要标量、拥有数组或非静态 class/struct；视图、List 和迭代器元素尚未开放。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
         foreach (var variant in variants.Values.Where(variant => !ContainsTypeParameter(variant)))
         {
@@ -462,9 +462,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return IteratorOf(BindType(iteratorGeneric.TypeArgumentList.Arguments[0], false, container));
         if (syntax is ArrayTypeSyntax array)
         {
-            if (array.RankSpecifiers.Count != 1 || array.RankSpecifiers[0].Sizes.Count != 1)
-                Unsupported(syntax, "多维或嵌套数组");
-            return ArrayOf(BindType(array.ElementType, false, container));
+            if (array.RankSpecifiers.Any(rank => rank.Sizes.Count != 1))
+                Unsupported(syntax, "矩形多维数组");
+            var element = BindType(array.ElementType, false, container);
+            foreach (var rank in array.RankSpecifiers) element = ArrayOf(element);
+            return element;
         }
         if (syntax is PredefinedTypeSyntax predefined)
         {
