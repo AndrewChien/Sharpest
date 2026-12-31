@@ -255,7 +255,8 @@ internal sealed partial class Frontend
                         var count = new HirBinary(size, BinaryOperator.Subtract, new HirConstant(fixedCount, TypeSymbol.Int, location), TypeSymbol.Int, location);
                         element = BindListPatternSlice(source, new HirConstant(i, TypeSymbol.Int, location), count, slice);
                         item = slice.Pattern;
-                        materializedSlice = !element.Type.IsCopy && !element.Type.IsBorrowedValue;
+                        materializedSlice = !element.Type.IsCopy && !element.Type.IsBorrowedValue &&
+                            element is not HirCall { Function.ReturnMode: not ParameterMode.Value };
                     }
                     else
                     {

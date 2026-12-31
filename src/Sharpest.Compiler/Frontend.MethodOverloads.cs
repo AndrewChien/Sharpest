@@ -1,4 +1,3 @@
-using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -61,13 +60,6 @@ internal sealed partial class Frontend
                     .Select(pair => ConstructorTypeSpecificity(pair.First.Type, pair.Second.Type)).ToArray();
                 return directions.Contains(1) && directions.All(direction => direction is 0 or 1);
             }
-        }
-
-        private bool RejectImplicitMethodOverloads(FunctionSymbol? target, SyntaxNode site)
-        {
-            if (target is null || frontend.MethodOverloads(target) is null) return false;
-            diagnostics.Report("SHP3062", "隐式模式调用的重载选择尚未开放；请显式调用所需方法。", site);
-            return true;
         }
     }
 }

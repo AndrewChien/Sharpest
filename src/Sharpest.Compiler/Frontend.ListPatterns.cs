@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -68,10 +69,39 @@ internal sealed partial class Frontend
                 return source.Type is ArrayTypeSymbol array ? new HirSpanToArray(array, view, location)
                     : new HirListSlice((ListTypeSymbol)source.Type, view, location);
             }
-            var method = ListPatternMember(source.Type, "Slice", site, getter: false);
-            if (RejectImplicitMethodOverloads(method, site)) return new HirConstant(0, TypeSymbol.Int, location);
-            if (method is { Receiver: not null, Parameters.Count: 3, ReturnMode: ParameterMode.Value } && method.ReturnType != TypeSymbol.Void &&
-                method.Parameters.Skip(1).All(parameter => parameter.Mode == ParameterMode.Value && parameter.Type == TypeSymbol.Int))
+            FunctionSymbol? method;
+            if (frontend.IsConcreteGenericFunction(function) && source.Type is NamedTypeSymbol implementation &&
+                frontend.constraintCallBindings.TryGetValue(site, out var binding))
+                method = frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), site);
+            else
+            {
+                var target = ListPatternMember(source.Type, "Slice", site, getter: false);
+                var candidates = (target is null ? [] : frontend.MethodOverloads(target) ?? [target])
+                    .Where(candidate => candidate.Receiver is not null && candidate.TypeArguments.Count == 0 &&
+                        candidate.Parameters.Count == 3 && candidate.Parameters.Skip(1).All(parameter =>
+                            parameter.Mode == ParameterMode.Value && parameter.Type == TypeSymbol.Int)).ToList();
+                if (candidates.Count == 0) method = null;
+                else
+                {
+                    // Slice patterns look for the exact non-generic (int,int) shape.
+                    // Synthetic arguments carry typed values and never enter name binding.
+                    var supplied = SyntaxFactory.SeparatedList(new[]
+                    {
+                        SyntaxFactory.Argument(SyntaxFactory.IdentifierName("start")),
+                        SyntaxFactory.Argument(SyntaxFactory.IdentifierName("count"))
+                    });
+                    method = SelectOverload("Slice", candidates, supplied, site,
+                        new() { [0] = start, [1] = count }, [], constructor: false);
+                    if (method is null) return new HirConstant(0, TypeSymbol.Int, location);
+                    if (frontend.IsOpenFunction(function))
+                    {
+                        if (frontend.constraintDeclarations.TryGetValue(method, out var contract))
+                            frontend.constraintCallBindings.TryAdd(site, new(contract, ConstraintTypeContext()));
+                        else frontend.overloadBindings.TryAdd(site, method.Name);
+                    }
+                }
+            }
+            if (method is not null && method.ReturnType != TypeSymbol.Void)
                 return ReadInstanceProperty(method, source, [start, count], site);
             diagnostics.Report("SHP3055", "带子模式的切片需要数组／List／Span 或 Slice(int start,int length) 实例方法。", site);
             return new HirConstant(0, TypeSymbol.Int, location);

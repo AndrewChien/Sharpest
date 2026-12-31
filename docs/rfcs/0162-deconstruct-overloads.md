@@ -55,6 +55,6 @@ void Deconstruct(out bool a, out bool b);
 
 ## 边界和验证
 
-用户 Slice 的隐式重载选择、完整跨目标上下文推断、接口泛型方法、记录自定义重载、拥有记录合成 Deconstruct、借用 out 输出和完整 C# 成员／扩展回退规则仍待实现。不能将本 RFC 写成完整 C# 解构或重载解析。
+用户 Slice 的模式重载选择见 [RFC 0163](0163-list-slice-overloads.md)。完整跨目标上下文推断、接口泛型方法、记录自定义重载、拥有记录合成 Deconstruct、借用 out 输出和完整 C# 成员／扩展回退规则仍待实现。不能将本 RFC 写成完整 C# 解构或重载解析。
 
 DeconstructionOverloadTests 覆盖 C# 共同结果、HIR 资源计数、LLVM 生成、少量 Dev／Release 原生执行、错误拒绝、C# 歧义／推断拒绝及共用实例的直接 LIR 调用。相关解构、foreach 和位置模式语义回归采用短批次，实际失败、修正及范围见[进度](../进度.md)。用法见[解构重载示例](../../examples/deconstruction-overloads/README.md)。这些证据不替代以 Rust 为主对照的性能、内存或编译速度验收。

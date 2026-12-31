@@ -108,7 +108,6 @@ public sealed class MethodOverloadTests
     [InlineData("static int Pick(int n=0)=>0;static int Pick(int other=1)=>0;", "return 0;", "", "SHP1003")]
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "int n=0;return Pick(ref n);", "", "SHP1004")]
     [InlineData("static int Pick(int n)=>7;static int Pick(bool n)=>0;", "Func<int,bool> map=Pick;return 0;", "", "SHP3058")]
-    [InlineData("", "S s=new();return s is [..[1]]?7:0;", "struct S{public readonly int Length=>1;public readonly int this[int n]=>1;public readonly int[] Slice(int start,int length)=>new[]{1};public readonly int[] Slice(bool start,bool length)=>new[]{1};}", "SHP3062")]
     [InlineData("static int Read(in S s)=>s.Pick(1);", "return 0;", "struct S{public int Pick(int n)=>7;public readonly int Pick(byte n)=>3;}", "SHP3006")]
     [InlineData("", "S s=new();Func<int,int> map=s.Pick;return 0;", "struct S{public int Pick(int n)=>n;public int Pick(bool n)=>0;}", "SHP3003")]
     public void Invalid_signatures_calls_and_lifetimes_are_rejected(string methods, string body, string types, string code)
