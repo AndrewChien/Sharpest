@@ -46,4 +46,4 @@ HirAssign 复用 Previous 的真实目标映射，增加 IsPostfix 标志。前�
 
 复用直接 HirCall／LirCall、位置保留、移动、存储和清理，没有新运行时包装、动态分派或堆快照。普通及可空标量的原生增减继续沿既有路径。UserIncrementTests 用固定 Roslyn C#12 核对共同值，独立 HIR 检查结果及分配／释放，并检查 LLVM；结构用例验证前后置复用同一实现，少量 Dev／Release 原生执行覆盖引用目标、拥有更新、后置转交、可空及接口路径。测试边界与失败修正见[进度](../进度.md)，可运行代码见[示例](../../examples/user-increments/README.md)。
 
-checked 声明、true/false、用户 &&／||、条件访问更新和引用返回运算符仍未开放；普通自定义 setter 体、跨包泛型 IR、完整 C#／BCL 兼容及健全性评审仍沿原边界。本 RFC 不作 Rust 吞吐、峰值内存、GC 性能或编译速度达标结论。
+true／false 及用户 &&／|| 由 [RFC 0179](0179-user-logical-operators.md) 接续；checked 声明、条件访问更新和引用返回运算符仍未开放；普通自定义 setter 体、跨包泛型 IR、完整 C#／BCL 兼容及健全性评审仍沿原边界。本 RFC 不作 Rust 吞吐、峰值内存、GC 性能或编译速度达标结论。

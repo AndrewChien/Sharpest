@@ -897,7 +897,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindCondition(ExpressionSyntax expression)
         {
-            var value = BindExpression(expression, TypeSymbol.Bool);
+            const string path = "/condition/true";
+            var preserved = frontend.operatorBindings.ContainsKey((expression, path)) || frontend.constraintOperatorBindings.ContainsKey((expression, path));
+            var value = BindExpression(expression, preserved ? null : TypeSymbol.Bool);
+            if (value.Type != TypeSymbol.Bool)
+                value = BindUserOperator(SyntaxKind.TrueKeyword, [value], expression, [expression], path) ?? value;
             RequireType(value, TypeSymbol.Bool, expression);
             return value;
         }
@@ -1769,6 +1773,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindBinary(HirExpression left, SyntaxKind token, HirExpression right,
             SyntaxNode node, SourceLocation? location = null, string conversionPath = "")
         {
+            if (token is SyntaxKind.AmpersandAmpersandToken or SyntaxKind.BarBarToken &&
+                BindUserLogical(token, left, right, node) is { } userLogical) return userLogical;
             if (BindUserOperator(token, [left, right], node) is { } userOperator) return userOperator;
             var op = token switch
             {
@@ -1851,6 +1857,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 (logical && left.Type != TypeSymbol.Bool) ||
                 (!equality && !logical && !bitwise && left.Type != TypeSymbol.Int))
                 diagnostics.Report("SHP1004", $"运算符 {token} 不适用于 {left.Type} 与 {right.Type}。", node);
+            if (logical && left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool && frontend.IsOpenFunction(function))
+                frontend.booleanLogicalBindings.Add(node);
             return new HirBinary(left, op.Value, right,
                 equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node));
         }

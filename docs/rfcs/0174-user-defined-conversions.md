@@ -26,7 +26,7 @@ readonly record struct Distance(int Value)
 
 选择先查源／目标的精确匹配，再按适用标准转换关系选出最具体的源及目标；同签名下普通声明优于自动提升候选。不存在唯一声明时报 SHP3066。普通方法及构造重载复用这些隐式转换关系排序；返回上下文不参与普通方法的重载排序，用户转换结果也不参与泛型类型实参推断。显式 in/ref/out 实参仍要求原有的精确类型及位置规则。
 
-支持赋值、返回、普通／重载方法与构造参数、数组元素、条件表达式结果和元组元素的现有目标上下文。元组值转换、声明解构和赋值解构为每个嵌套叶保存独立绑定。可隐式转为 int／bool 的值还可进入现有内建算术、一元和逻辑路径；&&／|| 保持短路，条件可使用隐式 bool 转换。这不开放 true/false 运算符或用户逻辑运算符协议。
+支持赋值、返回、普通／重载方法与构造参数、数组元素、条件表达式结果和元组元素的现有目标上下文。元组值转换、声明解构和赋值解构为每个嵌套叶保存独立绑定。可隐式转为 int／bool 的值还可进入现有内建算术、一元和逻辑路径；&&／|| 保持短路，条件可使用隐式 bool 转换。true／false 及用户 &&／|| 协议由 [RFC 0179](0179-user-logical-operators.md) 接续，条件仍优先隐式 bool 转换。
 
 ## 可空转换
 
@@ -54,7 +54,7 @@ Read(new N<int>() { Value = 0 }) 的 Value 为 7。元组及解构通过源码�
 
 ## 当前边界与验证
 
-静态抽象接口转换由 [RFC 0175](0175-static-abstract-interface-conversions.md) 接续，按受约束类型参数保留契约并直接分派；checked 转换、显式接口转换及引用返回转换仍未开放。普通运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；复合赋值的隐式结果转换见 [RFC 0177](0177-user-compound-assignments.md)，前后置 ++/-- 见 [RFC 0178](0178-user-increment-operators.md)，true/false 另行定义。类型范围及标准前后转换限于当前编译器已实现的子集，不承诺完整 C# 转换解析或 BCL 兼容。
+静态抽象接口转换由 [RFC 0175](0175-static-abstract-interface-conversions.md) 接续，按受约束类型参数保留契约并直接分派；checked 转换、显式接口转换及引用返回转换仍未开放。普通运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；复合赋值的隐式结果转换见 [RFC 0177](0177-user-compound-assignments.md)，前后置 ++/-- 见 [RFC 0178](0178-user-increment-operators.md)，true／false 和用户 &&／|| 见 [RFC 0179](0179-user-logical-operators.md)。类型范围及标准前后转换限于当前编译器已实现的子集，不承诺完整 C# 转换解析或 BCL 兼容。
 
 UserConversionTests 用固定 Roslyn C# 12 检查共同值语义，用独立 HIR 检查结果及分配／释放计数，并验证 LLVM 生成。覆盖泛型目标保持及恒等重合、可空传播和声明可空签名、候选排序、元组与解构路径、内建运算回退、单次求值、拥有输入／结果、in 借用、视图及借用聚合。负例覆盖未使用声明、歧义、连续用户转换、精确参数模式、未调用模板和来源失效；少量 Dev／Release 原生执行检查关键资源路径。
 

@@ -110,6 +110,8 @@ internal static class BorrowReturns
                     var first = Origins(choice.WhenTrue, function, requireAll);
                     var second = Origins(choice.WhenFalse, function, requireAll);
                     return requireAll && (first.Count == 0 || second.Count == 0) ? [] : Normalize(first.Concat(second));
+                case HirLiftedOperation operation when operation.Type.IsBorrowedValue:
+                    return Origins(operation.Result, function, requireAll);
                 case HirConditional choice when choice.Type.IsBorrowedValue:
                     var trueSources = Origins(choice.WhenTrue, function, requireAll);
                     var falseSources = Origins(choice.WhenFalse, function, requireAll);
@@ -164,6 +166,7 @@ internal static class BorrowReturns
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
+            HirLiftedOperation operation when operation.Type.IsBorrowedValue => Stable(operation.Result),
             HirEmptyView or HirStaticView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
             HirRange range => Stable(range.Receiver),
             HirView view => Stable(view.Receiver),
@@ -328,7 +331,16 @@ internal static class BorrowReturns
                     foreach (var snapshot in comparison.Snapshots) Expression(snapshot.Initializer!);
                     Expression(comparison.Result); break;
                 case HirLiftedOperation lifted:
-                    foreach (var snapshot in lifted.Snapshots) Expression(snapshot.Initializer!);
+                    foreach (var snapshot in lifted.Snapshots)
+                    {
+                        if (snapshot.Initializer is HirBorrowArgument borrowed) aliases.Add(snapshot.Variable.Id, borrowed.Value);
+                        else if (snapshot.Variable.Type.IsBorrowedValue)
+                        {
+                            aliases.Add(snapshot.Variable.Id, snapshot.Initializer!);
+                            views.Add(snapshot);
+                        }
+                        Expression(snapshot.Initializer!);
+                    }
                     Expression(lifted.Result); break;
                 case HirBinary binary: Expression(binary.Left); Expression(binary.Right); break;
                 case HirUnary unary: Expression(unary.Operand); break;

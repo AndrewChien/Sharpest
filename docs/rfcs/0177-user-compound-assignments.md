@@ -46,6 +46,6 @@ optional += new Distance(4);
 
 HirAssign 的可选 Previous 变量代表已保存的真实目标位置，不重新绑定目标语法。LIR 将此变量映射到现有 Place；普通调用的参数求值负责读取、移动或借用。HIR 解释器独立映射 RuntimePlace 并在计算完成后撤销。位置保护、写回、属性结果权限及资源分析复用原赋值路径；借用来源分析将该变量关联回真实目标。没有新增运行时包装对象、动态分派或提升包装函数。
 
-用户前后置 ++/-- 由 [RFC 0178](0178-user-increment-operators.md) 接续，复用目标位置并独立处理拥有旧结果；checked 声明、true/false、用户 &&／||、条件访问赋值和直接赋值运算符声明仍未开放。普通自定义 setter 体、跨包泛型 IR、完整 C#／BCL 兼容和健全性评审仍沿原有边界。预定义可空标量更新继续遵守 [RFC 0123](0123-nullable-scalar-updates.md)。
+用户前后置 ++/-- 由 [RFC 0178](0178-user-increment-operators.md) 接续，复用目标位置并独立处理拥有旧结果；true／false 及用户 &&／|| 由 [RFC 0179](0179-user-logical-operators.md) 接续；checked 声明、条件访问赋值和直接赋值运算符声明仍未开放。普通自定义 setter 体、跨包泛型 IR、完整 C#／BCL 兼容和健全性评审仍沿原有边界。预定义可空标量更新继续遵守 [RFC 0123](0123-nullable-scalar-updates.md)。
 
 CompoundUserOperatorTests 使用固定 Roslyn C#12 核对共同值语义，独立 HIR 检查结果及资源释放，检查 LLVM 生成，并用少量 Dev／Release 原生执行覆盖引用目标、拥有可空值、拥有元素 in 更新、接口和泛型结果转换。拒绝用例验证隐式结果转换、初始化、权限、来源有效性和移动后使用。实际批次、失败修正与范围见[进度](../进度.md)，可运行代码见[示例](../../examples/user-compound-assignments/README.md)。这些检查不构成 Rust 性能／内存或完整语言验收结论。

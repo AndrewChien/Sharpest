@@ -6,6 +6,10 @@ internal sealed partial class Lowering
         => LowerSnapshots(comparison.Snapshots, comparison.Result, comparison.Location);
 
     private Operand LowerSnapshots(IReadOnlyList<HirDeclare> snapshots, HirExpression expression, SourceLocation location)
+        => LowerSnapshots(snapshots, expression, location, LowerExpression);
+
+    private T LowerSnapshots<T>(IReadOnlyList<HirDeclare> snapshots, HirExpression expression, SourceLocation location,
+        Func<HirExpression, T> lower)
     {
         scopes.Add([]);
         foreach (var snapshot in snapshots)
@@ -17,6 +21,14 @@ internal sealed partial class Lowering
                 current.Instructions.Add(new LirBorrowStart(id, source, snapshot.Location));
                 references.Add(snapshot.Variable.Id, source with { ThroughLoan = id });
             }
+            else if (snapshot.Variable.Type.IsBorrowedValue)
+            {
+                var source = LowerView(snapshot.Initializer!);
+                var slot = AddVariable(snapshot.Variable);
+                current.Instructions.Add(new LirStorageLive(slot, snapshot.Location));
+                current.Instructions.Add(new LirViewCopy(slot, Operand.From(source.Value), snapshot.Location));
+                views.Add(snapshot.Variable.Id, BorrowView(slot, ViewPlace(source), slot.Type, snapshot.Location));
+            }
             else
             {
                 var slot = AddVariable(snapshot.Variable);
@@ -24,8 +36,12 @@ internal sealed partial class Lowering
                 Transfer(slot, LowerExpression(snapshot.Initializer!), snapshot.Location);
             }
         }
-        var result = LowerExpression(expression);
-        foreach (var snapshot in snapshots) references.Remove(snapshot.Variable.Id);
+        var result = lower(expression);
+        foreach (var snapshot in snapshots)
+        {
+            references.Remove(snapshot.Variable.Id);
+            views.Remove(snapshot.Variable.Id);
+        }
         EndScope(location);
         return result;
     }

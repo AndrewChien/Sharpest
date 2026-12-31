@@ -12,6 +12,7 @@ internal sealed partial class Frontend
         private IEnumerable<UserOperatorCandidate> UserOperatorForms(FunctionSymbol function, SyntaxKind token)
         {
             yield return new(function, function);
+            if (token is SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword) yield break;
             var comparison = token is SyntaxKind.EqualsEqualsToken or SyntaxKind.ExclamationEqualsToken or SyntaxKind.LessThanToken or
                 SyntaxKind.LessThanEqualsToken or SyntaxKind.GreaterThanToken or SyntaxKind.GreaterThanEqualsToken;
             if (!function.Parameters.All(parameter => ConversionValueType(parameter.Type)) ||

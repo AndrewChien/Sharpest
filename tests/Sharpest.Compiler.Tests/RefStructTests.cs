@@ -206,7 +206,7 @@ public sealed class RefStructTests
     [InlineData("static Pair Bad(){int[] a={1};return new Pair(a,a,0);}")]
     [InlineData("static Pair Bad(int[] a)=>new Pair(a,a,0);")]
     [InlineData("static ReadOnlySpan<int> Bad(){int[] a={1};Pair p=new(a,a,0);return p.Left;}")]
-    [InlineData("static ref readonly int Bad(Pair p)=>ref p.Left[0];")]
+    [InlineData("static ref readonly int Bad(){int[] a={1};Pair p=new(a,a,0);return ref p.Left[0];}")]
     [InlineData("static ref readonly int Bad(Pair p)=>ref p.Tag;")]
     [InlineData("static ref readonly Pair Bad(in Pair p)=>ref p;")]
     [InlineData("static void Bad(in Pair p){}")]

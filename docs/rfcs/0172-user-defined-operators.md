@@ -39,7 +39,7 @@ readonly record struct Distance(int Value)
 
 ## 当前边界
 
-接口静态抽象运算符由 [RFC 0173](0173-static-abstract-interface-operators.md) 接续，支持自身约束类型参数的直接分派。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换见 [RFC 0175](0175-static-abstract-interface-conversions.md)；checked 声明、true/false 和用户 &&／|| 仍未开放。普通一元／二元运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)，保留已选普通／提升身份和拥有／借用规则。复合赋值按 [RFC 0177](0177-user-compound-assignments.md) 保存真实位置、执行既有运算符与隐式结果转换并写回；拥有移动与 in 借用规则继续适用。
+接口静态抽象运算符由 [RFC 0173](0173-static-abstract-interface-operators.md) 接续，支持自身约束类型参数的直接分派。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换见 [RFC 0175](0175-static-abstract-interface-conversions.md)；true／false 和用户 &&／|| 由 [RFC 0179](0179-user-logical-operators.md) 接续，保持单次左值、短路及拥有规则；checked 声明仍未开放。普通一元／二元运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)，保留已选普通／提升身份和拥有／借用规则。复合赋值按 [RFC 0177](0177-user-compound-assignments.md) 保存真实位置、执行既有运算符与隐式结果转换并写回；拥有移动与 in 借用规则继续适用。
 
 不支持 new()/default/lambda 等需要跨候选目标的任意运算数推断，不从结果类型反推运算数。class 非空拥有者、显式可空值及现有转换边界保持；本 RFC 不承诺完整 C# 用户运算符解析。
 

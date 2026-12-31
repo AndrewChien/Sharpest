@@ -63,7 +63,7 @@ interface IView<T> where T : IView<T>
 
 ## 当前边界与验证
 
-本功能仅处理用户源码接口，未导入 BCL 泛型数学接口。checked 转换、显式接口转换、接口默认实现／static virtual、引用返回转换和动态接口值仍未开放。普通一元／二元运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；用户复合赋值与结果转换见 [RFC 0177](0177-user-compound-assignments.md)；前后置增减见 [RFC 0178](0178-user-increment-operators.md)；true/false 继续独立定义；不承诺完整 C# 或 BCL 兼容。
+本功能仅处理用户源码接口，未导入 BCL 泛型数学接口。checked 转换、显式接口转换、接口默认实现／static virtual、引用返回转换和动态接口值仍未开放。普通一元／二元运算符的自动可空提升见 [RFC 0176](0176-lifted-user-operators.md)；用户复合赋值与结果转换见 [RFC 0177](0177-user-compound-assignments.md)；前后置增减见 [RFC 0178](0178-user-increment-operators.md)；true／false 及用户 &&／|| 见 [RFC 0179](0179-user-logical-operators.md)，保留条件及短路的既有转换选择；不承诺完整 C# 或 BCL 兼容。
 
 InterfaceConversionTests 使用固定 Roslyn C#12 共同值、独立 HIR 结果与分配／释放计数和 LLVM 生成。覆盖源／目标分派、普通候选优先、转换种类、数值前后步骤、继承与菱形、泛型实现及签名重合、恒等重合、局部函数和部分具体化、元组／解构、可空传播、拥有输入／结果、in 借用及视图。结构检查核对直接与约束转换复用实现，少量 Dev／Release 原生执行检查关键资源路径；负例覆盖未使用声明、模式／种类不符、歧义、来源失效和重复消费。
 

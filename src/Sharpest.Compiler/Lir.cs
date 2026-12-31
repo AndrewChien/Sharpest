@@ -1512,6 +1512,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     {
         switch (expression)
         {
+            case HirLiftedOperation operation:
+                return LowerSnapshots(operation.Snapshots, operation.Result, operation.Location, LowerView);
             case HirStaticView data:
                 var staticView = Temporary(data.Type, data.Location);
                 current.Instructions.Add(new LirStaticView(staticView, data.Data, data.Initializers.Count, data.Location));
