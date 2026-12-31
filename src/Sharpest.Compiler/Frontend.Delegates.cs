@@ -9,25 +9,82 @@ internal sealed partial class Frontend
     private readonly List<(DelegateTypeSymbol Type, DelegateDeclarationSyntax Syntax, string Container)> delegateDeclarations = [];
     private readonly List<DelegateTypeSymbol> builtinDelegates = [];
     private readonly List<HirFunction> lambdaFunctions = [];
+    private sealed record GenericDelegate(DelegateTypeSymbol Symbol, DelegateDeclarationSyntax Syntax,
+        string Container, IReadOnlyList<TypeParameterSymbol> Parameters);
+    private sealed record GenericDelegateKey(GenericDelegate Definition, IReadOnlyList<TypeSymbol> Arguments);
+    private sealed class GenericDelegateKeyComparer : IEqualityComparer<GenericDelegateKey>
+    {
+        public bool Equals(GenericDelegateKey? left, GenericDelegateKey? right) => left is not null && right is not null &&
+            ReferenceEquals(left.Definition, right.Definition) && left.Arguments.SequenceEqual(right.Arguments);
+        public int GetHashCode(GenericDelegateKey key)
+        {
+            var hash = new HashCode(); hash.Add(key.Definition);
+            foreach (var argument in key.Arguments) hash.Add(argument);
+            return hash.ToHashCode();
+        }
+    }
+    private readonly Dictionary<DelegateTypeSymbol, GenericDelegate> genericDelegates = [];
+    private readonly Dictionary<GenericDelegateKey, DelegateTypeSymbol> genericDelegateInstances = new(new GenericDelegateKeyComparer());
+    private readonly HashSet<DelegateTypeSymbol> boundDelegateSignatures = [];
+    private readonly HashSet<DelegateTypeSymbol> boundDelegateConstraints = [];
+    private int genericDelegateDepth;
 
     private void CollectDelegate(DelegateDeclarationSyntax syntax, string container)
     {
-        if (syntax.TypeParameterList is not null || syntax.AttributeLists.Count != 0 ||
+        if (syntax.AttributeLists.Count != 0 ||
             syntax.Parent is TypeDeclarationSyntax { TypeParameterList: not null })
-            diagnostics.Report("SHP3058", "用户泛型委托、委托属性和泛型类型内的委托声明尚未开放。", syntax);
+            diagnostics.Report("SHP3058", "委托属性和泛型类型内的委托声明尚未开放。", syntax);
         CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.PrivateKeyword);
-        var type = new DelegateTypeSymbol(syntax.Identifier.ValueText, Join(container, syntax.Identifier.ValueText))
+        if (syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0)
+            diagnostics.Report("SHP3038", "非泛型委托不能声明类型参数约束。", syntax);
+        var parameters = syntax.TypeParameterList is null ? [] : CollectTypeParameters(syntax.TypeParameterList, syntax.ConstraintClauses);
+        var name = syntax.Identifier.ValueText;
+        var type = new DelegateTypeSymbol(name, Join(container, name) +
+            (parameters.Count == 0 ? "" : "<" + string.Join(",", parameters) + ">"))
         {
+            TypeArguments = parameters,
             Owner = syntax.Parent is TypeDeclarationSyntax ? container : null,
             IsAccessibleOutsideOwner = syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword)
         };
-        if (!types.TryAdd(type.FullName, type)) diagnostics.Report("SHP1003", "重复的委托类型。", syntax);
-        else delegateDeclarations.Add((type, syntax, container));
+        var key = Join(container, name) + (parameters.Count == 0 ? "" : "`" + parameters.Count);
+        if (!types.TryAdd(key, type)) diagnostics.Report("SHP1003", "重复的委托类型。", syntax);
+        else
+        {
+            delegateDeclarations.Add((type, syntax, container));
+            if (parameters.Count != 0)
+            {
+                var definition = new GenericDelegate(type, syntax, container, parameters);
+                genericDelegates.Add(type, definition);
+                genericDelegateInstances.Add(new(definition, parameters), type);
+            }
+        }
     }
 
     private void BindDelegateSignatures()
     {
         foreach (var (type, syntax, container) in delegateDeclarations)
+            BindDelegateSignature(type, syntax, container);
+    }
+
+    private void BindDelegateConstraints(GenericDelegate definition)
+    {
+        if (!boundDelegateConstraints.Add(definition.Symbol)) return;
+        var previous = activeTypeArguments;
+        activeTypeArguments = definition.Parameters.ToDictionary(p => p.Name, p => (TypeSymbol)p);
+        try { BindInterfaceConstraints(definition.Parameters, definition.Syntax.ConstraintClauses, definition.Container); }
+        finally { activeTypeArguments = previous; }
+    }
+
+    private void BindDelegateSignature(DelegateTypeSymbol type, DelegateDeclarationSyntax syntax, string container)
+    {
+        if (!boundDelegateSignatures.Add(type)) return;
+        var previous = activeTypeArguments;
+        if (genericDelegates.GetValueOrDefault(type.GenericDefinition ?? type) is { } definition)
+        {
+            BindDelegateConstraints(definition);
+            activeTypeArguments = definition.Parameters.Zip(type.TypeArguments).ToDictionary(p => p.First.Name, p => p.Second);
+        }
+        try
         {
             var result = BindType((syntax.ReturnType as RefTypeSyntax)?.Type ?? syntax.ReturnType, true, container);
             if (syntax.ReturnType is RefTypeSyntax || result.IsBorrowedValue)
@@ -45,9 +102,42 @@ internal sealed partial class Frontend
                 parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode));
             }
             type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true);
-            functions.TryAdd(type.Invoke.FullName, type.Invoke);
+            functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         }
+        finally { activeTypeArguments = previous; }
     }
+
+    private DelegateTypeSymbol InstantiateDelegate(GenericDelegate definition, IReadOnlyList<TypeSymbol> arguments, SyntaxNode site)
+    {
+        BindDelegateConstraints(definition);
+        if (!CheckGenericArguments(definition.Parameters, arguments, definition.Symbol.FullName, site)) return definition.Symbol;
+        var key = new GenericDelegateKey(definition, arguments);
+        if (genericDelegateInstances.TryGetValue(key, out var existing)) return existing;
+        if (genericDelegateDepth >= 64 || genericDelegateInstances.Count >= 4096)
+        {
+            diagnostics.Report("SHP3039", "泛型委托超过64层新实例依赖或4096个实例；请检查不断扩张的签名。", site);
+            return definition.Symbol;
+        }
+        var template = definition.Symbol;
+        var fullName = Join(definition.Container, template.Name) + "<" + string.Join(",", arguments) + ">";
+        if (arguments.Any(ContainsTypeParameter)) fullName += "#" + types.Count;
+        var type = new DelegateTypeSymbol(template.Name, fullName)
+        {
+            TypeArguments = arguments, GenericDefinition = template, Owner = template.Owner,
+            IsAccessibleOutsideOwner = template.IsAccessibleOutsideOwner
+        };
+        genericDelegateInstances.Add(key, type);
+        types.Add(fullName, type);
+        genericDelegateDepth++;
+        try { BindDelegateSignature(type, definition.Syntax, definition.Container); }
+        finally { genericDelegateDepth--; }
+        return type;
+    }
+
+    private static bool SameDelegateDefinition(DelegateTypeSymbol left, DelegateTypeSymbol right) =>
+        left.IsBuiltin && right.IsBuiltin
+            ? (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
+            : !left.IsBuiltin && !right.IsBuiltin && (left.GenericDefinition ?? left) == (right.GenericDefinition ?? right);
 
     private DelegateTypeSymbol BuiltinDelegate(bool action, IReadOnlyList<TypeSymbol> arguments, SourceLocation location)
     {
@@ -75,6 +165,16 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private int captureFloor = -1;
+
+        private bool NeedsDelegateTarget(ExpressionSyntax syntax) => WithoutParentheses(syntax) switch
+        {
+            LambdaExpressionSyntax or GenericNameSyntax => true,
+            IdentifierNameSyntax id => scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
+                !frontend.instanceProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)) &&
+                !frontend.staticProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)),
+            MemberAccessExpressionSyntax member => !IsValueReceiver(member),
+            _ => false
+        };
 
         private bool Captures(VariableSymbol variable, SyntaxNode syntax)
         {

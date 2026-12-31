@@ -126,6 +126,7 @@ internal sealed partial class Frontend
                 return false;
             }
             if (type is NamedTypeSymbol named) foreach (var argument in named.TypeArguments) pending.Push(argument);
+            if (type is DelegateTypeSymbol callable) foreach (var argument in callable.TypeArguments) pending.Push(argument);
             if (type is SequenceTypeSymbol sequence) pending.Push(sequence.ElementType);
             if (type is IteratorTypeSymbol iterator) pending.Push(iterator.ElementType);
             if (type is VariantTypeSymbol variant)
@@ -163,6 +164,8 @@ internal sealed partial class Frontend
             TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
             DelegateTypeSymbol { IsBuiltin: true } callable => BuiltinDelegate(callable.Invoke.ReturnType == TypeSymbol.Void,
                 callable.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), SourceLocation.At(site)),
+            DelegateTypeSymbol { TypeArguments.Count: > 0 } callable => InstantiateDelegate(genericDelegates[callable.GenericDefinition ?? callable],
+                callable.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), site),
             NamedTypeSymbol { IsTuple: true } tuple => TupleOf(tuple.Fields.Select(f => SubstituteType(f.Type, map, site)).ToArray(), tuple.TupleNames!, SourceLocation.At(site)),
             NamedTypeSymbol named when named.TypeArguments.Count != 0 => InstantiateType(genericTypes[named.GenericDefinition ?? named], named.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), site),
             ArrayTypeSymbol array => ArrayOf(SubstituteType(array.ElementType, map, site)),
@@ -247,6 +250,8 @@ internal sealed partial class Frontend
                     id.Identifier.ValueText == "_" && scope.Lookup("_") is null && ImplicitField("_") is null) continue;
                 if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax.IsKind(SyntaxKind.NullLiteralExpression) || syntax is ImplicitObjectCreationExpressionSyntax)
                     continue;
+                if (target.Parameters[parameterIndex].Type is DelegateTypeSymbol or VariantTypeSymbol { ValueType: DelegateTypeSymbol } && NeedsDelegateTarget(syntax))
+                    continue;
                 var value = BindExpression(syntax);
                 inferredValues.Add(index, value);
                 Infer(target.Parameters[parameterIndex].Type, value.Type);
@@ -264,6 +269,11 @@ internal sealed partial class Frontend
                 {
                     if (inferred.TryGetValue(parameter, out var prior)) valid &= prior == actual;
                     else inferred.Add(parameter, actual);
+                }
+                else if (pattern is DelegateTypeSymbol expectedDelegate && actual is DelegateTypeSymbol actualDelegate &&
+                    SameDelegateDefinition(expectedDelegate, actualDelegate))
+                {
+                    for (var i = 0; i < expectedDelegate.TypeArguments.Count; i++) Infer(expectedDelegate.TypeArguments[i], actualDelegate.TypeArguments[i]);
                 }
                 else if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple &&
                     expectedTuple.Fields.Count == actualTuple.Fields.Count)

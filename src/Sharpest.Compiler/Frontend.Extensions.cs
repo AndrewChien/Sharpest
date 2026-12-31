@@ -83,6 +83,8 @@ internal sealed partial class Frontend
                 return true;
             }
             if (pattern == actual) return true;
+            if (pattern is DelegateTypeSymbol expectedDelegate && actual is DelegateTypeSymbol actualDelegate && SameDelegateDefinition(expectedDelegate, actualDelegate))
+                return expectedDelegate.TypeArguments.Zip(actualDelegate.TypeArguments).All(pair => Matches(pair.First, pair.Second, inferred));
             if (pattern is NamedTypeSymbol { IsTuple: true } expectedTuple && actual is NamedTypeSymbol { IsTuple: true } actualTuple)
                 return expectedTuple.Fields.Count == actualTuple.Fields.Count && expectedTuple.Fields.Zip(actualTuple.Fields)
                     .All(pair => Matches(pair.First.Type, pair.Second.Type, inferred));

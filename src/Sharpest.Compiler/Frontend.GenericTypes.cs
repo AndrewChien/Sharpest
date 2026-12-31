@@ -159,7 +159,10 @@ internal sealed partial class Frontend
         if(generic is null) return null;
         var prefix=syntax is QualifiedNameSyntax qualified?qualified.Left+".":"";
         var key=prefix+generic.Identifier.ValueText+"`"+generic.TypeArgumentList.Arguments.Count;
-        if(ResolveType(key,container,site) is not NamedTypeSymbol template || !genericTypes.TryGetValue(template,out var definition)) return null;
+        var template=ResolveType(key,container,site);
+        if(template is DelegateTypeSymbol callable && genericDelegates.TryGetValue(callable,out var delegateDefinition))
+            return InstantiateDelegate(delegateDefinition,generic.TypeArgumentList.Arguments.Select(t=>BindType(t,false,container)).ToArray(),site);
+        if(template is not NamedTypeSymbol named || !genericTypes.TryGetValue(named,out var definition)) return null;
         var arguments=generic.TypeArgumentList.Arguments.Select(t=>BindType(t,false,container)).ToArray();
         return InstantiateType(definition,arguments,site);
     }
@@ -184,6 +187,8 @@ internal sealed partial class Frontend
     private void CheckTypeArguments()
     {
         foreach(var (key,_) in genericTypeInstances.ToArray())
+            CheckGenericArguments(key.Definition.Parameters,key.Arguments,key.Definition.Symbol.FullName,key.Definition.Syntax);
+        foreach(var (key,_) in genericDelegateInstances.ToArray())
             CheckGenericArguments(key.Definition.Parameters,key.Arguments,key.Definition.Symbol.FullName,key.Definition.Syntax);
     }
 
