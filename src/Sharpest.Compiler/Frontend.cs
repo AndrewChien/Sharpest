@@ -416,11 +416,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var sourceName = method.Identifier.ValueText;
         var groupName = Join(container, sourceName);
         if (!methodGroups.TryGetValue(groupName, out var group)) methodGroups.Add(groupName, group = []);
-        var restricted = extension || declaringType.IsInterface ||
+        var restricted = declaringType.IsInterface ||
             declaringType.IsReadOnlyRecord || declaringType.Interfaces.Count != 0;
         if (group.Count != 0 && (restricted || restrictedMethodGroups.Contains(groupName)))
         {
-            diagnostics.Report("SHP3062", "接口及其实现类型、记录和扩展方法的重载尚未开放。", method);
+            diagnostics.Report("SHP3062", "接口及其实现类型和记录的重载尚未开放。", method);
             return;
         }
         if (declaringType.GenericDefinition is null && group.Any(existing =>
@@ -1942,8 +1942,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
                     _ => false
                 };
-                if (otherReceiver && ResolveExtensionMethod(invocation, instanceReceiver.Type) is { } extensionTarget)
-                    return BindUserCall(invocation, instanceReceiver, extensionTarget);
+                if (otherReceiver && ResolveExtensionMethods(invocation, instanceReceiver.Type) is { Count: > 0 } extensionCandidates)
+                    return BindUserCall(invocation, instanceReceiver, extensionCandidates);
             }
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;

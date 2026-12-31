@@ -85,13 +85,13 @@ internal sealed partial class Frontend
         };
 
         private HirExpression BindUserCall(InvocationExpressionSyntax invocation, HirExpression? receiver = null,
-            FunctionSymbol? extensionTarget = null, HirExpression? callable = null)
+            List<FunctionSymbol>? extensionCandidates = null, HirExpression? callable = null)
         {
             var delegateTarget = (callable?.Type as DelegateTypeSymbol)?.Invoke;
             var localTarget = callable is null && receiver is null && invocation.Expression is SimpleNameSyntax localName
                 ? scope.LookupFunction(localName.Identifier.ValueText) : null;
-            FunctionSymbol? target = delegateTarget ?? localTarget ?? extensionTarget;
-            var extension = extensionTarget is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
+            FunctionSymbol? target = delegateTarget ?? localTarget ?? extensionCandidates?.FirstOrDefault();
+            var extension = extensionCandidates is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
                 frontend.extensionBindings.TryGetValue(invocation, out target);
             if (invocation.Expression is SimpleNameSyntax calledName && scope.Lookup(calledName.Identifier.ValueText) is null)
                 scope.NonlocalUses.Add(calledName.Identifier.ValueText);
@@ -128,13 +128,26 @@ internal sealed partial class Frontend
             }
             if (target is null && receiver is not null)
             {
-                target = ResolveExtensionMethod(invocation, receiver.Type);
+                extensionCandidates = ResolveExtensionMethods(invocation, receiver.Type);
+                target = extensionCandidates.FirstOrDefault();
                 extension = target is not null;
-                if (extension && frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target!);
             }
             Dictionary<int, HirExpression>? inferredValues = null;
             Dictionary<ExpressionSyntax, HirExpression>? tupleElements = null;
             var overloaded = false;
+            if (extension && target is not null)
+            {
+                if (frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.ContainsKey(invocation)) extensionCandidates = [target];
+                if (extensionCandidates is { Count: > 1 } || target.IsOverloaded || frontend.overloadBindings.ContainsKey(invocation))
+                {
+                    inferredValues = []; tupleElements = [];
+                    target = SelectMethodOverload(target, extensionCandidates ?? [target], invocation, explicitName,
+                        inferredValues, tupleElements, receiver);
+                    overloaded = true;
+                    if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                }
+                else if (frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target);
+            }
             if (!extension && delegateTarget is null && localTarget is null && target is not null &&
                 frontend.MethodOverloads(target) is { } group)
             {

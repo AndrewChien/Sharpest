@@ -13,23 +13,31 @@ internal sealed partial class Frontend
 
     private void RegisterExtensionMethod(FunctionSymbol symbol, MethodDeclarationSyntax syntax)
     {
-        if (!extensionMethods.TryGetValue(symbol.Name, out var methods)) extensionMethods.Add(symbol.Name, methods = []);
+        if (!extensionMethods.TryGetValue(symbol.SourceName, out var methods)) extensionMethods.Add(symbol.SourceName, methods = []);
         methods.Add(new(symbol, string.Join(".", syntax.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
             .Reverse().Select(ns => ns.Name.ToString()))));
     }
 
     private sealed partial class BodyBinder
     {
-        private FunctionSymbol? ResolveExtensionMethod(InvocationExpressionSyntax invocation, TypeSymbol receiver)
+        private List<FunctionSymbol> ResolveExtensionMethods(InvocationExpressionSyntax invocation, TypeSymbol receiver)
         {
-            if (CalledMember(invocation) is not { } member) return null;
-            return ResolveExtensionMethod(member.Identifier.ValueText, receiver, invocation,
+            if (CalledMember(invocation) is not { } member) return [];
+            return FindExtensionMethods(member.Identifier.ValueText, receiver, invocation,
                 (member as GenericNameSyntax)?.TypeArgumentList.Arguments.Count);
         }
 
-        private FunctionSymbol? ResolveExtensionMethod(string name, TypeSymbol receiver, SyntaxNode site, int? explicitArguments = null)
+        private FunctionSymbol? ResolveExtensionMethod(string name, TypeSymbol receiver, SyntaxNode site)
         {
-            if (!frontend.extensionMethods.TryGetValue(name, out var methods)) return null;
+            var candidates = FindExtensionMethods(name, receiver, site);
+            if (candidates.Count <= 1) return candidates.FirstOrDefault();
+            diagnostics.Report("SHP3054", "隐式扩展模式调用的重载选择尚未开放；请显式调用所需方法。", site);
+            return null;
+        }
+
+        private List<FunctionSymbol> FindExtensionMethods(string name, TypeSymbol receiver, SyntaxNode site, int? explicitArguments = null)
+        {
+            if (!frontend.extensionMethods.TryGetValue(name, out var methods)) return [];
             var eligible = methods.Where(method =>
                 (method.Symbol.IsAccessibleOutsideContainer || method.Symbol.Container == function.Container) &&
                 (explicitArguments is null || frontend.genericMethods.TryGetValue(method.Symbol, out var definition) &&
@@ -39,25 +47,18 @@ internal sealed partial class Frontend
             var ns = string.Join(".", declarations.Reverse().Select(declaration => declaration.Name.ToString()));
             while (true)
             {
-                var local = eligible.Where(method => method.Namespace == ns).ToArray();
-                if (local.Length != 0) return Select(local);
+                var local = eligible.Where(method => method.Namespace == ns).Select(method => method.Symbol).ToList();
+                if (local.Count != 0) return local;
                 var declaration = declarations.FirstOrDefault(declaration => string.Join(".", declaration.AncestorsAndSelf()
                     .OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(parent => parent.Name.ToString())) == ns);
                 var usings = declaration?.Usings ?? (ns.Length == 0 ? site.SyntaxTree.GetCompilationUnitRoot().Usings : default);
                 var imports = usings.Where(directive => directive.Name is not null)
                     .Select(directive => ImportedNamespace(directive.Name!.ToString(), ns)).ToHashSet();
-                var imported = eligible.Where(method => imports.Contains(method.Namespace)).ToArray();
-                if (imported.Length != 0) return Select(imported);
+                var imported = eligible.Where(method => imports.Contains(method.Namespace)).Select(method => method.Symbol).ToList();
+                if (imported.Count != 0) return imported;
                 var dot = ns.LastIndexOf('.');
-                if (ns.Length == 0) return null;
+                if (ns.Length == 0) return [];
                 ns = dot < 0 ? "" : ns[..dot];
-            }
-
-            FunctionSymbol? Select(ExtensionMethod[] candidates)
-            {
-                if (candidates.Length == 1) return candidates[0].Symbol;
-                diagnostics.Report("SHP3054", "存在多个可用的扩展接收者候选；当前不进行完整重载排序，请使用类型限定静态调用。", site);
-                return null;
             }
 
             string ImportedNamespace(string name, string scope)
@@ -73,6 +74,7 @@ internal sealed partial class Frontend
                 }
             }
         }
+
 
         private static bool Matches(TypeSymbol pattern, TypeSymbol actual, Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
         {

@@ -136,7 +136,7 @@ public sealed class ExtensionMethodTests
     [InlineData("return 7.Identity<byte>();", "", "SHP1004")]
     [InlineData("return 7.Need();", "namespace Tools{static class More{public static int Need<T,U>(this T value)=>7;}}", "SHP3038")]
     [InlineData("Leaf value=new(){Value=7};return value.OnlyValue();", "namespace Tools{static class More{public static int OnlyValue<T>(this T value) where T:unmanaged=>7;}}", "SHP3038")]
-    [InlineData("return 7.Scale();", "namespace Tools{static class More{public static int Scale(this int value)=>99;}}", "SHP3054")]
+    [InlineData("return 7.Scale();", "namespace Tools{static class More{public static int Scale(this int value,int factor=1)=>99;}}", "SHP3054")]
     [InlineData("return 7.Hidden();", "namespace Tools{static class More{private static int Hidden(this int value)=>7;}}", "SHP1002")]
     [InlineData("return 7.NoImport();", "namespace Outside{static class More{public static int NoImport(this int value)=>7;}}", "SHP1002")]
     [InlineData("return 0;", "class Bad{public static int BadExtension(this int value)=>value;}", "SHP3054")]

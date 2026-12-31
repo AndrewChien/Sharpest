@@ -39,35 +39,43 @@ internal sealed partial class Frontend
             return new(target, signature, types);
         }
 
-        private FunctionSymbol? FinishMethodOverload(MethodCandidate candidate, SyntaxNode site)
+        private FunctionSymbol? FinishMethodOverload(MethodCandidate candidate, SyntaxNode site, bool extension = false)
         {
-            if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
+            if (frontend.IsOpenFunction(function))
+            {
+                frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
+                if (extension) frontend.extensionBindings.TryAdd((InvocationExpressionSyntax)site, candidate.Definition);
+            }
             return frontend.genericMethods.TryGetValue(candidate.Definition, out var definition)
                 ? frontend.Instantiate(definition, candidate.Types, site) : candidate.Definition;
         }
 
         private FunctionSymbol? SelectMethodOverload(FunctionSymbol target, List<FunctionSymbol> group,
             InvocationExpressionSyntax invocation, GenericNameSyntax? explicitName, Dictionary<int, HirExpression> inputs,
-            Dictionary<ExpressionSyntax, HirExpression> tupleElements)
+            Dictionary<ExpressionSyntax, HirExpression> tupleElements, HirExpression? extensionReceiver = null)
         {
             if (explicitName is null && !group.Any(frontend.genericMethods.ContainsKey))
             {
                 var ordinary = SelectOverload(Join(target.Container, target.SourceName), group, invocation.ArgumentList.Arguments,
-                    invocation, inputs, tupleElements, constructor: false);
-                return ordinary is null ? null : FinishMethodOverload(new(ordinary, ordinary, []), invocation);
+                    invocation, inputs, tupleElements, constructor: false, extensionReceiver);
+                return ordinary is null ? null : FinishMethodOverload(new(ordinary, ordinary, []), invocation, extensionReceiver is not null);
             }
             var supplied = invocation.ArgumentList.Arguments;
             var explicitTypes = explicitName?.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray();
-            var frozen = frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(invocation, out var original)
-                ? original : null;
+            FunctionSymbol? frozen = null;
+            if (frontend.IsConcreteGenericFunction(function))
+            {
+                if (extensionReceiver is not null) frontend.extensionBindings.TryGetValue(invocation, out frozen);
+                else if (frontend.overloadBindings.TryGetValue(invocation, out var original)) frozen = group.Single(method => method.Name == original);
+            }
             var shapes = new List<OverloadCandidate>();
             foreach (var method in group)
-                if ((frozen is null || method.Name == frozen) &&
+                if ((frozen is null || ReferenceEquals(method, frozen)) &&
                     (method.IsAccessibleOutsideContainer || frontend.SameTypeDefinition(function.Container, method.Container)) &&
                     (explicitTypes is null || frontend.genericMethods.TryGetValue(method, out var generic) && generic.Parameters.Count == explicitTypes.Length) &&
-                    BindNamedArgumentOrder(method, supplied, invocation, out var order, reportErrors: false))
+                    BindNamedArgumentOrder(method, supplied, invocation, out var order, extension: extensionReceiver is not null, reportErrors: false))
                 {
-                    var candidate = new OverloadCandidate(method, order ?? Enumerable.Range(0, supplied.Count).ToArray());
+                    var candidate = new OverloadCandidate(method, order ?? Enumerable.Range(0, supplied.Count).ToArray(), extensionReceiver is not null);
                     if (supplied.Select((argument, index) => MatchesArgumentMode(candidate.Parameter(index).Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
                         shapes.Add(candidate);
                 }
@@ -90,7 +98,8 @@ internal sealed partial class Frontend
                 if (frontend.genericMethods.TryGetValue(shape.Function, out var definition) && types is null)
                 {
                     var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-                    var valid = true;
+                    var valid = extensionReceiver is null || InferTypeArguments(shape.Function.Parameters[0].Type,
+                        extensionReceiver.Type, definition.Parameters, inferred);
                     for (int index = 0; index < supplied.Count; index++)
                     {
                         var pattern = shape.Parameter(index).Type;
@@ -110,8 +119,9 @@ internal sealed partial class Frontend
                 return null;
             }
             var selected = SelectOverload(Join(target.Container, target.SourceName), candidates.Select(c => c.Signature).ToList(),
-                supplied, invocation, inputs, tupleElements, constructor: false);
-            return selected is null ? null : FinishMethodOverload(candidates.Single(c => ReferenceEquals(c.Signature, selected)), invocation);
+                supplied, invocation, inputs, tupleElements, constructor: false, extensionReceiver);
+            return selected is null ? null : FinishMethodOverload(candidates.Single(c => ReferenceEquals(c.Signature, selected)), invocation,
+                extensionReceiver is not null);
 
             bool Deferred(ExpressionSyntax expression, bool output = false)
             {
