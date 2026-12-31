@@ -10,22 +10,29 @@ internal sealed partial class Frontend
     private readonly List<(FunctionSymbol Symbol, ConversionOperatorDeclarationSyntax Syntax)> conversionDeclarations = [];
     private readonly Dictionary<(ExpressionSyntax Site, string Path, bool Explicit), ConversionBinding> conversionBindings = [];
 
-    private sealed record ConversionBinding(FunctionSymbol Function, bool Lifted);
+    private sealed record ConversionBinding(FunctionSymbol Function, bool Lifted, ConstraintCallBinding? Constraint = null, int Side = -1);
+
+    private static string ConversionSourceName(bool implicitConversion) => implicitConversion ? "<conversion:implicit>" : "<conversion:explicit>";
 
     private static TypeSymbol ConversionUnderlying(TypeSymbol type) => type is VariantTypeSymbol { IsNullable: true } nullable ? nullable.ValueType : type;
 
     private void CollectConversion(NamedTypeSymbol owner, ConversionOperatorDeclarationSyntax syntax)
     {
-        if (owner.IsInterface || syntax.ExplicitInterfaceSpecifier is not null || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
+        if (syntax.ExplicitInterfaceSpecifier is not null || !syntax.CheckedKeyword.IsKind(SyntaxKind.None) ||
             syntax.Type is RefTypeSyntax)
         {
-            Unsupported(syntax, "接口／checked 转换或引用返回转换另行定义");
+            Unsupported(syntax, "显式接口／checked 转换或引用返回转换另行定义");
             return;
         }
-        CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword);
-        BindMemberAttributes(syntax, isStatic: true);
-        if (owner.IsStatic || !syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || !syntax.Modifiers.Any(SyntaxKind.StaticKeyword) ||
-            syntax.Body is null && syntax.ExpressionBody is null || syntax.ParameterList.Parameters.Count != 1)
+        CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
+            ? [SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword, SyntaxKind.AbstractKeyword]
+            : [SyntaxKind.PublicKeyword, SyntaxKind.StaticKeyword]);
+        var (_, noInlining) = BindMemberAttributes(syntax, isStatic: true);
+        if (owner.IsInterface && (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword) || !syntax.Modifiers.Any(SyntaxKind.AbstractKeyword) ||
+            syntax.Body is not null || syntax.ExpressionBody is not null))
+            diagnostics.Report("SHP3065", "接口转换必须声明为无函数体的 static abstract。", syntax);
+        if (owner.IsStatic || !owner.IsInterface && (!syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || !syntax.Modifiers.Any(SyntaxKind.StaticKeyword) ||
+            syntax.Body is null && syntax.ExpressionBody is null) || syntax.ParameterList.Parameters.Count != 1)
         {
             diagnostics.Report("SHP3065", "用户转换需要非静态 class/struct 中带函数体的 public static 声明及一个输入。", syntax);
             return;
@@ -38,8 +45,12 @@ internal sealed partial class Frontend
         var target = BindType(syntax.Type, false, owner.FullName);
         if (source.IsBorrowedValue && parameter.Modifiers.Count != 0)
             diagnostics.Report("SHP3013", "借用值参数按值重借用；in 借用句柄尚未开放。", parameter);
-        if (owner.GenericDefinition is null && (ConversionUnderlying(source) == ConversionUnderlying(target) || ConversionUnderlying(source) != owner && ConversionUnderlying(target) != owner))
-            diagnostics.Report("SHP3065", "转换源与目标须不同，且至少一端精确为声明它的类型。", syntax);
+        bool IsSelf(TypeSymbol type) => owner.IsInterface
+            ? ConversionUnderlying(type) is TypeParameterSymbol parameter && InterfaceClosure(parameter.Interfaces)
+                .Any(contract => SameConstructorParameterType(contract, owner))
+            : ConversionUnderlying(type) == owner;
+        if (owner.GenericDefinition is null && (ConversionUnderlying(source) == ConversionUnderlying(target) || !IsSelf(source) && !IsSelf(target)))
+            diagnostics.Report("SHP3065", "转换源与目标须不同，且一端为声明类型或具有接口自身约束的类型参数。", syntax);
         if (!conversions.TryGetValue(owner, out var group)) conversions.Add(owner, group = []);
         if (owner.GenericDefinition is null && group.Any(entry => entry.Symbol.Parameters[0].Type == source && entry.Symbol.ReturnType == target))
         {
@@ -48,16 +59,24 @@ internal sealed partial class Frontend
         }
         var input = new VariableSymbol(nextVariable++, parameter.Identifier.ValueText, source, SourceLocation.At(parameter),
             parameter.Modifiers.Count == 0 ? ParameterMode.Value : ParameterMode.In);
-        var symbol = new FunctionSymbol(functions.Count, $"<conversion:{group.Count}>", owner.FullName, target, [input], SourceLocation.At(syntax), true);
+        var implicitConversion = syntax.ImplicitOrExplicitKeyword.IsKind(SyntaxKind.ImplicitKeyword);
+        var symbol = new FunctionSymbol(functions.Count, $"<conversion:{group.Count}>", owner.FullName, target, [input], SourceLocation.At(syntax), true)
+            { SourceName = ConversionSourceName(implicitConversion), NoInlining = noInlining };
         functions.Add(symbol.FullName, symbol);
-        group.Add((symbol, syntax.ImplicitOrExplicitKeyword.IsKind(SyntaxKind.ImplicitKeyword)));
-        conversionDeclarations.Add((symbol, syntax));
+        group.Add((symbol, implicitConversion));
+        methodGroups[Join(owner.FullName, symbol.SourceName)] = group.Where(entry => entry.Implicit == implicitConversion).Select(entry => entry.Symbol).ToList();
+        if (owner.IsInterface)
+        {
+            interfaceMethods.Add(symbol);
+            BindBorrowContract(symbol, syntax);
+        }
+        else conversionDeclarations.Add((symbol, syntax));
         LinkTypeMember(symbol, owner);
     }
 
     private sealed partial class BodyBinder
     {
-        private sealed record UserConversionCandidate(FunctionSymbol Function, TypeSymbol Source, TypeSymbol Target, bool Lifted = false);
+        private sealed record UserConversionCandidate(FunctionSymbol Function, TypeSymbol Source, TypeSymbol Target, bool Lifted = false, int Side = -1);
         private readonly Dictionary<HirExpression, (ExpressionSyntax Site, string Path, bool Explicit)> appliedUserConversions = new(ReferenceEqualityComparer.Instance);
 
         private bool PreserveUserConversion(HirExpression input, ExpressionSyntax syntax, string path = "", bool explicitCast = false)
@@ -85,20 +104,34 @@ internal sealed partial class Frontend
             (ConversionUnderlying(source) == ConversionUnderlying(target) || ConversionUnderlying(source) is not EnumTypeSymbol && ConversionUnderlying(target) is not EnumTypeSymbol) &&
             HasStandardArgumentConversion(source, target, syntax);
 
-        private List<UserConversionCandidate> UserConversions(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax, bool explicitCast)
+        private List<UserConversionCandidate> UserConversions(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax, bool explicitCast, bool interfacesOnly = false)
         {
             var candidates = new List<UserConversionCandidate>();
-            foreach (var owner in new[] { ConversionUnderlying(source), ConversionUnderlying(target) }.OfType<NamedTypeSymbol>().Distinct())
-            foreach (var (symbol, implicitConversion) in frontend.conversions.GetValueOrDefault(owner) ?? [])
+            var endpoints = new[] { ConversionUnderlying(source), ConversionUnderlying(target) };
+            if (!interfacesOnly)
+                foreach (var owner in endpoints.OfType<NamedTypeSymbol>().Distinct())
+                foreach (var (symbol, implicitConversion) in frontend.conversions.GetValueOrDefault(owner) ?? [])
+                    if (explicitCast || implicitConversion) AddForms(symbol);
+            if (candidates.Count != 0) return candidates;
+            var seen = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+            for (int side = 0; side < endpoints.Length; side++)
             {
-                if (!explicitCast && !implicitConversion) continue;
-                Add(new(symbol, symbol.Parameters[0].Type, symbol.ReturnType));
+                if (endpoints[side] is not TypeParameterSymbol parameter) continue;
+                foreach (var owner in side == 0 || explicitCast ? InterfaceClosure(parameter.Interfaces) : parameter.Interfaces)
+                foreach (var (symbol, implicitConversion) in frontend.conversions.GetValueOrDefault(owner) ?? [])
+                    if ((explicitCast || implicitConversion) && seen.Add(symbol))
+                        AddForms(frontend.ConstraintMethod(parameter, symbol), side);
+            }
+            return candidates;
+
+            void AddForms(FunctionSymbol symbol, int side = -1)
+            {
+                Add(new(symbol, symbol.Parameters[0].Type, symbol.ReturnType, Side: side));
                 if (source is VariantTypeSymbol { IsNullable: true } && target is VariantTypeSymbol { IsNullable: true } &&
                     ConversionValueType(symbol.Parameters[0].Type) && ConversionValueType(symbol.ReturnType))
                     Add(new(symbol, frontend.VariantOf(symbol.Parameters[0].Type, null, nullable: true),
-                        frontend.VariantOf(symbol.ReturnType, null, nullable: true), true));
+                        frontend.VariantOf(symbol.ReturnType, null, nullable: true), true, side));
             }
-            return candidates;
 
             void Add(UserConversionCandidate candidate)
             {
@@ -133,20 +166,41 @@ internal sealed partial class Frontend
         private HirExpression? BindUserConversion(HirExpression input, TypeSymbol target, ExpressionSyntax syntax,
             bool explicitCast = false, string path = "")
         {
-            var candidates = UserConversions(input.Type, target, syntax, explicitCast);
-            if (candidates.Count == 0 && !frontend.conversionBindings.ContainsKey((syntax, path, explicitCast))) return null;
-            UserConversionCandidate? selected;
             var key = (syntax, path, explicitCast);
-            if (frontend.conversionBindings.TryGetValue(key, out var original))
-                selected = candidates.SingleOrDefault(candidate => candidate.Lifted == original.Lifted &&
-                    ReferenceEquals(candidate.Function.GenericTemplate ?? candidate.Function, original.Function.GenericTemplate ?? original.Function));
-            else selected = SelectUserConversion(input.Type, target, syntax, explicitCast);
+            frontend.conversionBindings.TryGetValue(key, out var original);
+            UserConversionCandidate? selected;
+            var dispatchType = original?.Side == 0 ? ConversionUnderlying(input.Type) : ConversionUnderlying(target);
+            if (original?.Constraint is { } binding && dispatchType is NamedTypeSymbol concrete)
+            {
+                var implementation = frontend.ResolveConstraintImplementation(concrete, binding, ConstraintTypeContext(), syntax);
+                if (implementation is null) return input;
+                selected = original.Lifted
+                    ? new(implementation, frontend.VariantOf(implementation.Parameters[0].Type, null, nullable: true),
+                        frontend.VariantOf(implementation.ReturnType, null, nullable: true), true, original.Side)
+                    : new(implementation, implementation.Parameters[0].Type, implementation.ReturnType, Side: original.Side);
+            }
+            else
+            {
+                var candidates = UserConversions(input.Type, target, syntax, explicitCast, interfacesOnly: original?.Constraint is not null);
+                if (candidates.Count == 0 && original is null) return null;
+                if (original?.Constraint is { } constraint)
+                    selected = candidates.SingleOrDefault(candidate => candidate.Side == original.Side && candidate.Lifted == original.Lifted &&
+                        frontend.constraintDeclarations.TryGetValue(candidate.Function, out var contract) &&
+                        ReferenceEquals(contract.GenericTemplate ?? contract, constraint.Contract.GenericTemplate ?? constraint.Contract));
+                else if (original is not null)
+                    selected = candidates.SingleOrDefault(candidate => candidate.Lifted == original.Lifted &&
+                        ReferenceEquals(candidate.Function.GenericTemplate ?? candidate.Function, original.Function.GenericTemplate ?? original.Function));
+                else selected = SelectUserConversion(input.Type, target, syntax, explicitCast);
+            }
             if (selected is null)
             {
                 diagnostics.Report("SHP3066", "用户转换没有唯一的匹配声明，或无法保持开放体已选目标。", syntax);
                 return input;
             }
-            if (frontend.IsOpenFunction(function)) frontend.conversionBindings.TryAdd(key, new(selected.Function, selected.Lifted));
+            if (frontend.IsOpenFunction(function))
+                frontend.conversionBindings.TryAdd(key, new(selected.Function, selected.Lifted,
+                    frontend.constraintDeclarations.TryGetValue(selected.Function, out var contract) ? new(contract, ConstraintTypeContext()) : null,
+                    selected.Side));
             var argument = explicitCast ? ConvertStandardCast(input, selected.Source, syntax)
                 : ConvertExpression(input, syntax, selected.Source, path, userConversions: false);
             RequireType(argument, selected.Source, syntax);

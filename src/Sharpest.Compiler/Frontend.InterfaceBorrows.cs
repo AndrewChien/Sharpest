@@ -32,7 +32,7 @@ internal sealed partial class Frontend
             return;
         }
         if (!symbol.HasBorrowedResult || attributes.Length != 1 ||
-            (member is MethodDeclarationSyntax or DelegateDeclarationSyntax or OperatorDeclarationSyntax
+            (member is MethodDeclarationSyntax or DelegateDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax
                 ? attributes[0].list.Target?.Identifier.IsKind(SyntaxKind.ReturnKeyword) != true
                 : attributes[0].list.Target is not null))
         {

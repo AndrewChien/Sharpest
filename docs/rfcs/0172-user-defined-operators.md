@@ -39,7 +39,7 @@ readonly record struct Distance(int Value)
 
 ## 当前边界
 
-接口静态抽象运算符由 [RFC 0173](0173-static-abstract-interface-operators.md) 接续，支持自身约束类型参数的直接分派。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换、checked 声明、true/false、++/--、用户 &&／||、用户运算符的复合赋值，以及普通一元／二元运算符自动生成的可空提升形式仍未开放。遇到用户复合赋值明确报未支持，不能复用普通赋值而重复求值真实位置。需要运算后更新时可在满足现有拥有规则的前提下显式赋值。
+接口静态抽象运算符由 [RFC 0173](0173-static-abstract-interface-operators.md) 接续，支持自身约束类型参数的直接分派。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换见 [RFC 0175](0175-static-abstract-interface-conversions.md)；checked 声明、true/false、++/--、用户 &&／||、用户运算符的复合赋值，以及普通一元／二元运算符自动生成的可空提升形式仍未开放。遇到用户复合赋值明确报未支持，不能复用普通赋值而重复求值真实位置。需要运算后更新时可在满足现有拥有规则的前提下显式赋值。
 
 不支持 new()/default/lambda 等需要跨候选目标的任意运算数推断，不从结果类型反推运算数。class 非空拥有者、显式可空值及现有转换边界保持；本 RFC 不承诺完整 C# 用户运算符解析。
 

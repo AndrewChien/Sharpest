@@ -61,7 +61,7 @@ interface IView<T> where T : IView<T>
 
 ## 当前边界与验证
 
-本功能只覆盖用户源码接口，未导入 BCL 泛型数学接口。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换、checked 运算符、true/false、++/--、用户 &&／||、用户复合赋值、普通一元／二元运算符的自动可空提升、接口默认实现／static virtual、显式接口实现及跨包泛型 IR 仍未开放。普通接口方法、属性及其各自边界沿原有契约。
+本功能只覆盖用户源码接口，未导入 BCL 泛型数学接口。普通用户转换及其可空提升见 [RFC 0174](0174-user-defined-conversions.md)；静态抽象接口转换见 [RFC 0175](0175-static-abstract-interface-conversions.md)；checked 运算符、true/false、++/--、用户 &&／||、用户复合赋值、普通一元／二元运算符的自动可空提升、接口默认实现／static virtual、显式接口实现及跨包泛型 IR 仍未开放。普通接口方法、属性及其各自边界沿原有契约。
 
 InterfaceOperatorTests 使用固定 Roslyn C# 12 共同值、独立 HIR 分配／释放计数和 LLVM 生成，覆盖一元、二元、重载次序及额外候选、泛型实现与代入后签名重合、继承／菱形／派生契约、局部函数、不同元组叶、拥有输入和视图返回；负例覆盖未使用声明／模板、非法约束、模式／返回不匹配、配对、歧义及来源失效。结构检查确认直接与约束调用复用具体实现。少量 Dev／Release 原生执行核对拥有结果、视图及元组路径。
 

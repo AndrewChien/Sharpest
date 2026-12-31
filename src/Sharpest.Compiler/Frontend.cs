@@ -308,7 +308,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         if (symbol.IsInterface)
         {
-            foreach (var member in syntax.Members.Where(m => m is not (MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or OperatorDeclarationSyntax)))
+            foreach (var member in syntax.Members.Where(m => m is not (MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax)))
                 Unsupported(member, "接口当前需要无函数体的方法、getter 或 static abstract 运算符；嵌套类型等成员尚未开放");
             return;
         }

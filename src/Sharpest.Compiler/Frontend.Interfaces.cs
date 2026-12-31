@@ -153,7 +153,7 @@ internal sealed partial class Frontend
     {
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
-        if (type.GenericDefinition is { } template && required.SourceName.StartsWith("<operator:", StringComparison.Ordinal))
+        if (type.GenericDefinition is { } template && (required.SourceName.StartsWith("<operator:", StringComparison.Ordinal) || required.SourceName.StartsWith("<conversion:", StringComparison.Ordinal)))
         {
             // A concrete signature may collide with another overload after substitution.
             // Match on the owner's open declaration before selecting its concrete instance.
@@ -168,7 +168,8 @@ internal sealed partial class Frontend
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
              propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
-             operatorDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
+             operatorDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+             conversionDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
     }
 
     private FunctionSymbol? ResolveConstraintImplementation(NamedTypeSymbol type, ConstraintCallBinding binding,
@@ -223,34 +224,41 @@ internal sealed partial class Frontend
         var signatures = new List<FunctionSymbol>();
         foreach (var method in candidates)
         {
-            var key = (parameter, method.Id);
-            if (!constraintMethods.TryGetValue(key, out var symbol))
-            {
-                var receiver = method.Receiver is { } originalReceiver
-                    ? new VariableSymbol(nextVariable++, "this", parameter, method.Location, originalReceiver.Mode) : null;
-                var arguments = method.Parameters.Select((p, index) => index == 0 && receiver is not null ? receiver :
-                    new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode)).ToArray();
-                symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
-                    genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
-                    arguments, method.Location, true, method.ReturnMode)
-                    { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName,
-                        TypeArguments = method.TypeArguments };
-                constraintMethods.Add(key, symbol);
-                constraintDeclarations.Add(symbol, method);
-                if (genericMethods.TryGetValue(method, out var definition))
-                {
-                    genericMethods.Add(symbol, definition with { Symbol = symbol });
-                    genericBindings.Add(symbol, genericBindings[method]);
-                    if (optionalMethods.TryGetValue(method, out var optional)) optionalMethods.Add(symbol, optional);
-                }
-                else methodDefaults.Add(symbol, GetMethodDefaults(method));
-            }
+            var symbol = ConstraintMethod(parameter, method);
             signatures.Add(symbol);
         }
         if (signatures.Count > 1)
             foreach (var signature in signatures) constraintOverloads[signature] = signatures;
         return signatures[0];
     }
+
+    private FunctionSymbol ConstraintMethod(TypeParameterSymbol parameter, FunctionSymbol method)
+    {
+        var key = (parameter, method.Id);
+        if (!constraintMethods.TryGetValue(key, out var symbol))
+        {
+            var receiver = method.Receiver is { } originalReceiver
+                ? new VariableSymbol(nextVariable++, "this", parameter, method.Location, originalReceiver.Mode) : null;
+            var arguments = method.Parameters.Select((p, index) => index == 0 && receiver is not null ? receiver :
+                new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode)).ToArray();
+            symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
+                genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
+                arguments, method.Location, true, method.ReturnMode)
+                { Receiver = receiver, BorrowReturnSources = method.BorrowReturnSources, SourceName = method.SourceName,
+                    TypeArguments = method.TypeArguments };
+            constraintMethods.Add(key, symbol);
+            constraintDeclarations.Add(symbol, method);
+            if (genericMethods.TryGetValue(method, out var definition))
+            {
+                genericMethods.Add(symbol, definition with { Symbol = symbol });
+                genericBindings.Add(symbol, genericBindings[method]);
+                if (optionalMethods.TryGetValue(method, out var optional)) optionalMethods.Add(symbol, optional);
+            }
+            else methodDefaults.Add(symbol, GetMethodDefaults(method));
+        }
+        return symbol;
+    }
+
     private sealed partial class BodyBinder
     {
         // Keep lexical slots separate: a method/local type parameter can hide an owner's name.
