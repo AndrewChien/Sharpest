@@ -121,7 +121,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 BorrowReturns.Check(templates, diagnostics);
                 if (!diagnostics.HasErrors)
                 {
-                    var lowered = Lowering.Lower(templates);
+                    var lowered = Lowering.Lower(templates, diagnostics);
                     DefiniteAssignment.Check(lowered, diagnostics);
                     SourceOwnership.Check(lowered, diagnostics);
                 }
@@ -627,7 +627,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1253,9 +1253,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
-            if (assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax)
+            if (assignment.Left is TupleExpressionSyntax tuple) return BindTupleAssignment(assignment, tuple);
+            if (assignment.Left is DeclarationExpressionSyntax)
             {
-                diagnostics.Report("SHP3052", "当前解构支持独立声明语句；赋值式解构与解构表达式结果尚未开放。", assignment);
+                diagnostics.Report("SHP3052", "声明式解构需要独立语句；已有目标和新声明混用尚未开放。", assignment);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(assignment));
             }
             var target = BindPlace(assignment.Left);

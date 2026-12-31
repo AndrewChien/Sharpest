@@ -151,6 +151,8 @@ public sealed record HirNewStruct(NamedTypeSymbol StructType, IReadOnlyList<HirF
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(StructType, Location);
 public sealed record HirTupleConvert(HirExpression Input, VariableSymbol Snapshot, HirNewStruct Result,
     SourceLocation Location) : HirExpression(Result.Type, Location);
+public sealed record HirTupleAssignment(IReadOnlyList<HirExpression?> Targets, HirDeclare Input,
+    IReadOnlyList<HirDeclare> Values, HirNewStruct Result, SourceLocation Location) : HirExpression(Result.Type, Location);
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,

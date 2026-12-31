@@ -367,7 +367,7 @@ public sealed record LirProgram(IReadOnlyList<LirFunction> Functions, FunctionSy
         .Concat(Types.SelectMany(t => t.Fields).Select(f => f.Type)).Concat(Types));
 }
 
-internal sealed partial class Lowering
+internal sealed partial class Lowering(DiagnosticBag diagnostics)
 {
     private readonly List<Slot> slots = [];
     private readonly Dictionary<int, Slot> variables = [];
@@ -387,8 +387,8 @@ internal sealed partial class Lowering
     private int reference;
     private LirBlock current = null!;
 
-    public static LirProgram Lower(HirProgram program) =>
-        new(program.Functions.Select(f => new Lowering().LowerFunction(f)).ToArray(), program.EntryPoint, program.Types);
+    public static LirProgram Lower(HirProgram program, DiagnosticBag diagnostics) =>
+        new(program.Functions.Select(f => new Lowering(diagnostics).LowerFunction(f)).ToArray(), program.EntryPoint, program.Types);
 
     private LirFunction LowerFunction(HirFunction function)
     {
@@ -458,7 +458,12 @@ internal sealed partial class Lowering
     private Operand FullExpression(HirExpression expression, bool discard = false)
     {
         Operand value;
-        if (discard && expression is HirAssign assignment)
+        if (discard && expression is HirTupleAssignment tuple)
+        {
+            LowerTupleAssignment(tuple, discard: true);
+            value = new(TypeSymbol.Void, null, 0);
+        }
+        else if (discard && expression is HirAssign assignment)
         {
             LowerAssignment(assignment);
             value = new(TypeSymbol.Void, null, 0);
@@ -1024,6 +1029,8 @@ internal sealed partial class Lowering
                         IsInitialization: creation.Constructor is null && initializedFields.Add(initializer.Field)));
                 }
                 return Operand.From(created);
+            case HirTupleAssignment tuple:
+                return LowerTupleAssignment(tuple);
             case HirTupleConvert tuple:
                 scopes.Add([]);
                 var tupleSnapshot = AddVariable(tuple.Snapshot);

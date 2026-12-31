@@ -255,6 +255,11 @@ internal static class BorrowReturns
                         borrowedAssignments.Add((visiting, assign));
                     Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
+                case HirTupleAssignment tuple:
+                    foreach (var target in tuple.Targets.OfType<HirExpression>()) Expression(target);
+                    Expression(tuple.Input.Initializer!);
+                    foreach (var value in tuple.Values) Expression(value.Initializer!);
+                    Expression(tuple.Result); break;
                 case HirTupleConvert tuple: Expression(tuple.Input); Expression(tuple.Result); break;
                 case HirNullableUpdate update: Expression(update.Target); Expression(update.Value); break;
                 case HirCoalesceAssign assign: Expression(assign.Target); Expression(assign.Value); break;

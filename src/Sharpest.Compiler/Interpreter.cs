@@ -6,7 +6,7 @@ public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Ev
     int ReallocationCount, long TotalReallocatedPayloadBytes);
 
 // Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
-public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
+public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 {
     private int remaining = stepLimit;
     private int depth;
@@ -731,6 +731,8 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 }
                 return arrayValue;
             case HirDefault value: return RuntimeValue.Default(value.Type);
+            case HirTupleAssignment tuple:
+                return EvaluateTupleAssignment(tuple, frame, consume);
             case HirTupleConvert tuple:
                 var tupleInput = Evaluate(tuple.Input, frame);
                 frame.Scopes.Add([tuple.Snapshot.Id]);

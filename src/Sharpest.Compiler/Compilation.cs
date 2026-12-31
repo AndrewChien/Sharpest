@@ -34,7 +34,7 @@ public sealed class Compilation
         using (timings?.Measure("analysis.borrow-returns")) BorrowReturns.Check(hir, diagnostics);
         if (diagnostics.HasErrors) return new(hir, null, diagnostics.Items, timings);
         LirProgram lir;
-        using (timings?.Measure("lowering")) lir = Lowering.Lower(hir);
+        using (timings?.Measure("lowering")) lir = Lowering.Lower(hir, diagnostics);
         using (timings?.Measure("analysis.definite-assignment")) DefiniteAssignment.Check(lir, diagnostics);
         using (timings?.Measure("analysis.ownership")) SourceOwnership.Check(lir, diagnostics);
         return new(hir, lir, diagnostics.Items, timings);
