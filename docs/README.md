@@ -66,6 +66,7 @@
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
 | [源码扩展方法](rfcs/0119-extension-methods.md) | this 接收者、命名空间查找、泛型固定绑定与静态调用 |
 | [可空合并赋值](rfcs/0120-null-coalescing-assignment.md) | ??= 惰性存储、结果类型、拥有移动与只读来源保护 |
+| [可空原位更新](rfcs/0123-nullable-scalar-updates.md) | 复合赋值／前后置增减、位置单次求值、窄化回绕和来源保护 |
 | [可空标量提升运算](rfcs/0122-lifted-scalar-operators.md) | 算术／比较、双侧快照、枚举、bool? 三值逻辑与空负载保护 |
 | [条件访问](rfcs/0121-conditional-access.md) | ?.／?[]、惰性链、Copy 快照、拥有负载借用与结果提升 |
 | [Option／Result is 查询](rfcs/0118-variant-is-patterns.md) | 状态与直接负载、Copy 捕获、条件赋值与非消费查询 |

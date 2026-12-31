@@ -2,6 +2,28 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
+    private Operand LowerNullableUpdate(HirNullableUpdate update)
+    {
+        var location = update.Location;
+        var target = LowerPlace(update.Target);
+        string? reservation = null;
+        if (target.Sources.Any(p => p.HasElementSource || p.Fields.Count != 0 && !p.Root.Type.IsCopy))
+        {
+            reservation = $"assign{loan++}";
+            current.Instructions.Add(new LirBorrowStart(reservation, target, location, AddressOnly: !target.HasElementSource));
+        }
+        scopes.Add([]);
+        var previous = AddVariable(update.Previous);
+        current.Instructions.Add(new LirStorageLive(previous, location));
+        Transfer(previous, Load(target, location), location);
+        var value = LowerExpression(update.Value);
+        if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, location));
+        current.Instructions.Add(new LirStore(target, value, location));
+        var result = CopyToTemporary(update.IsPostfix ? Operand.From(previous) : value, location);
+        EndScope(location);
+        return result;
+    }
+
     private Operand LowerLiftedOperation(HirLiftedOperation operation)
     {
         scopes.Add([]);

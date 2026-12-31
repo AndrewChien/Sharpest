@@ -160,6 +160,8 @@ public sealed record HirConditionalAccess(HirExpression Input, VariableSymbol Re
     TypeSymbol ResultType, SourceLocation Location) : HirExpression(ResultType, Location);
 public sealed record HirIncrement(HirExpression Target, int Delta, bool IsPostfix, SourceLocation Location)
     : HirExpression(Target.Type, Location);
+public sealed record HirNullableUpdate(HirExpression Target, VariableSymbol Previous, HirExpression Value,
+    bool IsPostfix, SourceLocation Location) : HirExpression(Target.Type, Location);
 public sealed record HirCall(FunctionSymbol Function, IReadOnlyList<HirExpression> Arguments, SourceLocation Location)
     : HirExpression(Function.ReturnType, Location)
 {

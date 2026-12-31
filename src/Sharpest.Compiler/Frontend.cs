@@ -624,7 +624,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListInsert and not HirListClear and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -1236,6 +1236,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix)
         {
             var target = BindPlace(expression);
+            if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
+                return BindNullableIncrement(target, nullable, delta, postfix, expression);
             if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", expression);
             return new HirIncrement(target, delta, postfix, SourceLocation.At(expression));
         }
@@ -1243,11 +1245,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
         {
             var target = BindPlace(assignment.Left);
-            if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && target.Type is VariantTypeSymbol { IsNullable: true })
-            {
-                diagnostics.Report("SHP3029", "可空复合赋值尚未开放；请将提升运算结果显式赋回目标。", assignment);
-                return target;
-            }
             if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true, Type: SpanTypeSymbol } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
                 diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；视图字段仅可在构造函数的独立赋值语句中初始化。", assignment);
@@ -1270,6 +1267,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     SyntaxKind.GreaterThanGreaterThanEqualsToken => SyntaxKind.GreaterThanGreaterThanToken,
                     _ => SyntaxKind.None
                 };
+                if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
+                    return BindNullableCompound(target, nullable, op, assignment);
                 if (target.Type is EnumTypeSymbol enumeration)
                 {
                     var rhs = BindExpression(assignment.Right);

@@ -255,6 +255,7 @@ internal static class BorrowReturns
                         borrowedAssignments.Add((visiting, assign));
                     Expression(assign.Target); Expression(assign.Value); break;
                 case HirIncrement increment: Expression(increment.Target); break;
+                case HirNullableUpdate update: Expression(update.Target); Expression(update.Value); break;
                 case HirCoalesceAssign assign: Expression(assign.Target); Expression(assign.Value); break;
                 case HirConditionalAccess access:
                     aliases.Add(access.Receiver.Id, access.Input);

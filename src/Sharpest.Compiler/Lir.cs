@@ -1051,6 +1051,8 @@ internal sealed partial class Lowering
                 return LowerConditionalAccess(access);
             case HirLiftedOperation lifted:
                 return LowerLiftedOperation(lifted);
+            case HirNullableUpdate update:
+                return LowerNullableUpdate(update);
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);

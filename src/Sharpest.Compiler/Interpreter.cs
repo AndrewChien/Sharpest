@@ -771,6 +771,18 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                 return coalescing.Type == coalescing.Target.Type ? coalesced : coalesced.Variant!.Payload!;
             case HirConditionalAccess access:
                 return EvaluateConditionalAccess(access, frame);
+            case HirNullableUpdate update:
+                var updatePlace = BorrowPlace(update.Target, frame);
+                var previous = updatePlace.Read().RequireInitialized();
+                frame.Scopes.Add([update.Previous.Id]);
+                frame[update.Previous.Id] = previous;
+                try
+                {
+                    var updated = Evaluate(update.Value, frame);
+                    Assign(updatePlace, updated);
+                    return update.IsPostfix ? previous : updated;
+                }
+                finally { EndScope(frame); }
             case HirLiftedOperation lifted:
                 frame.Scopes.Add([]);
                 try

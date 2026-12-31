@@ -12,4 +12,4 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/lift
 
 提升二元运算始终从左到右求值两侧；左侧 null 不会跳过右侧，与 `??` 和 `?.` 的惰性行为不同。bool? 的 `&`／`|` 支持三值结果，`&&`／`||` 仍不接受 bool?。`byte? + char?` 的结果是 int?；枚举仍只允许现有底层运算。
 
-可空复合赋值、增减、跨可空数值转换及记录／拥有类型相等尚未开放。完整结果、求值与安全契约见 [RFC 0122](../../docs/rfcs/0122-lifted-scalar-operators.md)。
+可空复合赋值与增减另见[可空原位更新](../nullable-updates/README.md)。一般跨可空数值转换及记录／拥有类型相等尚未开放。完整结果、求值与安全契约见 [RFC 0122](../../docs/rfcs/0122-lifted-scalar-operators.md)。

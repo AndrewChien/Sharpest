@@ -40,7 +40,7 @@ switch 表达式支持 null、标量常量／关系／逻辑负载模式、底�
 
 ## 范围与实际采用
 
-本 RFC 不宣称完整 C# 可空运算兼容。标量提升算术、位运算、相等／关系比较及 bool? 三值逻辑现按 [RFC 0122](0122-lifted-scalar-operators.md) 处理，双侧先快照，再检查状态与读取活动负载。可空复合赋值／增减、拥有／记录相等、GetValueOrDefault、null-forgiving、nullable 注解流分析、可空数值跨类型转换及用户运算符尚未开放。错误的或不支持的类型/操作必须给诊断，不能通过未验证的 LLVM 假设默认非空。
+本 RFC 不宣称完整 C# 可空运算兼容。标量提升算术、位运算、相等／关系比较及 bool? 三值逻辑现按 [RFC 0122](0122-lifted-scalar-operators.md) 处理，双侧先快照，再检查状态与读取活动负载。可空复合赋值与前后置增减按 [RFC 0123](0123-nullable-scalar-updates.md) 处理，目标与旧值各求一次，按目标类型窄化写回并返回独立快照。拥有／记录相等、GetValueOrDefault、null-forgiving、nullable 注解流分析、一般可空数值跨类型转换及用户运算符尚未开放。错误的或不支持的类型/操作必须给诊断，不能通过未验证的 LLVM 假设默认非空。
 
 CSV 探针将错误码与位置两个 out 值合为 `out CsvParseError? error`，并恢复显式 recordIndex、lineNumber 入参。错误记录保存 record/line/column/code/position；无错为 null，原始溢出和行尾未闭合引号行为不变。原始 `CsvMappingError` 仍含拥有 string 与自定义格式化，本轮不将它伪装成已完整迁移；消息文本、原始错误类型名、实例选项和外层泛型读取器仍有适配。
 

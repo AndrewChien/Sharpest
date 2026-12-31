@@ -166,8 +166,8 @@ public sealed class LiftedOperatorTests
     [InlineData("Pair? x=new Pair(7);Pair? y=x;return x==y?1:0;", "SHP1004")]
     [InlineData("Bits? x=Bits.One;Code? y=Code.One;return x==y?1:0;", "SHP1004")]
     [InlineData("Bits? x=Bits.One;return (x*2) is null?0:1;", "SHP1004")]
-    [InlineData("int? x=1;x+=2;return 0;", "SHP3029")]
-    [InlineData("int? x=1;return (x++)??0;", "SHP1004")]
+    [InlineData("bool? x=true;x+=true;return 0;", "SHP1004")]
+    [InlineData("bool? x=true;return (x++)??false?1:0;", "SHP1004")]
     [InlineData("int? x=null;int n;bool y=(x<7)&&Output(out n);return n;", "SHP2001")]
     [InlineData("int? x=null;Leaf y=new Leaf();int? z=x+Owned(y);return y.Value;", "OWN2001")]
     public void Unsupported_or_uninitialized_operations_are_rejected(string body, string code)

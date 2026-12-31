@@ -200,6 +200,74 @@ internal sealed partial class Frontend
             return new HirLiftedOperation(snapshots, result, location);
         }
 
+        private HirExpression BindNullableCompound(HirExpression target, VariantTypeSymbol type, SyntaxKind token,
+            AssignmentExpressionSyntax syntax)
+        {
+            if (!IsScalar(type.ValueType))
+            {
+                diagnostics.Report("SHP1004", "可空复合赋值需要当前支持的标量负载。", syntax);
+                return target;
+            }
+            var location = SourceLocation.At(syntax);
+            var previous = new VariableSymbol(frontend.nextVariable++, "<previous>", type, location);
+            var rightSyntax = syntax.Right;
+            while (rightSyntax is ParenthesizedExpressionSyntax parentheses) rightSyntax = parentheses.Expression;
+            if (rightSyntax.IsKind(SyntaxKind.DefaultLiteralExpression))
+            {
+                diagnostics.Report("SHP1004", "复合赋值右侧的 default 必须显式指定类型。", syntax.Right);
+                return target;
+            }
+            TypeSymbol? rightType = null;
+            if (IsNull(rightSyntax))
+                rightType = type.ValueType is EnumTypeSymbol enumeration && token == SyntaxKind.PlusToken
+                    ? frontend.VariantOf(enumeration.UnderlyingType, null, nullable: true) : type;
+            var right = BindExpression(syntax.Right, rightType);
+            var value = BindBinary(new HirVariable(previous, location), token, right, syntax, location);
+            if (value.Type != type && token is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken))
+            {
+                // A predefined narrowing compound assignment also requires an
+                // implicit RHS-to-target conversion (shifts are the exception).
+                var converted = ConvertExpression(right, syntax.Right, type);
+                RequireType(converted, type, syntax.Right);
+            }
+            value = ConvertNullableUpdate(value, type, syntax);
+            return new HirNullableUpdate(target, previous, value, false, location);
+        }
+
+        private HirExpression BindNullableIncrement(HirExpression target, VariantTypeSymbol type, int delta,
+            bool postfix, ExpressionSyntax syntax)
+        {
+            if (!IsInteger(type.ValueType) && type.ValueType is not EnumTypeSymbol)
+            {
+                diagnostics.Report("SHP1004", "可空增减需要 int、byte、char 或枚举负载。", syntax);
+                return target;
+            }
+            var location = SourceLocation.At(syntax);
+            var previous = new VariableSymbol(frontend.nextVariable++, "<previous>", type, location);
+            var value = BindBinary(new HirVariable(previous, location), delta > 0 ? SyntaxKind.PlusToken : SyntaxKind.MinusToken,
+                new HirConstant(1, TypeSymbol.Int, location), syntax, location);
+            return new HirNullableUpdate(target, previous, ConvertNullableUpdate(value, type, syntax), postfix, location);
+        }
+
+        private HirExpression ConvertNullableUpdate(HirExpression value, VariantTypeSymbol target, SyntaxNode syntax)
+        {
+            if (value.Type == target) return value;
+            if (value.Type is not VariantTypeSymbol { IsNullable: true } source ||
+                (!IsInteger(source.ValueType) && source.ValueType is not EnumTypeSymbol) ||
+                (!IsInteger(target.ValueType) && target.ValueType is not EnumTypeSymbol))
+            {
+                RequireType(value, target, syntax);
+                return value;
+            }
+            var location = SourceLocation.At(syntax);
+            var snapshot = new VariableSymbol(frontend.nextVariable++, "<narrow>", value.Type, location);
+            var input = new HirVariable(snapshot, location);
+            return new HirLiftedOperation([new(snapshot, value, location)],
+                new HirConditional(new HirVariantTest(input, 1, location), new HirVariant(target, 1,
+                    ConvertScalar(new HirVariantUnwrap(input, 1, location), target.ValueType, location), location),
+                    new HirVariant(target, 0, null, location), location), location);
+        }
+
         private HirExpression BindCoalesceAssignment(AssignmentExpressionSyntax syntax)
         {
             var target = BindPlace(syntax.Left);
