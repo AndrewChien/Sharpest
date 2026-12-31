@@ -198,7 +198,15 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
 
     private Completion ExecuteSwitchStatement(HirSwitchStatement selection, Frame frame)
     {
-        var input = FullExpression(selection.Input, frame).Scalar;
+        var input = FullExpression(selection.Input, frame, escape: true);
+        var ownsInput = !input.Type.IsCopy;
+        if (ownsInput)
+        {
+            Adopt(input);
+            frame.HiddenOwners.Add(input);
+        }
+        try
+        {
         var fallback = Array.FindIndex(selection.Sections.ToArray(), section => section.IsDefault);
         var index = 0;
         var jumping = false;
@@ -209,14 +217,32 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             Completion completion;
             try
             {
-                foreach (var local in section.Locals) Execute(new HirDeclare(local, null, local.Location), frame);
+                foreach (var local in section.Locals)
+                {
+                    Execute(new HirDeclare(local, null, local.Location), frame);
+                    if (local.Mode == ParameterMode.In) frame.Borrowed.Add(local.Id);
+                }
                 var accepted = jumping;
                 foreach (var label in section.Labels)
                 {
                     if (accepted) break;
-                    if (!label.Matches.Any(range => input >= range.Min && input <= range.Max)) continue;
-                    foreach (var binding in label.Bindings) frame[binding.Id] = new(binding.Type, input);
+                    if (input.Variant is { } active)
+                    {
+                        var scalar = active.Payload?.Scalar ?? 0;
+                        if (!label.VariantCases.Any(item => item.Tag == active.Tag && item.Matches.Any(range => scalar >= range.Min && scalar <= range.Max))) continue;
+                    }
+                    else if (!label.Matches.Any(range => input.Scalar >= range.Min && input.Scalar <= range.Max)) continue;
+                    foreach (var binding in label.Bindings) frame[binding.Id] = input;
+                    foreach (var binding in label.VariantBindings)
+                        frame[(binding.GuardVariable ?? binding.Variable).Id] = binding.Tag == -1 ? input : input.Variant!.Payload!;
                     accepted = label.Guard is null || FullExpression(label.Guard, frame).Scalar != 0;
+                    if (accepted)
+                        foreach (var binding in label.VariantBindings.Where(binding => binding.GuardVariable is not null))
+                        {
+                            frame[binding.Variable.Id] = binding.Tag == -1 ? input : input.Variant!.Payload!;
+                            frame.HiddenOwners.Remove(input);
+                            ownsInput = false;
+                        }
                 }
                 if (!accepted)
                 {
@@ -224,6 +250,9 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
                     if (index == selection.Sections.Count && fallback >= 0) { index = fallback; jumping = true; }
                     continue;
                 }
+                // Guard observations end before the body can consume its owners.
+                foreach (var local in section.Locals.Where(local => local.Mode == ParameterMode.In))
+                    frame[local.Id] = RuntimeValue.Uninitialized(local.Type);
                 completion = Execute(section.Body, frame);
             }
             finally { EndScope(frame); }
@@ -232,6 +261,15 @@ public sealed class Interpreter(HirProgram program, int stepLimit = 1_000_000)
             jumping = true;
         }
         return default;
+        }
+        finally
+        {
+            if (ownsInput)
+            {
+                frame.HiddenOwners.Remove(input);
+                DropValue(input);
+            }
+        }
     }
 
     private Completion ExecuteLoop(HirStatement? initializer, HirExpression? condition,

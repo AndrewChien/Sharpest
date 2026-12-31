@@ -64,6 +64,7 @@
 | [编译期字符串常量](rfcs/0108-string-constants.md) | UTF-8 字面量复用、常量拼接／插值、默认值和拥有变量边界 |
 | [switch 模式标签与守卫](rfcs/0112-switch-label-patterns.md) | 标量捕获、when 输出局部、标签入口确定赋值与拥有清理 |
 | [switch 分支跳转](rfcs/0111-goto-case.md) | goto case/default、编译期目标、嵌套控制流与作用域清理 |
+| [可空 switch 语句](rfcs/0116-nullable-switch-statements.md) | 可空标签、捕获守卫、全域赋值、null 跳转与拥有清理 |
 | [可空 switch 负载模式](rfcs/0115-nullable-switch-patterns.md) | 标量范围、全域覆盖、捕获收窄与拥有守卫转移 |
 | [可空 is 负载模式](rfcs/0114-nullable-is-patterns.md) | 活动状态检查、标量范围、Copy 捕获、静态收窄与查询借用 |
 | [标量 is 捕获](rfcs/0113-scalar-is-captures.md) | Copy 快照、条件边赋值、短路／循环作用域与选中标量地址证明 |

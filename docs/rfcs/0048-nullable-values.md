@@ -24,7 +24,7 @@
 
 ## 查询与合并
 
-`value == null`、`null != value`、`is null`、`is not null`、`is { }` 与相应 not/括号组合只查询状态，不消费拥有来源。is的标量负载模式、Copy捕获与静态模式收窄见 [RFC 0114](0114-nullable-is-patterns.md)；拥有捕获和原位置的流敏感类型细化仍未开放，拥有提取可使用消费式switch表达式。
+`value == null`、`null != value`、`is null`、`is not null`、`is { }` 与相应 not/括号组合只查询状态，不消费拥有来源。is的标量负载模式、Copy捕获与静态模式收窄见 [RFC 0114](0114-nullable-is-patterns.md)；拥有捕获和原位置的流敏感类型细化仍未开放，拥有提取可使用消费式switch表达式或语句。
 
 `left ?? right` 先求值并保存 left 一次，只有 null 时才求值 right。右侧可为负载 T、同一个 T? 或 null，决定结果为 T 或 T?。拥有 left 按值消费，非空负载仅转交一次；未选中的右侧没有副作用、分配或清理。选中右侧期间 left 已保存，不能重读或重新求值来源。
 
@@ -32,7 +32,7 @@
 
 ## 模式与存储
 
-switch 表达式支持 null、标量常量／关系／逻辑负载模式、底层类型捕获、`{ } name`、var/丢弃及 when 守卫，检查空状态与完整负载域的穷尽和不可达。底层类型捕获仅匹配非空分支；var按进入模式的静态类型绑定，and右侧沿左侧收窄，not不收窄。拥有负载在guard中只读，选中后才能转交，详见 [RFC 0115](0115-nullable-switch-patterns.md)。复杂嵌套属性模式与可空switch语句模式标签仍未开放；is中的Copy负载查询见 [RFC 0114](0114-nullable-is-patterns.md)，查询与消费契约保持独立。
+switch 表达式支持 null、标量常量／关系／逻辑负载模式、底层类型捕获、`{ } name`、var/丢弃及 when 守卫，检查空状态与完整负载域的穷尽和不可达。底层类型捕获仅匹配非空分支；var按进入模式的静态类型绑定，and右侧沿左侧收窄，not不收窄。拥有负载在guard中只读，选中后才能转交，详见 [RFC 0115](0115-nullable-switch-patterns.md)。可空switch语句按 [RFC 0116](0116-nullable-switch-statements.md) 支持相同负载范围、守卫、拥有捕获与goto case null，允许不穷尽并清理未转交快照。复杂嵌套属性模式仍未开放；is中的Copy负载查询见 [RFC 0114](0114-nullable-is-patterns.md)，查询与消费契约保持独立。
 
 字段、局部、参数/返回、in/ref/out、数组/List/Span、foreach 与 Copy 记录成员沿用既有初始化、借用、移动与 drop 规则。可空拥有元素数组允许默认全为空，随后可逐槽安装；正常清理只释放非空元素，再释放缓冲区。
 

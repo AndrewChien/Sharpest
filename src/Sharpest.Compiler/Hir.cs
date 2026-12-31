@@ -197,7 +197,11 @@ public sealed record HirDeclare(VariableSymbol Variable, HirExpression? Initiali
 public sealed record HirExpressionStatement(HirExpression Expression, SourceLocation Location) : HirStatement(Location);
 public sealed record HirIf(HirExpression Condition, HirStatement Then, HirStatement? Else, SourceLocation Location)
     : HirStatement(Location);
-public sealed record HirSwitchLabel(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings, HirExpression? Guard);
+public sealed record HirSwitchLabel(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings, HirExpression? Guard)
+{
+    public IReadOnlyList<VariantPatternCase> VariantCases { get; init; } = [];
+    public IReadOnlyList<VariantPatternBinding> VariantBindings { get; init; } = [];
+}
 public sealed record HirSwitchSection(IReadOnlyList<HirSwitchLabel> Labels, bool IsDefault, HirBlock Body)
 {
     public IReadOnlyList<VariableSymbol> Locals { get; init; } = [];

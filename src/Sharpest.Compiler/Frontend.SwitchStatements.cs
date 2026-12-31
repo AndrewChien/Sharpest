@@ -9,13 +9,14 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private sealed record SwitchJumpTargets(TypeSymbol InputType, IReadOnlyDictionary<int, int> Cases,
-            IReadOnlyDictionary<string, int>? Strings, int DefaultSection);
+            IReadOnlyDictionary<string, int>? Strings, int DefaultSection, int NullSection);
         private readonly Stack<SwitchJumpTargets> switchJumps = [];
 
         private HirStatement BindSwitchStatement(SwitchStatementSyntax syntax)
         {
             var input = BindExpression(syntax.Expression);
             var inputType = input.Type;
+            var nullable = inputType is VariantTypeSymbol { IsNullable: true } nullableType ? nullableType : null;
             IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
             if (input.Type == TypeSymbol.String)
                 input = BindStringDiscriminant(input, syntax.Sections.SelectMany(section => section.Labels)
@@ -26,11 +27,12 @@ internal sealed partial class Frontend
                             .OfType<ConstantPatternSyntax>().Select(constant => constant.Expression),
                         _ => []
                     }), out stringLabels);
-            if (!IsScalar(input.Type))
-                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为 int、byte、char、bool 或枚举。", syntax.Expression);
+            if (!IsScalar(input.Type) && nullable is null)
+                diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string 或显式可空值。", syntax.Expression);
             var constantMatches = new Dictionary<SwitchLabelSyntax, IReadOnlyList<ScalarPatternRange>>();
             var targets = new Dictionary<int, int>();
             var defaultSection = -1;
+            var nullSection = -1;
             for (var index = 0; index < syntax.Sections.Count; index++)
             {
                 var section = syntax.Sections[index];
@@ -44,7 +46,15 @@ internal sealed partial class Frontend
                     else if (ConstantLabel(label) is { } expression)
                     {
                         var matches = new List<ScalarPatternRange>();
-                        if (stringLabels is not null)
+                        if (nullable is not null && IsNull(expression))
+                        {
+                            if (nullSection >= 0) diagnostics.Report("SHP3025", "switch 语句不能重复声明 null case 标签。", label);
+                            nullSection = index;
+                            matches.Add(new(0, 0));
+                        }
+                        else if (nullable is not null && TryNullableTypePattern(expression, nullable))
+                            matches.Add(ScalarDomain(nullable.ValueType));
+                        else if (stringLabels is not null)
                         {
                             if (stringLabels.TryGetValue(expression, out var code))
                             {
@@ -52,7 +62,7 @@ internal sealed partial class Frontend
                                 matches.Add(new(code, code));
                             }
                         }
-                        else if (Constant(expression) is not { } value || !PatternConstantFits(value, input.Type))
+                        else if (Constant(expression) is not { } value || !PatternConstantFits(value, nullable?.ValueType ?? input.Type))
                             diagnostics.Report("SHP3020", "case 需要可转换到选择值类型的有效编译期常量；常量运算默认检查溢出。", label);
                         else
                         {
@@ -66,11 +76,12 @@ internal sealed partial class Frontend
             var strings = input is HirStringDiscriminant text
                 ? text.Values.Select((value, index) => (Key: Convert.ToHexString(value.Utf8), Code: index + 1))
                     .ToDictionary(value => value.Key, value => value.Code, StringComparer.Ordinal) : null;
-            switchJumps.Push(new(inputType, targets, strings, defaultSection));
+            switchJumps.Push(new(inputType, targets, strings, defaultSection, nullSection));
             var sections = new List<HirSwitchSection>();
             ScalarPatternRange[] domain = input is HirStringDiscriminant discriminant
-                ? [new(0, discriminant.Values.Count)] : [ScalarDomain(input.Type)];
+                ? [new(0, discriminant.Values.Count)] : [ScalarDomain(nullable?.ValueType ?? input.Type)];
             IReadOnlyList<ScalarPatternRange> covered = [];
+            IReadOnlyList<ScalarPatternRange>[] nullableCovered = [[], []];
             scope = new(scope);
             switchDepth++;
             for (var index = 0; index < syntax.Sections.Count; index++)
@@ -82,21 +93,44 @@ internal sealed partial class Frontend
                 foreach (var label in section.Labels.Where(label => label is not DefaultSwitchLabelSyntax))
                 {
                     var bindings = new List<VariableSymbol>();
-                    var matches = constantMatches.TryGetValue(label, out var constants) ? constants
+                    var variantBindings = new List<VariantPatternBinding>();
+                    IReadOnlyList<VariantPatternCase> cases = [];
+                    var matches = nullable is not null ? [] : constantMatches.TryGetValue(label, out var constants) ? constants
                         : label is CasePatternSwitchLabelSyntax pattern
                             ? stringLabels is null ? BindScalarPattern(pattern.Pattern, input.Type, bindings, allowBinding: true)
                                 : BindStringPattern(pattern.Pattern, stringLabels, domain)
                             : [];
-                    if (ScalarPatterns.Except(matches, covered).Count == 0)
+                    if (nullable is not null)
+                        cases = constantMatches.TryGetValue(label, out var values)
+                            ? values.Count == 0 ? [] : [new(IsNull(ConstantLabel(label)!) ? 0 : 1, values)]
+                            : BindNullablePattern(((CasePatternSwitchLabelSyntax)label).Pattern, nullable, variantBindings, allowOwnedCaptures: true);
+                    if (nullable is null ? ScalarPatterns.Except(matches, covered).Count == 0
+                        : cases.All(item => ScalarPatterns.Except(item.Matches, nullableCovered[item.Tag]).Count == 0))
                         diagnostics.Report("SHP3022", "switch 标签不可达，模式没有剩余可匹配的选择值。", label);
+                    if (variantBindings.Count(binding => !binding.Variable.Type.IsCopy) > 1 ||
+                        nullable is { IsCopy: false } && variantBindings.Any(binding => binding.Tag == -1) && variantBindings.Count > 1)
+                        diagnostics.Report("SHP3023", "同一拥有负载不能在一个模式中绑定多个拥有者。", label);
+                    foreach (var binding in variantBindings.Where(binding => binding.GuardVariable is not null))
+                        scope.Locals[binding.Variable.Name] = binding.GuardVariable!;
                     var when = (label as CasePatternSwitchLabelSyntax)?.WhenClause;
                     var guard = BindOutputLocals(() => when is null ? null : BindCondition(when.Condition), out var outputs);
+                    foreach (var binding in variantBindings) scope.Locals[binding.Variable.Name] = binding.Variable;
                     if (when is not null && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                         guard = constant;
-                    if (guard is null or HirConstant { Value: not 0 }) covered = ScalarPatterns.Union(covered.Concat(matches));
+                    if (guard is null or HirConstant { Value: not 0 })
+                    {
+                        covered = ScalarPatterns.Union(covered.Concat(matches));
+                        foreach (var item in cases)
+                            nullableCovered[item.Tag] = ScalarPatterns.Union(nullableCovered[item.Tag].Concat(item.Matches));
+                    }
                     locals.AddRange(bindings);
+                    foreach (var binding in variantBindings)
+                    {
+                        locals.Add(binding.Variable);
+                        if (binding.GuardVariable is not null) locals.Add(binding.GuardVariable);
+                    }
                     locals.AddRange(outputs);
-                    labels.Add(new(matches, bindings, guard));
+                    labels.Add(new(matches, bindings, guard) { VariantCases = cases, VariantBindings = variantBindings });
                 }
                 // C# shares the switch declaration space across sections. Until that
                 // lifetime model is supported, require explicit blocks for locals.
@@ -109,7 +143,8 @@ internal sealed partial class Frontend
             switchDepth--;
             PopScope();
             switchJumps.Pop();
-            var exhaustive = defaultSection >= 0 || ScalarPatterns.Except(domain, covered).Count == 0;
+            var exhaustive = defaultSection >= 0 || (nullable is null ? ScalarPatterns.Except(domain, covered).Count == 0
+                : nullableCovered[0].Count != 0 && ScalarPatterns.Except(domain, nullableCovered[1]).Count == 0);
             return new HirSwitchStatement(input, sections, exhaustive, SourceLocation.At(syntax));
 
             static ExpressionSyntax? ConstantLabel(SwitchLabelSyntax label)
@@ -134,6 +169,12 @@ internal sealed partial class Frontend
             if (syntax.IsKind(SyntaxKind.GotoCaseStatement))
             {
                 int code;
+                if (context.InputType is VariantTypeSymbol { IsNullable: true } && IsNull(syntax.Expression!))
+                {
+                    target = context.NullSection;
+                    if (target < 0) diagnostics.Report("SHP3025", "最近的 switch 语句中没有对应的 null case 标签。", syntax);
+                    return target < 0 ? new HirEmpty(location) : new HirGotoCase(target, location);
+                }
                 if (context.Strings is not null)
                 {
                     if (StringConstant(syntax.Expression!) is not { } text)
@@ -143,7 +184,8 @@ internal sealed partial class Frontend
                     }
                     code = context.Strings.GetValueOrDefault(Convert.ToHexString(text.Utf8), -1);
                 }
-                else if (Constant(syntax.Expression!) is { } value && PatternConstantFits(value, context.InputType)) code = value.Value;
+                else if (Constant(syntax.Expression!) is { } value &&
+                    PatternConstantFits(value, context.InputType is VariantTypeSymbol { IsNullable: true } type ? type.ValueType : context.InputType)) code = value.Value;
                 else
                 {
                     diagnostics.Report("SHP3020", "goto case 需要可转换到选择值类型的有效编译期常量。", syntax);

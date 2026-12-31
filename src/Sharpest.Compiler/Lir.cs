@@ -622,9 +622,20 @@ internal sealed partial class Lowering
     private void LowerSwitchStatement(HirSwitchStatement selection)
     {
         var location = selection.Location;
-        // Finish selector temporaries before entering a section, including an
-        // empty switch. FullExpression returns a frozen scalar temporary.
-        var input = FullExpression(selection.Input);
+        scopes.Add([]);
+        Operand input;
+        if (selection.Input.Type is VariantTypeSymbol)
+        {
+            var value = LowerExpression(selection.Input);
+            var snapshot = new Slot(slots.Count, $"$switch{slots.Count}", value.Type, location);
+            slots.Add(snapshot);
+            scopes[^1].Add(snapshot);
+            current.Instructions.Add(new LirStorageLive(snapshot, location));
+            Transfer(snapshot, value, location);
+            EndExpression(location);
+            input = Operand.From(snapshot);
+        }
+        else input = FullExpression(selection.Input);
         var inputBlock = current.Id;
         var dispatch = NewBlock();
         Goto(dispatch, location);
@@ -648,15 +659,28 @@ internal sealed partial class Lowering
                 if (--remaining != 0 || !selection.Exhaustive || fallback >= 0)
                 {
                     var matched = NewBlock();
-                    current.Terminator = new LirBranch(LowerScalarMembership(input, label.Matches, location), matched.Id, next.Id, location);
+                    if (input.Type is VariantTypeSymbol)
+                        LowerVariantMembership(new(input.Slot!, []), label.VariantCases, matched, next, location);
+                    else current.Terminator = new LirBranch(LowerScalarMembership(input, label.Matches, location), matched.Id, next.Id, location);
                     current = matched;
                 }
                 foreach (var binding in label.Bindings) Transfer(variables[binding.Id], input, binding.Location);
+                foreach (var binding in label.VariantBindings)
+                {
+                    var variable = binding.GuardVariable ?? binding.Variable;
+                    current.Instructions.Add(new LirVariantPeek(variables[variable.Id], new(input.Slot!, []), binding.Tag, variable.Location));
+                }
                 if (label.Guard is not null and not HirConstant { Value: not 0 })
                 {
                     var accepted = NewBlock();
                     LowerFullCondition(label.Guard, accepted, next);
                     current = accepted;
+                }
+                foreach (var binding in label.VariantBindings.Where(binding => binding.GuardVariable is not null))
+                {
+                    var capture = variables[binding.Variable.Id];
+                    if (binding.Tag == -1) Transfer(capture, input, location);
+                    else current.Instructions.Add(new LirVariantUnwrap(capture, input, binding.Tag, location));
                 }
                 Goto(bodies[i], location);
                 current = next;
@@ -684,6 +708,7 @@ internal sealed partial class Lowering
         controls.Pop();
         switchJumps.Pop();
         current = after;
+        EndScope(location);
     }
 
     private void LowerLoop(HirStatement? initializer, HirExpression? condition,
@@ -1121,32 +1146,7 @@ internal sealed partial class Lowering
             if (next is not null)
             {
                 var matched = NewBlock();
-                for (var c = 0; c < arm.Cases.Count; c++)
-                {
-                    var item = arm.Cases[c];
-                    var failure = c + 1 < arm.Cases.Count ? NewBlock() : next;
-                    var active = Temporary(TypeSymbol.Bool, location);
-                    current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
-                    var payloadType = item.Tag == 1 ? ((VariantTypeSymbol)snapshot.Type).ValueType : ((VariantTypeSymbol)snapshot.Type).ErrorType;
-                    var scalarType = payloadType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : payloadType;
-                    if (item.Tag != 0 && (scalarType == TypeSymbol.Int || scalarType == TypeSymbol.Byte || scalarType == TypeSymbol.Char || scalarType == TypeSymbol.Bool) &&
-                        !(item.Matches.Count == 1 && (scalarType == TypeSymbol.Bool
-                            ? item.Matches[0] == new ScalarPatternRange(0, 1)
-                            : scalarType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
-                            : scalarType == TypeSymbol.Char ? item.Matches[0] == new ScalarPatternRange(0, 65535)
-                            : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
-                    {
-                        var inspect = NewBlock();
-                        current.Terminator = new LirBranch(Operand.From(active), inspect.Id, failure.Id, location);
-                        current = inspect;
-                        var payload = Temporary(payloadType!, location);
-                        current.Instructions.Add(new LirVariantPeek(payload, source, item.Tag, location));
-                        current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(payload), item.Matches, location), matched.Id, failure.Id, location);
-                    }
-                    else current.Terminator = new LirBranch(Operand.From(active), matched.Id, failure.Id, location);
-                    current = failure;
-                }
-                if (arm.Cases.Count == 0) Goto(next, location);
+                LowerVariantMembership(source, arm.Cases, matched, next, location);
                 current = matched;
             }
             // Exhaustiveness makes the final pure tag/payload test redundant.
@@ -1185,6 +1185,38 @@ internal sealed partial class Lowering
         current = join;
         EndScope(location);
         return Operand.From(result);
+    }
+
+    private void LowerVariantMembership(Place source, IReadOnlyList<VariantPatternCase> cases,
+        LirBlock matched, LirBlock next, SourceLocation location)
+    {
+        for (var index = 0; index < cases.Count; index++)
+        {
+            var item = cases[index];
+            var failure = index + 1 < cases.Count ? NewBlock() : next;
+            var active = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirVariantTest(active, source, item.Tag, location));
+            var type = (VariantTypeSymbol)source.Type;
+            var payloadType = item.Tag == 1 ? type.ValueType : type.ErrorType;
+            var scalarType = payloadType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : payloadType;
+            if (item.Tag != 0 && (scalarType == TypeSymbol.Int || scalarType == TypeSymbol.Byte || scalarType == TypeSymbol.Char || scalarType == TypeSymbol.Bool) &&
+                !(item.Matches.Count == 1 && (scalarType == TypeSymbol.Bool
+                    ? item.Matches[0] == new ScalarPatternRange(0, 1)
+                    : scalarType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
+                    : scalarType == TypeSymbol.Char ? item.Matches[0] == new ScalarPatternRange(0, 65535)
+                    : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
+            {
+                var inspect = NewBlock();
+                current.Terminator = new LirBranch(Operand.From(active), inspect.Id, failure.Id, location);
+                current = inspect;
+                var payload = Temporary(payloadType!, location);
+                current.Instructions.Add(new LirVariantPeek(payload, source, item.Tag, location));
+                current.Terminator = new LirBranch(LowerScalarMembership(Operand.From(payload), item.Matches, location), matched.Id, failure.Id, location);
+            }
+            else current.Terminator = new LirBranch(Operand.From(active), matched.Id, failure.Id, location);
+            current = failure;
+        }
+        if (cases.Count == 0) Goto(next, location);
     }
 
     private Operand LowerStringDiscriminant(HirStringDiscriminant text)

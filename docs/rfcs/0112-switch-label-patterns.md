@@ -44,6 +44,8 @@ LirBlock.SwitchInputBlock 仅给确定赋值分析提供选择值求值后的状
 
 ## 当前边界
 
+显式可空选择值的状态／负载标签及消费式拥有捕获见 [RFC 0116](0116-nullable-switch-statements.md)，不由标量捕获规则隐式推导。
+
 字符串拥有捕获、Option／Result switch 语句、引用／接口类型测试、递归／属性／列表模式、跨分支共享裸声明和一般 goto 尚未开放。is 捕获的作用域与条件赋值流见 [RFC 0113](0113-scalar-is-captures.md)，不由switch标签规则隐式推导。
 
 短语义验证、HIR 资源事件和原生退出值不构成 Rust 性能或内存验收。示例见 [switch 模式标签](../../examples/switch-label-patterns/README.md)，基础语句、字符串及分支跳转分别见 [RFC 0045](0045-scalar-switch-statements.md)、[0109](0109-string-switches.md) 与 [0111](0111-goto-case.md)。

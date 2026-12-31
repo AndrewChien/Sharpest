@@ -40,6 +40,6 @@ switch 表达式必须覆盖空状态与底层类型的完整有效域，只有�
 
 BindNullablePattern 为 is 与 switch 共用活动标签、范围集合、捕获类型及静态收窄逻辑；调用方明确是否允许消费式拥有捕获。switch 为拥有捕获建立既有的只读守卫变量，沿用 HirVariantSwitch、LirVariantTest／Peek／Unwrap、原有状态分派与清理。不新增 HIR／LIR 指令或运行时对象，HIR 参考执行和 LLVM 降低仍分别实现执行逻辑。
 
-可空 switch 语句、可空字符串内容模式、更广的属性／递归／列表模式、跨底层类型转换与完整 C#／BCL 兼容仍未完成。Option／Result 的已有属性模式保持原契约。示例见 [可空 switch 模式](../../examples/nullable-switch-patterns/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)。
+可空 switch 语句按 [RFC 0116](0116-nullable-switch-statements.md) 接入相同负载模式，另行管理不穷尽出口和分支跳转。可空字符串内容模式、更广的属性／递归／列表模式、跨底层类型转换与完整 C#／BCL 兼容仍未完成。Option／Result 的已有属性模式保持原契约。示例见 [可空 switch 模式](../../examples/nullable-switch-patterns/README.md)，基础可空语义见 [RFC 0048](0048-nullable-values.md)。
 
 C# 仅用于共享子集的语义差分；短测、HIR 资源事件和原生退出值不替代 Rust 性能、内存或编译速度验收。

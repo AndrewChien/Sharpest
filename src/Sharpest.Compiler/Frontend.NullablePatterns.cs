@@ -59,12 +59,7 @@ internal sealed partial class Frontend
                 switch (value)
                 {
                     case ConstantPatternSyntax constant when IsNull(constant.Expression): return [new(0, Domain(0))];
-                    case ConstantPatternSyntax constant when constant.Expression is NameSyntax or MemberAccessExpressionSyntax &&
-                        frontend.ResolveType(constant.Expression.ToString(), function.Container, constant.Expression) is { } resolved:
-                        if (resolved is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, constant.Expression);
-                        if (resolved != type.ValueType)
-                            diagnostics.Report("SHP3029", "可空模式的负载类型必须与底层类型相同。", constant);
-                        return [new(1, Domain(1))];
+                    case ConstantPatternSyntax constant when TryNullableTypePattern(constant.Expression, type): return [new(1, Domain(1))];
                     case DiscardPatternSyntax: return All();
                     case ParenthesizedPatternSyntax parentheses: return Pattern(parentheses.Pattern, inputType, allowBinding);
                     case UnaryPatternSyntax unary when unary.IsKind(SyntaxKind.NotPattern): return Except(Pattern(unary.Pattern, inputType, false));
@@ -132,6 +127,16 @@ internal sealed partial class Frontend
                     : new VariableSymbol(frontend.nextVariable++, identifier, capturedType, variable.Location, ParameterMode.In);
                 bindings.Add(new(variable, guard, tag));
             }
+        }
+
+        private bool TryNullableTypePattern(ExpressionSyntax expression, VariantTypeSymbol type)
+        {
+            if (expression is not (NameSyntax or MemberAccessExpressionSyntax) ||
+                frontend.ResolveType(expression.ToString(), function.Container, expression) is not { } resolved) return false;
+            if (resolved is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, expression);
+            if (resolved != type.ValueType)
+                diagnostics.Report("SHP3029", "可空模式的负载类型必须与底层类型相同。", expression);
+            return true;
         }
     }
 }
