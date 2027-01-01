@@ -56,6 +56,22 @@ public sealed class VariantPatternTests
     }
 
     [Theory]
+    [InlineData("return Find(1) switch { {IsSome:true,Value:{Value:var x}}=>x, _=>0 };", 1, 1)]
+    [InlineData("int[] a={1}; var b=Find(1) switch { _=>a.AsSpan() }; return 0;", 0, 2)]
+    public void Nested_payload_patterns_and_view_results_preserve_resources(string body, int expected, int allocations)
+    {
+        var source = VariantCases.Source(body);
+        Assert.Equal(expected, CSharpDifferentialTests.ExecuteCSharp(source, VariantPatternCases.Adapter));
+        var compilation = FrontendTests.Compile(source);
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        var result = compilation.InterpretWithResources();
+        Assert.Equal(expected, result.ExitCode);
+        Assert.Equal(allocations, result.AllocationCount);
+        Assert.Equal(allocations, result.DropCount);
+        compilation.EmitLlvm();
+    }
+
+    [Theory]
     [InlineData("return Find(1) switch { {IsSome:true}=>1 };", "", "SHP3021")]
     [InlineData("return Option<int>.Some(1) switch { {IsSome:true,Value:>0}=>1, {IsNone:true}=>0 };", "", "SHP3021")]
     [InlineData("return Find(1) switch { {IsSome:true}=>1, {IsSome:false}=>0, _=>2 };", "", "SHP3022")]
@@ -70,7 +86,6 @@ public sealed class VariantPatternTests
     [InlineData("bool a=true; return Find(1) switch { {IsSome:a}=>1, _=>0 };", "", "SHP3023")]
     [InlineData("return Find(1) switch { {IsSome:var x}=>1, _=>0 };", "", "SHP3023")]
     [InlineData("return Find(1) switch { {IsSome:true,Value:int x}=>x, _=>0 };", "", "SHP3023")]
-    [InlineData("return Find(1) switch { {IsSome:true,Value:{Value:var x}}=>x, _=>0 };", "", "SHP3023")]
     [InlineData("return Option<int>.Some(1) switch { {IsSome:true,Value:true}=>1, _=>0 };", "", "SHP3020")]
     [InlineData("return Find(1) switch { not {IsSome:true,Value:var x}=>1, _=>0 };", "", "SHP3020")]
     [InlineData("return Find(1) switch { {IsSome:true,Value:var x} or {}=>1 };", "", "SHP3020")]
@@ -96,7 +111,6 @@ public sealed class VariantPatternTests
     [InlineData("return Find(1) switch { {IsSome:true,Value:var x} when Set(out x)>0=>1, _=>0 };", "static int Set(out Leaf value) {value=New(3);return 1;}", "SHP3006")]
     [InlineData("return Find(1) switch { {IsSome:true,Value:var x} when (x=New(3)).Value>0=>1, _=>0 };", "", "SHP3006")]
     [InlineData("return Find(1) switch { {IsSome:true,Value:var x} when ReadBack(New(1)).Value>0=>1, _=>0 };", "static ref readonly Leaf ReadBack(in Leaf x)=>ref x;", "SHP3010")]
-    [InlineData("int[] a={1}; var b=Find(1) switch { _=>a.AsSpan() }; return 0;", "", "SHP3013")]
     [InlineData("var a=Find(1) switch { _=>Nothing() }; return 0;", "static void Nothing() {}", "SHP1004")]
     public void Invalid_variant_patterns_and_guard_consumption_are_rejected(string body, string helpers, string code)
     {

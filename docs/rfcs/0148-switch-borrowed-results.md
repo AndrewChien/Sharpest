@@ -39,4 +39,4 @@ SwitchViewTests 用实际 C#、独立 HIR 和 Dev／Release 原生执行检查�
 
 [可运行示例](../../examples/switch-views/README.md)组合返回选择与可写视图。[Rust 对照](../../benchmarks/switch-views/README.md)用同任务 match 检查完整结果及实际对象代码，不运行性能校准。具体失败、修正、批次数量和范围见[进度](../进度.md)，本 RFC 不代表完整语言性能、峰值内存或编译速度验收。
 
-相关契约：[条件视图](0039-conditional-views.md)、[标量 switch](0027-scalar-switch-expressions.md)、[位置分支](0132-positional-switches.md)、[只读借用聚合](0059-readonly-ref-structs.md)。
+相关契约：[结果类型与转换](0187-switch-conversions.md)、[条件视图](0039-conditional-views.md)、[标量 switch](0027-scalar-switch-expressions.md)、[位置分支](0132-positional-switches.md)、[只读借用聚合](0059-readonly-ref-structs.md)。

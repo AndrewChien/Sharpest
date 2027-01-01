@@ -86,7 +86,12 @@ internal sealed partial class Frontend
                     if (!NeedsTarget(branches[i], expected)) values[i] = BindOperand(branches[i], expected ??
                         (values[1 - i]?.Type is DelegateTypeSymbol or VariantTypeSymbol { ValueType: DelegateTypeSymbol } ? values[1 - i]!.Type : null));
                 for (int i = 0; i < 2; i++)
-                    values[i] ??= BindOperand(branches[i], values[1 - i]?.Type ?? expected);
+                {
+                    if (values[i] is not null) continue;
+                    var hint = values[1 - i]?.Type;
+                    if (hint is not null && !AcceptsContextualConstructorArgument(branches[i], hint)) hint = null;
+                    values[i] = BindOperand(branches[i], hint ?? expected);
+                }
             }
             if (values[0] is not { } first || values[1] is not { } second)
             {

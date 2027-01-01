@@ -1122,7 +1122,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
             IReadOnlyList<ScalarPatternRange> covered = [];
-            TypeSymbol? resultType = expectedType;
+            var valueInputs = new List<SwitchValueInput>();
             foreach (var arm in syntax.Arms)
             {
                 scope = new(scope);
@@ -1136,19 +1136,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (arm.WhenClause is { } when && Constant(when.Condition) is { Type: var guardType } constant && guardType == TypeSymbol.Bool)
                     guard = constant;
                 if (guard is null or HirConstant { Value: not 0 }) covered = ScalarPatterns.Union(covered.Concat(matches));
-                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
-                if (value.Type == TypeSymbol.Void)
-                    diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, valueInputs);
                 arms.Add(new(matches, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
                 outputLocals = previousOutputs;
                 PopScope();
             }
             if (ScalarPatterns.Except(domain, covered).Count != 0)
                 diagnostics.Report("SHP3021", "switch 表达式必须覆盖所有选择值；守卫不保证匹配，请补充无守卫的兜底模式。", syntax);
+            var results = BindSwitchResults(syntax, expectedType, valueInputs);
             for (var index = 0; index < arms.Count; index++)
-                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
-                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
-            return new HirSwitch(input, variable, arms, resultType ?? TypeSymbol.Int, SourceLocation.At(syntax));
+                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
+            return new HirSwitch(input, variable, arms, results.Type, SourceLocation.At(syntax));
         }
 
         private HirExpression BindVariantSwitch(SwitchExpressionSyntax syntax, HirExpression input, VariantTypeSymbol type, TypeSymbol? expectedType)
@@ -1158,7 +1156,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var tags = type.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
             var covered = tags.ToDictionary(tag => tag, _ => (IReadOnlyList<ScalarPatternRange>)[]);
             var arms = new List<HirVariantSwitchArm>();
-            var resultType = expectedType;
+            var valueInputs = new List<SwitchValueInput>();
             foreach (var arm in syntax.Arms)
             {
                 scope = new(scope);
@@ -1179,34 +1177,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 foreach (var binding in bindings) scope.Locals[binding.Variable.Name] = binding.Variable;
                 if (guard is null or HirConstant { Value: not 0 })
                     foreach (var item in cases) covered[item.Tag] = ScalarPatterns.Union(covered[item.Tag].Concat(item.Matches));
-                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
-                if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, valueInputs);
                 arms.Add(new(cases, bindings, guard, value) { OutputLocals = outputLocals.ToArray() });
                 outputLocals = previousOutputs;
                 PopScope();
             }
             if (tags.Any(tag => ScalarPatterns.Except([VariantPatternDomain(type, tag)], covered[tag]).Count != 0))
                 diagnostics.Report("SHP3021", "switch 必须覆盖所有活动分支和负载值；守卫不保证匹配。", syntax);
+            var results = BindSwitchResults(syntax, expectedType, valueInputs);
             for (var index = 0; index < arms.Count; index++)
-                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
-                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
-            return new HirVariantSwitch(input, snapshot, arms, resultType ?? TypeSymbol.Int, location);
-        }
-
-        private HirExpression BindSwitchArmValue(ExpressionSyntax syntax, ref TypeSymbol? resultType, TypeSymbol? expectedType)
-        {
-            var value = BindExpression(syntax, resultType);
-            if (expectedType is null && (resultType is SpanTypeSymbol || value.Type is SpanTypeSymbol))
-            {
-                var view = resultType as SpanTypeSymbol ?? (SpanTypeSymbol)value.Type;
-                if (resultType is SpanTypeSymbol { ReadOnly: true } || value.Type is SpanTypeSymbol { ReadOnly: true })
-                    view = frontend.SpanOf(view.ElementType, true);
-                resultType = view;
-            }
-            resultType ??= value.Type;
-            if (resultType is SpanTypeSymbol span && value.Type != span) value = ConvertView(value, span, syntax);
-            RequireType(value, resultType, syntax);
-            return value;
+                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
+            return new HirVariantSwitch(input, snapshot, arms, results.Type, location);
         }
 
         private IReadOnlyList<ScalarPatternRange> BindScalarPattern(PatternSyntax pattern, TypeSymbol inputType, List<VariableSymbol> bindings, bool allowBinding)
@@ -2273,7 +2254,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (expectedType is SpanTypeSymbol span && value.Type != span &&
                 value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
                 (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
-                return MakeView(span, value, null, null, context);
+                return value switch
+                {
+                    HirSwitch choice => new HirSwitch(choice.Input, choice.Variable, choice.Arms.Select(arm =>
+                        arm with { Value = ConvertView(arm.Value, span, context) }).ToArray(), span, choice.Location)
+                        { PreservesCopyReceiver = choice.PreservesCopyReceiver },
+                    HirVariantSwitch choice => new HirVariantSwitch(choice.Input, choice.Variable, choice.Arms.Select(arm =>
+                        arm with { Value = ConvertView(arm.Value, span, context) }).ToArray(), span, choice.Location),
+                    _ => MakeView(span, value, null, null, context)
+                };
             return value;
         }
 

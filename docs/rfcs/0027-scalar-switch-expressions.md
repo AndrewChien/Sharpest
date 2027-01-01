@@ -4,7 +4,7 @@
 
 ## 范围与语法
 
-使用现有 C# `value switch { pattern when guard => expression, ... }` 语法，Sharpest 源文件使用 `.sp`。选择值限 `int`／`bool`；结果可为当前按值类型，包括 Copy struct、唯一 class、拥有 struct、数组、List、拥有迭代器和 Option/Result。每个结果必须能按既有相同类型规则赋给目标，支持已有的目标类型 `new()` 与 `default`；不新增隐式转换。
+使用现有 C# `value switch { pattern when guard => expression, ... }` 语法，Sharpest 源文件使用 `.sp`。选择值限 `int`／`bool`；结果可为当前按值类型，包括 Copy struct、唯一 class、拥有 struct、数组、List、拥有迭代器和 Option/Result。结果类型与已有隐式转换按 [RFC 0187](0187-switch-conversions.md) 对称选择，优先使用自然结果，无法整体转换时可使用已有目标逐分支转换；目标类型 `new()` 与 `default` 延后绑定，不新增转换种类。
 
 首批模式为 `_`、常量、关系 `< <= > >=`、括号、`not`／`and`／`or`、`var name`／`var _`、同类型 `int name`／`bool name` 与类型模式。关系模式仅支持 int。常量支持现有 int/bool 字面量、`int.MinValue/MaxValue`、整型/布尔的一元与二元常量运算，以及显式 `checked`／`unchecked` 常量子表达式。默认检查常量溢出；除零、非法类型和非常量表达式拒绝编译。常量模式没有运行时求值。
 

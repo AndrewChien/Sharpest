@@ -48,6 +48,7 @@ public sealed class NullableSwitchPatternTests
         yield return ["owning_whole", "Leaf? value=new Leaf{Value=7};Leaf moved=value switch{not null and var whole=>(Leaf)whole,null=>new(){Value=0}};return moved.Value;", 7, 1];
         yield return ["owning_rejected_guard", "Leaf? value=new Leaf{Value=7};Leaf moved=value switch{Leaf and var item when Observe(in item)=>item,Leaf and var item=>item,null=>new(){Value=0}};return moved.Value;", 7, 1];
         yield return ["lazy", "int zero=0;int? value=null;return value switch{>0=>7/zero,null=>7,_=>0};", 7, 0];
+        yield return ["owned_property", "Leaf? value=new Leaf();return value switch{{Value:7}=>7,_=>0};", 0, 1];
     }
 
     [Theory]
@@ -91,7 +92,6 @@ public sealed class NullableSwitchPatternTests
     [InlineData("Leaf? value=new Leaf{Value=7};return value switch{Leaf and var item when (item.Value=8)>0=>7,_=>0};", "SHP3006")]
     [InlineData("Leaf? value=new Leaf{Value=7};int result=value switch{not null=>7,null=>0};return value is null?0:result;", "OWN2001")]
     [InlineData("Code? value=Code.A;return value switch{>Code.A=>7,_=>0};", "SHP3020")]
-    [InlineData("Leaf? value=new Leaf();return value switch{{Value:7}=>7,_=>0};", "SHP3029")]
     public void Owning_guard_permissions_and_remaining_boundaries_are_checked(string body, string code) => Reject(Source(body), code);
 
     private static void Reject(string source, string code)

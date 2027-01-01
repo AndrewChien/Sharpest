@@ -25,7 +25,7 @@ internal sealed partial class Frontend
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, location);
             var arms = new List<HirSwitchArm>();
             var coverage = new PatternCoverage(PatternDomain(input.Type));
-            var resultType = expectedType;
+            var valueInputs = new List<SwitchValueInput>();
             foreach (var arm in syntax.Arms)
             {
                 scope = new(scope);
@@ -34,18 +34,17 @@ internal sealed partial class Frontend
                 var test = BindPositionalPattern(arm.Pattern, new HirVariable(snapshot, location));
                 var guard = BindPatternGuard(arm.WhenClause);
                 AddPatternCoverage(coverage, arm.Pattern, input.Type, test, guard);
-                var value = BindSwitchArmValue(arm.Expression, ref resultType, expectedType);
-                if (value.Type == TypeSymbol.Void) diagnostics.Report("SHP1004", "switch 表达式不能返回 void。", arm.Expression);
+                var value = BindSwitchArmValue(arm.Expression, valueInputs);
                 arms.Add(new([], [], guard, value) { Test = test, OutputLocals = outputLocals.ToArray() });
                 outputLocals = previous;
                 PopScope();
             }
             if (!coverage.Exhaustive)
                 diagnostics.Report("SHP3021", "switch 位置分支必须覆盖所有选择值；无法证明时请增加无守卫兜底。", syntax);
+            var results = BindSwitchResults(syntax, expectedType, valueInputs);
             for (var index = 0; index < arms.Count; index++)
-                if (resultType is SpanTypeSymbol view && arms[index].Value.Type != view)
-                    arms[index] = arms[index] with { Value = ConvertView(arms[index].Value, view, syntax.Arms[index].Expression) };
-            return new HirSwitch(input, snapshot, arms, resultType ?? TypeSymbol.Int, location) { PreservesCopyReceiver = PreserveSwitchReceiver(input) };
+                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
+            return new HirSwitch(input, snapshot, arms, results.Type, location) { PreservesCopyReceiver = PreserveSwitchReceiver(input) };
         }
 
         private HirStatement BindPositionalSwitchStatement(SwitchStatementSyntax syntax, HirExpression input)
