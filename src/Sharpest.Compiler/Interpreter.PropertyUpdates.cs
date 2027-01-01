@@ -14,9 +14,10 @@ public sealed partial class Interpreter
                 frame.ReferenceLocals.Add(receiver.Id);
                 frame.Scopes[^1].Add(receiver.Id);
             }
-            if (update.Index is { } index)
+            foreach (var position in update.Target.IndexEvaluationOrder ?? Enumerable.Range(0, update.Indices.Count).ToArray())
             {
-                frame[index.Id] = Evaluate(update.Target.Index!, frame);
+                var index = update.Indices[position];
+                frame[index.Id] = Evaluate(update.Target.Indices[position], frame);
                 frame.Scopes[^1].Add(index.Id);
             }
             var previous = Evaluate(update.Previous.Initializer!, frame);

@@ -333,7 +333,7 @@ internal static class BorrowReturns
                 case HirPropertyUpdate update:
                     if (update.Receiver is { } receiver) aliases.Add(receiver.Id, update.Target.Receiver!);
                     if (update.Target.Receiver is { } source) Expression(source);
-                    if (update.Target.Index is { } propertyIndex) Expression(propertyIndex);
+                    foreach (var propertyIndex in update.Target.Indices) Expression(propertyIndex);
                     Expression(update.Previous.Initializer!); Expression(update.Update); Expression(update.Setter); break;
                 case HirPropertyWrite write: Expression(write.Call); break;
                 case HirDiscardAssignment discarded: Expression(discarded.Value); break;

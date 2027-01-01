@@ -60,14 +60,16 @@ internal sealed partial class Frontend
             Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
             return;
         }
-        if (indexer is not null && (indexer.ParameterList.Parameters.Count != 1 ||
-            indexer.ParameterList.Parameters[0] is not { Type: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.IntKeyword },
-                Modifiers.Count: 0, AttributeLists.Count: 0, Default: null } ||
-            setter is not null && indexer.ParameterList.Parameters[0].Identifier.ValueText == "value"))
+        if (indexer is not null && (indexer.ParameterList.Parameters.Count == 0 ||
+            indexer.ParameterList.Parameters.Any(parameter => parameter.Type is null || parameter.Modifiers.Count != 0 ||
+                parameter.AttributeLists.Count != 0 || parameter.Default is not null ||
+                setter is not null && parameter.Identifier.ValueText == "value")))
         {
-            Unsupported(indexer.ParameterList, "索引器当前需要单个按值 int 参数；setter 下标参数不能命名为 value");
+            Unsupported(indexer.ParameterList, "索引器需要一个或多个无修饰符、属性及默认值的按值参数；setter 下标参数不能命名为 value");
             return;
         }
+        if (indexer is not null && indexer.ParameterList.Parameters.Select(parameter => parameter.Identifier.ValueText).Distinct().Count() != indexer.ParameterList.Parameters.Count)
+            diagnostics.Report("SHP1003", "索引器参数名称重复。", indexer.ParameterList);
         string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
         var key = Join(owner.FullName, name);
         var reference = syntax.Type as RefTypeSyntax;
@@ -111,10 +113,9 @@ internal sealed partial class Frontend
                 readOnlyReceiver ? ParameterMode.In : ParameterMode.Ref);
             if (receiver is not null) parameters.Add(receiver);
             if (indexer is not null)
-            {
-                var parameter = indexer.ParameterList.Parameters[0];
-                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
-            }
+                foreach (var parameter in indexer.ParameterList.Parameters)
+                    parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
+                        BindType(parameter.Type!, false, owner.FullName), SourceLocation.At(parameter)));
             if (kind == "set") parameters.Add(new(nextVariable++, "value", result, SourceLocation.At(setter!)));
             var symbol = new FunctionSymbol(functions.Count, "<"+kind+"_"+name+">", owner.FullName, returnType, parameters,
                 SourceLocation.At(syntax), isAccessible, mode) { Receiver = receiver };
@@ -192,15 +193,10 @@ internal sealed partial class Frontend
 
         private HirExpression ReadIndexer(FunctionSymbol getter, HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode syntax)
         {
-            var supplied = arguments.Arguments;
-            if (supplied.Count != 1 || supplied.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
-            {
-                frontend.Unsupported(syntax, "索引器需要单个无名称/修饰符的 int 下标");
+            if (BindIndexerArguments(getter, arguments) is not { } indices)
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
-            }
-            var index = BindExpression(supplied[0].Expression, TypeSymbol.Int);
-            RequireType(index, TypeSymbol.Int, supplied[0]);
-            return ReadInstanceProperty(getter, receiver, [index], syntax);
+            var call = (HirCall)ReadInstanceProperty(getter, receiver, indices.Values, syntax);
+            return call with { ArgumentEvaluationOrder = new[] { 0 }.Concat(indices.Order.Select(index => index + 1)).ToArray() };
         }
 
         public HirExpression BindParameterDefault(TypeSymbol type, ExpressionSyntax syntax)

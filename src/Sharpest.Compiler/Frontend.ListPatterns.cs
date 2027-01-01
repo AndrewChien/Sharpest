@@ -41,12 +41,16 @@ internal sealed partial class Frontend
             }
         }
 
-        private FunctionSymbol? ListPatternIndexer(TypeSymbol type, SyntaxNode site) => type switch
+        private FunctionSymbol? ListPatternIndexer(TypeSymbol type, SyntaxNode site)
         {
-            NamedTypeSymbol named => frontend.indexers.GetValueOrDefault(named),
-            TypeParameterSymbol parameter => frontend.ResolveConstraintMethod(parameter, "Item", site, getter: true),
-            _ => null
-        };
+            var getter = type switch
+            {
+                NamedTypeSymbol named => frontend.indexers.GetValueOrDefault(named),
+                TypeParameterSymbol parameter => frontend.ResolveConstraintMethod(parameter, "Item", site, getter: true),
+                _ => null
+            };
+            return getter is { Parameters.Count: 2 } && getter.Parameters[1].Type == TypeSymbol.Int ? getter : null;
+        }
 
         private HirExpression BindListPatternElement(HirExpression source, HirExpression index, SyntaxNode site)
         {

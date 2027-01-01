@@ -14,8 +14,13 @@ internal sealed partial class Frontend
                 frontend.Unsupported(syntax, "用户属性的复合赋值／增减当前需要 Copy 类型；拥有结果不能隐式复制给 setter");
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
+            if (target.Indices.Any(index => !index.Type.IsCopy || index.Type.IsBorrowedValue))
+            {
+                diagnostics.Report("SHP3014", "索引器的读取后更新需要 Copy 下标，不能将拥有或借用下标隐式重复传给 getter 和 setter。", syntax);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             var name = target.Setter.Name[5..^1];
-            var getter = target.Index is not null && target.Receiver?.Type is NamedTypeSymbol indexed
+            var getter = target.Indices.Count != 0 && target.Receiver?.Type is NamedTypeSymbol indexed
                 ? frontend.indexers.GetValueOrDefault(indexed)
                 : (target.Setter.Receiver is null ? frontend.staticProperties : frontend.instanceProperties)
                     .GetValueOrDefault(Join(target.Setter.Container, name));
@@ -29,14 +34,13 @@ internal sealed partial class Frontend
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             var location = SourceLocation.At(syntax);
             var receiver = target.Receiver is null ? null : new VariableSymbol(frontend.nextVariable++, "<receiver>", target.Receiver.Type, location, ParameterMode.Ref);
-            var index = target.Index is null ? null : new VariableSymbol(frontend.nextVariable++, "<index>", TypeSymbol.Int, location);
+            var indices = target.Indices.Select(index => new VariableSymbol(frontend.nextVariable++, "<index>", index.Type, location)).ToArray();
             var captured = target with
             {
                 Receiver = receiver is null ? null : new HirVariable(receiver, location),
-                Index = index is null ? null : new HirVariable(index, location)
+                Indices = indices.Select(index => (HirExpression)new HirVariable(index, location)).ToArray()
             };
-            var arguments = new List<HirExpression>();
-            if (captured.Index is not null) arguments.Add(captured.Index);
+            var arguments = new List<HirExpression>(captured.Indices);
             var read = getter.Receiver is null ? ReadStaticProperty(getter, syntax)
                 : ReadInstanceProperty(getter, captured.Receiver!, arguments, syntax);
             var previous = new VariableSymbol(frontend.nextVariable++, "<property-value>", target.Type, location);
@@ -46,9 +50,9 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3014", "拥有值可能已转交用户 setter；??= 的拥有结果只能整体丢弃，不能隐式复制。", syntax);
             var setterArguments = new List<HirExpression>();
             if (captured.Receiver is not null) setterArguments.Add(new HirBorrowArgument(captured.Receiver, ParameterMode.Ref, location));
-            if (captured.Index is not null) setterArguments.Add(captured.Index);
+            setterArguments.AddRange(captured.Indices);
             setterArguments.Add(local);
-            return new HirPropertyUpdate(target, receiver, index, new(previous, read, location), update,
+            return new HirPropertyUpdate(target, receiver, indices, new(previous, read, location), update,
                 new HirCall(target.Setter, setterArguments, location), location, OnlyWhenNull: onlyWhenNull);
         }
     }

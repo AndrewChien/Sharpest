@@ -46,24 +46,19 @@ internal sealed partial class Frontend
             {
                 var receiver = BindExpression(element.Expression);
                 if (receiver.Type is NamedTypeSymbol owner &&
-                    frontend.propertySetters.GetValueOrDefault(Join(owner.FullName, "Item")) is { Parameters.Count: 3 } setter)
+                    frontend.propertySetters.GetValueOrDefault(Join(owner.FullName, "Item")) is { Receiver: not null } setter)
                 {
-                    var arguments = element.ArgumentList.Arguments;
-                    if (arguments.Count != 1 || arguments[0].NameColon is not null || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None))
-                    {
-                        frontend.Unsupported(element, "索引器 setter 需要单个无名称/修饰符的 int 下标");
+                    if (BindIndexerArguments(setter, element.ArgumentList, setter: true) is not { } indices)
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
-                    }
-                    var index = BindExpression(arguments[0].Expression, TypeSymbol.Int);
-                    RequireType(index, TypeSymbol.Int, arguments[0]);
-                    return PropertyTarget(setter, receiver, index, syntax);
+                    return PropertyTarget(setter, receiver, indices.Values, syntax, indexEvaluationOrder: indices.Order);
                 }
                 return BindIndex(receiver, element.ArgumentList, syntax);
             }
             return BindExpression(syntax);
         }
 
-        private HirPropertyTarget PropertyTarget(FunctionSymbol setter, HirExpression? receiver, HirExpression? index, SyntaxNode syntax, bool initializing = false)
+        private HirPropertyTarget PropertyTarget(FunctionSymbol setter, HirExpression? receiver, IReadOnlyList<HirExpression>? indices,
+            SyntaxNode syntax, bool initializing = false, IReadOnlyList<int>? indexEvaluationOrder = null)
         {
             if (!setter.IsAccessibleOutsideContainer && !frontend.SameTypeDefinition(setter.Container, function.Container))
                 diagnostics.Report("SHP1006", $"无法访问私有 setter {setter.FullName}。", syntax);
@@ -82,7 +77,7 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3006", "不能通过只读接收者调用 setter。", syntax);
                 }
             }
-            return new(setter, receiver, index, SourceLocation.At(syntax));
+            return new(setter, receiver, indices ?? [], SourceLocation.At(syntax)) { IndexEvaluationOrder = indexEvaluationOrder };
         }
 
         private HirExpression BindPropertyWrite(HirPropertyTarget target, AssignmentExpressionSyntax syntax, bool discardResult = false)
@@ -95,9 +90,14 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3014", "拥有值已转交用户 setter；赋值结果只能丢弃，不能隐式复制。", syntax);
             var arguments = new List<HirExpression>();
             if (target.Receiver is not null) arguments.Add(new HirBorrowArgument(target.Receiver, ParameterMode.Ref, target.Location));
-            if (target.Index is not null) arguments.Add(target.Index);
+            arguments.AddRange(target.Indices);
             arguments.Add(value);
-            return new HirPropertyWrite(new HirCall(target.Setter, arguments, SourceLocation.At(syntax)), target.Type, SourceLocation.At(syntax));
+            var call = new HirCall(target.Setter, arguments, SourceLocation.At(syntax))
+            {
+                ArgumentEvaluationOrder = target.IndexEvaluationOrder is { } order
+                    ? new[] { 0 }.Concat(order.Select(index => index + 1)).Append(arguments.Count - 1).ToArray() : null
+            };
+            return new HirPropertyWrite(call, target.Type, SourceLocation.At(syntax));
         }
     }
 }

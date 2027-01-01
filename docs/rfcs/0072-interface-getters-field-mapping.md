@@ -1,10 +1,10 @@
 # RFC 0072：接口 getter 与 CSV 泛型列映射
 
-状态：原型。扩展 [RFC 0070](0070-static-interface-constraints.md) 的静态接口约束，将既有实例 getter／单个 int 索引器接入开放模板检查和具体化绑定。运行性能、内存和生成代码继续以 Rust 为主对照。
+状态：原型。扩展 [RFC 0070](0070-static-interface-constraints.md) 的静态接口约束，将既有实例 getter／索引器接入开放模板检查和具体化绑定；多参数、其他按值下标类型及具名实参的接口名称映射见 [RFC 0231](0231-indexer-arguments.md)。运行性能、内存和生成代码继续以 Rust 为主对照。
 
 ## 接口声明与实现
 
-使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体，当前只支持按值返回、单个无修饰符的 int 下标；getter 没有类型参数。接口实例属性支持 public／abstract／new，与既有接口方法一样默认 public。静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续，显式声明 static abstract 并通过类型参数读取。set／init、静态索引器、默认实现、显式接口实现和重载仍待实现。
+使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体；按值返回及原有借用返回契约保持，下标形参按 [RFC 0231](0231-indexer-arguments.md) 扩为一个或多个既有按值类型，getter 仍没有类型参数。接口实例属性支持 public／abstract／new，与既有接口方法一样默认 public。静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续，显式声明 static abstract 并通过类型参数读取。set／init、静态索引器、默认实现、显式接口实现和重载仍待实现。
 
 ```csharp
 interface IColumn

@@ -14,11 +14,11 @@ internal sealed partial class Lowering
             reservation = Reserve();
             references.Add(capture.Id, receiver);
         }
-        if (update.Index is { } index)
+        foreach (var position in update.Target.IndexEvaluationOrder ?? Enumerable.Range(0, update.Indices.Count).ToArray())
         {
-            var slot = AddVariable(index);
+            var slot = AddVariable(update.Indices[position]);
             current.Instructions.Add(new LirStorageLive(slot, location));
-            Transfer(slot, LowerExpression(update.Target.Index!), location);
+            Transfer(slot, LowerExpression(update.Target.Indices[position]), location);
         }
         Activate();
         var previous = AddVariable(update.Previous.Variable);

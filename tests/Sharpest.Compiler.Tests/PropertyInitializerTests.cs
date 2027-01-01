@@ -69,7 +69,7 @@ public sealed class PropertyInitializerTests
     [InlineData("class C{public Leaf Stored;public Leaf Value{set=>Stored=value;}}", "C c=new(){Value=new Leaf()};return 0;", "SHP3007")]
     [InlineData("class C{public Leaf Stored=new();public Leaf Value{set=>Stored=value;}}", "Leaf next=new();C c=new(){Value=next};return next.Value;", "OWN2001")]
     [InlineData("struct C{public int Stored;public int this[int index]{set=>Stored=value;}}", "C c=new(){[true]=7};return 0;", "SHP1004")]
-    [InlineData("struct C{public int Stored;public int this[int index]{set=>Stored=value;}}", "C c=new(){[0,1]=7};return 0;", "SHP0002")]
+    [InlineData("struct C{public int Stored;public int this[int index]{set=>Stored=value;}}", "C c=new(){[0,1]=7};return 0;", "SHP1004")]
     [InlineData("struct C{public int Value=>7;}", "C c=new(){Value=7};return 0;", "SHP3003")]
     [InlineData(Counter, "return Bad().Stored;", "SHP3009")]
     [InlineData("class C{public int[] Data={7};public int Flag{set{}}}", "Span<int> view=new C{Flag=1}.Data.AsSpan();return view[0];", "SHP3013")]

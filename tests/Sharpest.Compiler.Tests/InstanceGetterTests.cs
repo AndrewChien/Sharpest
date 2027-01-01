@@ -70,7 +70,7 @@ public sealed class InstanceGetterTests
     [InlineData("var view=Value.Create().View;return view[0];")]
     [InlineData("return Value.Create().Next;")]
     [InlineData("var v=Value.Create();return v[0,1];")]
-    [InlineData("var v=Value.Create();return v[index:0];")]
+    [InlineData("var v=Value.Create();return v[unknown:0];")]
     [InlineData("var v=Value.Create();return v[true];")]
     public void Invalid_reads_writes_and_borrow_escapes_are_rejected(string body)
     {
@@ -84,8 +84,8 @@ public sealed class InstanceGetterTests
     [InlineData("class R{public readonly int Bad=>0;}")]
     [InlineData("struct R{public static readonly int Bad=>0;}")]
     [InlineData("struct R{public static int this[int i]=>i;}")]
-    [InlineData("struct R{public int this[byte i]=>i;}")]
-    [InlineData("struct R{public int this[int i,int j]=>i+j;}")]
+    [InlineData("struct R{public int this[ref byte i]=>i;}")]
+    [InlineData("struct R{public int this[int i,int i]=>i;}")]
     [InlineData("struct R{public int this[int i=0]=>i;}")]
     [InlineData("struct R{public int this[int i]=>i;public int this[int j]=>j;}")]
     [InlineData("struct R{public int Item=>0;public int this[int i]=>i;}")]

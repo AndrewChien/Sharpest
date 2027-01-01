@@ -206,10 +206,13 @@ public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirF
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
 public sealed record HirObjectInitialization(HirExpression Creation, VariableSymbol Receiver,
     IReadOnlyList<HirExpression> Operations, SourceLocation Location) : HirExpression(Creation.Type, Location);
-public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Receiver, HirExpression? Index, SourceLocation Location)
-    : HirExpression(Setter.Parameters[^1].Type, Location);
+public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Receiver, IReadOnlyList<HirExpression> Indices, SourceLocation Location)
+    : HirExpression(Setter.Parameters[^1].Type, Location)
+{
+    internal IReadOnlyList<int>? IndexEvaluationOrder { get; init; }
+}
 public sealed record HirPropertyWrite(HirCall Call, TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
-public sealed record HirPropertyUpdate(HirPropertyTarget Target, VariableSymbol? Receiver, VariableSymbol? Index,
+public sealed record HirPropertyUpdate(HirPropertyTarget Target, VariableSymbol? Receiver, IReadOnlyList<VariableSymbol> Indices,
     HirDeclare Previous, HirExpression Update, HirCall Setter, SourceLocation Location, bool OnlyWhenNull = false) : HirExpression(Update.Type, Location);
 public sealed record HirDiscardAssignment(HirExpression Value, SourceLocation Location) : HirExpression(Value.Type, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,

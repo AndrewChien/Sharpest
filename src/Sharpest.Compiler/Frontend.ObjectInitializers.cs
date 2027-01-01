@@ -28,21 +28,18 @@ internal sealed partial class Frontend
                     if (assignment.Left is ImplicitElementAccessSyntax element)
                     {
                         var setter = frontend.propertySetters.GetValueOrDefault(Join(type.FullName, "Item"));
-                        var arguments = element.ArgumentList.Arguments;
-                        if (setter is not { Receiver: not null, Parameters.Count: 3 } || arguments.Count != 1 ||
-                            arguments[0].NameColon is not null || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                        if (setter is not { Receiver: not null })
                         {
-                            frontend.Unsupported(item, "索引初始化需要已有单个按值 int 下标的用户 setter");
+                            frontend.Unsupported(item, "索引初始化需要已有实例索引器的用户 setter 或 init");
                             continue;
                         }
-                        var index = BindExpression(arguments[0].Expression, TypeSymbol.Int);
-                        RequireType(index, TypeSymbol.Int, arguments[0]);
-                        AddSetter(setter, index, assignment);
+                        if (BindIndexerArguments(setter, element.ArgumentList, setter: true) is not { } indices) continue;
+                        AddSetter(setter, indices.Values, assignment, indices.Order);
                         continue;
                     }
                     if (assignment.Left is not IdentifierNameSyntax name)
                     {
-                        frontend.Unsupported(item, "对象初始化项需要简单成员名或已有 int 索引器");
+                        frontend.Unsupported(item, "对象初始化项需要简单成员名或已有索引器");
                         continue;
                     }
                     if (!names.Add(name.Identifier.ValueText)) diagnostics.Report("SHP1003", $"重复的成员初始值 {name}。", item);
@@ -74,7 +71,7 @@ internal sealed partial class Frontend
             IEnumerable<FieldSymbol> MissingFields() => type.Fields.Where(f => constructor is null &&
                 !f.Type.HasDefaultValue && !initialized.Contains(f.Index) && !declarationFields.Contains(f.Index));
 
-            void AddSetter(FunctionSymbol setter, HirExpression? index, AssignmentExpressionSyntax assignment)
+            void AddSetter(FunctionSymbol setter, IReadOnlyList<HirExpression>? indices, AssignmentExpressionSyntax assignment, IReadOnlyList<int>? indexOrder = null)
             {
                 if (receiver is null)
                 {
@@ -82,7 +79,7 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3007", $"调用用户 setter 前必须初始化拥有字段 {type}.{field.Name}；请将字段初始化项前移或使用构造函数。", assignment);
                     receiver = new(frontend.nextVariable++, "<initialized-object>", type, location);
                 }
-                var target = PropertyTarget(setter, new HirVariable(receiver, location), index, assignment, initializing: true);
+                var target = PropertyTarget(setter, new HirVariable(receiver, location), indices, assignment, initializing: true, indexEvaluationOrder: indexOrder);
                 operations.Add(BindPropertyWrite(target, assignment, discardResult: true));
             }
         }

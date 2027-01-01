@@ -1578,7 +1578,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             var location = SourceLocation.At(element);
             if (receiver.Type is TypeParameterSymbol indexedParameter &&
-                frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Parameters.Count: 2 } constrainedIndexer)
+                frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Receiver: not null } constrainedIndexer)
                 return ReadIndexer(constrainedIndexer, receiver, arguments, element);
             if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
                 return ReadIndexer(indexer, receiver, arguments, element);
