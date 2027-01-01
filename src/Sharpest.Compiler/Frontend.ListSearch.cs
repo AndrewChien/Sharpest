@@ -11,7 +11,7 @@ internal sealed partial class Frontend
         private HirExpression? BindListSearch(InvocationExpressionSyntax invocation, HirExpression? receiver)
         {
             if (receiver?.Type is not ListTypeSymbol list || CalledMember(invocation) is not { } member ||
-                member.Identifier.ValueText is not ("IndexOf" or "Contains")) return null;
+                member.Identifier.ValueText is not ("IndexOf" or "Contains" or "Remove")) return null;
             var arguments = invocation.ArgumentList.Arguments;
             var element = list.ElementType;
             if (member is not IdentifierNameSyntax || arguments.Count != 1 ||
@@ -19,13 +19,17 @@ internal sealed partial class Frontend
                 !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None) ||
                 !IsInteger(element) && element != TypeSymbol.Bool)
             {
-                diagnostics.Report("SHP3015", "List.IndexOf/Contains 当前需要已支持的整数或 bool 元素和单个按值 item 参数。", invocation);
+                diagnostics.Report("SHP3015", "List.IndexOf/Contains/Remove 当前需要已支持的整数或 bool 元素和单个按值 item 参数。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            var source = MakeView(frontend.SpanOf(element, true), receiver, null, null, invocation);
+            var remove = member.Identifier.ValueText == "Remove";
+            if (remove && IsReadOnlyPlace(receiver))
+                diagnostics.Report("SHP3006", "不能通过只读借用删除 List 元素。", invocation);
+            var source = remove ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, invocation);
             var item = BindExpression(arguments[0].Expression, element);
             RequireType(item, element, arguments[0]);
-            return new HirIndexOfAny(source, item, null, SourceLocation.At(invocation), ReturnsFound: member.Identifier.ValueText == "Contains");
+            return remove ? new HirListRemove(receiver, item, SourceLocation.At(invocation))
+                : new HirIndexOfAny(source, item, null, SourceLocation.At(invocation), ReturnsFound: member.Identifier.ValueText == "Contains");
         }
     }
 }

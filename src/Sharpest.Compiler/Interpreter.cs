@@ -605,6 +605,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     rangeFields[i] = RuntimeValue.Uninitialized(((ListTypeSymbol)removeRange.Receiver.Type).ElementType);
                 rangeList.Count = rangeRemaining;
                 return new(TypeSymbol.Void);
+            case HirListRemove remove: return RemoveFromList(remove, frame);
             case HirListRemoveAt remove:
                 var shortened = BorrowPlace(remove.Receiver, frame).Read().RequireInitialized().List!;
                 var removedIndex = Evaluate(remove.Index, frame).Scalar;
