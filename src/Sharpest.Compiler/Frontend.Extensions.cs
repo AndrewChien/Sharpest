@@ -35,36 +35,15 @@ internal sealed partial class Frontend
                 (explicitArguments is null || frontend.genericMethods.TryGetValue(method.Symbol, out var definition) &&
                     definition.Parameters.Count == explicitArguments) &&
                 Matches(method.Symbol.Parameters[0].Type, receiver, [], method.Symbol.Parameters[0].Mode == ParameterMode.Value)).ToArray();
-            var declarations = site.Ancestors().OfType<BaseNamespaceDeclarationSyntax>().ToArray();
-            var ns = string.Join(".", declarations.Reverse().Select(declaration => declaration.Name.ToString()));
-            while (true)
+            foreach (var (ns, declaration) in NamespaceScopes(site))
             {
                 var local = eligible.Where(method => method.Namespace == ns).Select(method => method.Symbol).ToList();
                 if (local.Count != 0) return local;
-                var declaration = declarations.FirstOrDefault(declaration => string.Join(".", declaration.AncestorsAndSelf()
-                    .OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(parent => parent.Name.ToString())) == ns);
-                var usings = declaration?.Usings ?? (ns.Length == 0 ? site.SyntaxTree.GetCompilationUnitRoot().Usings : default);
-                var imports = usings.Where(directive => directive.Name is not null)
-                    .Select(directive => ImportedNamespace(directive.Name!.ToString(), ns)).ToHashSet();
+                var imports = frontend.NamespaceImports(declaration, ns).ToHashSet();
                 var imported = eligible.Where(method => imports.Contains(method.Namespace)).Select(method => method.Symbol).ToList();
                 if (imported.Count != 0) return imported;
-                var dot = ns.LastIndexOf('.');
-                if (ns.Length == 0) return [];
-                ns = dot < 0 ? "" : ns[..dot];
             }
-
-            string ImportedNamespace(string name, string scope)
-            {
-                if (name.StartsWith("global::", StringComparison.Ordinal)) return name[8..];
-                while (true)
-                {
-                    var qualified = Join(scope, name);
-                    if (frontend.types.Keys.Any(type => type.StartsWith(qualified+".", StringComparison.Ordinal))) return qualified;
-                    var dot = scope.LastIndexOf('.');
-                    if (scope.Length == 0) return name;
-                    scope = dot < 0 ? "" : scope[..dot];
-                }
-            }
+            return [];
         }
 
 

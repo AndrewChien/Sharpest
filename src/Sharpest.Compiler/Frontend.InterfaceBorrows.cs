@@ -6,18 +6,13 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private static bool IsBorrowedFromAttribute(MemberDeclarationSyntax member, AttributeSyntax attribute)
+    private bool IsBorrowedFromAttribute(MemberDeclarationSyntax member, AttributeSyntax attribute)
     {
         var name = attribute.Name.ToString();
         if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
         if (name is "Sharpest.CompilerServices.BorrowedFrom" or "Sharpest.CompilerServices.BorrowedFromAttribute") return true;
         if (name is not ("BorrowedFrom" or "BorrowedFromAttribute")) return false;
-        return member.Ancestors().Any(node => node switch
-        {
-            CompilationUnitSyntax root => root.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
-            BaseNamespaceDeclarationSyntax ns => ns.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
-            _ => false
-        }) || string.Join(".", member.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+        return ImportsNamespace(member, "Sharpest.CompilerServices") || string.Join(".", member.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
             .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices";
     }
 

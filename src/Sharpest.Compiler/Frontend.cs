@@ -32,9 +32,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var root = tree.GetCompilationUnitRoot();
                 roots.Add(root);
                 foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
-                    if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None) ||
-                        !directive.GlobalKeyword.IsKind(SyntaxKind.None))
-                        Unsupported(directive, "using 别名、using static 与 global using");
+                    if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None))
+                        Unsupported(directive, "using 别名与 using static");
+                    else if (!directive.GlobalKeyword.IsKind(SyntaxKind.None) && directive.Parent is not CompilationUnitSyntax)
+                        diagnostics.Report("SHP1004", "global using 必须位于编译单元，不能声明在命名空间内。", directive);
                 foreach (var attribute in root.AttributeLists)
                     Unsupported(attribute, "程序集属性");
                 foreach (var trivia in root.DescendantTrivia(descendIntoTrivia: true))
@@ -43,6 +44,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
         }
 
+        CollectGlobalImports(roots);
         if (diagnostics.HasErrors) return null;
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
@@ -56,6 +58,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
+            ValidateGlobalImports();
+            if (diagnostics.HasErrors) return null;
             BindDelegateSignatures();
             for (var index = 0; index < typeDeclarations.Count; index++)
                 CollectMemberConstants(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
@@ -602,29 +606,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (activeTypeArguments?.GetValueOrDefault(name) is { } argument) return argument;
         if (ResolveGenericType(name, container, context) is { } constructed) return constructed;
         if (name.StartsWith("global::", StringComparison.Ordinal)) return types.GetValueOrDefault(name[8..]);
-        var prefix = container;
-        while (true)
+        if (types.TryGetValue(Join(container, name), out var nested)) return nested;
+        foreach (var (prefix, declaration) in NamespaceScopes(context))
         {
-            if (types.TryGetValue(Join(prefix, name), out var type)) return type;
-            var index = prefix.LastIndexOf('.');
-            if (index < 0) break;
-            prefix = prefix[..index];
-        }
-        if (types.TryGetValue(name, out var direct)) return direct;
-        var imported = new HashSet<TypeSymbol>();
-        foreach (var ancestor in context.AncestorsAndSelf())
-        {
-            var directives = ancestor switch
+            if (types.TryGetValue(Join(prefix, name), out var direct)) return direct;
+            var imported = new HashSet<TypeSymbol>();
+            foreach (var import in NamespaceImports(declaration, prefix))
             {
-                CompilationUnitSyntax unit => unit.Usings,
-                BaseNamespaceDeclarationSyntax ns => ns.Usings,
-                _ => default
-            };
-            foreach (var directive in directives)
-                if (directive.Name is not null && types.TryGetValue(Join(directive.Name.ToString(), name), out var type)) imported.Add(type);
+                // A namespace import exposes types, not child namespaces.
+                var separator = name.IndexOf('.');
+                if (separator >= 0 && !types.ContainsKey(Join(import, name[..separator]))) continue;
+                if (types.TryGetValue(Join(import, name), out var type)) imported.Add(type);
+            }
+            if (imported.Count == 1) return imported.Single();
+            if (imported.Count > 1)
+            {
+                diagnostics.Report("SHP1007", $"类型 {name} 的 using 引入存在歧义。", context);
+                return null;
+            }
         }
-        if (imported.Count == 1) return imported.Single();
-        if (imported.Count > 1) diagnostics.Report("SHP1007", $"类型 {name} 的 using 引入存在歧义。", context);
         return null;
     }
 

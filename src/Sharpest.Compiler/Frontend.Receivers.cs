@@ -27,12 +27,7 @@ internal sealed partial class Frontend
                 continue;
             }
             var shortName = name is "ReadOnlyReceiver" or "ReadOnlyReceiverAttribute";
-            var imported = method.Ancestors().Any(node => node switch
-            {
-                CompilationUnitSyntax root => root.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
-                BaseNamespaceDeclarationSyntax ns => ns.Usings.Any(u => u.Name?.ToString() == "Sharpest.CompilerServices"),
-                _ => false
-            });
+            var imported = ImportsNamespace(method, "Sharpest.CompilerServices");
             var recognized = name is "Sharpest.CompilerServices.ReadOnlyReceiver" or "Sharpest.CompilerServices.ReadOnlyReceiverAttribute" ||
                 shortName && (imported || string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
                     .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices");

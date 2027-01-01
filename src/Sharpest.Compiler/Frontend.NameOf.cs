@@ -7,7 +7,9 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly HashSet<string> nameOfNamespaces = ["System", "System.Collections", "System.Collections.Generic"];
+    private readonly HashSet<string> nameOfNamespaces = ["System", "System.Collections", "System.Collections.Generic",
+        "System.Runtime", "System.Runtime.CompilerServices", "System.Runtime.InteropServices",
+        "Sharpest", "Sharpest.Collections", "Sharpest.CompilerServices"];
 
     private void CollectNameOfNamespace(string name)
     {
@@ -117,9 +119,11 @@ internal sealed partial class Frontend
             var generic = syntax as GenericNameSyntax ?? (syntax as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax ??
                 (syntax as QualifiedNameSyntax)?.Right as GenericNameSyntax;
             if (type is null && generic is not null && !generic.IsUnboundGenericName &&
-                (syntax == generic || syntax.ToString().StartsWith("System.", StringComparison.Ordinal)) &&
-                generic.Identifier.ValueText is "List" or "Span" or "ReadOnlySpan" or "Func" or "Action")
-                type = frontend.BindType(SyntaxFactory.ParseTypeName(syntax.ToString()), false, function.Container);
+                generic.Identifier.ValueText is "List" or "Span" or "ReadOnlySpan" or "Func" or "Action" &&
+                (syntax == generic || syntax.ToString() ==
+                    (generic.Identifier.ValueText == "List" ? "System.Collections.Generic." : "System.") + generic))
+                // Keep the original argument nodes and their lexical namespace/import context.
+                type = frontend.BindType(generic, false, function.Container);
             if (type is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax);
             if (type is DelegateTypeSymbol { Owner: { } owner, IsAccessibleOutsideOwner: false } && function.Container != owner)
                 diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);

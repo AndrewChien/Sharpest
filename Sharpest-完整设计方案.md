@@ -186,6 +186,8 @@ LLVM 提供成熟的目标与代码生成基础，但 Sharpest 必须自行建�
 
 优先保留：命名空间、`using`、类型与方法声明、泛型写法、访问修饰符、运算符、属性、索引器、`if/switch/for/foreach/while/do`、元组、静态方法、`in/ref/out/scoped`、`unsafe`、部分模式匹配。语法被解析成功，只表示进入语义分析，不表示该语言特性已经支持。
 
+`global using Namespace;` 按 [RFC 0205](docs/rfcs/0205-global-namespace-imports.md) 在同次编译的全部 `.sp` 输入中生效，不受文件顺序影响；只允许位于编译单元且早于同文件普通 using。普通导入保持文件和词法命名空间作用域。类型按命名空间从内到外逐层查找，每层直接声明优先于导入；全局导入与编译单元普通导入同层，同层类型歧义诊断而不回退外层。扩展方法和已有编译器属性也识别全局导入；导入只暴露类型，不引入子命名空间。目标限本次源码和当前内建命名空间，不自动加载文件或程序集；完整 BCL 元数据解析、别名和 using static 尚未开放。
+
 `do statement while(condition);` 的条件必须为 bool，先执行循环体，`continue` 转到尾部条件，离开当前循环的 `break`／`return` 跳过条件。循环体至少执行一次参与确定赋值；各跳转路径仍检查移动、借用和清理，循环体局部在条件求值前结束作用域。条件中的 out 声明限制在循环作用域，详见 [RFC 0104](docs/rfcs/0104-do-while.md)。
 
 局部 `const` 的已有标量子集在编译期求值，支持 int／byte／char／bool／枚举及局部常量引用，遵守局部声明空间和常量转换／溢出规则。声明不生成运行时变量，读取使用有类型的立即数；常量不提供可写或显式借用位置，仍可参与已有模式与常量长度，详见 [RFC 0106](docs/rfcs/0106-local-scalar-constants.md)。class／struct／只读位置记录的标量成员 const 在独立编译期表中绑定，支持泛型所有者、访问权限、跨文件前向依赖及循环诊断，不进入实例布局或增加运行时初始化，详见 [RFC 0107](docs/rfcs/0107-scalar-member-constants.md)。局部及成员 const string 支持非空 UTF-8 常量、编译期拼接／字符串孔插值和已有参数默认值，读取复用只读字面量，普通拥有变量保持移动语义，详见 [RFC 0108](docs/rfcs/0108-string-constants.md)。接口／其他引用常量和完整 C# 常量表达式集合另行定义。

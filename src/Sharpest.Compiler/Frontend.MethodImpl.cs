@@ -27,11 +27,6 @@ internal sealed partial class Frontend
         if (types.ContainsKey(name) || expected == "MethodImpl" && types.ContainsKey(name + "Attribute")) return false;
         if (name == ns + "." + expected) return true;
         if (global || name != expected) return false;
-        return current == ns || method.Ancestors().Any(node => node switch
-        {
-            CompilationUnitSyntax root => root.Usings.Any(u => u.Name?.ToString() == ns),
-            BaseNamespaceDeclarationSyntax space => space.Usings.Any(u => u.Name?.ToString() == ns),
-            _ => false
-        });
+        return current == ns || ImportsNamespace(method, ns);
     }
 }
