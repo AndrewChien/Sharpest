@@ -155,23 +155,23 @@ internal sealed partial class Frontend
                 left.Invoke.Parameters.Select(parameter => parameter.Mode).SequenceEqual(right.Invoke.Parameters.Select(parameter => parameter.Mode)) &&
                 SameNaturalDefaults(left.ParameterDefaults, right.ParameterDefaults)
             : left.IsBuiltin && right.IsBuiltin
-            ? left.IsPredicate == right.IsPredicate && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
+            ? left.IsPredicate == right.IsPredicate && left.IsConverter == right.IsConverter && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
             : !left.IsBuiltin && !right.IsBuiltin && (left.GenericDefinition ?? left) == (right.GenericDefinition ?? right);
 
-    private DelegateTypeSymbol BuiltinDelegate(bool action, IReadOnlyList<TypeSymbol> arguments, SourceLocation location, bool predicate = false)
+    private DelegateTypeSymbol BuiltinDelegate(bool action, IReadOnlyList<TypeSymbol> arguments, SourceLocation location, bool predicate = false, bool converter = false)
     {
         if (arguments.Count > (action ? 16 : 17))
             diagnostics.Report("SHP3058", "Action 最多接受 16 个类型实参，Func 最多接受 17 个类型实参。", location);
-        var existing = builtinDelegates.FirstOrDefault(d => d.IsPredicate == predicate && (d.Invoke.ReturnType == TypeSymbol.Void) == action && d.TypeArguments.SequenceEqual(arguments));
+        var existing = builtinDelegates.FirstOrDefault(d => d.IsPredicate == predicate && d.IsConverter == converter && (d.Invoke.ReturnType == TypeSymbol.Void) == action && d.TypeArguments.SequenceEqual(arguments));
         if (existing is not null) return existing;
-        var name = (predicate ? "Predicate" : action ? "Action" : "Func") + (arguments.Count == 0 ? "" : "<" + string.Join(",", arguments) + ">");
-        var type = new DelegateTypeSymbol(name, "System." + name) { IsBuiltin = true, IsPredicate = predicate, TypeArguments = arguments };
+        var name = (converter ? "Converter" : predicate ? "Predicate" : action ? "Action" : "Func") + (arguments.Count == 0 ? "" : "<" + string.Join(",", arguments) + ">");
+        var type = new DelegateTypeSymbol(name, "System." + name) { IsBuiltin = true, IsPredicate = predicate, IsConverter = converter, TypeArguments = arguments };
         var parameterTypes = action || predicate ? arguments : arguments.Take(arguments.Count - 1).ToArray();
         var result = predicate ? TypeSymbol.Bool : action ? TypeSymbol.Void : arguments[^1];
         if (result.IsBorrowedValue)
-            diagnostics.Report("SHP3058", "Func 的借用返回尚未开放，请使用声明 BorrowedFrom 来源契约的用户委托。", location);
+            diagnostics.Report("SHP3058", "Func／Converter 的借用返回尚未开放，请使用声明 BorrowedFrom 来源契约的用户委托。", location);
         type.Invoke = new(functions.Count, "Invoke", type.FullName, result,
-            parameterTypes.Select((p, i) => new VariableSymbol(nextVariable++, predicate ? "obj" : "arg" + (i + 1), p, location)).ToArray(), location, true)
+            parameterTypes.Select((p, i) => new VariableSymbol(nextVariable++, converter ? "input" : predicate ? "obj" : "arg" + (i + 1), p, location)).ToArray(), location, true)
             { IsDelegateInvoke = true };
         functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         builtinDelegates.Add(type);

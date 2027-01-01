@@ -133,6 +133,8 @@ public sealed record HirListInsert(HirExpression Receiver, HirExpression Index, 
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListRemoveRange(HirExpression Receiver, HirExpression Index, HirExpression Count, bool CountFirst, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirListConvertAll(HirExpression Receiver, HirExpression Converter, ListTypeSymbol ListType, SourceLocation Location)
+    : HirExpression(ListType, Location);
 public enum ListPredicateQueryKind { FindIndex, Exists, TrueForAll, Find, FindLast, FindLastIndex, FindAll }
 public sealed record HirListPredicateQuery(HirExpression Receiver, ListPredicateQueryKind Kind,
     IReadOnlyList<HirExpression> Arguments, IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location)

@@ -270,6 +270,7 @@ internal static class BorrowReturns
                     Expression(remove.CountFirst ? remove.Count : remove.Index);
                     Expression(remove.CountFirst ? remove.Index : remove.Count);
                     break;
+                case HirListConvertAll conversion: Expression(conversion.Receiver); Expression(conversion.Converter); break;
                 case HirListPredicateQuery query:
                     Expression(query.Receiver);
                     foreach (var index in query.ArgumentEvaluationOrder) Expression(query.Arguments[index]);
