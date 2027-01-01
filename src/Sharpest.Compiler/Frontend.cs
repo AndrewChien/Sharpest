@@ -77,6 +77,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("MathF");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.BitConverter") && !nameOfNamespaces.Contains("System.BitConverter") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "BitConverter")))
+            {
+                AddRuntime("BitConverter");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.IDisposable") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IDisposable")))
             {
@@ -276,8 +282,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             using var stream = typeof(Frontend).Assembly.GetManifestResourceStream($"Sharpest.Compiler.{name}.sp")!;
             using var reader = new StreamReader(stream);
             var source = reader.ReadToEnd().Replace("namespace Sharpest.Text", "namespace Sharpest.CompilerRuntime.Text");
-            roots.Add(CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
-                $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot());
+            var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
+                $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
+            roots.Add(root);
+            if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }
     }
 

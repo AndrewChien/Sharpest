@@ -5,6 +5,7 @@
     <EmbeddedResource Include="Runtime/Text.sp" LogicalName="Sharpest.Compiler.Text.sp" />
     <EmbeddedResource Include="Runtime/Math.sp" LogicalName="Sharpest.Compiler.Math.sp" />
     <EmbeddedResource Include="Runtime/MathF.sp" LogicalName="Sharpest.Compiler.MathF.sp" />
+    <EmbeddedResource Include="Runtime/BitConverter.sp" LogicalName="Sharpest.Compiler.BitConverter.sp" />
     <EmbeddedResource Include="Runtime/Disposal.sp" LogicalName="Sharpest.Compiler.Disposal.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />

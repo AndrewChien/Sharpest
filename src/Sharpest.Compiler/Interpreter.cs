@@ -917,6 +917,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirConditional conditional:
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
+            case HirUnary { Operator: UnaryOperator.BitCast } bitcast:
+                var rawBits = Evaluate(bitcast.Operand, frame).Scalar;
+                return new(bitcast.Type, bitcast.Type == TypeSymbol.Int ? unchecked((int)rawBits)
+                    : bitcast.Type == TypeSymbol.UInt || bitcast.Type == TypeSymbol.Float ? rawBits & uint.MaxValue : rawBits);
             case HirUnary { Operator: UnaryOperator.FloatConvert } conversion:
                 try { return new(conversion.Type, NumericTypes.Convert(Evaluate(conversion.Operand, frame).Scalar, conversion.Operand.Type, conversion.Type, conversion.IsChecked)); }
                 catch (OverflowException) { throw new SharpestPanicException("浮点到整数转换溢出。"); }

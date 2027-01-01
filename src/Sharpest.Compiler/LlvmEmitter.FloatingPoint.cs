@@ -56,6 +56,11 @@ internal sealed partial class LlvmEmitter
         var target = IntegerTypes.Storage(unary.Target.Type);
         var sourceType = Type(source);
         var targetType = Type(target);
+        if (unary.Operator == UnaryOperator.BitCast)
+        {
+            Store(unary.Target, Register($"bitcast {sourceType} {operand} to {targetType}"));
+            return true;
+        }
         if (unary.Operator == UnaryOperator.FloatConvert)
         {
             string result;

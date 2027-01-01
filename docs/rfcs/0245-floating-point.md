@@ -6,7 +6,7 @@
 
 `float` 为 IEEE binary32、4 B／align 4，`double` 为 binary64、8 B／align 8；均为 Copy／unmanaged，默认正零，全部位模式可表示，不提供标量 niche。字段、元组、数组与内部调用直接使用相应浮点值，不装箱、不增加每个标量的分配或对象头。HIR／LIR 常量与解释器沿已有 long 容器保存原始位模式，由类型决定解释；生成程序使用 LLVM float／double。
 
-支持 f/F、d/D 后缀和无后缀 double 字面量、指数形式、const、默认参数、sizeof、默认构造，以及 MinValue／MaxValue／Epsilon／NaN／PositiveInfinity／NegativeInfinity 常量。类型别名保留身份。NaN 的具体符号、载荷和跨运算的位模式不作稳定承诺；负零必须保留其可观察符号。
+支持 f/F、d/D 后缀和无后缀 double 字面量、指数形式、const、默认参数、sizeof、默认构造，以及 MinValue／MaxValue／Epsilon／NaN／PositiveInfinity／NegativeInfinity 常量。类型别名保留身份。NaN 的具体常量表示及跨算术／精度转换的位模式不作稳定承诺；[显式原始位转换](0255-floating-bit-conversions.md) 保留输入的全部位，负零必须保留其可观察符号。
 
 ## 运算与转换
 
@@ -32,7 +32,7 @@ C# 编译期 unchecked 浮点到整数常量转换与运行时饱和分开：目
 
 支持字段、结构体／记录、元组、受限泛型及 unmanaged、可空值及提升运算、in/ref/out、数组／List／Span、stackalloc、只读静态视图、集合表达式及数值转换展开、条件表达式和既有方法重载。静态视图编码真实浮点位模式，整数元素先作数值转换；操作数可静态编码的 IsNaN／IsFinite／IsInfinity 先求真实分类结果，再编码布尔0／1，聚合字段同样处理，细则见 [RFC 0136](0136-static-readonly-span-data.md)。展开和直接元素在解释器与原生路径使用相同转换。
 
-提供 float／double 的 IsNaN、IsFinite、IsInfinity、IsPositiveInfinity、IsNegativeInfinity、IsNegative 单参静态分类查询；不作为语言常量调用。浮点常量／关系／逻辑／捕获模式、switch、可空与递归叶查询见 [RFC 0246](0246-floating-patterns.md)，使用独立浮点模式域处理 NaN、正负零和相邻可表示值。浮点元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)，NaN／零按默认值相等处理。基础 Math／MathF、平方根与四种取整见 [RFC 0248](0248-floating-math.md)。暂不实现完整数学／浮点 BCL、浮点格式化或插值；不能按字节相等处理 NaN 和负零。浮点可作为记录的普通字段和集合的存储元素。
+提供 float／double 的 IsNaN、IsFinite、IsInfinity、IsPositiveInfinity、IsNegativeInfinity、IsNegative 单参静态分类查询；不作为语言常量调用。浮点常量／关系／逻辑／捕获模式、switch、可空与递归叶查询见 [RFC 0246](0246-floating-patterns.md)，使用独立浮点模式域处理 NaN、正负零和相邻可表示值。浮点元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)，NaN／零按默认值相等处理。基础 Math／MathF、平方根与四种取整见 [RFC 0248](0248-floating-math.md)。相邻可表示值见 [RFC 0253](0253-floating-step.md)，System.BitConverter 的八个同宽原始位转换见 [RFC 0255](0255-floating-bit-conversions.md)；位转换不是数值 cast，也不是语言常量，不扩展完整 BitConverter。暂不实现完整数学／浮点 BCL、浮点格式化或插值；不能按字节相等处理 NaN 和负零。浮点可作为记录的普通字段和集合的存储元素。
 
 Main 仍只返回 int／void，float／double 按值参数与返回值的外部 C 导出由 [RFC 0250](0250-numeric-scalar-exports.md) 定义，相应缓冲区见 [RFC 0251](0251-numeric-buffer-exports.md)。decimal、Half、SIMD、更广 ABI、其他平台和完整 C# 数值兼容另行推进。
 
