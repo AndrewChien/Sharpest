@@ -4,6 +4,9 @@ public class TypeSymbol
 {
     public static readonly TypeSymbol Int = new("int");
     public static readonly TypeSymbol Byte = new("byte");
+    public static readonly TypeSymbol SByte = new("sbyte");
+    public static readonly TypeSymbol Short = new("short");
+    public static readonly TypeSymbol UShort = new("ushort");
     public static readonly TypeSymbol Char = new("char");
     public static readonly TypeSymbol Bool = new("bool");
     public static readonly StringTypeSymbol String = new();
@@ -208,8 +211,8 @@ public static class TargetLayout
         // C# enums permit every underlying bit pattern, including unnamed values.
         if (type is EnumTypeSymbol enumeration) return Get(enumeration.UnderlyingType, active);
         if (type == TypeSymbol.Int) return new(4, 4, []);
-        if (type == TypeSymbol.Byte) return new(1, 1, []);
-        if (type == TypeSymbol.Char) return new(2, 2, []);
+        if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return new(1, 1, []);
+        if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));
         if (type is DelegateTypeSymbol) return new(8, 8, [], new(0, 8, 0, 1));
         if (type is SequenceTypeSymbol or IteratorTypeSymbol or StringTypeSymbol) return new(16, 8, []);

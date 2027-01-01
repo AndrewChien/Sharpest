@@ -829,8 +829,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
                 var nextScalar = increment.IsChecked ? CheckedScalar((long)old.Scalar + increment.Delta, increment.Type) : unchecked(old.Scalar + increment.Delta);
-                var next = new RuntimeValue(increment.Type, (increment.Type == TypeSymbol.Byte || increment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? nextScalar & 255
-                    : increment.Type == TypeSymbol.Char ? nextScalar & 65535 : nextScalar);
+                var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
             case HirCall call:
@@ -884,6 +883,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => unary.IsChecked ? CheckedScalar(-(long)operand, TypeSymbol.Int) : unchecked(-operand),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
                     UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Byte) : operand & 255,
+                    UnaryOperator.WidenSByte or UnaryOperator.WidenShort or UnaryOperator.WidenUShort => operand,
+                    UnaryOperator.NarrowSByte => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.SByte) : unchecked((sbyte)operand),
+                    UnaryOperator.NarrowShort => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Short) : unchecked((short)operand),
+                    UnaryOperator.NarrowUShort => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.UShort) : unchecked((ushort)operand),
                     UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Char) : operand & 65535,
                     _ => throw new InvalidOperationException()
                 };
@@ -1194,8 +1197,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         {
             var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar, assignment.IsChecked);
             if (assignment.IsChecked) scalar = CheckedScalar(scalar, assignment.Type);
-            value = new RuntimeValue(assignment.Type, (assignment.Type == TypeSymbol.Byte || assignment.Type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte) ? scalar & 255
-                : assignment.Type == TypeSymbol.Char ? scalar & 65535 : scalar);
+            value = new RuntimeValue(assignment.Type, IntegerTypes.Truncate(scalar, assignment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : assignment.Type));
         }
         Assign(place, value);
         return postfix ?? place;
@@ -1309,9 +1311,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private static int CheckedScalar(long value, TypeSymbol type)
     {
         var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
-        var minimum = storage == TypeSymbol.Byte || storage == TypeSymbol.Char ? 0 : int.MinValue;
-        var maximum = storage == TypeSymbol.Byte ? 255 : storage == TypeSymbol.Char ? 65535 : int.MaxValue;
-        if (value < minimum || value > maximum) throw new SharpestPanicException("整数运算或转换溢出。");
+        if (!IntegerTypes.Fits(value, storage)) throw new SharpestPanicException("整数运算或转换溢出。");
         return (int)value;
     }
 

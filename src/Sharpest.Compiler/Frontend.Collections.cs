@@ -45,8 +45,8 @@ internal sealed partial class Frontend
                     }
                     if (!sequence.ElementType.IsCopy)
                         diagnostics.Report("SHP3056", "展开只复制 Copy 元素，不能隐式克隆拥有元素；请显式消费遍历。", spread);
-                    if (sequence.ElementType != target.ElementType && !(target.ElementType == TypeSymbol.Int && IsInteger(sequence.ElementType)))
-                        diagnostics.Report("SHP1004", "展开元素类型必须与目标相同，或从 byte/char 拓宽为 int。", spread);
+                    if (sequence.ElementType != target.ElementType && !IntegerTypes.Implicit(sequence.ElementType, target.ElementType))
+                        diagnostics.Report("SHP1004", "展开元素类型必须相同，或具有受支持的隐式整数转换。", spread);
                     elements.Add(new(new HirView(frontend.SpanOf(sequence.ElementType, true), source, null, null, SourceLocation.At(spread)), true));
                 }
             }

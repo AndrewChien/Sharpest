@@ -52,11 +52,9 @@ internal static class ScalarPatterns
         if (resolve?.Invoke(syntax) is { } resolved) return resolved;
         if (syntax is DefaultExpressionSyntax fallback)
         {
-            var type = fallback.Type is PredefinedTypeSyntax primitive ? primitive.Keyword.Kind() switch
-            {
-                SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
-                SyntaxKind.CharKeyword => TypeSymbol.Char, SyntaxKind.BoolKeyword => TypeSymbol.Bool, _ => null
-            } : resolveType?.Invoke(fallback.Type);
+            var type = fallback.Type is PredefinedTypeSyntax primitive
+                ? primitive.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : IntegerTypes.FromKeyword(primitive.Keyword.Kind())
+                : resolveType?.Invoke(fallback.Type);
             return type is null ? null : new(0, type, location);
         }
         if (syntax is LiteralExpressionSyntax literal)
@@ -65,22 +63,13 @@ internal static class ScalarPatterns
             if (literal.Token.Value is bool flag) return new(flag ? 1 : 0, TypeSymbol.Bool, location);
             if (literal.Token.Value is char character) return new(character, TypeSymbol.Char, location);
         }
-        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax intType } member && intType.Keyword.IsKind(SyntaxKind.IntKeyword))
+        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax integerType } member &&
+            IntegerTypes.FromKeyword(integerType.Keyword.Kind()) is { } integer)
         {
-            if (member.Name.Identifier.ValueText == "MinValue") return new(int.MinValue, TypeSymbol.Int, location);
-            if (member.Name.Identifier.ValueText == "MaxValue") return new(int.MaxValue, TypeSymbol.Int, location);
-        }
-        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax byteType } byteMember && byteType.Keyword.IsKind(SyntaxKind.ByteKeyword))
-        {
-            if (byteMember.Name.Identifier.ValueText == "MinValue") return new(0, TypeSymbol.Byte, location);
-            if (byteMember.Name.Identifier.ValueText == "MaxValue") return new(255, TypeSymbol.Byte, location);
+            if (member.Name.Identifier.ValueText == "MinValue") return new(IntegerTypes.Minimum(integer), integer, location);
+            if (member.Name.Identifier.ValueText == "MaxValue") return new(IntegerTypes.Maximum(integer), integer, location);
         }
         if (syntax is ParenthesizedExpressionSyntax parentheses) return Evaluate(parentheses.Expression, checkOverflow);
-        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax charType } charMember && charType.Keyword.IsKind(SyntaxKind.CharKeyword))
-        {
-            if (charMember.Name.Identifier.ValueText == "MinValue") return new(0, TypeSymbol.Char, location);
-            if (charMember.Name.Identifier.ValueText == "MaxValue") return new(65535, TypeSymbol.Char, location);
-        }
         if (syntax is CheckedExpressionSyntax context)
             return Evaluate(context.Expression, context.IsKind(SyntaxKind.CheckedExpression));
         try
@@ -88,17 +77,12 @@ internal static class ScalarPatterns
             if (syntax is CastExpressionSyntax cast && Evaluate(cast.Expression, checkOverflow) is { } source &&
                 (IsInteger(source.Type) || source.Type is EnumTypeSymbol))
             {
-                TypeSymbol? target = cast.Type is PredefinedTypeSyntax primitive ? primitive.Keyword.Kind() switch
-                {
-                    SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
-                    SyntaxKind.CharKeyword => TypeSymbol.Char, _ => null
-                } : resolveType?.Invoke(cast.Type);
+                TypeSymbol? target = cast.Type is PredefinedTypeSyntax primitive
+                    ? IntegerTypes.FromKeyword(primitive.Keyword.Kind()) : resolveType?.Invoke(cast.Type);
                 var storage = target is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : target;
-                if (storage == TypeSymbol.Int) return new(source.Value, target!, location);
-                if (storage == TypeSymbol.Byte)
-                    return new(checkOverflow ? checked((byte)source.Value) : unchecked((byte)source.Value), target!, location);
-                if (storage == TypeSymbol.Char)
-                    return new(checkOverflow ? checked((char)source.Value) : unchecked((char)source.Value), target!, location);
+                if (storage is not null && IntegerTypes.IsInteger(storage))
+                    return checkOverflow && !IntegerTypes.Fits(source.Value, storage) ? null
+                        : new(IntegerTypes.Truncate(source.Value, storage), target!, location);
             }
             if (syntax is ConditionalExpressionSyntax conditional &&
                 Evaluate(conditional.Condition, checkOverflow) is { Type: var conditionType } condition && conditionType == TypeSymbol.Bool &&
@@ -113,9 +97,10 @@ internal static class ScalarPatterns
                         conditionalType = whenFalse.Type;
                     else
                     {
-                        if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type) ||
-                        whenTrue.Type != TypeSymbol.Int && whenFalse.Type != TypeSymbol.Int) return null;
-                        conditionalType = TypeSymbol.Int;
+                        if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type)) return null;
+                        if (IntegerTypes.Implicit(whenFalse.Type, whenTrue.Type)) conditionalType = whenTrue.Type;
+                        else if (IntegerTypes.Implicit(whenTrue.Type, whenFalse.Type)) conditionalType = whenFalse.Type;
+                        else return null;
                     }
                 }
                 return new(condition.Value != 0 ? whenTrue.Value : whenFalse.Value, conditionalType, location);
@@ -203,9 +188,9 @@ internal static class ScalarPatterns
             if (left.Type is EnumTypeSymbol && EnumOperations.IsZero(right)) right = new(right.Value, left.Type, right.Location);
             if (right.Type is EnumTypeSymbol && EnumOperations.IsZero(left)) left = new(left.Value, right.Type, left.Location);
         }
-        if (left.Type is EnumTypeSymbol first && first.UnderlyingType == TypeSymbol.Int && (right.Type == TypeSymbol.Byte || right.Type == TypeSymbol.Char))
+        if (left.Type is EnumTypeSymbol first && first.UnderlyingType == TypeSymbol.Int && IntegerTypes.IsNarrow(right.Type))
             right = new(right.Value, TypeSymbol.Int, right.Location);
-        if (right.Type is EnumTypeSymbol second && second.UnderlyingType == TypeSymbol.Int && (left.Type == TypeSymbol.Byte || left.Type == TypeSymbol.Char))
+        if (right.Type is EnumTypeSymbol second && second.UnderlyingType == TypeSymbol.Int && IntegerTypes.IsNarrow(left.Type))
             left = new(left.Value, TypeSymbol.Int, left.Location);
         var type = EnumOperations.Result(left.Type, op.Value, right.Type);
         if (type is null && left.Type is EnumTypeSymbol a && a.UnderlyingType == TypeSymbol.Byte && right.Type == TypeSymbol.Int && right.Value is >= 0 and <= 255)
@@ -228,5 +213,5 @@ internal static class ScalarPatterns
         return new(value, type, location);
     }
 
-    private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char;
+    private static bool IsInteger(TypeSymbol type) => IntegerTypes.IsInteger(type);
 }

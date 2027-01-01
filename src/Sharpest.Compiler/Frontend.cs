@@ -542,9 +542,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
         if (syntax is PredefinedTypeSyntax predefined)
         {
-            if (predefined.Keyword.IsKind(SyntaxKind.IntKeyword)) return TypeSymbol.Int;
-            if (predefined.Keyword.IsKind(SyntaxKind.ByteKeyword)) return TypeSymbol.Byte;
-            if (predefined.Keyword.IsKind(SyntaxKind.CharKeyword)) return TypeSymbol.Char;
+            if (IntegerTypes.FromKeyword(predefined.Keyword.Kind()) is { } integer) return integer;
             if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
             if (predefined.Keyword.IsKind(SyntaxKind.StringKeyword)) return TypeSymbol.String;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
@@ -957,24 +955,22 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return value.Type is VariantTypeSymbol { IsNullable: true }
                     ? MapNullableConversion(value, nullable, expression, payload => ConvertExpression(payload, expression, nullable.ValueType, conversionPath, userConversions: false))
                     : LiftNullable(value, nullable, expression);
-            if (expectedType is EnumTypeSymbol && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte) && EnumOperations.IsZero(Constant(expression)))
+            if (expectedType is EnumTypeSymbol && EnumOperations.IsZero(Constant(expression)))
                 value = ConvertScalar(value, expectedType, value.Location);
-            if (expectedType == TypeSymbol.Int) value = PromoteByte(value);
-            if (expectedType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
-                Constant(expression, !IsUnchecked(expression)) is { Value: >= 0 and <= 255 })
-                value = new HirUnary(UnaryOperator.NarrowByte, value, TypeSymbol.Byte, value.Location);
+            if (expectedType is not null && value.Type != expectedType &&
+                (IntegerTypes.Implicit(value.Type, expectedType) ||
+                Constant(expression, !IsUnchecked(expression)) is { } number && IntegerTypes.ConstantConversion(number, expectedType)))
+                value = ConvertScalar(value, expectedType, value.Location);
             return ConvertView(value, expectedType, expression);
         }
 
-        private static bool IsInteger(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char;
-        private static HirExpression PromoteByte(HirExpression value) => value.Type == TypeSymbol.Byte || value.Type == TypeSymbol.Char
-            ? new HirUnary(value.Type == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar,
-                value, TypeSymbol.Int, value.Location) : value;
-        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType) : type == TypeSymbol.Bool ? new(0, 1)
-            : type == TypeSymbol.Byte ? new(0, 255) : type == TypeSymbol.Char ? new(0, 65535) : new(int.MinValue, int.MaxValue);
+        private static bool IsInteger(TypeSymbol type) => IntegerTypes.IsInteger(type);
+        private static HirExpression PromoteByte(HirExpression value) => IntegerTypes.IsNarrow(value.Type)
+            ? new HirUnary(IntegerTypes.Widen(value.Type), value, TypeSymbol.Int, value.Location) : value;
+        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType)
+            : type == TypeSymbol.Bool ? new(0, 1) : new(IntegerTypes.Minimum(type), IntegerTypes.Maximum(type));
         private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
-            constant.Type == type || type is EnumTypeSymbol && EnumOperations.IsZero(constant) || type == TypeSymbol.Int && IsInteger(constant.Type) ||
-            type == TypeSymbol.Byte && constant.Type == TypeSymbol.Int && constant.Value is >= 0 and <= 255;
+            constant.Type == type || type is EnumTypeSymbol && EnumOperations.IsZero(constant) || IntegerTypes.ConstantConversion(constant, type);
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
@@ -1368,12 +1364,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         diagnostics.Report("SHP1004", "枚举复合赋值的右侧类型不匹配。", assignment);
                     return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
                 }
-                var byteAssignment = (target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char) &&
+                var narrowAssignment = IntegerTypes.IsNarrow(target.Type) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken);
                 var right = BindExpression(assignment.Right, IsNull(assignment.Right)
                     ? target.Type is VariantTypeSymbol { IsNullable: true } ? target.Type : frontend.VariantOf(target.Type, null, nullable: true) : null);
                 if (BindUserCompound(target, op, right, assignment) is { } userCompound) return userCompound;
-                if (byteAssignment)
+                if (narrowAssignment)
                 {
                     right = ConvertExpression(right, assignment.Right, target.Type);
                     RequireType(right, target.Type, assignment.Right);
@@ -1381,7 +1377,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 value = BindBinary(target, op, right, assignment);
             }
             if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
-                target.Type != TypeSymbol.Byte && target.Type != TypeSymbol.Char || value.Type != TypeSymbol.Int)
+                !IntegerTypes.IsNarrow(target.Type) || value.Type != TypeSymbol.Int)
                 RequireType(value, target.Type, assignment);
             return !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && value is HirBinary binary
                 ? new HirAssign(target, binary.Right, location, binary.Operator) { IsChecked = IsChecked(assignment) } : new HirAssign(target, value, location);
@@ -1906,7 +1902,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var single = member.Identifier.ValueText == "IndexOf";
             var count = single ? 1 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
-                (element == TypeSymbol.Int || element == TypeSymbol.Byte || element == TypeSymbol.Char || element == TypeSymbol.Bool);
+                (IsInteger(element) || element == TypeSymbol.Bool);
             var used = 0;
             var outOfPosition = false;
             for (var i = 0; i < args.Count; i++)
@@ -1921,8 +1917,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (!valid)
             {
-                diagnostics.Report("SHP3045", single ? "IndexOf 当前需要 int/byte/char/bool 视图和一个按值 value 元素。" :
-                    "IndexOfAny 当前需要 int/byte/char/bool 视图和两个按值 value0/value1 元素。", invocation);
+                diagnostics.Report("SHP3045", single ? "IndexOf 当前需要已支持的整数或 bool 视图和一个按值 value 元素。" :
+                    "IndexOfAny 当前需要已支持的整数或 bool 视图和两个按值 value0/value1 元素。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var source = span.ReadOnly ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, member);
@@ -1944,11 +1940,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var args = invocation.ArgumentList.Arguments;
                     var element = span.ElementType;
                     if (equalMember is not IdentifierNameSyntax ||
-                        element != TypeSymbol.Int && element != TypeSymbol.Byte && element != TypeSymbol.Char && element != TypeSymbol.Bool ||
+                        !IsInteger(element) && element != TypeSymbol.Bool ||
                         args.Count != 1 || args.Any(a => a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "other" ||
                             !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     {
-                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要 int/byte/char/bool 视图和一个按值 other 视图。", invocation);
+                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要已支持的整数或 bool 视图和一个按值 other 视图。", invocation);
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
                     }
                     var type = frontend.SpanOf(element, true);

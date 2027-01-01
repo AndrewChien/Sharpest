@@ -87,10 +87,10 @@ internal sealed partial class Frontend
             if (value.Type is NamedTypeSymbol { IsTuple: true } && target.ValueType is NamedTypeSymbol { IsTuple: true } tuple &&
                 value.Type != tuple && syntax is ExpressionSyntax tupleSyntax)
                 payload = ConvertTuple(value, tuple, tupleSyntax);
-            if (target.ValueType == TypeSymbol.Int) payload = PromoteByte(payload);
-            if (target.ValueType == TypeSymbol.Byte && value.Type == TypeSymbol.Int &&
-                syntax is ExpressionSyntax expression && Constant(expression) is { Value: >= 0 and <= 255 })
-                payload = new HirUnary(UnaryOperator.NarrowByte, payload, TypeSymbol.Byte, payload.Location);
+            if (value.Type != target.ValueType && (IntegerTypes.Implicit(value.Type, target.ValueType) ||
+                syntax is ExpressionSyntax expression && Constant(expression) is { } constant &&
+                IntegerTypes.ConstantConversion(constant, target.ValueType)))
+                payload = ConvertScalar(payload, target.ValueType, payload.Location);
             if (target.ValueType is EnumTypeSymbol && syntax is ExpressionSyntax number && EnumOperations.IsZero(Constant(number)))
                 payload = ConvertScalar(payload, target.ValueType, payload.Location);
             RequireType(payload, target.ValueType, syntax);
@@ -285,7 +285,7 @@ internal sealed partial class Frontend
         {
             if (!IsInteger(type.ValueType) && type.ValueType is not EnumTypeSymbol)
             {
-                diagnostics.Report("SHP1004", "可空增减需要 int、byte、char 或枚举负载。", syntax);
+                diagnostics.Report("SHP1004", "可空增减需要已支持的整数或枚举负载。", syntax);
                 return target;
             }
             var location = SourceLocation.At(syntax);

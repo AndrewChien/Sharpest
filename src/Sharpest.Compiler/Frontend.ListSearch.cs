@@ -17,9 +17,9 @@ internal sealed partial class Frontend
             if (member is not IdentifierNameSyntax || arguments.Count != 1 ||
                 arguments[0].NameColon is { Name.Identifier.ValueText: not "item" } ||
                 !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None) ||
-                element != TypeSymbol.Int && element != TypeSymbol.Byte && element != TypeSymbol.Char && element != TypeSymbol.Bool)
+                !IsInteger(element) && element != TypeSymbol.Bool)
             {
-                diagnostics.Report("SHP3015", "List.IndexOf/Contains 当前需要 int/byte/char/bool 元素和单个按值 item 参数。", invocation);
+                diagnostics.Report("SHP3015", "List.IndexOf/Contains 当前需要已支持的整数或 bool 元素和单个按值 item 参数。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var source = MakeView(frontend.SpanOf(element, true), receiver, null, null, invocation);

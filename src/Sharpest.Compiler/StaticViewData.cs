@@ -14,7 +14,7 @@ internal static class StaticViewData
     }
 
     private static bool HasLayout(TypeSymbol type) => type is EnumTypeSymbol ||
-        type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool ||
+        IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool ||
         type is NamedTypeSymbol { IsStruct: true, IsCopy: true, IsRefLike: false } named && named.Fields.All(field => HasLayout(field.Type));
 
     private static bool Constant(HirExpression value) => value switch
@@ -57,6 +57,9 @@ internal static class StaticViewData
             UnaryOperator.Not => Scalar(unary.Operand) == 0 ? 1 : 0,
             UnaryOperator.Complement => ~Scalar(unary.Operand),
             UnaryOperator.NarrowByte => Scalar(unary.Operand) & 255,
+            UnaryOperator.NarrowSByte => unchecked((sbyte)Scalar(unary.Operand)),
+            UnaryOperator.NarrowShort => unchecked((short)Scalar(unary.Operand)),
+            UnaryOperator.NarrowUShort => unchecked((ushort)Scalar(unary.Operand)),
             UnaryOperator.NarrowChar => Scalar(unary.Operand) & 65535,
             _ => Scalar(unary.Operand)
         },

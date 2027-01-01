@@ -89,11 +89,7 @@ internal sealed partial class Lowering
             current.Instructions.Add(new LirElementAddress(address, source, Operand.From(index), element.Location, BoundsProven: true));
             var value = Load(source with { AddressReference = address, ReferenceDepth = 0, ElementDepth = 0 }, element.Location);
             if (sourceType != collection.CollectionType.ElementType)
-            {
-                var widened = Temporary(TypeSymbol.Int, element.Location);
-                current.Instructions.Add(new LirUnary(widened, sourceType == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar, value, element.Location));
-                value = Operand.From(widened);
-            }
+                value = ConvertInteger(value, collection.CollectionType.ElementType, element.Location);
             Append(value, element.Location);
             current.Instructions.Add(new LirBinary(index, Operand.From(index), BinaryOperator.Add, Operand.Int(1), element.Location));
             Goto(test, element.Location);

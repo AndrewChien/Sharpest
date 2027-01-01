@@ -179,8 +179,7 @@ internal sealed partial class Frontend
             {
                 value = number;
                 if (type is VariantTypeSymbol { IsNullable: true } nullable) value = LiftNullable(value, nullable, syntax);
-                else if (type == TypeSymbol.Int) value = PromoteByte(value);
-                else if (type == TypeSymbol.Byte && number.Type == TypeSymbol.Int && number.Value is >= 0 and <= 255)
+                else if (IntegerTypes.ConstantConversion(number, type))
                     value = ConvertScalar(value, type, value.Location);
                 else if (type is EnumTypeSymbol && EnumOperations.IsZero(number)) value = ConvertScalar(value, type, value.Location);
             }

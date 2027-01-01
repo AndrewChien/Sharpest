@@ -11,7 +11,7 @@ internal sealed partial class LlvmEmitter
             Line("@sharpest_format_true = private unnamed_addr constant [4 x i8] c\"True\", align 1");
             Line("@sharpest_format_false = private unnamed_addr constant [5 x i8] c\"False\", align 1");
         }
-        if (!scalars.Contains(TypeSymbol.Int) && !scalars.Contains(TypeSymbol.Byte)) return;
+        if (!scalars.Any(type => IntegerTypes.IsInteger(type) && type != TypeSymbol.Char)) return;
         Line("define internal i32 @sharpest_decimal_length(i32 %value) {");
         Line("  %negative = icmp slt i32 %value, 0");
         Line("  %negated = sub i32 0, %value");
@@ -86,7 +86,7 @@ internal sealed partial class LlvmEmitter
                 }
                 else
                 {
-                    if (type != TypeSymbol.Int) value = Register($"zext {Type(type)} {value} to i32");
+                    if (type != TypeSymbol.Int) value = Register($"{(IntegerTypes.IsSigned(type) ? "sext" : "zext")} {Type(type)} {value} to i32");
                     if (type == TypeSymbol.Char)
                     {
                         var surrogate = Register($"sub i32 {value}, 55296");

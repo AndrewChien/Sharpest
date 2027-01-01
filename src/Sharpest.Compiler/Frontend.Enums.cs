@@ -69,9 +69,7 @@ internal sealed partial class Frontend
         if (syntax.EqualsValue is { } initializer)
         {
             var value = EnumConstant(initializer.Value, type.FullName, type);
-            bool fits = value is not null && (value.Type == type.UnderlyingType ||
-                type.UnderlyingType == TypeSymbol.Int && (value.Type == TypeSymbol.Byte || value.Type == TypeSymbol.Char) ||
-                type.UnderlyingType == TypeSymbol.Byte && value.Type == TypeSymbol.Int) && value.Value >= minimum && value.Value <= maximum;
+            bool fits = value is not null && (IntegerTypes.ConstantConversion(value, type.UnderlyingType)) && value.Value >= minimum && value.Value <= maximum;
             if (!fits) diagnostics.Report("SHP3027", "枚举初始值需要可转换到该底层类型的有效常量。", initializer);
             else member.Value = value!.Value;
         }
@@ -138,10 +136,10 @@ internal sealed partial class Frontend
             var source = ScalarStorage(value.Type);
             var target = ScalarStorage(type);
             if (source == target) return value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location);
-            if (source == TypeSymbol.Byte || source == TypeSymbol.Char)
-                value = new HirUnary(source == TypeSymbol.Byte ? UnaryOperator.WidenByte : UnaryOperator.WidenChar, value, TypeSymbol.Int, location);
+            if (IntegerTypes.IsNarrow(source))
+                value = new HirUnary(IntegerTypes.Widen(source), value, TypeSymbol.Int, location);
             return target == TypeSymbol.Int ? value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location)
-                : new HirUnary(target == TypeSymbol.Byte ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, type, location) { IsChecked = checkOverflow };
+                : new HirUnary(IntegerTypes.Narrow(target), value, type, location) { IsChecked = checkOverflow };
         }
 
         private HirExpression BindEnumBinary(HirExpression left, BinaryOperator op, HirExpression right, SyntaxNode context, SourceLocation location)

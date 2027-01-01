@@ -171,8 +171,7 @@ internal static class DefiniteAssignment
         }
     }
 
-    private static bool IsScalar(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char ||
-        type == TypeSymbol.Bool || type is EnumTypeSymbol;
+    private static bool IsScalar(TypeSymbol type) => IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol;
 
     private static string ReferenceKey(int id) => $"ref:{id}";
 

@@ -53,7 +53,7 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "const string 需要非空引用的有效 UTF-8 编译期字符串；不能调用函数、使用普通变量或格式化标量。", item);
                 return null;
             }
-            if (!IsScalar(type)) frontend.Unsupported(item, "const 目前仅支持 int、byte、char、bool、枚举和 string");
+            if (!IsScalar(type)) frontend.Unsupported(item, "const 目前仅支持已支持的整数、bool、枚举和 string");
             var initializer = item.Initializer?.Value;
             var value = initializer is null ? null : initializer.IsKind(SyntaxKind.DefaultLiteralExpression) && IsScalar(type)
                 ? new HirConstant(0, type, SourceLocation.At(initializer)) : Constant(initializer, !IsUnchecked(initializer));

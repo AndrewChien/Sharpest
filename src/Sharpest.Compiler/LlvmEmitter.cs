@@ -919,14 +919,26 @@ internal sealed partial class LlvmEmitter
                     EmitCheckedArithmetic(unary.Target, BinaryOperator.Subtract, "0", operand);
                     break;
                 }
-                if (unary.IsChecked && unary.Operator is UnaryOperator.NarrowByte or UnaryOperator.NarrowChar)
-                    EmitOverflowGuard(Register($"icmp ugt i32 {operand}, {(unary.Operator == UnaryOperator.NarrowByte ? 255 : 65535)}"));
+                if (unary.IsChecked && unary.Operator is UnaryOperator.NarrowByte or UnaryOperator.NarrowChar or
+                    UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort)
+                {
+                    var storage = unary.Target.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : unary.Target.Type;
+                    var minimum = IntegerTypes.Minimum(storage);
+                    var width = IntegerTypes.Maximum(storage) - minimum;
+                    var rangeOffset = minimum == 0 ? operand : Register($"sub i32 {operand}, {minimum}");
+                    EmitOverflowGuard(Register($"icmp ugt i32 {rangeOffset}, {width}"));
+                }
                 var value = unary.Operator switch
                 {
                     UnaryOperator.Identity => operand,
                     UnaryOperator.Negate => Register($"sub i32 0, {operand}"),
                     UnaryOperator.Not => Register($"xor i1 {operand}, true"),
                     UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
+                    UnaryOperator.WidenSByte => Register($"sext i8 {operand} to i32"),
+                    UnaryOperator.WidenShort => Register($"sext i16 {operand} to i32"),
+                    UnaryOperator.WidenUShort => Register($"zext i16 {operand} to i32"),
+                    UnaryOperator.NarrowSByte => Register($"trunc i32 {operand} to i8"),
+                    UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort => Register($"trunc i32 {operand} to i16"),
                     UnaryOperator.WidenByte => Register($"zext i8 {operand} to i32"),
                     UnaryOperator.NarrowByte => Register($"trunc i32 {operand} to i8"),
                     UnaryOperator.WidenChar => Register($"zext i16 {operand} to i32"),
@@ -1391,8 +1403,8 @@ internal sealed partial class LlvmEmitter
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
         if (type == TypeSymbol.Int) return "i32";
-        if (type == TypeSymbol.Byte) return "i8";
-        if (type == TypeSymbol.Char) return "i16";
+        if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return "i8";
+        if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return "i16";
         if (type == TypeSymbol.String) return "%sharpest.string";
         if (type == TypeSymbol.Bool) return "i1";
         if (type == TypeSymbol.Void) return "void";

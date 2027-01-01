@@ -171,10 +171,10 @@ internal sealed partial class Frontend
             if (reference) return false;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return HasStandardArgumentConversion(ConversionUnderlying(source), nullable.ValueType, source is VariantTypeSymbol ? null : syntax);
-            if (target == TypeSymbol.Int && (source == TypeSymbol.Byte || source == TypeSymbol.Char)) return true;
-            if (target == TypeSymbol.Byte && source == TypeSymbol.Int && syntax is not null &&
-                Constant(syntax, !IsUnchecked(syntax)) is { Value: >= 0 and <= 255 }) return true;
-            if (target is EnumTypeSymbol && (source == TypeSymbol.Int || source == TypeSymbol.Byte) &&
+            if (IntegerTypes.Implicit(source, target)) return true;
+            if (syntax is not null && Constant(syntax, !IsUnchecked(syntax)) is { } number &&
+                IntegerTypes.ConstantConversion(number, target)) return true;
+            if (target is EnumTypeSymbol && IntegerTypes.IsInteger(source) && source != TypeSymbol.Char &&
                 syntax is not null && EnumOperations.IsZero(Constant(syntax))) return true;
             if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && sequence.ElementType == view.ElementType)
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
@@ -189,7 +189,9 @@ internal sealed partial class Frontend
             if (source == target) return true;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return BetterConstructorTarget(source is VariantTypeSymbol { IsNullable: true } value ? value.ValueType : source, nullable.ValueType);
-            if (target == TypeSymbol.Int && (source == TypeSymbol.Byte || source == TypeSymbol.Char)) return true;
+            if (IntegerTypes.Implicit(source, target) ||
+                source == TypeSymbol.SByte && (target == TypeSymbol.Byte || target == TypeSymbol.UShort) ||
+                source == TypeSymbol.Short && target == TypeSymbol.UShort) return true;
             if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && sequence.ElementType == view.ElementType)
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)

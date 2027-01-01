@@ -1314,12 +1314,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             var type = (VariantTypeSymbol)source.Type;
             var payloadType = item.Tag == 1 ? type.ValueType : type.ErrorType;
             var scalarType = payloadType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : payloadType;
-            if (item.Tag != 0 && (scalarType == TypeSymbol.Int || scalarType == TypeSymbol.Byte || scalarType == TypeSymbol.Char || scalarType == TypeSymbol.Bool) &&
+            if (item.Tag != 0 && (IntegerTypes.IsInteger(scalarType) || scalarType == TypeSymbol.Bool) &&
                 !(item.Matches.Count == 1 && (scalarType == TypeSymbol.Bool
                     ? item.Matches[0] == new ScalarPatternRange(0, 1)
-                    : scalarType == TypeSymbol.Byte ? item.Matches[0] == new ScalarPatternRange(0, 255)
-                    : scalarType == TypeSymbol.Char ? item.Matches[0] == new ScalarPatternRange(0, 65535)
-                    : item.Matches[0] == new ScalarPatternRange(int.MinValue, int.MaxValue))))
+                    : item.Matches[0] == new ScalarPatternRange(IntegerTypes.Minimum(scalarType!), IntegerTypes.Maximum(scalarType!)))))
             {
                 var inspect = NewBlock();
                 current.Terminator = new LirBranch(Operand.From(active), inspect.Id, failure.Id, location);
@@ -1420,7 +1418,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
     {
-        if (input.Type == TypeSymbol.Byte || input.Type == TypeSymbol.Char || input.Type is EnumTypeSymbol) input = ConvertInteger(input, TypeSymbol.Int, location);
+        if (IntegerTypes.IsNarrow(input.Type) || input.Type is EnumTypeSymbol) input = ConvertInteger(input, TypeSymbol.Int, location);
         Operand? union = null;
         foreach (var range in ranges)
         {
@@ -1789,7 +1787,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         if (assignment.IsPostfix && !discard && !assignment.Type.IsCopy) postfix = Load(target, assignment.Location);
         if (assignment.CompoundOperator is { } op)
         {
-            var arithmeticType = target.Type == TypeSymbol.Byte || target.Type == TypeSymbol.Char || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
+            var arithmeticType = IntegerTypes.IsNarrow(target.Type) || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
             var combined = Temporary(arithmeticType, assignment.Location);
             var promoted = ConvertInteger(previous!.Value, arithmeticType, assignment.Location);
             current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location) { IsChecked = assignment.IsChecked });
@@ -1900,14 +1898,12 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         if (value.Type != TypeSymbol.Int)
         {
             var widened = Temporary(TypeSymbol.Int, location);
-            current.Instructions.Add(new LirUnary(widened, value.Type == TypeSymbol.Byte
-                ? UnaryOperator.WidenByte : UnaryOperator.WidenChar, value, location));
+            current.Instructions.Add(new LirUnary(widened, IntegerTypes.Widen(value.Type), value, location));
             value = Operand.From(widened);
             if (type == TypeSymbol.Int) return value;
         }
         var result = Temporary(type, location);
-        current.Instructions.Add(new LirUnary(result, type == TypeSymbol.Byte
-            ? UnaryOperator.NarrowByte : UnaryOperator.NarrowChar, value, location) { IsChecked = checkOverflow });
+        current.Instructions.Add(new LirUnary(result, IntegerTypes.Narrow(type), value, location) { IsChecked = checkOverflow });
         return Operand.From(result);
     }
 

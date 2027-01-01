@@ -73,8 +73,7 @@ internal static class ArrayInitialization
         return statement;
     }
 
-    private static bool Scalar(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.Byte ||
-        type == TypeSymbol.Char || type == TypeSymbol.Bool;
+    private static bool Scalar(TypeSymbol type) => IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool;
 
     private static bool Variable(HirExpression expression, VariableSymbol variable) =>
         expression is HirVariable value && value.Variable.Id == variable.Id;

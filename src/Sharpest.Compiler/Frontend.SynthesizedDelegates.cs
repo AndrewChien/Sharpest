@@ -36,9 +36,9 @@ internal sealed partial class Frontend
 
     private static bool SameNaturalDefault(HirExpression? left, HirExpression? right) => (left, right) switch
     {
-        (HirUnary { Operator: UnaryOperator.Identity or UnaryOperator.WidenByte or UnaryOperator.NarrowByte or UnaryOperator.WidenChar or UnaryOperator.NarrowChar } unary, _) =>
+        (HirUnary { Operator: UnaryOperator.Identity or UnaryOperator.WidenByte or UnaryOperator.NarrowByte or UnaryOperator.WidenChar or UnaryOperator.NarrowChar or UnaryOperator.WidenSByte or UnaryOperator.NarrowSByte or UnaryOperator.WidenShort or UnaryOperator.NarrowShort or UnaryOperator.WidenUShort or UnaryOperator.NarrowUShort } unary, _) =>
             SameNaturalDefault(unary.Operand, right),
-        (_, HirUnary { Operator: UnaryOperator.Identity or UnaryOperator.WidenByte or UnaryOperator.NarrowByte or UnaryOperator.WidenChar or UnaryOperator.NarrowChar } unary) =>
+        (_, HirUnary { Operator: UnaryOperator.Identity or UnaryOperator.WidenByte or UnaryOperator.NarrowByte or UnaryOperator.WidenChar or UnaryOperator.NarrowChar or UnaryOperator.WidenSByte or UnaryOperator.NarrowSByte or UnaryOperator.WidenShort or UnaryOperator.NarrowShort or UnaryOperator.WidenUShort or UnaryOperator.NarrowUShort } unary) =>
             SameNaturalDefault(left, unary.Operand),
         (null, null) => true,
         (HirConstant first, HirConstant second) => first.Value == second.Value,

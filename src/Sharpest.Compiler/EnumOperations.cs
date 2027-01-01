@@ -2,7 +2,7 @@ namespace Sharpest.Compiler;
 
 internal static class EnumOperations
 {
-    public static bool IsZero(HirConstant? value) => value is { Value: 0 } && (value.Type == TypeSymbol.Int || value.Type == TypeSymbol.Byte);
+    public static bool IsZero(HirConstant? value) => value is { Value: 0 } && (IntegerTypes.IsInteger(value.Type) && value.Type != TypeSymbol.Char);
 
     public static TypeSymbol? Result(TypeSymbol left, BinaryOperator op, TypeSymbol right)
     {

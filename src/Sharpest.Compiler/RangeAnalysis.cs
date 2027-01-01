@@ -41,6 +41,12 @@ internal readonly record struct IntRange(long Min, long Max)
         UnaryOperator.Negate => Checked(-value.Max, -value.Min),
         UnaryOperator.Complement => new(-value.Max - 1, -value.Min - 1),
         UnaryOperator.Not => new(0, 1),
+        UnaryOperator.WidenSByte => value.Intersect(new(sbyte.MinValue, sbyte.MaxValue)),
+        UnaryOperator.WidenShort => value.Intersect(new(short.MinValue, short.MaxValue)),
+        UnaryOperator.WidenUShort => value.Intersect(new(0, ushort.MaxValue)),
+        UnaryOperator.NarrowSByte => Narrow(value, TypeSymbol.SByte),
+        UnaryOperator.NarrowShort => Narrow(value, TypeSymbol.Short),
+        UnaryOperator.NarrowUShort => Narrow(value, TypeSymbol.UShort),
         UnaryOperator.WidenByte => value.Intersect(new(0, 255)),
         UnaryOperator.NarrowByte => value.Min == value.Max ? Constant(value.Min & 255)
             : value.Min >= 0 && value.Max <= 255 ? value : new(0, 255),
@@ -49,6 +55,11 @@ internal readonly record struct IntRange(long Min, long Max)
             : value.Min >= 0 && value.Max <= 65535 ? value : new(0, 65535),
         _ => Full
     };
+
+    private static IntRange Narrow(IntRange value, TypeSymbol type) => value.Min == value.Max
+        ? Constant(IntegerTypes.Truncate((int)value.Min, type))
+        : IntegerTypes.Fits(value.Min, type) && IntegerTypes.Fits(value.Max, type)
+            ? value : new(IntegerTypes.Minimum(type), IntegerTypes.Maximum(type));
 
     // Arithmetic is unchecked in the language. An interval that could wrap loses its bounds.
     private static IntRange Checked(long min, long max) =>
@@ -179,7 +190,7 @@ internal static class RangeAnalysis
                 case LirDrop drop: Write(drop.Slot, IntRange.Full); break;
                 case LirCopy copy: Copy(copy.Target, copy.Value); break;
                 case LirDefault value:
-                    Write(value.Target, value.Target.Type == TypeSymbol.Int || value.Target.Type == TypeSymbol.Byte || value.Target.Type == TypeSymbol.Char || value.Target.Type == TypeSymbol.Bool
+                    Write(value.Target, IntegerTypes.IsInteger(value.Target.Type) || value.Target.Type == TypeSymbol.Bool
                         ? IntRange.Constant(0) : IntRange.Full);
                     break;
                 case LirLoad load when load.Source.Fields.Count == 0 && load.Source.ElementDepth is null && load.Source.Alternatives is null:

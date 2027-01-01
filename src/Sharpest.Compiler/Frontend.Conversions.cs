@@ -258,7 +258,7 @@ internal sealed partial class Frontend
                 var storage = ScalarStorage(target);
                 var context = CastContext(syntax);
                 if (checkConstant && !IsUnchecked(context) && Constant(syntax, !IsUnchecked(context)) is { } source &&
-                    (storage == TypeSymbol.Byte && source.Value is < 0 or > 255 || storage == TypeSymbol.Char && source.Value is < 0 or > 65535))
+                    !IntegerTypes.Fits(source.Value, storage))
                     diagnostics.Report("SHP1004", "数值常量转换超出目标底层范围；需要显式 unchecked。", syntax);
                 return ConvertScalar(value, target, SourceLocation.At(syntax), IsChecked(context));
             }
