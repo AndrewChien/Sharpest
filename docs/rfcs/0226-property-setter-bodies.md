@@ -22,7 +22,7 @@ Copy 类型的赋值表达式具有属性类型，并在进入 setter 前保存�
 
 ## 当前边界
 
-- 用户 setter 只支持简单 `=`；复合赋值、前后置增减、`??=` 和解构写入目标报告 SHP0002。
+- 用户 setter 支持简单 `=`；可读的 Copy 属性另按 [RFC 0227](0227-copy-property-updates.md) 支持复合赋值与前后置增减。拥有类型复合更新、`??=` 和解构写入目标仍拒绝。
 - 用户 setter 的对象初始化器／成员声明初值、init 函数体、访问器属性、readonly setter、ref 返回属性的 setter，以及接口 setter 尚未开放。
 - 索引器仍仅支持一个无名称、无 ref/in/out 修饰符的 int 实参，不支持静态或重载索引器。
 - getter-only 与 ref 返回 getter 的原有规则保持；属性本身不因拥有 setter 而成为可供 ref/in/out 使用的位置。

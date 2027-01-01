@@ -63,9 +63,6 @@ public sealed class PropertySetterBodyTests
     }
 
     [Theory]
-    [InlineData("c.Value+=1;")]
-    [InlineData("c.Value++;")]
-    [InlineData("++c.Value;")]
     [InlineData("(c.Value,c.Stored)=(1,2);")]
     [InlineData("Use(ref c.Value);")]
     public void Unsupported_mutation_does_not_treat_setter_as_storage(string body)

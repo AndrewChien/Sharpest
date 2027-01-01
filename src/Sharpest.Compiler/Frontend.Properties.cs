@@ -166,7 +166,7 @@ internal sealed partial class Frontend
 
         private HirExpression ReadStaticProperty(FunctionSymbol getter, SyntaxNode syntax)
         {
-            if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)
+            if (!frontend.SameTypeDefinition(getter.Container, function.Container) && !getter.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有属性 {getter.FullName}。", syntax);
             if (frontend.interfaceMethods.Contains(getter))
                 diagnostics.Report("SHP3040", "静态抽象接口属性只能通过受接口约束的类型参数读取。", syntax);
@@ -176,7 +176,7 @@ internal sealed partial class Frontend
 
         private HirExpression ReadInstanceProperty(FunctionSymbol getter, HirExpression receiver, IReadOnlyList<HirExpression> arguments, SyntaxNode syntax)
         {
-            if (getter.Container != function.Container && !getter.IsAccessibleOutsideContainer)
+            if (!frontend.SameTypeDefinition(getter.Container, function.Container) && !getter.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有 getter {getter.FullName}。", syntax);
             var mode = getter.Receiver!.Mode;
             if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))

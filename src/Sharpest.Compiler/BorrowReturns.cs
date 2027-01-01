@@ -325,6 +325,11 @@ internal static class BorrowReturns
                     Expression(query.Test);
                     foreach (var binding in query.Bindings) Expression(binding.Value);
                     break;
+                case HirPropertyUpdate update:
+                    if (update.Receiver is { } receiver) aliases.Add(receiver.Id, update.Target.Receiver!);
+                    if (update.Target.Receiver is { } source) Expression(source);
+                    if (update.Target.Index is { } propertyIndex) Expression(propertyIndex);
+                    Expression(update.Previous.Initializer!); Expression(update.Update); Expression(update.Setter); break;
                 case HirPropertyWrite write: Expression(write.Call); break;
                 case HirDiscardAssignment discarded: Expression(discarded.Value); break;
                 case HirAssign assign:

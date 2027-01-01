@@ -207,6 +207,8 @@ public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirF
 public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Receiver, HirExpression? Index, SourceLocation Location)
     : HirExpression(Setter.Parameters[^1].Type, Location);
 public sealed record HirPropertyWrite(HirCall Call, TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
+public sealed record HirPropertyUpdate(HirPropertyTarget Target, VariableSymbol? Receiver, VariableSymbol? Index,
+    HirDeclare Previous, HirExpression Update, HirCall Setter, SourceLocation Location) : HirExpression(Update.Type, Location);
 public sealed record HirDiscardAssignment(HirExpression Value, SourceLocation Location) : HirExpression(Value.Type, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)

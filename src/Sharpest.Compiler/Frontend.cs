@@ -783,7 +783,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expr = BindExpression(expression);
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                 diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
             return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
@@ -1334,12 +1334,19 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix, ExpressionSyntax syntax)
         {
-            var target = BindPlace(expression);
+            var target = BindPlace(expression, allowSetter: true);
+            if (target is HirPropertyTarget property)
+                return BindPropertyUpdate(property, syntax, local => BindIncrementTarget(local, delta, postfix, syntax));
+            return BindIncrementTarget(target, delta, postfix, syntax);
+        }
+
+        private HirExpression BindIncrementTarget(HirExpression target, int delta, bool postfix, ExpressionSyntax syntax)
+        {
             if (BindUserIncrement(target, delta, postfix, syntax) is { } userIncrement) return userIncrement;
             if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
-                return BindNullableIncrement(target, nullable, delta, postfix, expression);
-            if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", expression);
-            return new HirIncrement(target, delta, postfix, SourceLocation.At(expression)) { IsChecked = IsChecked(syntax) };
+                return BindNullableIncrement(target, nullable, delta, postfix, syntax);
+            if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", syntax);
+            return new HirIncrement(target, delta, postfix, SourceLocation.At(syntax)) { IsChecked = IsChecked(syntax) };
         }
 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
@@ -1353,6 +1360,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             var target = BindPlace(assignment.Left, allowSetter: true);
             if (target is HirPropertyTarget property) return BindPropertyWrite(property, assignment);
+            return BindAssignmentTarget(assignment, target);
+        }
+
+        private HirExpression BindAssignmentTarget(AssignmentExpressionSyntax assignment, HirExpression target)
+        {
             if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
                 diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；借用字段仅可在构造函数的独立赋值语句中初始化。", assignment);
@@ -1422,7 +1434,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expression = BindConstructorTarget(syntax) ?? BindMutationExpression(syntax);
             if (expression is HirPropertyTarget)
             {
-                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 当前仅支持简单赋值；增减、??= 和解构目标尚未开放");
+                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 的 ??= 和解构目标尚未开放");
                 return expression;
             }
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };

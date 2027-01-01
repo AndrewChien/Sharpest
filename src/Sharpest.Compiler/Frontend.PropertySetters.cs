@@ -84,7 +84,7 @@ internal sealed partial class Frontend
         private HirExpression BindPropertyWrite(HirPropertyTarget target, AssignmentExpressionSyntax syntax)
         {
             if (!syntax.IsKind(SyntaxKind.SimpleAssignmentExpression))
-                frontend.Unsupported(syntax, "用户 setter 当前仅支持简单赋值；复合赋值和 ??= 尚未开放");
+                return BindPropertyUpdate(target, syntax, local => BindAssignmentTarget(syntax, local));
             var value = BindExpression(syntax.Right, target.Type);
             RequireType(value, target.Type, syntax.Right);
             if (!target.Type.IsCopy && !IsDiscarded(syntax))

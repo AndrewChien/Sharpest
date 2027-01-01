@@ -24,7 +24,7 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 元组数组支持[仅元素名称不同的转换](docs/rfcs/0224-tuple-array-identity.md)，涵盖移动、in／ref／out、数组视图及 CopyTo 目标，保留原缓冲区和借用规则。支持[丢弃赋值](docs/rfcs/0225-discard-assignments.md) `_ = expression`，保留右侧效果、拥有值移动与表达式结束时清理。
 
-自定义属性和单个 int 下标索引器支持[用户 setter 函数体](docs/rfcs/0226-property-setter-bodies.md)与简单赋值，包含 set-only、静态属性和泛型类型。Copy 赋值结果保存调用前快照，拥有值移交后只允许丢弃赋值结果；复合更新与对象初始化器等范围见 RFC。
+自定义属性和单个 int 下标索引器支持[用户 setter 函数体](docs/rfcs/0226-property-setter-bodies.md)与简单赋值，包含 set-only、静态属性和泛型类型。可读的 Copy 属性另支持[复合赋值与前后置增减](docs/rfcs/0227-copy-property-updates.md)，保持单次目标求值与结果快照。拥有值移交后只允许丢弃普通赋值结果；拥有类型复合更新、对象初始化器等边界见 RFC。
 
 ## 设计目标
 

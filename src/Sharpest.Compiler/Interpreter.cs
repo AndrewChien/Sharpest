@@ -846,6 +846,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
+            case HirPropertyUpdate update:
+                return EvaluatePropertyUpdate(update, frame);
             case HirPropertyWrite write:
                 Invoke(write.Call, frame, out var setterValue);
                 return write.Type.IsCopy ? setterValue! : RuntimeValue.Default(TypeSymbol.Void);
