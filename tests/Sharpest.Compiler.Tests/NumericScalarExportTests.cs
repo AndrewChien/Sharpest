@@ -43,8 +43,8 @@ public sealed class NumericScalarExportTests
     [InlineData("ReadOnlySpan<Code>", "")]
     [InlineData("ref long", "")]
     [InlineData("in float", "")]
-    [InlineData("out double", "value = 0;")]
-    [InlineData("out nuint", "value = 0;")]
+    [InlineData("out Code", "value = (Code)0;")]
+    [InlineData("out float?", "value = null;")]
     public void Non_scalar_or_reference_parameters_keep_their_existing_boundary(string type, string body)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""

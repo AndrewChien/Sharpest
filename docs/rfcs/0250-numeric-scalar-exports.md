@@ -30,9 +30,9 @@ C 整数名称来自 `<stdint.h>`。nint／nuint 按编译目标选择位宽，�
 
 使用 Windows x64 默认 C 调用约定，固定参数，不引入 varargs／vectorcall。由 LLVM 目标后端分配整数寄存器、浮点寄存器与栈位置；包装器保留真实 i8／i16／i32／i64／float／double 参数、内部调用和返回类型。窄整数只依赖约定位宽内的位，不要求宿主将寄存器其余高位清零或符号扩展，不额外引入 signext／zeroext 属性。此规则不推广到未经实现的其他平台 ABI。
 
-可与既有只读／可写数值视图和 out int 任意按源码次序组合；十三种数值视图见后续 [RFC 0251](0251-numeric-buffer-exports.md)。每个视图继续展开为连续的指针及有符号 32 位元素长度；展开后的全部参数统一遵守 Windows x64 实参位置规则，包括超过四个 C 实参、浮点与整数穿插及视图跨越寄存器／栈边界的情况。
+可与既有只读／可写数值视图和数值 out 任意按源码次序组合；十三种数值视图见后续 [RFC 0251](0251-numeric-buffer-exports.md)。每个视图继续展开为连续的指针及有符号 32 位元素长度；展开后的全部参数统一遵守 Windows x64 实参位置规则，包括超过四个 C 实参、浮点与整数穿插及视图跨越寄存器／栈边界的情况。
 
-既有视图形状、范围回绕、重叠、同步借用、稳定存储和固定责任继续有效。out 仍仅开放 int：非空且 4 B 对齐，函数内独立槽，全部输入读取后在正常返回时按形参顺序复制；标量返回类型可为任一表内类型或 void。导出包装器不为外部指针增加 noalias，也不提供指针有效性证明或任意失败回滚。
+既有视图形状、范围回绕、重叠、同步借用、稳定存储和固定责任继续有效。数值 out 按 [RFC 0252](0252-numeric-copyout-exports.md) 要求非空且满足目标类型对齐，函数内独立槽，全部输入读取后在正常返回时按形参顺序复制；标量返回类型可为任一表内类型或 void。导出包装器不为外部指针增加 noalias，也不提供指针有效性证明或任意失败回滚。
 
 ~~~csharp
 public static double Transform(ReadOnlySpan<int> source, double scale,
@@ -50,7 +50,7 @@ double transform(const int32_t *source, int32_t source_length, double scale,
 
 float／double 按各自 IEEE 位宽传入与返回，不新增边界舍入、NaN 归一化或零符号归一化。只传回原值的包装器不执行浮点运算；涉及算术时继续遵守 RFC 0245／0248／0249 的规则，不据此承诺所有计算都保留 NaN 载荷。宿主调用期间须提供原型要求的默认浮点环境，不得开启次正规数归零或依赖本项目尚未支持的动态舍入环境。
 
-本 RFC 不开放 bool、枚举、可空、元组、struct、class、string、拥有数组／集合／委托、借用返回，或 ref／in／除 out int 外的 out 参数。数值视图另由 [RFC 0251](0251-numeric-buffer-exports.md) 定义，元素范围不自动扩展至其他 Copy／unmanaged 类型。数值成员组成的聚合不因成员已开放就自动拥有稳定外部布局。Main 仍只返回 int／void，用户源码原始指针和任意外部函数导入不在本 RFC 范围。
+本 RFC 不开放 bool、枚举、可空、元组、struct、class、string、拥有数组／集合／委托、借用返回，或 ref／in／非数值 out 参数。数值视图另由 [RFC 0251](0251-numeric-buffer-exports.md) 定义，元素范围不自动扩展至其他 Copy／unmanaged 类型。数值成员组成的聚合不因成员已开放就自动拥有稳定外部布局。Main 仍只返回 int／void，用户源码原始指针和任意外部函数导入不在本 RFC 范围。
 
 ## 实现与短验证
 

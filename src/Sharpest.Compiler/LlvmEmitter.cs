@@ -43,7 +43,7 @@ internal sealed partial class LlvmEmitter
             {
                 // Entry-block allocas are fixed stack slots, including in unoptimized builds.
                 if (function.Parameters[index].Mode == ParameterMode.Out)
-                    emitter.Line($"  %a{index}_output = alloca i32, align 4");
+                    emitter.Line($"  %a{index}_output = alloca {Type(function.Parameters[index].Type)}, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
             }
             string? invalid = null;
             for (var index = 0; index < function.Parameters.Count; index++)
@@ -52,7 +52,7 @@ internal sealed partial class LlvmEmitter
                 if (parameter.Mode == ParameterMode.Out)
                 {
                     emitter.Line($"  %a{index}_address = ptrtoint ptr %a{index} to i64");
-                    emitter.Line($"  %a{index}_lowbits = and i64 %a{index}_address, 3");
+                    emitter.Line($"  %a{index}_lowbits = and i64 %a{index}_address, {TargetLayout.Get(parameter.Type).Alignment - 1}");
                     emitter.Line($"  %a{index}_unaligned = icmp ne i64 %a{index}_lowbits, 0");
                     emitter.Line($"  %a{index}_null = icmp eq ptr %a{index}, null");
                     emitter.Line($"  %a{index}_invalid = or i1 %a{index}_unaligned, %a{index}_null");
@@ -100,8 +100,8 @@ internal sealed partial class LlvmEmitter
             for (var index = 0; index < function.Parameters.Count; index++)
             {
                 if (function.Parameters[index].Mode != ParameterMode.Out) continue;
-                emitter.Line($"  %a{index}_value = load i32, ptr %a{index}_output, align 4");
-                emitter.Line($"  store i32 %a{index}_value, ptr %a{index}, align 4");
+                emitter.Line($"  %a{index}_value = load {Type(function.Parameters[index].Type)}, ptr %a{index}_output, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
+                emitter.Line($"  store {Type(function.Parameters[index].Type)} %a{index}_value, ptr %a{index}, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
             }
             emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : $"  ret {type} %result");
             emitter.Line("}");
@@ -139,7 +139,7 @@ internal sealed partial class LlvmEmitter
             Line($"  {name}_invalid = or i1 {invalid}, {name}_overlap");
             invalid = $"{name}_invalid";
         }
-        // out int uses private slots during the call, so its external copyback may still alias.
+        // Numeric out parameters use private slots during the call, so external copyback may still alias.
     }
 
     private static LlvmEmitter EmitModule(LirProgram program)

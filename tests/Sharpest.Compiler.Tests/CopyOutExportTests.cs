@@ -26,7 +26,7 @@ public sealed class CopyOutExportTests
     [Theory]
     [InlineData("ref int","value=0;")]
     [InlineData("in int","")]
-    [InlineData("out byte","value=0;")]
+    [InlineData("out int?","value=null;")]
     [InlineData("out bool","value=false;")]
     [InlineData("out Pair","value=default;")]
     public void Other_reference_parameters_remain_outside_the_C_ABI(string parameter,string body)

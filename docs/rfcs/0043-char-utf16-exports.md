@@ -47,7 +47,7 @@ int32_t distance(
 
 调用者保证完整 `2 × code_units` 字节区域在同步调用期间可读、地址稳定且无并发修改；多个只读输入可以完全或部分重叠。包装器不为外部输入增加 noalias。CLR 宿主显式固定 char[] 或 string 存储，并在最后一次同步调用返回后才解除固定；指针本身不是 GC 根。
 
-char 按值标量参数／返回由后续 [RFC 0250](0250-numeric-scalar-exports.md) 开放，C 边界仍为 uint16_t。out char、拥有 char[]、ref/in 视图、借用返回或一般 UTF-16 对象 ABI 仍未开放。可写 Span<byte/char> 由后续 [RFC 0088](0088-writable-buffer-exports.md) 定义。
+char 按值标量参数／返回由后续 [RFC 0250](0250-numeric-scalar-exports.md) 开放，C 边界仍为 uint16_t。out char 由后续 [RFC 0252](0252-numeric-copyout-exports.md) 开放，仍以 uint16_t* 传输；拥有 char[]、ref/in 视图、借用返回或一般 UTF-16 对象 ABI 仍未开放。可写 Span<byte/char> 由后续 [RFC 0088](0088-writable-buffer-exports.md) 定义。
 
 ## 字符串边界与真实模块
 
