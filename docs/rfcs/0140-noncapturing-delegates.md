@@ -16,7 +16,7 @@ Update update = (ref int value) => value++;
 
 `D?` 使用显式可空值契约，零指针表示空，布局仍为 8 字节。支持既有 HasValue、Value、?? 和可空控制流；读取空 Value 沿用 panic70。**这与 C# 的可空委托引用注解不同**：迁移时需要显式检查／提取负载。D 不提供相等性、多播操作或 GetInvocationList；可空值的空性查询沿用既有规则。
 
-用户委托可声明在顶层、命名空间或非泛型 class／struct 内；支持 public／internal／private 及既有访问检查。用户泛型委托与回调推断见 [RFC 0141](0141-generic-delegates.md)；委托按值／in 可选参数按 [RFC 0150](0150-delegate-optional-arguments.md) 在调用处展开。泛型拥有类型内声明、一般属性和 params 尚未开放；借用返回的 BorrowedFrom 属性由 [RFC 0149](0149-delegate-borrowed-results.md) 定义。内建 `System.Func`／`Func` 接受 1 至 17 个类型实参，`System.Action`／`Action` 接受 0 至 16 个类型实参，并参与既有泛型替换。按实际类型身份缓存构造类型，不通过类型名称混合同名开放参数。
+用户委托可声明在顶层、命名空间或非泛型 class／struct 内；支持 public／internal／private 及既有访问检查。用户泛型委托与回调推断见 [RFC 0141](0141-generic-delegates.md)；委托按值／in 可选参数按 [RFC 0150](0150-delegate-optional-arguments.md) 在调用处展开。params 数组及调用处静态契约见 [RFC 0257](0257-parameter-arrays.md)；泛型拥有类型内声明及一般属性尚未开放；借用返回的 BorrowedFrom 属性由 [RFC 0149](0149-delegate-borrowed-results.md) 定义。内建 `System.Func`／`Func` 接受 1 至 17 个类型实参，`System.Action`／`Action` 接受 0 至 16 个类型实参，并参与既有泛型替换。按实际类型身份缓存构造类型，不通过类型名称混合同名开放参数。
 
 ## 方法组与 lambda
 

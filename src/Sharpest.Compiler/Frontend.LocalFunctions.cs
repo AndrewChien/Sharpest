@@ -82,7 +82,7 @@ internal sealed partial class Frontend
                         var parameterMode = DelegateParameterMode(parameter);
                         var type = frontend.BindType(parameter.Type!, false, function.Container);
                         if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count > 1 ||
-                            parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)))
+                            parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)))
                             diagnostics.Report("SHP3059", "局部函数形参支持按值和 in/ref/out，不支持属性或其他修饰符。", parameter);
                         if (parameter.Default is not null)
                         {
@@ -90,13 +90,13 @@ internal sealed partial class Frontend
                             if (parameterMode is ParameterMode.Ref or ParameterMode.Out)
                                 diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
                         }
-                        else if (optionalSeen)
+                        else if (optionalSeen && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
                             diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
                         if (type.IsBorrowedValue && parameterMode != ParameterMode.Value)
                             diagnostics.Report("SHP3013", "视图形参按值重借用，不支持 in/ref/out 视图句柄。", parameter);
                         if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
                             diagnostics.Report("SHP1003", "局部函数形参名称重复。", parameter);
-                        parameters.Add(new(frontend.nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), parameterMode));
+                        parameters.Add(new(frontend.nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), parameterMode) { IsParams = frontend.BindParamsModifier(parameter, type) });
                     }
                     var symbol = new FunctionSymbol(frontend.functions.Count, "<local" + frontend.functions.Count + ":" + name + ">",
                         function.Container, returnType, parameters, SourceLocation.At(syntax), ReturnMode: mode)

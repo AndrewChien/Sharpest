@@ -33,7 +33,7 @@ var callback = Keep((int item = 7) => item);
 
 默认值只保存在编译期签名表中，调用前沿已有默认实参规则展开。Windows x64仍使用8字节非空Copy函数指针，不增加包装对象、捕获环境、运行时字典、隐藏默认参数标志或新HIR／LIR操作。in只读、ref独占、out完整初始化及拥有值移动／确定性释放规则保持。
 
-params、参数属性、ref readonly参数、引用视图句柄、自然引用／借用返回、捕获及一般联合自然类型推断仍待扩展。引用／借用返回继续要求显式用户委托及必要BorrowedFrom契约。Sharpest已有字符串和默认初始化迁移边界仍适用。
+params 数组及其合成类型身份由 [RFC 0257](0257-parameter-arrays.md) 扩展。参数属性、ref readonly参数、引用视图句柄、自然引用／借用返回、捕获及一般联合自然类型推断仍待扩展。引用／借用返回继续要求显式用户委托及必要BorrowedFrom契约。Sharpest已有字符串和默认初始化迁移边界仍适用。
 
 ## 验证
 

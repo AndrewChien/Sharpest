@@ -11,11 +11,18 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private sealed record OverloadCandidate(FunctionSymbol Function, int[] Positions, bool Extension = false)
+        private sealed record OverloadCandidate(FunctionSymbol Function, int[] Positions, bool Extension = false, bool Expanded = false)
         {
             public int Offset => Function.Receiver is not null || Extension ? 1 : 0;
             public int Arity => Function.Parameters.Count - Offset;
-            public VariableSymbol Parameter(int index) => Function.Parameters[index < 0 ? 0 : Positions[index] + Offset];
+            public VariableSymbol Parameter(int index, bool template = false)
+            {
+                var parameters = (template ? Function.GenericTemplate ?? Function : Function).Parameters;
+                var position = index < 0 ? 0 : Positions[index] + Offset;
+                var parameter = parameters[position];
+                return Expanded && index >= 0 && position == parameters.Count - 1
+                    ? parameter with { Type = ((ArrayTypeSymbol)parameter.Type).ElementType, IsParams = false } : parameter;
+            }
         }
 
         private FunctionSymbol? SelectOverload(string displayName, List<FunctionSymbol> overloads,
@@ -24,7 +31,7 @@ internal sealed partial class Frontend
         {
             if (extensionReceiver is null && frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(context, out var original))
                 return overloads.Single(candidate => candidate.Name == original);
-            if (overloads.Count == 1) return overloads[0];
+            if (overloads.Count == 1 && overloads[0].Parameters.LastOrDefault()?.IsParams != true) return overloads[0];
             var kind = constructor ? "构造函数" : "方法";
             var accessible = overloads.Where(candidate => candidate.IsAccessibleOutsideContainer ||
                 frontend.SameTypeDefinition(function.Container, candidate.Container)).ToArray();
@@ -38,10 +45,9 @@ internal sealed partial class Frontend
                 return parameterless;
             var candidates = new List<OverloadCandidate>();
             foreach (var candidate in accessible)
-                if (BindNamedArgumentOrder(candidate, supplied, context, out var order, extension: extensionReceiver is not null, reportErrors: false) &&
-                    supplied.Select((argument, index) => MatchesArgumentMode(
-                        candidate.Parameters[(order?[index] ?? index) + (candidate.Receiver is not null || extensionReceiver is not null ? 1 : 0)].Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
-                    candidates.Add(new(candidate, order ?? Enumerable.Range(0, supplied.Count).ToArray(), extensionReceiver is not null));
+                foreach (var shape in ArgumentCandidates(candidate, supplied, context, extensionReceiver is not null))
+                    if (supplied.Select((argument, index) => MatchesArgumentMode(shape.Parameter(index).Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
+                        candidates.Add(shape);
             if (candidates.Count == 0 && overloads.Except(accessible).Any(candidate =>
                 BindNamedArgumentOrder(candidate, supplied, context, out _, extension: extensionReceiver is not null, reportErrors: false)))
             {
@@ -77,6 +83,12 @@ internal sealed partial class Frontend
                     candidates.RemoveAll(candidate => !HasSwitchArgumentConversion(selection, candidate.Parameter(index).Type));
                     continue;
                 }
+                if (syntax is CollectionExpressionSyntax collection && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                {
+                    InferCollectionArgumentElements(collection, types, tupleElements, pendingOutputs);
+                    candidates.RemoveAll(candidate => !HasCollectionArgumentConversion(collection, candidate.Parameter(index).Type, tupleElements));
+                    continue;
+                }
                 if (syntax is TupleExpressionSyntax tuple && shared is null && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                 {
                     InferConstructorTupleElements(tuple, types, tupleElements, pendingOutputs);
@@ -109,10 +121,12 @@ internal sealed partial class Frontend
                 candidates.RemoveAll(candidate => supplied.Where((argument, index) => !inferred.ContainsKey(index) &&
                     !AcceptsContextualConstructorArgument(argument.Expression, candidate.Parameter(index).Type)).Any());
             }
-            if (candidates.Count == 1) return candidates[0].Function;
+            var normalForms = candidates.Where(candidate => !candidate.Expanded).ToArray();
+            candidates.RemoveAll(candidate => candidate.Expanded && normalForms.Any(normal => ReferenceEquals(normal.Function, candidate.Function)));
+            if (candidates.Count == 1) return RememberArguments(candidates[0], context);
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate, other) ||
                 BetterConstructor(candidate, other, supplied, inferred, tupleElements, extensionReceiver?.Type))).ToArray();
-            if (best.Length == 1) return best[0].Function;
+            if (best.Length == 1) return RememberArguments(best[0], context);
             diagnostics.Report(candidates.Count == 0 ? "SHP1004" : constructor ? "SHP3060" : extensionReceiver is not null ? "SHP3054" : "SHP3063", candidates.Count == 0
                 ? $"{displayName} 没有匹配实参的{kind}。"
                 : $"{displayName} 的调用存在歧义，或需要尚未支持的上下文转换排序；请显式标注类型或使用具名实参消歧。", context);
@@ -230,13 +244,15 @@ internal sealed partial class Frontend
                 return false;
             var leftGeneric = frontend.IsGenericMethodSignature(left.Function);
             var rightGeneric = frontend.IsGenericMethodSignature(right.Function);
-            if (left.Arity == right.Arity && leftGeneric != rightGeneric) return !leftGeneric;
+            if ((left.Arity == right.Arity || left.Expanded || right.Expanded) && leftGeneric != rightGeneric) return !leftGeneric;
+            if (left.Expanded != right.Expanded) return !left.Expanded;
+            if (left.Expanded && right.Expanded && left.Arity != right.Arity) return left.Arity > right.Arity;
             bool specific = false, lessSpecific = false, incomparable = false;
             if (left.Arity == right.Arity)
                 for (int index = left.Extension ? -1 : 0; index < supplied.Count; index++)
                 {
-                    var a = (left.Function.GenericTemplate ?? left.Function).Parameters[index < 0 ? 0 : left.Positions[index] + left.Offset].Type;
-                    var b = (right.Function.GenericTemplate ?? right.Function).Parameters[index < 0 ? 0 : right.Positions[index] + right.Offset].Type;
+                    var a = left.Parameter(index, template: true).Type;
+                    var b = right.Parameter(index, template: true).Type;
                     var comparison = ConstructorTypeSpecificity(a, b);
                     if (comparison == 2) incomparable = true;
                     else if (comparison < 0) lessSpecific = true;

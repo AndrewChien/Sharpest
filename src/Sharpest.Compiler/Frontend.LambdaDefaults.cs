@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
@@ -18,6 +20,7 @@ internal sealed partial class Frontend
             for (int index = 0; index < supplied.Count; index++)
             {
                 var parameter = supplied[index];
+                frontend.BindParamsModifier(parameter, parameters[index].Type);
                 if (parameter.Default is { } fallback)
                 {
                     optionalSeen = true;
@@ -27,7 +30,7 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3050", "lambda 可选参数需要明确类型，且不能使用 ref/out。", parameter);
                     values[index] = BindParameterDefault(parameters[index].Type, fallback.Value);
                 }
-                else if (optionalSeen)
+                else if (optionalSeen && !parameters[index].IsParams && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
                     diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             }
             return values;

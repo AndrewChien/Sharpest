@@ -26,7 +26,7 @@ var read = (in int item) => item;
 
 in继续只读冻结，ref继续独占借用，out要求完整初始化；别名、确定赋值、拥有值移动和释放规则不变。通过out产生的拥有对象仍归调用方确定性释放。按值视图输入沿已有借用规则；in／ref／out视图句柄仍未开放。捕获、未初始化读取、对in写入及重叠独占实参继续拒绝。
 
-本轮只合成非借用按值结果的委托。ref／ref readonly或借用返回仍需用户显式声明委托及必要BorrowedFrom来源契约，不能从函数体猜测或省略来源。可选参数按 [RFC 0199](0199-natural-optional-delegates.md) 合成委托并保留默认值；params参数、参数属性、ref readonly参数及一般自然函数类型联合推断仍沿现有边界。合成类型的名称属于内部实现，不提供源码命名或稳定外部ABI。
+本轮只合成非借用按值结果的委托。ref／ref readonly或借用返回仍需用户显式声明委托及必要BorrowedFrom来源契约，不能从函数体猜测或省略来源。可选参数按 [RFC 0199](0199-natural-optional-delegates.md) 合成委托并保留默认值；params 数组见 [RFC 0257](0257-parameter-arrays.md)；参数属性、ref readonly参数及一般自然函数类型联合推断仍沿现有边界。合成类型的名称属于内部实现，不提供源码命名或稳定外部ABI。
 
 ## 验证
 

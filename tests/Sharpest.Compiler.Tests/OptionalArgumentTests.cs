@@ -123,7 +123,7 @@ public sealed class OptionalArgumentTests
     [InlineData("return 0;","static T Unused<T>(T x=default)=>x;","SHP3005")]
     [InlineData("return 0;","static int Unused(Span<int> x=default)=>0;","SHP3005")]
     [InlineData("return 0;","static int Unused(int x=new int())=>x;","SHP3032")]
-    [InlineData("return 0;","static int Unused(params int[] x)=>0;","SHP0002")]
+    [InlineData("return 0;","static int Unused(params int x)=>0;","SHP3050")]
     [InlineData("ref readonly int n=ref Read();return n;","static ref readonly int Read(in int n=7)=>ref n;","SHP3010")]
     public void Invalid_calls_and_unused_declarations_are_rejected(string body,string methods,string code)
     {

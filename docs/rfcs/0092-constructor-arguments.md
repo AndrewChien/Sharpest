@@ -4,7 +4,7 @@
 
 ## 声明和调用
 
-普通 struct、用户泛型 struct 及已有 readonly ref struct 的显式构造支持按值可选参数和 `name: expression`。名称区分大小写，转义标识符按实际名称匹配。必需参数在全部可选参数之前；重复／未知名称及乱序具名之后的位置实参报 SHP3049，非零实参调用缺少必需参数或过多实参报 SHP1004。class 显式构造及其零实参选择由 [RFC 0096](0096-class-constructors.md) 接续。in/ref/out 参数模式及 in 默认值由 [RFC 0153](0153-constructor-reference-parameters.md) 扩展。多个构造按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，已有类型转换排序及泛型选择保持见 [RFC 0155](0155-constructor-overload-conversions.md)。参数属性、params、其他参数修饰符、完整上下文重载推断、构造链和记录显式构造仍不支持。
+普通 struct、用户泛型 struct 及已有 readonly ref struct 的显式构造支持按值可选参数和 `name: expression`。名称区分大小写，转义标识符按实际名称匹配。必需参数在全部可选参数之前；重复／未知名称及乱序具名之后的位置实参报 SHP3049，非零实参调用缺少必需参数或过多实参报 SHP1004。class 显式构造及其零实参选择由 [RFC 0096](0096-class-constructors.md) 接续。in/ref/out 参数模式及 in 默认值由 [RFC 0153](0153-constructor-reference-parameters.md) 扩展。多个构造按 [RFC 0154](0154-constructor-overload-shapes.md) 收集候选，已有类型转换排序及泛型选择保持见 [RFC 0155](0155-constructor-overload-conversions.md)。params 数组见 [RFC 0257](0257-parameter-arrays.md)，同类型 this 构造链见 [RFC 0157](0157-this-constructor-chains.md)。参数属性、其他参数修饰符、完整上下文重载推断、base 构造链和记录显式构造仍不支持。
 
 ```csharp
 struct Position {

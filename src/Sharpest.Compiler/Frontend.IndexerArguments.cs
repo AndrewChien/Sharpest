@@ -43,7 +43,7 @@ internal sealed partial class Frontend
                 var argument = syntax.Arguments[index];
                 var parameter = signature.Parameters[position + 1];
                 var input = inferred?.GetValueOrDefault(index);
-                if (input is null && tuples is not null && WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                if (input is null && tuples is not null && WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tuples);
                 values[position] = BindCallArgument(argument, parameter, input);
             }

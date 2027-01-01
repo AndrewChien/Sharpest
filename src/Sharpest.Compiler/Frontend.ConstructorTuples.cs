@@ -64,6 +64,8 @@ internal sealed partial class Frontend
             Dictionary<ExpressionSyntax, HirExpression> elements)
         {
             if (elements.TryGetValue(syntax, out var input)) return ConvertExpression(input, syntax, expected);
+            if (WithoutParentheses(syntax) is CollectionExpressionSyntax collection)
+                return ConvertExpression(BindCollection(collection, expected, (element, type) => BindConstructorTupleExpression(element, type, elements)), syntax, expected);
             if (WithoutParentheses(syntax) is not TupleExpressionSyntax tuple) return BindExpression(syntax, expected);
             return ConvertExpression(BindTupleLiteral(tuple, expected,
                 (element, type) => BindConstructorTupleExpression(element, type, elements)), syntax, expected);

@@ -84,10 +84,9 @@ internal sealed partial class Frontend
             foreach (var method in group)
                 if ((frozen is null || ReferenceEquals(method, frozen)) &&
                     (method.IsAccessibleOutsideContainer || frontend.SameTypeDefinition(function.Container, method.Container)) &&
-                    (explicitTypes is null || frontend.genericMethods.TryGetValue(method, out var generic) && generic.Parameters.Count == explicitTypes.Length) &&
-                    BindNamedArgumentOrder(method, supplied, invocation, out var order, extension: extensionReceiver is not null, reportErrors: false))
+                    (explicitTypes is null || frontend.genericMethods.TryGetValue(method, out var generic) && generic.Parameters.Count == explicitTypes.Length))
+                foreach (var candidate in ArgumentCandidates(method, supplied, invocation, extensionReceiver is not null))
                 {
-                    var candidate = new OverloadCandidate(method, order ?? Enumerable.Range(0, supplied.Count).ToArray(), extensionReceiver is not null);
                     if (supplied.Select((argument, index) => MatchesArgumentMode(candidate.Parameter(index).Mode, argument.RefKindKeyword.Kind())).All(matches => matches))
                         shapes.Add(candidate);
                 }
@@ -103,6 +102,8 @@ internal sealed partial class Frontend
                     }
                     else if (syntax is SwitchExpressionSyntax selection && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                         InferSwitchArgument(selection, pending);
+                    else if (syntax is CollectionExpressionSyntax collection && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                        CacheCollection(collection);
                     else if (syntax is TupleExpressionSyntax tuple && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                         CacheTuple(tuple);
                     else if (!Deferred(argument.Expression, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)))
@@ -129,6 +130,8 @@ internal sealed partial class Frontend
                         else if (WithoutParentheses(supplied[index].Expression) is SwitchExpressionSyntax selection &&
                             switchInputs.GetValueOrDefault(selection)?.Natural is { } natural)
                             valid &= InferTypeArguments(pattern, natural, definition.Parameters, inferred, valueParameter, valueArgument ? numericBounds : null);
+                        else if (WithoutParentheses(supplied[index].Expression) is CollectionExpressionSyntax collection)
+                            valid &= InferCollection(pattern, collection, definition.Parameters, inferred, valueArgument ? numericBounds : null);
                         else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
                             valid &= InferTuple(pattern, tuple, definition.Parameters, inferred, valueArgument ? numericBounds : null);
                     }
@@ -157,7 +160,7 @@ internal sealed partial class Frontend
                 var definition = inference.Definition;
                 if (definition is not null && definition.Parameters.Any(parameter => !inference.Types.ContainsKey(parameter))) continue;
                 var types = definition is null ? [] : definition.Parameters.Select(parameter => inference.Types[parameter]).ToArray();
-                if (ProjectMethodCandidate(inference.Shape.Function, types, invocation) is { } candidate) candidates.Add(candidate);
+                if (ProjectMethodCandidate(inference.Shape.Function, types, invocation) is { } candidate && !candidates.Any(previous => ReferenceEquals(previous.Definition, candidate.Definition) && previous.Types.SequenceEqual(candidate.Types))) candidates.Add(candidate);
             }
             if (candidates.Count == 0)
             {
@@ -179,6 +182,43 @@ internal sealed partial class Frontend
                     foreach (var name in declaration.Designation.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>())
                         pending.Add(name.Identifier.ValueText);
                 return true;
+            }
+
+            void CacheCollection(CollectionExpressionSyntax collection)
+            {
+                foreach (var item in collection.Elements)
+                {
+                    var expression = item is ExpressionElementSyntax element ? element.Expression : ((SpreadElementSyntax)item).Expression;
+                    if (WithoutParentheses(expression) is CollectionExpressionSyntax nested) CacheCollection(nested);
+                    else if (WithoutParentheses(expression) is TupleExpressionSyntax tuple) CacheTuple(tuple);
+                    else if (WithoutParentheses(expression) is ConditionalExpressionSyntax conditional)
+                    {
+                        if (InferConditionalArgument(conditional, tupleElements, pending) is { } natural) tupleElements.Add(expression, natural);
+                    }
+                    else if (WithoutParentheses(expression) is SwitchExpressionSyntax selection) InferSwitchArgument(selection, pending);
+                    else if (!Deferred(expression)) tupleElements.Add(expression, BindExpression(expression));
+                }
+            }
+
+            bool InferCollection(TypeSymbol pattern, CollectionExpressionSyntax collection, IReadOnlyList<TypeParameterSymbol> parameters,
+                Dictionary<TypeParameterSymbol, TypeSymbol> inferred, Dictionary<TypeParameterSymbol, List<TypeSymbol>>? bounds)
+            {
+                if (CollectionArgumentElement(pattern) is not { } element) return true;
+                return collection.Elements.All(item =>
+                {
+                    var expression = item is ExpressionElementSyntax value ? value.Expression : ((SpreadElementSyntax)item).Expression;
+                    if (tupleElements.TryGetValue(expression, out var input))
+                    {
+                        var type = item is SpreadElementSyntax && input.Type is SequenceTypeSymbol sequence ? sequence.ElementType : input.Type;
+                        return InferTypeArguments(element, type, parameters, inferred, spanConversions: true, bounds);
+                    }
+                    return WithoutParentheses(expression) switch
+                    {
+                        CollectionExpressionSyntax nested => InferCollection(element, nested, parameters, inferred, bounds),
+                        TupleExpressionSyntax tuple => InferTuple(element, tuple, parameters, inferred, bounds),
+                        _ => true
+                    };
+                });
             }
 
             void CacheTuple(TupleExpressionSyntax tuple)

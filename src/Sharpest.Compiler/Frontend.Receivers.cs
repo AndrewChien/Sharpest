@@ -190,15 +190,22 @@ internal sealed partial class Frontend
             if (!extension && target?.Receiver is not null && receiver is null &&
                 invocation.Expression is SimpleNameSyntax && Receiver is not null)
                 receiver = new HirVariable(Receiver, SourceLocation.At(invocation.Expression));
-            int[]? parameterOrder = null;
-            if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
-                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
 
             if (!overloaded && !constrainedRebind && target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
                 inferredValues = []; tupleElements = [];
                 target = BindGenericTarget(target, explicitName, invocation, inferredValues, tupleElements, extension ? receiver : null);
             }
+            if (!constrainedRebind && target?.Parameters.LastOrDefault()?.IsParams == true && !frontend.argumentShapes.ContainsKey(invocation))
+            {
+                inferredValues ??= []; tupleElements ??= [];
+                target = SelectOverload(target.FullName, [target], invocation.ArgumentList.Arguments, invocation,
+                    inferredValues, tupleElements, constructor: false, extension ? receiver : null);
+                if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            int[]? parameterOrder = null;
+            if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target is not null) RecordConstraintBinding(target, invocation);
             if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target?.Receiver is not null && receiver is null)
@@ -225,6 +232,14 @@ internal sealed partial class Frontend
                 arguments.Add(mode == ParameterMode.Value ? receiver : new HirBorrowArgument(receiver, mode, receiver.Location));
             }
             var supplied = invocation.ArgumentList.Arguments;
+            if (target is not null && frontend.argumentShapes.ContainsKey(invocation))
+            {
+                var packed = BindParamsArguments(target, supplied, invocation, frontend.GetCallDefaults(target, invocation, function), inferredValues, tupleElements, offset);
+                return new HirCall(target, arguments.Concat(packed.Values).ToArray(), SourceLocation.At(invocation))
+                {
+                    ArgumentEvaluationOrder = Enumerable.Range(0, offset).Concat(packed.Order.Select(index => index + offset)).ToArray(), Callable = callable
+                };
+            }
             for (var index = 0; index < supplied.Count; index++)
             {
                 var argument = supplied[index];
@@ -232,7 +247,7 @@ internal sealed partial class Frontend
                 var parameter = target is not null && parameterIndex < target.Parameters.Count ? target.Parameters[parameterIndex] : null;
                 var input = inferredValues?.GetValueOrDefault(index);
                 if (input is null && tupleElements is not null && parameter is not null &&
-                    argument.RefKindKeyword.IsKind(SyntaxKind.None) && WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                    argument.RefKindKeyword.IsKind(SyntaxKind.None) && WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tupleElements);
                 arguments.Add(BindCallArgument(argument, parameter, input));
             }

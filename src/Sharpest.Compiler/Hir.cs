@@ -13,6 +13,7 @@ public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, Source
     ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false, bool IsDiscard = false)
 {
     internal bool IsUsingVariable { get; init; }
+    internal bool IsParams { get; init; }
 }
 
 public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields, bool IsWholeSource = false)

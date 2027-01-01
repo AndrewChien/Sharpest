@@ -44,7 +44,7 @@ Choice b = new(flag: true);
 Choice c = new(7);        // RFC 0155：按 int／bool 类型筛选
 ```
 
-按值／in、可选参数及已有数值／视图转换之间的选择按 RFC 0155 处理；不按声明顺序或简单累计分数选取。真实歧义可以在符合规则时通过显式类型、修饰符、名称或实参数量消歧。同类型 this 构造链按 [RFC 0157](0157-this-constructor-chains.md) 复用候选选择。普通非泛型方法重载由 [RFC 0158](0158-ordinary-method-overloads.md) 接续。params、base 构造链、记录显式构造和构造失败恢复仍未开放。
+按值／in、可选参数及已有数值／视图转换之间的选择按 RFC 0155 处理；不按声明顺序或简单累计分数选取。真实歧义可以在符合规则时通过显式类型、修饰符、名称或实参数量消歧。同类型 this 构造链按 [RFC 0157](0157-this-constructor-chains.md) 复用候选选择。普通非泛型方法重载由 [RFC 0158](0158-ordinary-method-overloads.md) 接续。params 数组及正常／展开候选见 [RFC 0257](0257-parameter-arrays.md)；base 构造链、记录显式构造和构造失败恢复仍未开放。
 
 ## 签名和泛型
 

@@ -99,7 +99,7 @@ internal sealed partial class Frontend
                 var mode = DelegateParameterMode(parameter);
                 var parameterType = BindType(parameter.Type!, false, container);
                 if (parameter.AttributeLists.Count != 0 ||
-                    parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)) ||
+                    parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)) ||
                     parameter.Modifiers.Count > 1 || parameterType.IsBorrowedValue && mode != ParameterMode.Value)
                     diagnostics.Report("SHP3058", "委托形参支持按值和 in/ref/out，不支持属性、其他修饰符或借用视图句柄的 in/ref/out。", parameter);
                 if (parameter.Default is not null)
@@ -108,10 +108,10 @@ internal sealed partial class Frontend
                     if (mode is ParameterMode.Ref or ParameterMode.Out)
                         diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
                 }
-                else if (optionalSeen)
+                else if (optionalSeen && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
                     diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
                 if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "委托形参名称重复。", parameter);
-                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode));
+                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, parameterType) });
             }
             type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true, returnMode)
                 { IsDelegateInvoke = true, TypeArguments = type.TypeArguments };
@@ -251,7 +251,7 @@ internal sealed partial class Frontend
             {
                 var expected = type.Invoke.Parameters[i];
                 if (p.AttributeLists.Count != 0 ||
-                    p.Modifiers.Count > 1 || p.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)) ||
+                    p.Modifiers.Count > 1 || p.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)) ||
                     p.Type is not null && frontend.BindType(p.Type, false, function.Container) != expected.Type ||
                     DelegateParameterMode(p) != expected.Mode)
                     diagnostics.Report("SHP1004", "lambda 参数类型或传递方式与委托签名不同。", p);

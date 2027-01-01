@@ -115,7 +115,7 @@ public sealed class DelegateTests
     [InlineData("int value=7;Pair callback=(ref int left,ref int right)=>left+=right;callback(ref value,ref value);return 0;", "delegate void Pair(ref int left,ref int right);")]
     [InlineData("Unary callback=Plus;Unary other=value=>{callback=Double;return value;};return 0;", "")]
     [InlineData("Unary callback=Make(3);return 0;", "static Unary Make(int offset)=>value=>value+offset;")]
-    [InlineData("Action<int[]> callback=(params int[] values)=>Touch();return 0;", "static void Touch(){}")]
+    [InlineData("Action<int[]> callback=(params int[] values=null)=>Touch();return 0;", "static void Touch(){}")]
     public void Invalid_signatures_captures_defaults_and_multicast_are_rejected(string body, string helpers)
     {
         var compilation = FrontendTests.Compile(Source(body, helpers));

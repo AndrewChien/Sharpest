@@ -106,7 +106,7 @@ public sealed class ConstructorReferenceTests
     [InlineData("return 0;", "struct R{public R(in int n){n=7;}}", "SHP3006")]
     [InlineData("return 0;", "struct R{public R(ref Leaf input){Leaf moved=input;}}", "OWN2001")]
     [InlineData("return 0;", "struct R{public R(out int n=7){n=0;}}", "SHP3050")]
-    [InlineData("return 0;", "struct R{public R(params int[] values){}}", "SHP0002")]
+    [InlineData("return 0;", "struct R{public R(params int values){}}", "SHP3050")]
     [InlineData("return 0;", "struct R{public R(in ReadOnlySpan<int> values){}}", "SHP3013")]
     [InlineData("return 0;", "struct R<T>{public T Value;public R(in T value){Value=value;}}", "OWN2006")]
     [InlineData("return 0;", "readonly ref struct R{public readonly ReadOnlySpan<int> Data;public R(out int[] input,ReadOnlySpan<int> anchor){input=new[]{7};Data=input;}}", "SHP3010")]

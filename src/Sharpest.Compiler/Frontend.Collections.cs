@@ -6,8 +6,9 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private HirExpression BindCollection(CollectionExpressionSyntax syntax, TypeSymbol? expectedType)
+        private HirExpression BindCollection(CollectionExpressionSyntax syntax, TypeSymbol? expectedType, Func<ExpressionSyntax,TypeSymbol?,HirExpression>? bind = null)
         {
+            bind ??= (expression, target) => BindExpression(expression, target);
             var location = SourceLocation.At(syntax);
             if (expectedType is VariantTypeSymbol { IsNullable: true } nullable) expectedType = nullable.ValueType;
             if (expectedType is not (ArrayTypeSymbol or ListTypeSymbol or SpanTypeSymbol))
@@ -23,7 +24,7 @@ internal sealed partial class Frontend
             {
                 if (item is ExpressionElementSyntax element)
                 {
-                    var value = BindExpression(element.Expression, target.ElementType);
+                    var value = bind(element.Expression, target.ElementType);
                     RequireType(value, target.ElementType, element);
                     if (target is SpanTypeSymbol { ReadOnly: true } && (IsScalar(target.ElementType) || IsNumeric(target.ElementType)) && value.Type == target.ElementType &&
                         Constant(element.Expression, !IsUnchecked(element.Expression)) is { } constant)
@@ -32,7 +33,7 @@ internal sealed partial class Frontend
                 }
                 else if (item is SpreadElementSyntax spread)
                 {
-                    var source = BindExpression(spread.Expression);
+                    var source = bind(spread.Expression, null);
                     if (source.Type == TypeSymbol.String)
                     {
                         diagnostics.Report("SHP3024", "string 展开需要明确选择 UTF-16 输入或 AsBytes 视图，不能隐式把 UTF-8 字节当作 char。", spread);

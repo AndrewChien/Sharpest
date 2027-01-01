@@ -72,7 +72,7 @@ internal sealed partial class Frontend
         foreach (var parameter in syntax.ParameterList.Parameters)
         {
             var mode = DelegateParameterMode(parameter);
-            if (parameter.Modifiers.Count > 1 || parameter.Modifiers.Count != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0)
+            if (parameter.Modifiers.Count > 1 || parameter.Modifiers.Count != 0 && mode == ParameterMode.Value && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword) || parameter.AttributeLists.Count != 0)
                 Unsupported(parameter, "构造参数只支持按值或单个 in/ref/out 修饰符，不支持属性");
             if (parameter.Default is not null)
             {
@@ -80,13 +80,13 @@ internal sealed partial class Frontend
                 if (mode is ParameterMode.Ref or ParameterMode.Out)
                     diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
             }
-            else if (optionalSeen) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
+            else if (optionalSeen && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword)) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             var name = parameter.Identifier.ValueText;
             if (parameters.Any(p => p.Name == name)) diagnostics.Report("SHP1003", "构造参数名称重复。", parameter);
             var type = BindType(parameter.Type!, false, owner.FullName);
             if (type.IsBorrowedValue && mode != ParameterMode.Value)
                 diagnostics.Report("SHP3013", "借用值构造参数按值重借用；in/ref/out 借用句柄尚未开放。", parameter);
-            parameters.Add(new(nextVariable++, name, type, SourceLocation.At(parameter), mode));
+            parameters.Add(new(nextVariable++, name, type, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, type) });
         }
         if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue || p.Mode is ParameterMode.In or ParameterMode.Ref))
             diagnostics.Report("SHP3034", "借用聚合构造函数需要按值借用值或 in/ref 输入。", syntax);
@@ -230,6 +230,12 @@ internal sealed partial class Frontend
             if (target is null) return null;
             if (!frontend.SameTypeDefinition(function.Container, target.Container) && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法访问私有构造函数 {type}。", context);
+            if (frontend.argumentShapes.ContainsKey(context))
+            {
+                if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(context, target.Name);
+                var packed = BindParamsArguments(target, supplied, context, frontend.GetMethodDefaults(target), inferred, tupleElements, 0);
+                return new HirCall(target, packed.Values, SourceLocation.At(context)) { ArgumentEvaluationOrder = packed.Order };
+            }
             if (!BindNamedArgumentOrder(target, supplied, context, out var order)) return null;
             if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(context, target.Name);
             var values = new HirExpression[target.Parameters.Count];
@@ -240,7 +246,7 @@ internal sealed partial class Frontend
                 var position = order?[i] ?? i;
                 var input = inferred.GetValueOrDefault(i);
                 if (input is null && argument.RefKindKeyword.IsKind(SyntaxKind.None) &&
-                    WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                    WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, target.Parameters[position].Type, tupleElements);
                 values[position] = BindCallArgument(argument, target.Parameters[position], input);
                 evaluationOrder.Add(position);

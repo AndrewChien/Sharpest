@@ -264,7 +264,7 @@ internal sealed partial class Frontend
             var receiver = method.Receiver is { } originalReceiver
                 ? new VariableSymbol(nextVariable++, "this", parameter, method.Location, originalReceiver.Mode) : null;
             var arguments = method.Parameters.Select((p, index) => index == 0 && receiver is not null ? receiver :
-                new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode)).ToArray();
+                new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode) { IsParams = p.IsParams }).ToArray();
             symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
                 genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
                 arguments, method.Location, true, method.ReturnMode)

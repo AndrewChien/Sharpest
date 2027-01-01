@@ -459,7 +459,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         bool optionalSeen = false;
         foreach (var parameter in method.ParameterList.Parameters)
         {
-            var modifiers = parameter.Modifiers.Where(m => !m.IsKind(SyntaxKind.ThisKeyword)).ToArray();
+            var modifiers = parameter.Modifiers.Where(m => !m.IsKind(SyntaxKind.ThisKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)).ToArray();
             var mode = modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.InKeyword)
                 ? ParameterMode.In : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.RefKeyword)
                     ? ParameterMode.Ref : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword)
@@ -476,12 +476,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (mode is ParameterMode.Ref or ParameterMode.Out)
                     diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
             }
-            else if (optionalSeen)
+            else if (optionalSeen && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
                 diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
                 diagnostics.Report("SHP1003", "参数名称重复。", parameter);
-            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
-                BindType(parameter.Type!, allowVoid: false, container), SourceLocation.At(parameter), mode));
+            var parameterType = BindType(parameter.Type!, allowVoid: false, container);
+            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode)
+                { IsParams = BindParamsModifier(parameter, parameterType) });
         }
         foreach (var parameter in parameters.Where(p => p.Type.IsBorrowedValue && p.Mode != ParameterMode.Value && p != receiver))
             diagnostics.Report("SHP3013", "视图参数按值重借用；in/ref/out 视图句柄参数尚未开放。", parameter.Location);
