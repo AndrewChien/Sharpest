@@ -9,17 +9,19 @@ internal sealed partial class Frontend
     // Only declarations from the embedded facade carry the implicit borrow contract.
     private readonly HashSet<MethodDeclarationSyntax> arrayAlgorithmDeclarations = new(ReferenceEqualityComparer.Instance);
 
-    private bool IsArrayAlgorithm(FunctionSymbol target, string? name = null) =>
+    private MethodDeclarationSyntax? ArrayAlgorithmDeclaration(FunctionSymbol target) =>
         genericMethods.TryGetValue(target.GenericTemplate ?? target, out var definition) &&
-        definition.Syntax is MethodDeclarationSyntax syntax && arrayAlgorithmDeclarations.Contains(syntax) && (name is null || syntax.Identifier.ValueText == name);
+        definition.Syntax is MethodDeclarationSyntax syntax && arrayAlgorithmDeclarations.Contains(syntax) ? syntax : null;
+
+    private bool IsArrayAlgorithm(FunctionSymbol target, string? name = null) =>
+        ArrayAlgorithmDeclaration(target) is { } syntax && (name is null || syntax.Identifier.ValueText == name);
 
     private sealed partial class BodyBinder
     {
         private HirExpression BindArrayAlgorithm(FunctionSymbol target, InvocationExpressionSyntax syntax,
             int[]? order, Dictionary<int, HirExpression>? inferredValues, Dictionary<ExpressionSyntax, HirExpression>? tupleElements)
         {
-            var sort = frontend.IsArrayAlgorithm(target, "Sort");
-            var name = sort ? "Sort" : "Reverse";
+            var name = frontend.ArrayAlgorithmDeclaration(target)!.Identifier.ValueText;
             var supplied = syntax.ArgumentList.Arguments;
             var arguments = new HirExpression[supplied.Count];
             order ??= Enumerable.Range(0, supplied.Count).ToArray();
@@ -33,12 +35,16 @@ internal sealed partial class Frontend
                     WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tupleElements);
                 var value = BindCallArgument(argument, parameter, input);
-                if (position == 0 && IsReadOnlyPlace(value))
+                if (position == 0 && name != "BinarySearch" && IsReadOnlyPlace(value))
                     diagnostics.Report("SHP3006", $"Array.{name} 的目标数组必须可写。", supplied[index]);
                 arguments[position] = value;
             }
-            return sort ? BindArraySort(arguments, order, syntax)
-                : new HirArrayReverse(arguments, order, SourceLocation.At(syntax));
+            return name switch
+            {
+                "Sort" => BindArraySort(arguments, order, syntax),
+                "BinarySearch" => BindArrayBinarySearch(arguments, order, syntax),
+                _ => new HirArrayReverse(arguments, order, SourceLocation.At(syntax))
+            };
         }
     }
 }

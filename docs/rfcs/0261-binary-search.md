@@ -20,7 +20,7 @@ int index = list.BinarySearch(item: 7);     // 2
 
 List 仅查询 Count 前缀，备用容量、删除尾部及 Clear 后的旧值不参与比较；结果不改变 Count／Capacity。Span 切片返回相对当前切片的下标或插入点。
 
-本 RFC 描述标量默认顺序；[RFC 0266](0266-comparable-sequences.md) 另开放名义实现 IComparable<T> 的非借用 Copy 用户结构体单参数查询，包括接收者快照及可变 CompareTo 的迁移边界。List 范围重载和 null／无类型 default 选择默认比较器见 [RFC 0271](0271-list-binary-search-ranges.md)；可空元素本身的默认顺序、拥有元素、静态 MemoryExtensions 调用及显式方法泛型实参仍未开放。自定义 IComparer 与 Copy 聚合查询由 [RFC 0264](0264-comparer-binary-search.md) 的双参数形式另行支持。用户类型同名实例方法和无关接收者上的源码扩展方法沿普通绑定。错误参数形状和不支持元素报告 SHP3015（List）或 SHP3045（Span），实参类型转换错误沿用 SHP1004 等现有诊断。
+本 RFC 描述标量默认顺序；[RFC 0266](0266-comparable-sequences.md) 另开放名义实现 IComparable<T> 的非借用 Copy 用户结构体单参数查询，包括接收者快照及可变 CompareTo 的迁移边界。List 范围重载和 null／无类型 default 选择默认比较器见 [RFC 0271](0271-list-binary-search-ranges.md)。Array.BinarySearch 的完整／范围静态入口见 [RFC 0276](0276-array-binary-search.md)；可空元素本身的默认顺序、拥有元素、静态 MemoryExtensions 调用及本 RFC 实例形式的显式方法泛型实参仍未开放。自定义 IComparer 与 Copy 聚合查询由 [RFC 0264](0264-comparer-binary-search.md) 的双参数形式另行支持。用户类型同名实例方法和无关接收者上的源码扩展方法沿普通绑定。错误参数形状和不支持元素报告 SHP3015（List）或 SHP3045（Span），实参类型转换错误沿用 SHP1004 等现有诊断。
 
 ## 求值、借用与资源
 

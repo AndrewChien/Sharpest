@@ -1,6 +1,6 @@
 # RFC 0271：List.BinarySearch 范围与默认比较器
 
-状态：原型。扩展 [默认顺序二分搜索](0261-binary-search.md)、[结构体 IComparer](0264-comparer-binary-search.md) 和 [IComparable 元素](0266-comparable-sequences.md)，补齐有序列表的范围查询。
+状态：原型。扩展 [默认顺序二分搜索](0261-binary-search.md)、[结构体 IComparer](0264-comparer-binary-search.md) 和 [IComparable 元素](0266-comparable-sequences.md)，补齐有序列表的范围查询。数组静态入口另见 [RFC 0276](0276-array-binary-search.md)。
 
 ## 接口与结果
 

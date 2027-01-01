@@ -317,11 +317,25 @@ internal static class BorrowReturns
                     break;
                 case HirIndexOfAnyValues search: Expression(search.Receiver); Expression(search.Values); break;
                 case HirBinarySearch search:
-                    Expression(search.Receiver);
-                    if (search.Index is not null) Expression(search.Index);
-                    if (search.Count is not null) Expression(search.Count);
-                    Expression(search.Value);
-                    if (search.Comparer is not null) Expression(search.Comparer);
+                    if (search.Receiver.Type is not ArrayTypeSymbol) Expression(search.Receiver);
+                    if (search.ArgumentEvaluationOrder is { } searchOrder)
+                    {
+                        foreach (var position in searchOrder)
+                            switch (position)
+                            {
+                                case -1: Expression(search.Receiver); break;
+                                case 0 when search.Index is not null: Expression(search.Index); break;
+                                case 1 when search.Count is not null: Expression(search.Count); break;
+                                case 2: Expression(search.Value); break;
+                                case 3 when search.Comparer is not null: Expression(search.Comparer); break;
+                            }
+                    }
+                    else
+                    {
+                        if (search.ComparerFirst) Expression(search.Comparer!);
+                        Expression(search.Value);
+                        if (search.Comparer is not null && !search.ComparerFirst) Expression(search.Comparer);
+                    }
                     break;
                 case HirSort sort:
                     if (sort.Receiver.Type is not ArrayTypeSymbol) Expression(sort.Receiver);

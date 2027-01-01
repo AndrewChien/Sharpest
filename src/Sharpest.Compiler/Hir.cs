@@ -168,6 +168,7 @@ public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, 
     : HirExpression(ReturnsFound ? TypeSymbol.Bool : TypeSymbol.Int, Location);
 public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression Values, SourceLocation Location, FunctionSymbol? Equality = null, bool Reverse = false)
     : HirExpression(TypeSymbol.Int, Location);
+// Array static calls include -1 for the source; 0/1/2/3 denote index/count/value/comparer.
 public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value, SourceLocation Location,
     HirExpression? Comparer = null, FunctionSymbol? Compare = null, bool ComparerFirst = false,
     FunctionSymbol? Comparable = null, bool NeedleReceiver = false, HirExpression? Index = null, HirExpression? Count = null,

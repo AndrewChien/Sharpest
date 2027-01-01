@@ -4,6 +4,19 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static int BinarySearch<T>(T[] array, T value)
+        {
+            ReadOnlySpan<T> view = array;
+            return view.BinarySearch(value);
+        }
+
+        public static int BinarySearch<T>(T[] array, int index, int length, T value)
+        {
+            ReadOnlySpan<T> view = array;
+            int result = view.Slice(index, length).BinarySearch(value);
+            return result >= 0 ? result + index : result - index;
+        }
+
         public static void Sort<T>(T[] array)
         {
             Span<T> view = array;

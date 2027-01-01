@@ -4,39 +4,64 @@ public sealed partial class Interpreter
 {
     private RuntimeValue BinarySearch(HirBinarySearch search, Frame frame)
     {
-        var view = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
+        RuntimeValue target;
         RuntimeValue? comparer = null;
         RuntimeValue needle = null!;
         var start = 0;
-        var count = view.Length;
-        if (search.Index is not null)
+        var count = 0;
+        if (search.Receiver.Type is ArrayTypeSymbol)
         {
+            RuntimeValue? array = null;
             foreach (var position in search.ArgumentEvaluationOrder!)
                 switch (position)
                 {
-                    case 0: start = (int)Evaluate(search.Index, frame).Scalar; break;
+                    case -1: array = BorrowPlace(search.Receiver, frame).Read().RequireInitialized(); break;
+                    case 0: start = (int)Evaluate(search.Index!, frame).Scalar; break;
                     case 1: count = (int)Evaluate(search.Count!, frame).Scalar; break;
                     case 2: needle = Evaluate(search.Value, frame); break;
-                    case 3 when search.Comparer is not null: comparer = Evaluate(search.Comparer, frame); break;
                 }
-            if ((uint)start > (uint)view.Length || (uint)count > (uint)(view.Length - start))
-                throw new SharpestPanicException("List.BinarySearch 范围越界。");
+            target = array!;
+            var size = SequenceLength(target);
+            if (search.Count is null) count = size;
+            if ((uint)start > (uint)size || (uint)count > (uint)(size - start))
+                throw new SharpestPanicException("Array.BinarySearch 范围越界。");
         }
         else
         {
-            if (search.ComparerFirst) comparer = Evaluate(search.Comparer!, frame);
-            needle = Evaluate(search.Value, frame);
-            if (search.Comparer is not null && !search.ComparerFirst) comparer = Evaluate(search.Comparer, frame);
+            target = BorrowPlace(search.Receiver, frame).Read().RequireInitialized();
+            var view = target.View!;
+            count = view.Length;
+            if (search.Index is not null)
+            {
+                foreach (var position in search.ArgumentEvaluationOrder!)
+                    switch (position)
+                    {
+                        case 0: start = (int)Evaluate(search.Index, frame).Scalar; break;
+                        case 1: count = (int)Evaluate(search.Count!, frame).Scalar; break;
+                        case 2: needle = Evaluate(search.Value, frame); break;
+                        case 3 when search.Comparer is not null: comparer = Evaluate(search.Comparer, frame); break;
+                    }
+                if ((uint)start > (uint)view.Length || (uint)count > (uint)(view.Length - start))
+                    throw new SharpestPanicException("List.BinarySearch 范围越界。");
+            }
+            else
+            {
+                if (search.ComparerFirst) comparer = Evaluate(search.Comparer!, frame);
+                needle = Evaluate(search.Value, frame);
+                if (search.Comparer is not null && !search.ComparerFirst) comparer = Evaluate(search.Comparer, frame);
+            }
         }
+        var storage = target.View?.Storage ?? target;
+        var offset = target.View?.Offset ?? 0;
         var state = comparer is null ? null : new RuntimePlace(new Cell(comparer), []);
         var needleState = search.Comparable is not null && search.NeedleReceiver ? new RuntimePlace(new Cell(needle), []) : null;
-        var element = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
+        var element = ((SequenceTypeSymbol)search.Receiver.Type).ElementType;
         var low = start;
         var high = start + count - 1;
         while (low <= high)
         {
             var middle = low + ((high - low) >> 1);
-            var item = view.Storage.ReadField(view.Offset + middle);
+            var item = storage.ReadField(offset + middle);
             long order;
             if (search.Comparable is { } comparable)
                 order = Call(comparable, [new RuntimeArgument(null, needleState ?? new RuntimePlace(new Cell(item), [])),
