@@ -23,7 +23,7 @@ list.Sort(order);
 
 Sort 返回 void，原地修改当前视图或 List 的 Count 前缀，Count／Capacity 不变，保留完整元素及其出现次数。自定义浮点顺序完全由回调决定，可将 NaN 排在末尾；搬移保留 NaN／正负零位模式。无参数默认排序范围继续按 RFC 0262，不因增加回调而将一般 Copy 类型默认可比较。
 
-结构体 IComparer<T> 的静态分派 Sort(comparer) 另见 [RFC 0265](0265-comparer-sort.md)。List 的 IComparer 范围形式另见 [RFC 0272](0272-list-sort-ranges.md)，不接收 Comparison<T>。当前仍不开放接口对象／装箱／动态分派、自定义捕获环境、Comparison 范围重载、Array.Sort／静态 MemoryExtensions 调用及显式方法泛型实参。`Comparison<T>` 是已有受限委托机制的扩展，不能将当前无 null 的函数地址模型解释为完整 CLR 委托兼容。拥有型元素未来需要独立的借用比较协议，不能按值复制来绕过所有权。
+结构体 IComparer<T> 的静态分派 Sort(comparer) 另见 [RFC 0265](0265-comparer-sort.md)。List 的 IComparer 范围形式另见 [RFC 0272](0272-list-sort-ranges.md)，不接收 Comparison<T>。Array.Sort 的单数组入口另见 [RFC 0275](0275-array-sort.md)。当前仍不开放接口对象／装箱／动态分派、自定义捕获环境、Comparison 范围重载、静态 MemoryExtensions 调用及本 RFC 实例形式的显式方法泛型实参。`Comparison<T>` 是已有受限委托机制的扩展，不能将当前无 null 的函数地址模型解释为完整 CLR 委托兼容。拥有型元素未来需要独立的借用比较协议，不能按值复制来绕过所有权。
 
 ## 求值、借用与资源
 

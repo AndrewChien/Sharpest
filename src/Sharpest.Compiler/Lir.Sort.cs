@@ -4,6 +4,7 @@ internal sealed partial class Lowering
 {
     private Operand LowerSort(HirSort sort)
     {
+        if (sort.Receiver.Type is ArrayTypeSymbol) return LowerArraySort(sort);
         var target = LowerBorrowPlace(sort.Receiver);
         if (target.Type is SpanTypeSymbol)
         {

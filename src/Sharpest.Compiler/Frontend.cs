@@ -315,8 +315,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var root = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp12),
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
-            if (name == "Array") arrayReverseDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText == "Reverse"));
+            if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort"));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }

@@ -18,7 +18,9 @@ internal sealed partial class Frontend
             if (list && arguments.Count == 3) return BindListRangeSort(invocation, receiver, member, element);
             var custom = arguments.Count == 1;
             var comparable = custom ? null : ResolveComparable(element);
-            var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
+            // The trusted Array facade is checked again with the caller's actual element type.
+            var arrayTemplate = frontend.bindingOpenTemplate && element is TypeParameterSymbol && frontend.IsArrayAlgorithm(function, "Sort");
+            var openScalar = arrayTemplate || frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
             if (member is not IdentifierNameSyntax || arguments.Count > 1 ||
                 custom && (arguments[0].NameColon is { Name.Identifier.ValueText: not ("comparison" or "comparer") } || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None)) ||
                 !custom && !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null)
@@ -26,7 +28,7 @@ internal sealed partial class Frontend
                 diagnostics.Report(list ? "SHP3015" : "SHP3045", "Sort 需要标量或 IComparable<T> 默认顺序，或单个按值 comparison／comparer 参数。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if ((custom || comparable is not null) && (!element.IsCopy || element.IsBorrowedValue))
+            if (!arrayTemplate && (custom || comparable is not null) && (!element.IsCopy || element.IsBorrowedValue))
             {
                 diagnostics.Report("SHP3057", "Sort 用户比较当前需要非借用 Copy 元素，不能隐式复制拥有元素供按值回调使用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));

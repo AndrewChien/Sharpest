@@ -375,9 +375,10 @@ internal sealed partial class Frontend
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;
             }
             else if (!constrainedRebind && explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
-            if (frontend.IsArrayReverse(target))
+            if (frontend.IsArrayAlgorithm(target))
             {
-                diagnostics.Report("SHP3058", "Array.Reverse 暂只支持直接调用；委托的按值数组参数不能表达保留调用者所有权的可写借用。", syntax);
+                var name = frontend.IsArrayAlgorithm(target, "Sort") ? "Sort" : "Reverse";
+                diagnostics.Report("SHP3058", $"Array.{name} 暂只支持直接调用；委托的按值数组参数不能表达保留调用者所有权的可写借用。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
             if (!CompatibleParameterScopes(target, type.Invoke) || target.Receiver is not null || target.ReturnMode != type.Invoke.ReturnMode || target.ReturnType != type.Invoke.ReturnType ||

@@ -207,8 +207,8 @@ internal sealed partial class Frontend
             if (target is not null && !BindNamedArgumentOrder(target, invocation, out parameterOrder, extension))
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target is not null) RecordConstraintBinding(target, invocation);
-            if (target is not null && frontend.IsArrayReverse(target))
-                return BindArrayReverse(target, invocation, parameterOrder, inferredValues, tupleElements);
+            if (target is not null && frontend.IsArrayAlgorithm(target))
+                return BindArrayAlgorithm(target, invocation, parameterOrder, inferredValues, tupleElements);
             if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             if (target?.Receiver is not null && receiver is null)
             {

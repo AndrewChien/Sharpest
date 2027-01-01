@@ -405,6 +405,7 @@
 | [List.Sort 范围排序](rfcs/0272-list-sort-ranges.md) | 默认／结构体比较器、窗口保持与两阶段独占访问 |
 | [Array.Empty 空数组工厂](rfcs/0273-array-empty.md) | 泛型源码门面、零缓冲区分配、导入与普通所有权 |
 | [Array.Reverse 原地反转](rfcs/0274-array-reverse.md) | 完整／范围重载、拥有元素交换、参数顺序与临时可写借用 |
+| [Array.Sort 单数组排序](rfcs/0275-array-sort.md) | 默认／范围／Comparison 重载、Copy 元素与原地排序 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

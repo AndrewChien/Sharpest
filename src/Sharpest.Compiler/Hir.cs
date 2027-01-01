@@ -173,6 +173,7 @@ public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value
     FunctionSymbol? Comparable = null, bool NeedleReceiver = false, HirExpression? Index = null, HirExpression? Count = null,
     IReadOnlyList<int>? ArgumentEvaluationOrder = null)
     : HirExpression(TypeSymbol.Int, Location);
+// Array static calls include -1 for the source; 0/1/2 denote index/count/comparison.
 public sealed record HirSort(HirExpression Receiver, SourceLocation Location, HirExpression? Comparison = null,
     FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null, HirExpression? Index = null, HirExpression? Count = null,
     IReadOnlyList<int>? ArgumentEvaluationOrder = null) : HirExpression(TypeSymbol.Void, Location);

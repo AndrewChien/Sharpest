@@ -31,7 +31,7 @@ int missing = list.BinarySearch(item: new Row { Key = 3 });     // ~1
 
 排序返回 void，覆盖当前切片或 List 的 Count 前缀，Count／Capacity 不变，搬移完整元素且不保证稳定性。查询要求来源按同一一致顺序排列，不扫描有序性；命中返回视图相对下标，不保证选择哪一个重复项，未命中返回 `~插入点`。单参数具名参数仍是 Span 的 comparable 和 List 的 item。比较只检查结果的负／零／正，不对结果取负，接受 int.MinValue 和 int.MaxValue。
 
-当前不开放 class／拥有／借用元素、可空元素本身的默认顺序、非泛型 IComparable、Span 异构针值、接口值／装箱／动态分派、Array.Sort／静态 MemoryExtensions 调用及显式方法泛型实参。非 Copy／借用元素限制沿 SHP3057；缺少匹配契约或错误形状沿 SHP3045（Span）／SHP3015（List），转换、接口实现、初始化及只读来源沿既有诊断。List.BinarySearch 的后续范围与 null／无类型 default 选择默认顺序见 [RFC 0271](0271-list-binary-search-ranges.md)，List.Sort 的范围与默认顺序见 [RFC 0272](0272-list-sort-ranges.md)。
+当前不开放 class／拥有／借用元素、可空元素本身的默认顺序、非泛型 IComparable、Span 异构针值、接口值／装箱／动态分派、静态 MemoryExtensions 调用及本 RFC 实例形式的显式方法泛型实参。Array.Sort 的单数组入口另见 [RFC 0275](0275-array-sort.md)。非 Copy／借用元素限制沿 SHP3057；缺少匹配契约或错误形状沿 SHP3045（Span）／SHP3015（List），转换、接口实现、初始化及只读来源沿既有诊断。List.BinarySearch 的后续范围与 null／无类型 default 选择默认顺序见 [RFC 0271](0271-list-binary-search-ranges.md)，List.Sort 的范围与默认顺序见 [RFC 0272](0272-list-sort-ranges.md)。
 
 ## 求值、快照与兼容边界
 

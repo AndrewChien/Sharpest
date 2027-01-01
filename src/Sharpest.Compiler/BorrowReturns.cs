@@ -324,10 +324,15 @@ internal static class BorrowReturns
                     if (search.Comparer is not null) Expression(search.Comparer);
                     break;
                 case HirSort sort:
-                    Expression(sort.Receiver);
-                    if (sort.Index is not null) Expression(sort.Index);
-                    if (sort.Count is not null) Expression(sort.Count);
-                    if (sort.Comparison is not null) Expression(sort.Comparison);
+                    if (sort.Receiver.Type is not ArrayTypeSymbol) Expression(sort.Receiver);
+                    foreach (var position in sort.ArgumentEvaluationOrder ?? [0, 1, 2])
+                        switch (position)
+                        {
+                            case -1: Expression(sort.Receiver); break;
+                            case 0 when sort.Index is not null: Expression(sort.Index); break;
+                            case 1 when sort.Count is not null: Expression(sort.Count); break;
+                            case 2 when sort.Comparison is not null: Expression(sort.Comparison); break;
+                        }
                     break;
                 case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;
                 case HirSpanReverse reverse: Expression(reverse.Receiver); break;

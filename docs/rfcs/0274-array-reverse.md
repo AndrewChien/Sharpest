@@ -37,7 +37,7 @@ LIR 在 array 的源码求值位置预留借用，随后建立内部可写范围
 
 当前 **Array.Reverse 方法组不开放**，明确报告 SHP3058。现有 `Action<T[]>` 等委托的数组形参按值消费，不能表达本操作保留调用者所有权的临时可写借用；不得静默退回消费数组的函数指针。需要委托时可由调用者显式定义带 ref 数组参数的包装方法。Array.Empty 的普通工厂方法组不受此限制。
 
-非泛型 System.Array 基类重载、数组协变／CLR 引用身份、矩形多维数组、Array.Sort／Copy／Fill 等其他入口和一般 BCL 元数据加载仍未开放。
+Array.Sort 单数组入口另见 [RFC 0275](0275-array-sort.md)。非泛型 System.Array 基类重载、数组协变／CLR 引用身份、矩形多维数组、Array.Copy／Fill 等其他入口和一般 BCL 元数据加载仍未开放。
 
 ## 验证范围
 
