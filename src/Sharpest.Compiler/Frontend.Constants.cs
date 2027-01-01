@@ -14,6 +14,7 @@ internal sealed partial class Frontend
 
         private HirExpression? ResolveConstantValue(ExpressionSyntax syntax)
         {
+            if (syntax is SizeOfExpressionSyntax size) return frontend.SizeOfConstant(size, function.Container);
             if (syntax is IdentifierNameSyntax identifier)
             {
                 if (scope.LookupFunction(identifier.Identifier.ValueText) is not null) return null;

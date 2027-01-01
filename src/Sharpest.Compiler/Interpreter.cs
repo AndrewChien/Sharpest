@@ -500,6 +500,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, constant.Value);
+            case HirSizeOf size: return new(TypeSymbol.Int, TargetLayout.Get(size.OperandType).Size);
             case HirFunctionAddress address: return new(address.Type, Callable: address.Function);
             case HirCollection collection: return EvaluateCollection(collection, frame);
             case HirStringLiteral literal:

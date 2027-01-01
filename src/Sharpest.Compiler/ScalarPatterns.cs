@@ -57,6 +57,11 @@ internal static class ScalarPatterns
                 : resolveType?.Invoke(fallback.Type);
             return type is null ? null : new(0, type, location);
         }
+        if (syntax is SizeOfExpressionSyntax { Type: PredefinedTypeSyntax sizeType })
+        {
+            var type = sizeType.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : IntegerTypes.FromKeyword(sizeType.Keyword.Kind());
+            return type is null ? null : new(TargetLayout.Get(type).Size, TypeSymbol.Int, location);
+        }
         if (syntax is LiteralExpressionSyntax literal)
         {
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);

@@ -64,6 +64,11 @@ public sealed record LirCopy(Slot Target, Operand Value, SourceLocation Location
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Value];
 }
+public sealed record LirSizeOf(Slot Target, TypeSymbol OperandType, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirMove(Slot Target, Operand Value, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -379,6 +384,7 @@ public sealed record LirProgram(IReadOnlyList<LirFunction> Functions, FunctionSy
     IReadOnlyList<NamedTypeSymbol> Types)
 {
     public IReadOnlyList<TypeSymbol> LayoutTypes => TypeClosure.Expand(Functions.SelectMany(f => f.Slots).Select(s => s.Type)
+        .Concat(Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).OfType<LirSizeOf>().Select(size => size.OperandType))
         .Concat(Types.SelectMany(t => t.Fields).Select(f => f.Type)).Concat(Types));
 }
 
@@ -903,6 +909,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         switch (expression)
         {
             case HirConstant constant: return new(constant.Type, null, constant.Value);
+            case HirSizeOf size:
+                var sizeResult = Temporary(TypeSymbol.Int, size.Location);
+                current.Instructions.Add(new LirSizeOf(sizeResult, size.OperandType, size.Location));
+                return Operand.From(sizeResult);
             case HirCollection collection: return Operand.From(LowerCollectionBuffer(collection));
             case HirStringLiteral literal:
                 var text = Temporary(TypeSymbol.String, literal.Location);

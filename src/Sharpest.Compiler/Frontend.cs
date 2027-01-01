@@ -494,7 +494,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     private void CheckModifiers(SyntaxTokenList modifiers, SyntaxNode node, params SyntaxKind[] allowed)
     {
         foreach (var modifier in modifiers)
-            if (!allowed.Contains(modifier.Kind())) Unsupported(node, $"修饰符 {modifier.ValueText}");
+            if (!allowed.Contains(modifier.Kind()) && !(modifier.IsKind(SyntaxKind.UnsafeKeyword) &&
+                node is TypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax))
+                Unsupported(node, $"修饰符 {modifier.ValueText}");
     }
 
     private TypeSymbol BindType(TypeSyntax syntax, bool allowVoid, string container)
@@ -751,6 +753,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case EmptyStatementSyntax: return new HirEmpty(location);
                 case CheckedStatementSyntax check:
                     return BindBlock(check.Block);
+                case UnsafeStatementSyntax context:
+                    return BindBlock(context.Block);
                 default:
                     frontend.Unsupported(statement, statement.Kind().ToString());
                     return new HirEmpty(location);
@@ -1012,6 +1016,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindExpressionCore(parentheses.Expression, expectedType);
                 case CastExpressionSyntax cast:
                     return BindCast(cast);
+                case SizeOfExpressionSyntax sizeOf:
+                    return BindSizeOf(sizeOf);
                 case MemberAccessExpressionSyntax member:
                     return BindField(member);
                 case ConditionalAccessExpressionSyntax access:

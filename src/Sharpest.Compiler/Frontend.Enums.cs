@@ -86,7 +86,8 @@ internal sealed partial class Frontend
 
     private HirConstant? EnumConstant(ExpressionSyntax syntax, string container, EnumTypeSymbol? declaration = null, bool checkOverflow = true) =>
         ScalarPatterns.Constant(syntax, checkOverflow,
-            expression => ResolveEnumConstant(expression, container, declaration) ?? ResolveMemberConstant(expression, container) as HirConstant,
+            expression => expression is SizeOfExpressionSyntax size ? SizeOfConstant(size, container)
+                : ResolveEnumConstant(expression, container, declaration) ?? ResolveMemberConstant(expression, container) as HirConstant,
             type => ResolveEnumType(type, container));
 
     private EnumTypeSymbol? ResolveEnumType(TypeSyntax syntax, string container)

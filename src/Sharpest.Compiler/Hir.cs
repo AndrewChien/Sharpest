@@ -75,6 +75,7 @@ public abstract record HirNode(SourceLocation Location);
 public abstract record HirExpression(TypeSymbol Type, SourceLocation Location) : HirNode(Location);
 public sealed record HirConstant(int Value, TypeSymbol ConstantType, SourceLocation Location)
     : HirExpression(ConstantType, Location);
+public sealed record HirSizeOf(TypeSymbol OperandType, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirStringLiteral(byte[] Utf8, SourceLocation Location) : HirExpression(TypeSymbol.String, Location);
 public sealed record HirStringInterpolation(IReadOnlyList<HirExpression> Parts, SourceLocation Location)
     : HirExpression(TypeSymbol.String, Location);

@@ -889,6 +889,9 @@ internal sealed partial class LlvmEmitter
                 Line($"  %ref{phi.Target.Id} = phi ptr [ %ref{phi.WhenTrue.Id}, %b{phi.TrueBlock} ], [ %ref{phi.WhenFalse.Id}, %b{phi.FalseBlock} ]");
                 break;
             case LirBorrowStart or LirBorrowActivate or LirBorrowEnd: break;
+            case LirSizeOf size:
+                Store(size.Target, TargetLayout.Get(size.OperandType).Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                break;
             case LirDefault defaultValue:
                 Store(defaultValue.Target, "zeroinitializer");
                 InitializeDefaults(defaultValue.Target.Type, $"%v{defaultValue.Target.Id}");

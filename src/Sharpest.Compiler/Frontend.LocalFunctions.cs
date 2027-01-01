@@ -50,10 +50,11 @@ internal sealed partial class Frontend
             foreach (var syntax in block.Statements.OfType<LocalFunctionStatementSyntax>())
             {
                 var name = syntax.Identifier.ValueText;
-                if (syntax.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.StaticKeyword)) || syntax.Modifiers.Count > 1 ||
+                if (syntax.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.StaticKeyword) && !modifier.IsKind(SyntaxKind.UnsafeKeyword)) ||
+                    syntax.Modifiers.Select(modifier => modifier.Kind()).Distinct().Count() != syntax.Modifiers.Count ||
                     syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0 || syntax.AttributeLists.Count != 0 ||
                     syntax.Body is null && syntax.ExpressionBody is null)
-                    diagnostics.Report("SHP3059", "当前局部函数需要函数体，可选择 static；属性与其他修饰符尚未开放。", syntax);
+                    diagnostics.Report("SHP3059", "当前局部函数需要函数体，可选择 static／unsafe；属性与其他修饰符尚未开放。", syntax);
                 if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", "局部函数名称与已有声明空间冲突；局部重载尚未开放。", syntax);
                 var previous = frontend.activeTypeArguments;
