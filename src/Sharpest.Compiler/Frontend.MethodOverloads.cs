@@ -13,10 +13,32 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
+        private static bool SameMethodGroupSignature(FunctionSymbol method, DelegateTypeSymbol type) =>
+            method.Receiver is null && method.ReturnType == type.Invoke.ReturnType && method.ReturnMode == type.Invoke.ReturnMode &&
+            method.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode)));
+
+        private bool? HasMethodGroupArgumentConversion(ExpressionSyntax syntax, TypeSymbol target)
+        {
+            if (GetMethodGroupInput(syntax) is not { } input) return null;
+            if (input.Value is { } value) return HasConstructorArgumentConversion(value.Type, target, syntax);
+            if (input.Target is not { } method) return null;
+            var type = target as DelegateTypeSymbol ?? (target as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
+            if (type is null) return false;
+            return input.Rebound ? SameMethodGroupSignature(method, type)
+                : SelectMethodGroupCandidate(method, type, syntax, input.Arguments, reportErrors: false) is not null;
+        }
+
         private FunctionSymbol? SelectMethodGroupOverload(FunctionSymbol target, DelegateTypeSymbol type, ExpressionSyntax syntax,
             GenericNameSyntax? explicitName)
         {
-            if (frontend.MethodOverloads(target) is not { } group) return target;
+            var candidate = SelectMethodGroupCandidate(target, type, syntax, explicitName, reportErrors: true);
+            return candidate is null ? null : FinishMethodOverload(candidate, syntax);
+        }
+
+        private MethodCandidate? SelectMethodGroupCandidate(FunctionSymbol target, DelegateTypeSymbol type, ExpressionSyntax syntax,
+            GenericNameSyntax? explicitName, bool reportErrors)
+        {
+            var group = frontend.MethodOverloads(target) ?? [target];
             var explicitTypes = explicitName?.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray();
             var frozen = frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(syntax, out var original)
                 ? original : null;
@@ -41,16 +63,17 @@ internal sealed partial class Frontend
                 }
                 else if (arguments is not null) continue;
                 if (ProjectMethodCandidate(method, arguments ?? [], syntax) is { } candidate &&
-                    candidate.Signature.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode))))
+                    SameMethodGroupSignature(candidate.Signature, type))
                     matches.Add(candidate);
             }
             var best = matches.Where(candidate => matches.All(other => ReferenceEquals(candidate, other) || MoreSpecific(candidate, other))).ToArray();
             if (best.Length != 1)
             {
-                diagnostics.Report(matches.Count == 0 ? "SHP3058" : "SHP3063", "方法组需要唯一且签名完全相同的可访问 static 重载。", syntax);
+                if (reportErrors)
+                    diagnostics.Report(matches.Count == 0 ? "SHP3058" : "SHP3063", "方法组需要唯一且签名完全相同的可访问 static 重载。", syntax);
                 return null;
             }
-            return FinishMethodOverload(best[0], syntax);
+            return best[0];
 
             static bool MoreSpecific(MethodCandidate left, MethodCandidate right)
             {

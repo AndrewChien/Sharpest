@@ -188,9 +188,20 @@ internal sealed partial class Frontend
             IdentifierNameSyntax id => scope.LookupFunction(id.Identifier.ValueText) is not null || scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
                 !frontend.instanceProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)) &&
                 !frontend.staticProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)),
-            MemberAccessExpressionSyntax member => !IsValueReceiver(member),
+            MemberAccessExpressionSyntax member => !IsValueReceiver(member) || IsStaticConstraintMethodGroup(member),
             _ => false
         };
+
+        private bool IsStaticConstraintMethodGroup(MemberAccessExpressionSyntax member)
+        {
+            if (member.Expression is not IdentifierNameSyntax name || IsValueReceiver(name)) return false;
+            var type = frontend.activeTypeArguments?.GetValueOrDefault(name.Identifier.ValueText);
+            return type is TypeParameterSymbol parameter
+                ? InterfaceClosure(parameter.Interfaces).Any(contract => frontend.methodGroups.GetValueOrDefault(
+                    Join(contract.FullName, member.Name.Identifier.ValueText))?.Any(method => method.Receiver is null) == true)
+                : type is NamedTypeSymbol && frontend.constraintCallBindings.TryGetValue(member, out var binding) &&
+                    binding.Contract.Receiver is null && !binding.Contract.Name.StartsWith("<get_", StringComparison.Ordinal);
+        }
 
         private bool Captures(VariableSymbol variable, SyntaxNode syntax)
         {
@@ -254,7 +265,19 @@ internal sealed partial class Frontend
             return new HirFunctionAddress(type, symbol, location);
         }
 
-        private HirExpression? BindMethodGroup(ExpressionSyntax syntax, DelegateTypeSymbol type)
+        private sealed record MethodGroupInput(FunctionSymbol? Target, GenericNameSyntax? Arguments,
+            bool Rebound, HirExpression? Value = null);
+        private readonly Dictionary<ExpressionSyntax, MethodGroupInput?> methodGroupInputs = [];
+
+        private MethodGroupInput? GetMethodGroupInput(ExpressionSyntax syntax)
+        {
+            if (methodGroupInputs.TryGetValue(syntax, out var existing)) return existing;
+            var input = FindMethodGroupInput(syntax);
+            methodGroupInputs.Add(syntax, input);
+            return input;
+        }
+
+        private MethodGroupInput? FindMethodGroupInput(ExpressionSyntax syntax)
         {
             if (syntax is SimpleNameSyntax id && scope.LookupFunction(id.Identifier.ValueText) is null &&
                 (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
@@ -269,7 +292,7 @@ internal sealed partial class Frontend
                 if (ResolveStaticConstraintMember(syntax, syntax, out var constrained, out constrainedRebind, getter: null))
                 {
                     target = constrained;
-                    if (target?.Name.StartsWith("<get_", StringComparison.Ordinal) == true) return ReadStaticProperty(target, syntax);
+                    if (target?.Name.StartsWith("<get_", StringComparison.Ordinal) == true) return new(null, explicitArguments, constrainedRebind, ReadStaticProperty(target, syntax));
                 }
                 else if (frontend.ResolveType(member.Expression.ToString(), function.Container, member.Expression) is NamedTypeSymbol owner)
                 {
@@ -287,6 +310,16 @@ internal sealed partial class Frontend
                 target = scope.LookupFunction(name) ?? frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(last < 0 ? "" : function.Container[..last], name)) ?? frontend.functions.GetValueOrDefault(name);
             }
+            return new(target, explicitArguments, constrainedRebind);
+        }
+
+        private HirExpression? BindMethodGroup(ExpressionSyntax syntax, DelegateTypeSymbol type)
+        {
+            if (GetMethodGroupInput(syntax) is not { } input) return null;
+            if (input.Value is { } value) return value;
+            var target = input.Target;
+            var explicitArguments = input.Arguments;
+            var constrainedRebind = input.Rebound;
             if (!constrainedRebind && target is not null && frontend.MethodOverloads(target) is not null)
             {
                 target = SelectMethodGroupOverload(target, type, syntax, explicitArguments);

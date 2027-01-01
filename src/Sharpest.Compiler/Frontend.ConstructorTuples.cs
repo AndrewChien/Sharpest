@@ -79,6 +79,17 @@ internal sealed partial class Frontend
                 if (!conditionalInputs.TryGetValue(choice, out var prepared)) return 2;
                 input = prepared.Natural;
             }
+            var operand = WithoutParentheses(syntax);
+            if (input is null && operand is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax &&
+                NeedsDelegateTarget(operand) && GetMethodGroupInput(operand) is { } methodGroup)
+            {
+                input = methodGroup.Value;
+                if (input is null && methodGroup.Target is not null)
+                {
+                    var first = BetterConstructorTarget(left, right); var second = BetterConstructorTarget(right, left);
+                    return first == second ? 0 : first ? 1 : -1;
+                }
+            }
             var switchSyntax = WithoutParentheses(syntax) as SwitchExpressionSyntax;
             if (switchSyntax is not null && !switchInputs.ContainsKey(switchSyntax)) return 2;
             var inputType = input?.Type ?? (switchSyntax is null ? null : switchInputs[switchSyntax].Natural);

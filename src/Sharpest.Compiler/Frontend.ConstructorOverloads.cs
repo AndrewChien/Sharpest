@@ -148,6 +148,9 @@ internal sealed partial class Frontend
                 if (target is VariantTypeSymbol { IsNullable: true } nullable) target = nullable.ValueType;
                 return target is NamedTypeSymbol { IsTuple: true } named && named.Fields.Count == tuple.Arguments.Count;
             }
+            if (syntax is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax &&
+                NeedsDelegateTarget(syntax) && ResolveConstantValue(syntax) is null)
+                return HasMethodGroupArgumentConversion(syntax, target) ?? true;
             return true;
         }
 

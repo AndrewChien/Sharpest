@@ -39,6 +39,6 @@ First 和 Second 没有自然公共类型，但全部分支能转为 int，所�
 
 BodyBinder 缓存 switch 分支骨架、已有输入、可选自然类型及来源绑定，候选选择、泛型推断和元组转换共用这些信息。最终仍生成 HirSwitch／HirVariantSwitch、既有转换和普通直接调用；不新增 LIR 操作、运行时重载解析、ABI 或堆包装。
 
-本 RFC 不实现全部 C# 上下文推断、自然函数类型、dynamic、throw 表达式或新转换种类。跨多个不同委托返回类型的完整 lambda／方法组排序、按多个候选分别绑定上下文 new／集合内容、依赖未解析 out 类型的完整比较，以及多个尚无类型的嵌套 switch／条件／lambda 联合推断仍可能需要显式目标局部或其他实参消歧。无目标 var 不因此获得第三种自然类型。
+本 RFC 不实现全部 C# 上下文推断、自然函数类型、dynamic、throw 表达式或新转换种类。精确静态方法组的多个委托签名筛选见 [RFC 0189](0189-method-group-arguments.md)；跨多个不同委托返回类型的完整 lambda 返回体排序、按多个候选分别绑定上下文 new／集合内容、依赖未解析 out 类型的完整比较，以及多个尚无类型的嵌套 switch／条件／lambda 联合推断仍可能需要显式目标局部或其他实参消歧。无目标 var 不因此获得第三种自然类型。
 
 验证使用固定 Roslyn C#12 的实际编译／执行检查共同语义，配合 HIR 分配／释放计数、LLVM、非法／所有权用例和少量 Dev／Release 原生执行。示例见 [switch 表达式参与重载选择](../../examples/switch-overloads/README.md)，批次、失败修正与范围见[进度](../进度.md)。不以此替代 Rust 性能／内存、相对 GC 速度、编译速度或完整语言验收。
