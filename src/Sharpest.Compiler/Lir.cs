@@ -1038,6 +1038,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                     removeRange.CountFirst ? rangeSecond : rangeFirst, removeRange.CountFirst ? rangeFirst : rangeSecond, removeRange.Location));
                 current.Instructions.Add(new LirBorrowEnd(rangeLoan, removeRange.Location));
                 return new(TypeSymbol.Void, null, 0);
+            case HirListCopyTo copy: return LowerListCopyTo(copy);
             case HirListReverse reverse: return LowerListReverse(reverse);
             case HirListConvertAll conversion: return LowerListConvertAll(conversion);
             case HirListPredicateQuery query: return LowerListPredicateQuery(query);

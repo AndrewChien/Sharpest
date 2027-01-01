@@ -270,6 +270,10 @@ internal static class BorrowReturns
                     Expression(remove.CountFirst ? remove.Count : remove.Index);
                     Expression(remove.CountFirst ? remove.Index : remove.Count);
                     break;
+                case HirListCopyTo copy:
+                    Expression(copy.Receiver);
+                    foreach (var index in copy.ArgumentEvaluationOrder) Expression(copy.Arguments[index]);
+                    break;
                 case HirListReverse reverse:
                     Expression(reverse.Receiver);
                     foreach (var index in reverse.ArgumentEvaluationOrder) Expression(reverse.Arguments[index]);
