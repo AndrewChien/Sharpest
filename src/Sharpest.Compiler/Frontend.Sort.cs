@@ -15,6 +15,7 @@ internal sealed partial class Frontend
             var element = ((SequenceTypeSymbol)receiver.Type).ElementType;
             var list = receiver.Type is ListTypeSymbol;
             var arguments = invocation.ArgumentList.Arguments;
+            if (list && arguments.Count == 3) return BindListRangeSort(invocation, receiver, member, element);
             var custom = arguments.Count == 1;
             var comparable = custom ? null : ResolveComparable(element);
             var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };

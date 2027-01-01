@@ -322,6 +322,8 @@ internal static class BorrowReturns
                     break;
                 case HirSort sort:
                     Expression(sort.Receiver);
+                    if (sort.Index is not null) Expression(sort.Index);
+                    if (sort.Count is not null) Expression(sort.Count);
                     if (sort.Comparison is not null) Expression(sort.Comparison);
                     break;
                 case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;

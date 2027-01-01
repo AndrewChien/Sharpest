@@ -14,12 +14,24 @@ internal sealed partial class Lowering
         {
             var reservation = $"sort{loan++}";
             current.Instructions.Add(new LirBorrowStart(reservation, target, sort.Location, ParameterMode.Ref, TwoPhase: true));
-            var comparison = sort.Comparison is null ? (Operand?)null : LowerExpression(sort.Comparison);
+            Operand index = Operand.Int(0);
+            Operand? count = null, comparison = null;
+            if (sort.Index is not null)
+            {
+                foreach (var position in sort.ArgumentEvaluationOrder!)
+                    switch (position)
+                    {
+                        case 0: index = LowerExpression(sort.Index); break;
+                        case 1: count = LowerExpression(sort.Count!); break;
+                        case 2 when sort.Comparison is not null: comparison = LowerExpression(sort.Comparison); break;
+                    }
+            }
+            else if (sort.Comparison is not null) comparison = LowerExpression(sort.Comparison);
             current.Instructions.Add(new LirBorrowActivate(reservation, sort.Location));
             target = target with { ThroughLoan = reservation };
             var element = ((ListTypeSymbol)target.Type).ElementType;
             var view = Temporary(new SpanTypeSymbol(element, false), sort.Location);
-            current.Instructions.Add(new LirNewView(view, target, Operand.Int(0), null, sort.Location));
+            current.Instructions.Add(new LirNewView(view, target, index, count, sort.Location));
             current.Instructions.Add(new LirSpanSort(new(view, [], reservation, Provenance: target.Canonical), sort.Location, comparison, sort.Compare, sort.Comparable));
             current.Instructions.Add(new LirBorrowEnd(reservation, sort.Location));
         }

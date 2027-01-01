@@ -402,6 +402,7 @@
 | [LastIndexOfAny 反向多候选搜索](rfcs/0269-last-index-of-any.md) | 双值／三值／候选视图、最大匹配下标与有界逆向扫描 |
 | [List.IndexOf 范围搜索](rfcs/0270-list-index-ranges.md) | 起点／计数重载、绝对下标、末端空窗口与来源借用 |
 | [List.BinarySearch 范围查询](rfcs/0271-list-binary-search-ranges.md) | 绝对下标与取反插入点、默认／结构体比较器、范围借用 |
+| [List.Sort 范围排序](rfcs/0272-list-sort-ranges.md) | 默认／结构体比较器、窗口保持与两阶段独占访问 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

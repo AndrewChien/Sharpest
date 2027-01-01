@@ -5,12 +5,26 @@ public sealed partial class Interpreter
     private RuntimeValue Sort(HirSort sort, Frame frame)
     {
         var target = BorrowPlace(sort.Receiver, frame).Read().RequireInitialized();
-        var value = sort.Comparison is null ? null : Evaluate(sort.Comparison, frame);
+        RuntimeValue? value = null;
+        var rangeIndex = 0;
+        var length = target.View?.Length ?? target.List!.Count;
+        if (sort.Index is not null)
+        {
+            foreach (var position in sort.ArgumentEvaluationOrder!)
+                switch (position)
+                {
+                    case 0: rangeIndex = (int)Evaluate(sort.Index, frame).Scalar; break;
+                    case 1: length = (int)Evaluate(sort.Count!, frame).Scalar; break;
+                    case 2 when sort.Comparison is not null: value = Evaluate(sort.Comparison, frame); break;
+                }
+            if ((uint)rangeIndex > (uint)target.List!.Count || (uint)length > (uint)(target.List.Count - rangeIndex))
+                throw new SharpestPanicException("List.Sort 范围越界。");
+        }
+        else if (sort.Comparison is not null) value = Evaluate(sort.Comparison, frame);
         var comparison = value?.Callable;
         var state = sort.Compare is null ? null : new RuntimePlace(new Cell(value!), []);
         var storage = target.View?.Storage ?? target.List!.Buffer;
-        var offset = target.View?.Offset ?? 0;
-        var length = target.View?.Length ?? target.List!.Count;
+        var offset = (target.View?.Offset ?? 0) + rangeIndex;
         var element = ((SequenceTypeSymbol)sort.Receiver.Type).ElementType;
         RuntimeValue Read(int index) => storage.ReadField(offset + index);
         void Write(int index, RuntimeValue value) => storage.WithField(offset + index, value);

@@ -24,7 +24,7 @@ list.Sort(order);
 
 复用二分查询的接口解析，避免各 API 独立进行签名或鸭子类型判断。错误参数形状或具名 comparer 缺少名义契约报告 SHP3015（List）／SHP3045（Span）；非 Copy／借用值报告 SHP3057；只读来源、初始化、接口实现和转换错误沿既有诊断。
 
-本原型不开放接口值／装箱／动态分派、class／拥有型比较器、借用比较器、拥有／借用元素按值比较、泛型方差、范围重载、Array.Sort／静态 MemoryExtensions 调用、显式方法泛型实参或 Comparer<T>.Default／Create。`null`／无目标类型的 `default` 不表示默认比较器，应使用无参数默认排序。不同具体比较器类型之间的条件公共接口转换仍受既有接口值限制。
+本原型不开放接口值／装箱／动态分派、class／拥有型比较器、借用比较器、拥有／借用元素按值比较、泛型方差、Array.Sort／静态 MemoryExtensions 调用、显式方法泛型实参或 Comparer<T>.Default／Create。List 三参数范围排序及其 null／无类型 default 默认顺序选择另见 [RFC 0272](0272-list-sort-ranges.md)。单参数重载保持原有具体比较器／委托规则，默认排序使用无参数形式。不同具体比较器类型之间的条件公共接口转换仍受既有接口值限制。
 
 ## 求值、状态与所有权
 

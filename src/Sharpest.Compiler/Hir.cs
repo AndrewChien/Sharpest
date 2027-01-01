@@ -174,7 +174,8 @@ public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value
     IReadOnlyList<int>? ArgumentEvaluationOrder = null)
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirSort(HirExpression Receiver, SourceLocation Location, HirExpression? Comparison = null,
-    FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null) : HirExpression(TypeSymbol.Void, Location);
+    FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null, HirExpression? Index = null, HirExpression? Count = null,
+    IReadOnlyList<int>? ArgumentEvaluationOrder = null) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSequenceEqual(HirExpression Left, HirExpression Right, SourceLocation Location, FunctionSymbol? Equality = null)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirSpanReverse(HirExpression Receiver, SourceLocation Location)

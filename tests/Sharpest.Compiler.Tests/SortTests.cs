@@ -113,7 +113,7 @@ public sealed class SortTests
     [InlineData("Span<int>.Empty.Sort(1);", "SHP1004")]
     [InlineData("Span<int>.Empty.Sort<int>();", "SHP3045")]
     [InlineData("ReadOnlySpan<int> input=[3,1];input.Sort();", "OWN2006")]
-    [InlineData("List<int> list=new();list.Sort(0,0,null);", "SHP3015")]
+    [InlineData("List<int> list=new();list.Sort(0,0,null,0);", "SHP3015")]
     [InlineData("List<int> list=new();list.Sort<int>();", "SHP3015")]
     [InlineData("List<Pair> list=new();list.Sort();", "SHP3015")]
     [InlineData("Span<Pair> input=stackalloc Pair[0];input.Sort();", "SHP3045")]
