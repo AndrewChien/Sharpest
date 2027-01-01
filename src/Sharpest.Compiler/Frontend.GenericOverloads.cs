@@ -6,6 +6,10 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
+    // Imported groups can contain identically named methods from different owners.
+    // Preserve the actual definition when it remains in the concrete candidate group.
+    private readonly Dictionary<SyntaxNode, FunctionSymbol> selectedMethodDefinitions = [];
+
     private bool IsGenericMethodSignature(FunctionSymbol symbol) => genericMethods.ContainsKey(symbol) ||
         symbol.GenericTemplate is { } template && genericMethods.ContainsKey(template);
 
@@ -46,7 +50,10 @@ internal sealed partial class Frontend
                 // Local declarations are recreated in each outer instance and cannot overload.
                 if (!frontend.constraintDeclarations.ContainsKey(candidate.Definition) &&
                     !(frontend.genericMethods.TryGetValue(candidate.Definition, out var local) && local.LocalContext is not null))
+                {
                     frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
+                    frontend.selectedMethodDefinitions.TryAdd(site, candidate.Definition);
+                }
                 if (extension) frontend.extensionBindings.TryAdd((InvocationExpressionSyntax)site, candidate.Definition);
             }
             return frontend.genericMethods.TryGetValue(candidate.Definition, out var definition)
@@ -57,6 +64,8 @@ internal sealed partial class Frontend
             InvocationExpressionSyntax invocation, GenericNameSyntax? explicitName, Dictionary<int, HirExpression> inputs,
             Dictionary<ExpressionSyntax, HirExpression> tupleElements, HirExpression? extensionReceiver = null)
         {
+            if (frontend.IsConcreteGenericFunction(function) && frontend.selectedMethodDefinitions.TryGetValue(invocation, out var frozenDefinition) &&
+                group.Any(method => ReferenceEquals(method, frozenDefinition))) group = [frozenDefinition];
             if (explicitName is null && !group.Any(frontend.genericMethods.ContainsKey))
             {
                 var ordinary = SelectOverload(Join(target.Container, target.SourceName), group, invocation.ArgumentList.Arguments,

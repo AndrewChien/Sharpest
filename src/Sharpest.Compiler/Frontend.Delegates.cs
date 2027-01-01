@@ -280,7 +280,7 @@ internal sealed partial class Frontend
         }
 
         private sealed record MethodGroupInput(FunctionSymbol? Target, GenericNameSyntax? Arguments,
-            bool Rebound, HirExpression? Value = null);
+            bool Rebound, HirExpression? Value = null, List<FunctionSymbol>? Candidates = null);
         private readonly Dictionary<ExpressionSyntax, MethodGroupInput?> methodGroupInputs = [];
 
         private MethodGroupInput? GetMethodGroupInput(ExpressionSyntax syntax)
@@ -300,6 +300,7 @@ internal sealed partial class Frontend
             var name = syntax is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(syntax);
             FunctionSymbol? target = null;
             var constrainedRebind = false;
+            List<FunctionSymbol>? importedCandidates = null;
             GenericNameSyntax? explicitArguments = syntax as GenericNameSyntax;
             if (syntax is MemberAccessExpressionSyntax member)
             {
@@ -325,8 +326,13 @@ internal sealed partial class Frontend
                 var last = function.Container.LastIndexOf('.');
                 target = scope.LookupFunction(name) ?? frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(last < 0 ? "" : function.Container[..last], name)) ?? frontend.functions.GetValueOrDefault(name);
+                if (target is null && syntax is SimpleNameSyntax imported)
+                {
+                    importedCandidates = ImportedStaticMethods(imported);
+                    target = importedCandidates.FirstOrDefault();
+                }
             }
-            return new(target, explicitArguments, constrainedRebind);
+            return new(target, explicitArguments, constrainedRebind, Candidates: importedCandidates);
         }
 
         private HirExpression? BindMethodGroup(ExpressionSyntax syntax, DelegateTypeSymbol type)
@@ -336,12 +342,17 @@ internal sealed partial class Frontend
             var target = input.Target;
             var explicitArguments = input.Arguments;
             var constrainedRebind = input.Rebound;
-            if (!constrainedRebind && target is not null && frontend.MethodOverloads(target) is not null)
+            if (!constrainedRebind && target is not null && MethodGroupOverloads(target, syntax) is not null)
             {
                 target = SelectMethodGroupOverload(target, type, syntax, explicitArguments);
                 explicitArguments = null;
             }
             if (target is null) return null;
+            if (input.Candidates is not null && frontend.interfaceMethods.Contains(target.GenericTemplate ?? target))
+            {
+                diagnostics.Report("SHP3040", "静态抽象接口方法组只能通过受接口约束的类型参数取得。", syntax);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             if (!constrainedRebind && frontend.genericMethods.TryGetValue(target, out var definition))
             {
                 TypeSymbol[] arguments;
@@ -386,6 +397,9 @@ internal sealed partial class Frontend
                     frontend.instanceProperties.GetValueOrDefault(Join(function.Container, id.Identifier.ValueText))?.ReturnType is DelegateTypeSymbol ||
                     frontend.staticProperties.GetValueOrDefault(Join(function.Container, id.Identifier.ValueText))?.ReturnType is DelegateTypeSymbol)
                     callable = BindExpression(expression);
+                else if (scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
+                    ImportedStaticGetter(id, invocation: true) is { ReturnType: DelegateTypeSymbol } importedGetter)
+                    callable = ReadStaticProperty(importedGetter, id);
             }
             else if (receiver?.Type is DelegateTypeSymbol && CalledMember(syntax) is IdentifierNameSyntax { Identifier.ValueText: "Invoke" }) callable = receiver;
             else if (receiver?.Type is VariantTypeSymbol { IsNullable: true, ValueType: DelegateTypeSymbol } &&

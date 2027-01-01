@@ -188,7 +188,7 @@ public sealed class UsingAliasTests
     [InlineData("using I=Missing;", "SHP0002")]
     [InlineData("using I=Models.Item;using I=Models.Item;", "SHP1003")]
     [InlineData("global using I=Models.Item;using System;global using M=Models;", "SHP1004")]
-    [InlineData("using static Models.Item;", "SHP0002")]
+    [InlineData("using static Models.Missing;", "SHP1004")]
     [InlineData("using unsafe P=int*;", "SHP0002")]
     public void Declaration_errors_keep_the_alias_source_path(string declarations, string code)
     {

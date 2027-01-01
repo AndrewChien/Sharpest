@@ -36,6 +36,8 @@ internal sealed partial class Frontend
         private bool IsNameOfOperator(InvocationExpressionSyntax syntax) => IsNameOfSyntax(syntax) &&
             scope.Lookup("nameof") is null && scope.LookupFunction("nameof") is null &&
             NameOfDeclaration(NameOfOwner, "nameof") is null &&
+            ImportedStaticMethods((IdentifierNameSyntax)syntax.Expression, invocation: true).Count == 0 &&
+            ImportedStaticGetter((IdentifierNameSyntax)syntax.Expression, invocation: true) is null &&
             frontend.ResolveType("nameof", function.Container, syntax) is null && NameOfNamespace("nameof", syntax) is null;
 
         private HirStringLiteral BindNameOf(InvocationExpressionSyntax syntax)
@@ -81,6 +83,18 @@ internal sealed partial class Frontend
                 if (NameOfDeclaration(NameOfOwner, name) is not null)
                     return ResolveNameOfMember(NameOfOwner!, identifier, receiver);
             }
+            if (frontend.hasStaticImports && syntax is IdentifierNameSyntax importedName &&
+                !frontend.HasEnclosingMember(importedName.Identifier.ValueText, function.Container, syntax))
+            {
+                if (frontend.ImportedStaticValue(importedName.Identifier.ValueText, function.Container, syntax) is { Type: null } value)
+                {
+                    if (!receiver) return new();
+                    if (value.Enum is { } member) return new(member.DeclaringType);
+                    if (value.Constant is { } constant) return new(frontend.BindType(constant.Field.Declaration.Type, false, constant.Owner.FullName));
+                    if (value.Property is { } property) return new(frontend.BindType(property.Type, false, value.Owner!.FullName));
+                }
+                if (!receiver && ImportedStaticMethods(importedName).Count != 0) return new();
+            }
             if (syntax is ThisExpressionSyntax && receiver && Receiver is { } self) return new(self.Type);
             if (syntax is PredefinedTypeSyntax primitive && receiver)
                 return new(frontend.BindType(primitive, false, function.Container));
@@ -110,7 +124,8 @@ internal sealed partial class Frontend
         {
             while (syntax is MemberAccessExpressionSyntax member) syntax = member.Expression;
             return syntax is ThisExpressionSyntax || syntax is IdentifierNameSyntax name &&
-                (scope.Lookup(name.Identifier.ValueText) is not null || NameOfDeclaration(NameOfOwner, name.Identifier.ValueText) is not null);
+                (scope.Lookup(name.Identifier.ValueText) is not null || NameOfDeclaration(NameOfOwner, name.Identifier.ValueText) is not null ||
+                    frontend.ImportedStaticValue(name.Identifier.ValueText, function.Container, name) is { Type: null });
         }
 
         private TypeSymbol? NameOfType(ExpressionSyntax syntax)

@@ -33,7 +33,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1006", $"无法访问 {displayName} 的{kind}。", context);
                 return null;
             }
-            if (extensionReceiver is null && supplied.Count == 0 && accessible.FirstOrDefault(candidate => candidate.Parameters.Count == (candidate.Receiver is null ? 0 : 1)) is { } parameterless)
+            if (extensionReceiver is null && supplied.Count == 0 &&
+                accessible.Where(candidate => candidate.Parameters.Count == (candidate.Receiver is null ? 0 : 1)).ToArray() is [var parameterless])
                 return parameterless;
             var candidates = new List<OverloadCandidate>();
             foreach (var candidate in accessible)

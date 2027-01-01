@@ -32,8 +32,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var root = tree.GetCompilationUnitRoot();
                 roots.Add(root);
                 foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
-                    if (!directive.StaticKeyword.IsKind(SyntaxKind.None) || !directive.UnsafeKeyword.IsKind(SyntaxKind.None))
-                        Unsupported(directive, "using static 与 using unsafe");
+                    if (!directive.UnsafeKeyword.IsKind(SyntaxKind.None))
+                        Unsupported(directive, "using unsafe");
                     else if (!directive.GlobalKeyword.IsKind(SyntaxKind.None) && directive.Parent is not CompilationUnitSyntax)
                         diagnostics.Report("SHP1004", "global using 必须位于编译单元，不能声明在命名空间内。", directive);
                 foreach (var attribute in root.AttributeLists)
@@ -46,6 +46,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         CollectGlobalImports(roots);
         CollectUsingAliases(roots);
+        CollectStaticImports(roots);
         if (diagnostics.HasErrors) return null;
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
@@ -63,6 +64,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             foreach (var root in roots) CollectTypes(root.Members, "");
             ValidateGlobalImports();
             ValidateUsingAliases(roots);
+            ValidateStaticImports(roots);
             if (diagnostics.HasErrors) return null;
             BindDelegateSignatures();
             for (var index = 0; index < typeDeclarations.Count; index++)
@@ -632,6 +634,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (separator >= 0 && !types.ContainsKey(Join(import, name[..separator]))) continue;
                 if (types.TryGetValue(Join(import, name), out var type)) imported.Add(type);
             }
+            imported.UnionWith(StaticImportedTypes(name, declaration, prefix));
             if (imported.Count == 1) return imported.Single();
             if (imported.Count > 1)
             {
@@ -2278,7 +2281,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.FindMemberConstant(identifier.Identifier.ValueText, function.Container, identifier) is not null ||
                 ImplicitField(identifier.Identifier.ValueText) is not null ||
                 frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
-                frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
+                frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
+                frontend.ImportedStaticValue(identifier.Identifier.ValueText, function.Container, identifier) is { Type: null },
             GenericNameSyntax generic => frontend.ResolveGenericType(generic.ToString(), function.Container, generic) is null,
             AliasQualifiedNameSyntax => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||

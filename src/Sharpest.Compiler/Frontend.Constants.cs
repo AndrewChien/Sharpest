@@ -16,10 +16,11 @@ internal sealed partial class Frontend
         {
             if (syntax is IdentifierNameSyntax identifier)
             {
+                if (scope.LookupFunction(identifier.Identifier.ValueText) is not null) return null;
                 if (scope.Lookup(identifier.Identifier.ValueText) is { } variable)
                     return localConstants.TryGetValue(variable, out var constant)
                         ? constant with { Location = SourceLocation.At(syntax) } : null;
-                return frontend.ResolveMemberConstant(syntax, function.Container);
+                return frontend.ResolveMemberConstant(syntax, function.Container) ?? frontend.ResolveEnumConstant(syntax, function.Container, null);
             }
             var receiver = syntax switch
             {

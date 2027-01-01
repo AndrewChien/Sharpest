@@ -9,7 +9,7 @@ internal sealed partial class Frontend
         private DelegateTypeSymbol? NaturalMethodGroupType(ExpressionSyntax syntax, bool reportErrors = true)
         {
             if (GetMethodGroupInput(syntax) is not { Target: { } target, Value: null } input) return null;
-            var group = (input.Rebound ? [target] : frontend.MethodOverloads(target) ?? [target])
+            var group = (input.Rebound ? [target] : MethodGroupOverloads(target, syntax) ?? [target])
                 .Where(method => method.IsAccessibleOutsideContainer || frontend.SameTypeDefinition(function.Container, method.Container)).ToArray();
             if (!input.Rebound)
             {

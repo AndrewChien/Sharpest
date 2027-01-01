@@ -101,8 +101,9 @@ internal sealed partial class Frontend
     private HirConstant? ResolveEnumConstant(ExpressionSyntax syntax, string container, EnumTypeSymbol? declaration)
     {
         EnumMemberSymbol? member = null;
-        if (syntax is IdentifierNameSyntax name && declaration is not null)
-            member = declaration.Members.FirstOrDefault(m => m.Name == name.Identifier.ValueText);
+        if (syntax is IdentifierNameSyntax name)
+            member = declaration?.Members.FirstOrDefault(m => m.Name == name.Identifier.ValueText) ??
+                ImportedStaticValue(name.Identifier.ValueText, container, name)?.Enum;
         else if (syntax is MemberAccessExpressionSyntax access && ResolveType(access.Expression.ToString(), container, access) is EnumTypeSymbol type)
         {
             CheckEnumAccess(type, container, access);

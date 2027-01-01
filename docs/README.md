@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [静态导入](rfcs/0207-using-static.md) | 普通／全局静态导入、多宿主方法组、常量／枚举／属性与扩展候选 |
 | [命名空间与类型别名](rfcs/0206-using-aliases.md) | 普通／全局别名、声明环境、命名空间限定、类型身份与所有权 |
 | [全局命名空间导入](rfcs/0205-global-namespace-imports.md) | 跨文件global using、词法层级、同层歧义、扩展和编译器属性 |
 | [标量List搜索](rfcs/0204-list-scalar-search.md) | IndexOf／Contains、有效前缀、只读借用与现有原生搜索路径 |

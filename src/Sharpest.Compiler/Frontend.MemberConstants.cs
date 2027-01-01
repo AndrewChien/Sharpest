@@ -109,7 +109,8 @@ internal sealed partial class Frontend
     {
         var constant = syntax switch
         {
-            IdentifierNameSyntax name => FindMemberConstant(name.Identifier.ValueText, container, name),
+            IdentifierNameSyntax name => FindMemberConstant(name.Identifier.ValueText, container, name) ??
+                ImportedStaticValue(name.Identifier.ValueText, container, name)?.Constant,
             MemberAccessExpressionSyntax access when ResolveType(access.Expression.ToString(), container, access) is NamedTypeSymbol owner &&
                 memberConstants.TryGetValue(owner, out var constants) => constants.GetValueOrDefault(access.Name.Identifier.ValueText),
             QualifiedNameSyntax name when ResolveType(name.Left.ToString(), container, name) is NamedTypeSymbol owner &&

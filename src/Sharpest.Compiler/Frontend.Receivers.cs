@@ -50,7 +50,7 @@ internal sealed partial class Frontend
             if (scope.Lookup(identifier.Identifier.ValueText) is { } variable)
                 return localConstants.TryGetValue(variable, out var constant)
                     ? constant with { Location = location } : new HirVariable(variable, location);
-            if (frontend.ResolveMemberConstant(identifier, function.Container) is { } memberConstant) return memberConstant;
+            if (ResolveConstantValue(identifier) is { } memberConstant) return memberConstant;
             if (ImplicitField(identifier.Identifier.ValueText) is { } field)
                 return ReadField(new HirVariable(Receiver!, location), field, location);
             if (frontend.instanceProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var instanceGetter))
@@ -62,6 +62,7 @@ internal sealed partial class Frontend
             }
             if (frontend.staticProperties.TryGetValue(Join(function.Container, identifier.Identifier.ValueText), out var getter))
                 return ReadStaticProperty(getter, identifier);
+            if (ImportedStaticGetter(identifier) is { } importedGetter) return ReadStaticProperty(importedGetter, identifier);
             return new HirVariable(Lookup(identifier), location);
         }
 
@@ -95,6 +96,7 @@ internal sealed partial class Frontend
             var explicitName = invocation.Expression as GenericNameSyntax ??
                 CalledMember(invocation) as GenericNameSyntax;
             var constrainedRebind = false;
+            List<FunctionSymbol>? importedCandidates = null;
             if (receiver is null && callable is null && ResolveStaticConstraintMember(invocation.Expression, invocation, out var staticTarget, out constrainedRebind, getter: null))
             {
                 if (staticTarget?.Name.StartsWith("<get_", StringComparison.Ordinal) == true)
@@ -145,6 +147,11 @@ internal sealed partial class Frontend
                 var ns = nsIndex < 0 ? "" : function.Container[..nsIndex];
                 target = frontend.functions.GetValueOrDefault(Join(function.Container, name)) ??
                     frontend.functions.GetValueOrDefault(Join(ns, name)) ?? frontend.functions.GetValueOrDefault(name);
+                if (target is null && invocation.Expression is SimpleNameSyntax imported)
+                {
+                    importedCandidates = ImportedStaticMethods(imported, invocation: true);
+                    target = importedCandidates.FirstOrDefault();
+                }
             }
             if (target is null && receiver is not null)
             {
@@ -169,12 +176,17 @@ internal sealed partial class Frontend
                 else if (frontend.IsOpenFunction(function)) frontend.extensionBindings.TryAdd(invocation, target);
             }
             if (!extension && !constrainedRebind && delegateTarget is null && localTarget is null && target is not null &&
-                frontend.MethodOverloads(target) is { } group)
+                (importedCandidates ?? frontend.MethodOverloads(target)) is { } group)
             {
                 inferredValues = []; tupleElements = [];
                 target = SelectMethodOverload(target, group, invocation, explicitName, inferredValues, tupleElements);
                 overloaded = true;
                 if (target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            if (importedCandidates is not null && target is not null && frontend.interfaceMethods.Contains(target.GenericTemplate ?? target))
+            {
+                diagnostics.Report("SHP3040", "静态抽象接口方法只能通过受接口约束的类型参数调用。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             if (!extension && target?.Receiver is not null && receiver is null &&
                 invocation.Expression is SimpleNameSyntax && Receiver is not null)

@@ -25,7 +25,7 @@ static class Program
 
 目标必须是本次源码声明或编译器已有的内建命名空间。内建集合为 `System`、`System.Collections`、`System.Collections.Generic`、`System.Runtime`、`System.Runtime.CompilerServices`、`System.Runtime.InteropServices`、`Sharpest`、`Sharpest.Collections` 和 `Sharpest.CompilerServices`。接受命名空间不表示其中任意 BCL 类型或成员都可用。全局导入不自动读取文件、加载程序集、引用包或创建运行时依赖。`global::` 显式从根解析；全局导入彼此不影响各条 `using` 指令目标的解析。
 
-命名空间内声明或全局／普通顺序错误报 `SHP1004`。类型目标报 `SHP1004`，未知命名空间报 `SHP1002`；诊断保留指令所在文件路径。全局及普通形式的命名空间／类型别名按 [RFC 0206](0206-using-aliases.md) 接续；`using static` 和 `using unsafe` 继续报 `SHP0002`。
+命名空间内声明或全局／普通顺序错误报 `SHP1004`。类型目标报 `SHP1004`，未知命名空间报 `SHP1002`；诊断保留指令所在文件路径。全局及普通形式的命名空间／类型别名按 [RFC 0206](0206-using-aliases.md) 接续；静态导入按 [RFC 0207](0207-using-static.md) 接续；`using unsafe` 继续报 `SHP0002`。
 
 ## 类型与扩展方法查找
 
@@ -43,7 +43,7 @@ static class Program
 
 前端先收集全部文件的全局导入，在源码类型及命名空间登记后验证目标，再绑定签名、泛型与方法体。类型和扩展方法共享词法命名空间层级及导入解析。全局集合属于单个前端实例，不进入 HIR、LIR、LLVM、ABI 或目标程序，不增加目标端导入表、动态查找或对象分配。
 
-所有权、确定赋值、访问控制、只读接收者及借用来源检查沿既有规则执行。导入名称不复制拥有值、不恢复已移动值，也不开放私有成员。完整 BCL 元数据命名空间解析、`using static`、跨包自动导入，以及普通 `using` 的完整目标合法性验证仍待实现。
+所有权、确定赋值、访问控制、只读接收者及借用来源检查沿既有规则执行。导入名称不复制拥有值、不恢复已移动值，也不开放私有成员。完整 BCL 元数据命名空间解析、跨包自动导入，以及普通 `using` 的完整目标合法性验证仍待实现。
 
 ## 验证
 

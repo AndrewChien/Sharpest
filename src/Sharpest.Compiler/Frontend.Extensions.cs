@@ -40,7 +40,9 @@ internal sealed partial class Frontend
                 var local = eligible.Where(method => method.Namespace == ns).Select(method => method.Symbol).ToList();
                 if (local.Count != 0) return local;
                 var imports = frontend.NamespaceImports(declaration, ns).ToHashSet();
-                var imported = eligible.Where(method => imports.Contains(method.Namespace)).Select(method => method.Symbol).ToList();
+                var staticImports = frontend.StaticImports(declaration, ns).Select(type => type.ToString()).ToHashSet();
+                var imported = eligible.Where(method => imports.Contains(method.Namespace) || staticImports.Contains(method.Symbol.Container))
+                    .Select(method => method.Symbol).ToList();
                 if (imported.Count != 0) return imported;
             }
             return [];

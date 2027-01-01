@@ -51,7 +51,9 @@ internal sealed partial class Frontend
         private MethodCandidate? SelectMethodGroupCandidate(FunctionSymbol target, FunctionSymbol signature, ExpressionSyntax syntax,
             GenericNameSyntax? explicitName, bool reportErrors, bool inferOutput)
         {
-            var group = frontend.MethodOverloads(target) ?? [target];
+            var group = MethodGroupOverloads(target, syntax) ?? [target];
+            if (frontend.IsConcreteGenericFunction(function) && frontend.selectedMethodDefinitions.TryGetValue(syntax, out var selected) &&
+                group.Any(method => ReferenceEquals(method, selected))) group = [selected];
             var explicitTypes = explicitName?.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray();
             var frozen = frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.TryGetValue(syntax, out var original)
                 ? original : null;
