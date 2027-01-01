@@ -2092,6 +2092,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
             if (IsNameOfOperator(invocation)) return BindNameOf(invocation);
+            if (BindNumericClamp(invocation) is { } clamp) return clamp;
             if (BindFloatingCall(invocation) is { } floatingCall) return floatingCall;
             var calledMember = CalledMember(invocation);
             HirExpression? instanceReceiver = invocation.Expression is MemberBindingExpressionSyntax ? conditionalReceiver : null;

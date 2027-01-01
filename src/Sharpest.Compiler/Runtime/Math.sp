@@ -2,6 +2,19 @@ namespace System
 {
     public static class Math
     {
+        public static byte Clamp(byte value, byte min, byte max) => byte.Clamp(value, min, max);
+        public static sbyte Clamp(sbyte value, sbyte min, sbyte max) => sbyte.Clamp(value, min, max);
+        public static short Clamp(short value, short min, short max) => short.Clamp(value, min, max);
+        public static ushort Clamp(ushort value, ushort min, ushort max) => ushort.Clamp(value, min, max);
+        public static int Clamp(int value, int min, int max) => int.Clamp(value, min, max);
+        public static uint Clamp(uint value, uint min, uint max) => uint.Clamp(value, min, max);
+        public static long Clamp(long value, long min, long max) => long.Clamp(value, min, max);
+        public static ulong Clamp(ulong value, ulong min, ulong max) => ulong.Clamp(value, min, max);
+        public static nint Clamp(nint value, nint min, nint max) => nint.Clamp(value, min, max);
+        public static nuint Clamp(nuint value, nuint min, nuint max) => nuint.Clamp(value, min, max);
+        public static float Clamp(float value, float min, float max) => float.Clamp(value, min, max);
+        public static double Clamp(double value, double min, double max) => double.Clamp(value, min, max);
+
         public static float Min(float val1, float val2) => val1 != val2
             ? val1 < val2 || float.IsNaN(val1) ? val1 : val2 : float.IsNegative(val1) ? val1 : val2;
         public static double Min(double val1, double val2) => val1 != val2

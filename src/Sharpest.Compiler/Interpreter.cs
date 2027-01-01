@@ -936,6 +936,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     UnaryOperator.Negate when NumericTypes.IsFloating(unary.Type) => NumericTypes.Negate(operand, unary.Type),
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => EvaluateBinary(0, BinaryOperator.Subtract, operand, unary.IsChecked, unary.Type),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
+                    UnaryOperator.PanicIfTrue => operand == 0 ? 0 : throw new SharpestPanicException("数值范围的下界不能大于上界。"),
                     UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : IntegerTypes.Truncate(operandNumber, IntegerTypes.Storage(unary.Type)),
                     UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : unchecked((int)operand),
                     UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Byte) : operand & 255,

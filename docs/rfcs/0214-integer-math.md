@@ -41,6 +41,6 @@ Min／Max 比较真实符号及位宽，返回相应参数值。Sign 返回 -1�
 
 共同接口用固定 Roslyn4.14.0／C#12实际执行对照，覆盖现有整数与char的混合重载、结果类型、边界、正负及零、别名／静态导入／方法组、参数次序及名称遮蔽。独立HIR执行核对数值和零分配；原生正常与Abs最小值路径分别核对退出0／70，执行各限时10秒。命令、计数和时间见[进度](../进度.md)，可运行输入见 [integer-math](../../examples/integer-math/README.md)。
 
-uint／long／ulong 重载分别见 RFC0241／0242／0243，DivRem 见 [RFC 0215](0215-integer-divrem.md)；浮点重载、MathF、平方根及基础舍入见 [RFC 0248](0248-floating-math.md)。decimal、Clamp、BigMul、带精度／模式的舍入、三角函数及其余数学 API 尚未接入，未知成员明确拒绝；不会因 System.Math 名称可解析就静默转发 BCL。
+uint／long／ulong 重载分别见 RFC0241／0242／0243，DivRem 见 [RFC 0215](0215-integer-divrem.md)；浮点重载、MathF、平方根及基础舍入见 [RFC 0248](0248-floating-math.md)。数值范围限制见 [RFC 0249](0249-numeric-clamp.md)。decimal、BigMul、带精度／模式的舍入、三角函数及其余数学 API 尚未接入，未知成员明确拒绝；不会因 System.Math 名称可解析就静默转发 BCL。
 
 本RFC只声明这些接口和局部资源行为，不以功能正确性、源码条件表达式或零分配替代Rust运行性能、总体内存、编译速度或相对GC速度的验收。

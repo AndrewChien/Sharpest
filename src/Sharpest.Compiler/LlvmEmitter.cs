@@ -945,6 +945,12 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirUnary unary:
                 var operand = Read(unary.Operand);
+                if (unary.Operator == UnaryOperator.PanicIfTrue)
+                {
+                    EmitOverflowGuard(operand);
+                    Store(unary.Target, "false");
+                    break;
+                }
                 if (EmitFloatingUnary(unary, operand)) break;
                 if (unary.IsChecked && unary.Operator == UnaryOperator.Negate)
                 {

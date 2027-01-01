@@ -40,4 +40,4 @@ sbyte／short 的元组重载沿固定 .NET10.0.10 的实际结果：最小值�
 
 固定 Roslyn4.14.0／C#12 实际执行覆盖五种元组类型、混合／char提升、正负与边界、窄有符号回绕、out／解构／方法组、别名和静态导入。独立HIR核对数值、分配／释放和输入位置被输出覆盖；目标布局核对元素名字、字段类型及大小／对齐。原生正常、除零和int溢出路径各执行一次，均限时10秒，不展开原生配置矩阵。命令与实际范围见[进度](../进度.md)。
 
-浮点没有 DivRem 重载，decimal 或异常展开能力继续独立推进；其他基础浮点数学见 [RFC 0248](0248-floating-math.md)，Clamp／BigMul 等 API 尚未接入。示例见 [integer-divrem](../../examples/integer-divrem/README.md)，本RFC不替代Rust性能、总体内存、编译速度或相对GC速度验收。
+浮点没有 DivRem 重载，decimal 或异常展开能力继续独立推进；其他基础浮点数学见 [RFC 0248](0248-floating-math.md)，Clamp 见 [RFC 0249](0249-numeric-clamp.md)，BigMul 等 API 尚未接入。示例见 [integer-divrem](../../examples/integer-divrem/README.md)，本RFC不替代Rust性能、总体内存、编译速度或相对GC速度验收。

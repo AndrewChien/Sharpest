@@ -113,7 +113,6 @@ public sealed class MathIntegerTests
     }
 
     [Theory]
-    [InlineData("return System.Math.Clamp(7,0,10);")]
     [InlineData("return System.Math.BigMul(7,3)==21?7:0;")]
     public void Other_math_apis_remain_explicitly_unsupported(string body)
     {
@@ -130,7 +129,7 @@ public sealed class MathIntegerTests
         Assert.DoesNotContain(without.Hir!.Functions, function => function.Symbol.Container == "System.Math");
         var math = FrontendTests.Compile(Source("return Math.Abs(-7);"));
         Assert.True(math.Success, string.Join("\n", math.Diagnostics));
-        Assert.Equal(47, math.Hir!.Functions.Count(function => function.Symbol.Container == "System.Math"));
+        Assert.Equal(59, math.Hir!.Functions.Count(function => function.Symbol.Container == "System.Math"));
         var source = FrontendTests.Compile("namespace System{static class Math{public static int Min(int a,int b)=>7;}}static class Program{static int Main()=>System.Math.Min(3,4);}");
         Assert.True(source.Success, string.Join("\n", source.Diagnostics));
         Assert.Single(source.Hir!.Functions, function => function.Symbol.Container == "System.Math");
