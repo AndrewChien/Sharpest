@@ -271,48 +271,20 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private FunctionSymbol? BindGenericTarget(FunctionSymbol target, GenericNameSyntax? explicitName,
-            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues, IReadOnlyList<int>? parameterOrder,
+            InvocationExpressionSyntax invocation, Dictionary<int, HirExpression> inferredValues, Dictionary<ExpressionSyntax, HirExpression> tupleElements,
             HirExpression? extensionReceiver = null)
         {
-            if (!frontend.genericMethods.TryGetValue(target, out var definition))
+            if (!frontend.genericMethods.ContainsKey(target))
             {
                 if (explicitName is not null) frontend.Unsupported(explicitName, "非泛型方法的类型实参");
                 return target;
             }
-            if (explicitName is not null)
-                return frontend.Instantiate(definition, explicitName.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray(), invocation);
-            var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-            var valid = true;
-            var supplied = invocation.ArgumentList.Arguments;
-            var offset = target.Receiver is not null || extensionReceiver is not null ? 1 : 0;
-            if (extensionReceiver is not null) Infer(target.Parameters[0].Type, extensionReceiver.Type, target.Parameters[0].Mode == ParameterMode.Value);
-            for (var index = 0; index < Math.Min(supplied.Count, target.Parameters.Count - offset); index++)
+            if (!target.IsAccessibleOutsideContainer && !frontend.SameTypeDefinition(function.Container, target.Container))
             {
-                var parameterIndex = (parameterOrder?[index] ?? index) + offset;
-                var syntax = supplied[index].Expression;
-                if (syntax is DeclarationExpressionSyntax output)
-                {
-                    if (!output.Type.IsVar) Infer(target.Parameters[parameterIndex].Type, frontend.BindType(output.Type, false, function.Container));
-                    continue;
-                }
-                if (supplied[index].RefKindKeyword.IsKind(SyntaxKind.OutKeyword) && syntax is IdentifierNameSyntax id &&
-                    id.Identifier.ValueText == "_" && scope.Lookup("_") is null && ImplicitField("_") is null) continue;
-                if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax.IsKind(SyntaxKind.NullLiteralExpression) || syntax is ImplicitObjectCreationExpressionSyntax)
-                    continue;
-                if (target.Parameters[parameterIndex].Type is DelegateTypeSymbol or VariantTypeSymbol { ValueType: DelegateTypeSymbol } && NeedsDelegateTarget(syntax))
-                    continue;
-                var value = BindExpression(syntax);
-                inferredValues.Add(index, value);
-                Infer(target.Parameters[parameterIndex].Type, value.Type, target.Parameters[parameterIndex].Mode == ParameterMode.Value);
-            }
-            if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p)))
-            {
-                diagnostics.Report("SHP3038", "无法从实参一致推断全部类型参数；请显式提供类型实参。", invocation);
+                diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
                 return null;
             }
-            return frontend.Instantiate(definition, definition.Parameters.Select(p => inferred[p]).ToArray(), invocation);
-
-            void Infer(TypeSymbol pattern, TypeSymbol actual, bool spanConversions = false) => valid &= InferTypeArguments(pattern, actual, definition.Parameters, inferred, spanConversions);
+            return SelectMethodOverload(target, [target], invocation, explicitName, inferredValues, tupleElements, extensionReceiver);
         }
     }
 }

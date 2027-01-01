@@ -188,8 +188,8 @@ internal sealed partial class Frontend
 
             if (!overloaded && !constrainedRebind && target is not null && (explicitName is not null || frontend.genericMethods.ContainsKey(target)))
             {
-                inferredValues = [];
-                target = BindGenericTarget(target, explicitName, invocation, inferredValues, parameterOrder, extension ? receiver : null);
+                inferredValues = []; tupleElements = [];
+                target = BindGenericTarget(target, explicitName, invocation, inferredValues, tupleElements, extension ? receiver : null);
             }
             if (target is not null) RecordConstraintBinding(target, invocation);
             if (extension && target is null) return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));

@@ -98,7 +98,7 @@ internal sealed partial class Frontend
                         inputs.Add(index, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
                             ? BindOutputArgument(argument, null) : BindExpression(argument.Expression));
                 }
-            var candidates = new List<MethodCandidate>();
+            var inferences = new List<MethodInference>();
             foreach (var shape in shapes)
             {
                 var types = explicitTypes;
@@ -118,14 +118,31 @@ internal sealed partial class Frontend
                         else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
                             valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
                     }
-                    if (!valid || definition.Parameters.Any(p => !inferred.ContainsKey(p))) continue;
-                    types = definition.Parameters.Select(p => inferred[p]).ToArray();
+                    for (int index = 0; index < supplied.Count; index++)
+                        valid &= InferLambdaSignatures(supplied[index].Expression, shape.Parameter(index).Type, definition.Parameters, inferred);
+                    if (!valid) continue;
+                    inferences.Add(new(shape, definition, inferred));
                 }
-                if (ProjectMethodCandidate(shape.Function, types ?? [], invocation) is { } candidate) candidates.Add(candidate);
+                else
+                {
+                    frontend.genericMethods.TryGetValue(shape.Function, out var explicitDefinition);
+                    if (explicitDefinition is not null && types!.Length != explicitDefinition.Parameters.Count) continue;
+                    inferences.Add(new(shape, explicitDefinition, explicitDefinition is null ? [] :
+                        explicitDefinition.Parameters.Zip(types!).ToDictionary(pair => pair.First, pair => pair.Second)));
+                }
+            }
+            InferLambdaOutputs(inferences, supplied);
+            var candidates = new List<MethodCandidate>();
+            foreach (var inference in inferences)
+            {
+                var definition = inference.Definition;
+                if (definition is not null && definition.Parameters.Any(parameter => !inference.Types.ContainsKey(parameter))) continue;
+                var types = definition is null ? [] : definition.Parameters.Select(parameter => inference.Types[parameter]).ToArray();
+                if (ProjectMethodCandidate(inference.Shape.Function, types, invocation) is { } candidate) candidates.Add(candidate);
             }
             if (candidates.Count == 0)
             {
-                diagnostics.Report("SHP1004", "没有满足实参形状、类型推断及约束的方法重载；可显式提供类型实参。", invocation);
+                diagnostics.Report(group.Count == 1 ? "SHP3038" : "SHP1004", "没有满足实参形状、类型推断及约束的方法重载；可显式提供类型实参。", invocation);
                 return null;
             }
             var selected = SelectOverload(Join(target.Container, target.SourceName), candidates.Select(c => c.Signature).ToList(),
