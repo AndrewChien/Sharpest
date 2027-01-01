@@ -29,6 +29,7 @@ internal sealed partial class Frontend
             foreach (var (expressionSyntax, type) in CallbackPatterns(expression, pattern))
             {
                 if (expressionSyntax is not LambdaExpressionSyntax lambda) continue;
+                if (!MatchesLambdaReturnMode(lambda, type.Invoke.ReturnMode)) return false;
                 var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
                     : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
                 if (supplied.Length != type.Invoke.Parameters.Count) return false;

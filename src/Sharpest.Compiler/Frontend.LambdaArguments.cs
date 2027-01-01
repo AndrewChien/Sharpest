@@ -30,9 +30,22 @@ internal sealed partial class Frontend
                 frontend.BindType(parameter.Type, false, function.Container) == signature.Parameters[index].Type)).All(matches => matches);
         }
 
+        private static bool MatchesLambdaReturnMode(LambdaExpressionSyntax syntax, ParameterMode mode)
+        {
+            if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } result })
+                return mode == (result is not RefTypeSyntax reference ? ParameterMode.Value :
+                    reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref);
+            if (syntax.Body is ExpressionSyntax expression)
+                return (expression is RefExpressionSyntax) == (mode != ParameterMode.Value);
+            return syntax.Body.DescendantNodes(node => node is not AnonymousFunctionExpressionSyntax and not LocalFunctionStatementSyntax)
+                .OfType<ReturnStatementSyntax>().All(statement =>
+                    (statement.Expression is RefExpressionSyntax) == (mode != ParameterMode.Value));
+        }
+
         private bool HasLambdaArgumentConversion(LambdaExpressionSyntax syntax, TypeSymbol target)
         {
-            if (LambdaTarget(target) is not { } type || !MatchesLambdaReturnSignature(syntax, type) || !MatchesLambdaParameters(syntax, type))
+            if (LambdaTarget(target) is not { } type || !MatchesLambdaReturnMode(syntax, type.Invoke.ReturnMode) ||
+                !MatchesLambdaReturnSignature(syntax, type) || !MatchesLambdaParameters(syntax, type))
                 return false;
             if (!lambdaInputs.TryGetValue(syntax, out var input)) return true;
             if (input.Context.ReturnMode != type.Invoke.ReturnMode) return false;
@@ -99,7 +112,7 @@ internal sealed partial class Frontend
         private void PrepareLambdaInput(LambdaExpressionSyntax lambda, IReadOnlyList<FunctionSymbol> signatures)
         {
             var types = signatures
-                .Where(type => MatchesLambdaParameters(lambda, type)).ToArray();
+                .Where(type => MatchesLambdaParameters(lambda, type) && MatchesLambdaReturnMode(lambda, type.ReturnMode)).ToArray();
             if (types.Length == 0 || types.Any(type => type.ReturnMode != types[0].ReturnMode ||
                 !type.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(types[0].Parameters.Select(p => (p.Type, p.Mode))))) return;
             var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
