@@ -215,6 +215,7 @@ internal sealed partial class LlvmEmitter
         }
         emitter.EmitIndexOfAnyHelpers(program);
         emitter.EmitBinarySearchHelpers(program);
+        emitter.EmitSortHelpers(program);
         emitter.EmitFloatingSequenceEqualHelpers(program);
         emitter.EmitInterpolationRuntime(program);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
@@ -755,6 +756,7 @@ internal sealed partial class LlvmEmitter
             case LirIndexOfAnyValues search: EmitIndexOfAnyValues(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanReverse reverse: EmitSpanReverse(reverse); break;
+            case LirSpanSort sort: EmitSort(sort); break;
             case LirSpanFill fill: EmitSpanFill(fill); break;
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;

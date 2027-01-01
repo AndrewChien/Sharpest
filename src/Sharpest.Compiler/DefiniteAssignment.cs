@@ -122,6 +122,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirArrayLength length) CheckPlace(length.Array, initialized, length.Location, diagnostics);
                 if (instruction is LirSpanToArray copy) CheckPlace(copy.Source, initialized, copy.Location, diagnostics);
                 if (instruction is LirSpanReverse reverse) CheckPlace(reverse.TargetView, initialized, reverse.Location, diagnostics);
+                if (instruction is LirSpanSort sort) CheckPlace(sort.TargetView, initialized, sort.Location, diagnostics);
                 if (instruction is LirSpanFill fill) CheckPlace(fill.TargetView, initialized, fill.Location, diagnostics);
                 if (instruction is LirIndexOfAny search) CheckPlace(search.Source, initialized, search.Location, diagnostics);
                 if (instruction is LirBinarySearch binarySearch) CheckPlace(binarySearch.Source, initialized, binarySearch.Location, diagnostics);

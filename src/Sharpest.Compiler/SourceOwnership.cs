@@ -68,6 +68,9 @@ internal static class SourceOwnership
                             operations.AddRange(Access(equal.Left, new ReadOwner(Name(equal.Left.Canonical.Root), site, Path(equal.Left)), site));
                             operations.AddRange(Access(equal.Right, new ReadOwner(Name(equal.Right.Canonical.Root), site, Path(equal.Right)), site));
                             break;
+                        case LirSpanSort sort:
+                            operations.AddRange(Access(sort.TargetView, new WriteOwner(Name(sort.TargetView.Canonical.Root), site, Path(sort.TargetView)), site));
+                            break;
                         case LirSpanReverse reverse:
                             operations.AddRange(Access(reverse.TargetView, new WriteOwner(Name(reverse.TargetView.Canonical.Root), site, Path(reverse.TargetView)), site));
                             break;
@@ -272,6 +275,7 @@ internal static class SourceOwnership
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSequenceEqual>().Select(e => e.Right))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirIndexOfAnyValues>().SelectMany(s => new[] { s.Source, s.Values }))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirBinarySearch>().Select(s => s.Source))
+                .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSpanSort>().Select(s => s.TargetView))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirCollectionCopy>().Select(c => c.Target))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListAddRange>().Select(c => c.Source).OfType<Place>())
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListInsertRange>().Select(c => c.Source).OfType<Place>())

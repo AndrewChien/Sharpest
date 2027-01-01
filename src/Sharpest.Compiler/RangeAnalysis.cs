@@ -270,6 +270,9 @@ internal static class RangeAnalysis
                 case LirIndexOfAnyValues search: Write(search.Target, new(-1, int.MaxValue)); break;
                 case LirBinarySearch search: Write(search.Target, IntRange.Full); break;
                 case LirSequenceEqual equal: Write(equal.Target, new(0, 1)); break;
+                case LirSpanSort sort:
+                    foreach (var candidate in sort.TargetView.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirSpanReverse reverse:
                     foreach (var candidate in reverse.TargetView.Sources) Write(candidate.Root, IntRange.Full);
                     break;

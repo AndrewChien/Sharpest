@@ -310,6 +310,7 @@ internal static class BorrowReturns
                     break;
                 case HirIndexOfAnyValues search: Expression(search.Receiver); Expression(search.Values); break;
                 case HirBinarySearch search: Expression(search.Receiver); Expression(search.Value); break;
+                case HirSort sort: Expression(sort.Receiver); break;
                 case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;
                 case HirSpanReverse reverse: Expression(reverse.Receiver); break;
                 case HirSpanFill fill: Expression(fill.Receiver); Expression(fill.Value); break;

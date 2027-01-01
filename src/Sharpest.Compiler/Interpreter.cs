@@ -730,6 +730,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     same = NumericTypes.ValueEquals(equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar,
                         equalRight.Storage.ReadField(equalRight.Offset + i).Scalar, ((SpanTypeSymbol)equal.Left.Type).ElementType);
                 return new(TypeSymbol.Bool, same ? 1 : 0);
+            case HirSort sort: return Sort(sort, frame);
             case HirSpanReverse reverse:
                 var reverseView = BorrowPlace(reverse.Receiver, frame).Read().RequireInitialized().View!;
                 for (var i = 0; i < reverseView.Length / 2; i++)
