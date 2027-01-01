@@ -206,7 +206,12 @@ internal sealed partial class Frontend
                 : RecordEqual(new HirVariantUnwrap(left, 2, location), new HirVariantUnwrap(right, 2, location));
             return new HirBinary(sameTag, BinaryOperator.LogicalAnd, new HirConditional(first, payload, alternative, location), TypeSymbol.Bool, location);
         }
-        return new HirBinary(left, BinaryOperator.Equal, right, TypeSymbol.Bool, location);
+        var equal = new HirBinary(left, BinaryOperator.Equal, right, TypeSymbol.Bool, location);
+        if (NumericTypes.IsFloating(left.Type))
+            return new HirBinary(equal, BinaryOperator.LogicalOr,
+                new HirBinary(new HirUnary(UnaryOperator.FloatIsNaN, left, TypeSymbol.Bool, location), BinaryOperator.LogicalAnd,
+                    new HirUnary(UnaryOperator.FloatIsNaN, right, TypeSymbol.Bool, location), TypeSymbol.Bool, location), TypeSymbol.Bool, location);
+        return equal;
     }
 
     private HirExpression RecordHash(HirExpression value)
@@ -228,6 +233,7 @@ internal sealed partial class Frontend
                 variant.IsOption ? Number(0) : Combine(Number(2), RecordHash(new HirVariantUnwrap(value, 2, location))), location);
         if (value.Type is EnumTypeSymbol enumeration)
             value = new HirUnary(UnaryOperator.Identity, value, enumeration.UnderlyingType, location);
+        if (NumericTypes.IsFloating(value.Type)) return new HirUnary(UnaryOperator.FloatHash, value, TypeSymbol.Int, location);
         if (value.Type == TypeSymbol.Bool) return new HirConditional(value, Number(1), Number(0), location);
         if (IntegerTypes.Is64(value.Type))
             return new HirUnary(UnaryOperator.ToInt32, new HirBinary(value, BinaryOperator.BitXor,

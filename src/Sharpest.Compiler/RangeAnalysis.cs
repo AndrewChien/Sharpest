@@ -171,7 +171,7 @@ internal static class RangeAnalysis
             nextToken = input.Count;
         }
 
-        public IntRange Read(Operand operand) => IntegerTypes.Is64(operand.Type) ? IntRange.Full : operand.Slot is { } slot
+        public IntRange Read(Operand operand) => NumericTypes.IsFloating(operand.Type) || IntegerTypes.Is64(operand.Type) ? IntRange.Full : operand.Slot is { } slot
             ? Values[slot.Id] : IntRange.Constant(operand.Constant);
         private ValueFact Capture(Operand operand) => new(Read(operand),
             operand.Slot is { } slot ? tokens[slot.Id] : null);
@@ -297,7 +297,7 @@ internal static class RangeAnalysis
                             foreach (var candidate in reference.Sources) Write(candidate.Root, IntRange.Full);
                     if (call.Target is { } target) Write(target, IntRange.Full);
                     break;
-                case LirUnary unary when IntegerTypes.IsUInt(unary.Operand.Type) || IntegerTypes.IsUInt(unary.Target.Type) || IntegerTypes.Is64(unary.Operand.Type) || IntegerTypes.Is64(unary.Target.Type):
+                case LirUnary unary when NumericTypes.IsFloating(unary.Operand.Type) || NumericTypes.IsFloating(unary.Target.Type) || IntegerTypes.IsUInt(unary.Operand.Type) || IntegerTypes.IsUInt(unary.Target.Type) || IntegerTypes.Is64(unary.Operand.Type) || IntegerTypes.Is64(unary.Target.Type):
                     Write(unary.Target, IntRange.Full);
                     break;
                 case LirUnary unary:
@@ -312,7 +312,7 @@ internal static class RangeAnalysis
                             comparisons[unary.Target.Id] = predicate.Invert();
                     }
                     break;
-                case LirBinary binary when IntegerTypes.IsUInt(binary.Left.Type) || IntegerTypes.Is64(binary.Left.Type):
+                case LirBinary binary when NumericTypes.IsFloating(binary.Left.Type) || IntegerTypes.IsUInt(binary.Left.Type) || IntegerTypes.Is64(binary.Left.Type):
                     Write(binary.Target, binary.Target.Type == TypeSymbol.Bool ? new(0, 1) : IntRange.Full);
                     break;
                 case LirBinary binary:

@@ -15,7 +15,7 @@ internal sealed partial class Frontend
             return null;
         var type = ResolveType(syntax.Type.ToString(), container, syntax.Type);
         if (type is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax.Type);
-        return IntegerTypes.IsInteger(type) && !IntegerTypes.IsNative(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol
+        return NumericTypes.IsNumeric(type) && !IntegerTypes.IsNative(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol
             ? new(TargetLayout.Get(type!).Size, TypeSymbol.Int, SourceLocation.At(syntax)) : null;
     }
 

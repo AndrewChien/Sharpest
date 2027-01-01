@@ -167,6 +167,7 @@ internal sealed partial class LlvmEmitter
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
         emitter.EmitCheckedDeclarations(program);
+        emitter.EmitFloatingDeclarations(program);
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -943,6 +944,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirUnary unary:
                 var operand = Read(unary.Operand);
+                if (EmitFloatingUnary(unary, operand)) break;
                 if (unary.IsChecked && unary.Operator == UnaryOperator.Negate)
                 {
                     EmitCheckedArithmetic(unary.Target, BinaryOperator.Subtract, "0", operand);
@@ -1325,6 +1327,11 @@ internal sealed partial class LlvmEmitter
         var operandType = Type(binary.Left.Type);
         var left = Read(binary.Left);
         var right = Read(binary.Right);
+        if (NumericTypes.IsFloating(binary.Left.Type))
+        {
+            EmitFloatingBinary(binary, left, right);
+            return;
+        }
         if (binary.IsChecked && binary.Operator is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
         {
             EmitCheckedArithmetic(binary.Target, binary.Operator, left, right);
@@ -1389,6 +1396,7 @@ internal sealed partial class LlvmEmitter
     private string Read(Operand value) => value.Slot is { } slot
         ? Register($"load {Type(value.Type)}, ptr %v{slot.Id}")
         : value.Type == TypeSymbol.Bool ? (value.Constant == 0 ? "false" : "true")
+        : NumericTypes.IsFloating(value.Type) ? FloatingLiteral(value.Constant, value.Type)
         : value.Constant.ToString(CultureInfo.InvariantCulture);
 
     private void Store(Slot destination, string value) => Line($"  store {Type(destination.Type)} {value}, ptr %v{destination.Id}");
@@ -1456,6 +1464,8 @@ internal sealed partial class LlvmEmitter
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
+        if (type == TypeSymbol.Float) return "float";
+        if (type == TypeSymbol.Double) return "double";
         if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return "i32";
         if (IntegerTypes.Is64(type)) return "i64";
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return "i8";

@@ -25,9 +25,9 @@ internal sealed partial class Frontend
                 {
                     var value = BindExpression(element.Expression, target.ElementType);
                     RequireType(value, target.ElementType, element);
-                    if (target is SpanTypeSymbol { ReadOnly: true } && IsScalar(target.ElementType) && value.Type == target.ElementType &&
+                    if (target is SpanTypeSymbol { ReadOnly: true } && (IsScalar(target.ElementType) || IsNumeric(target.ElementType)) && value.Type == target.ElementType &&
                         Constant(element.Expression, !IsUnchecked(element.Expression)) is { } constant)
-                        value = new HirConstant(IntegerTypes.Truncate(IntegerTypes.Value(constant.Value, constant.Type), ScalarStorage(target.ElementType)), target.ElementType, value.Location);
+                        value = new HirConstant(NumericTypes.Convert(constant.Value, constant.Type, target.ElementType), target.ElementType, value.Location);
                     elements.Add(new(value, false));
                 }
                 else if (item is SpreadElementSyntax spread)
@@ -45,8 +45,8 @@ internal sealed partial class Frontend
                     }
                     if (!sequence.ElementType.IsCopy)
                         diagnostics.Report("SHP3056", "展开只复制 Copy 元素，不能隐式克隆拥有元素；请显式消费遍历。", spread);
-                    if (sequence.ElementType != target.ElementType && !IntegerTypes.Implicit(sequence.ElementType, target.ElementType))
-                        diagnostics.Report("SHP1004", "展开元素类型必须相同，或具有受支持的隐式整数转换。", spread);
+                    if (sequence.ElementType != target.ElementType && !NumericTypes.Implicit(sequence.ElementType, target.ElementType))
+                        diagnostics.Report("SHP1004", "展开元素类型必须相同，或具有受支持的隐式数值转换。", spread);
                     elements.Add(new(new HirView(frontend.SpanOf(sequence.ElementType, true), source, null, null, SourceLocation.At(spread)), true));
                 }
             }

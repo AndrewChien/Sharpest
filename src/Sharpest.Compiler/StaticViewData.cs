@@ -14,7 +14,7 @@ internal static class StaticViewData
     }
 
     private static bool HasLayout(TypeSymbol type) => type is EnumTypeSymbol ||
-        IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool ||
+        NumericTypes.IsNumeric(type) || type == TypeSymbol.Bool ||
         type is NamedTypeSymbol { IsStruct: true, IsCopy: true, IsRefLike: false } named && named.Fields.All(field => HasLayout(field.Type));
 
     private static bool Constant(HirExpression value) => value switch
@@ -54,6 +54,8 @@ internal static class StaticViewData
         HirDefault => 0,
         HirUnary unary => unary.Operator switch
         {
+            UnaryOperator.FloatConvert => NumericTypes.Convert(Scalar(unary.Operand), unary.Operand.Type, unary.Type, unary.IsChecked),
+            UnaryOperator.Negate when NumericTypes.IsFloating(unary.Type) => NumericTypes.Negate(Scalar(unary.Operand), unary.Type),
             UnaryOperator.Negate => IntegerTypes.Truncate(unchecked(-Scalar(unary.Operand)), IntegerTypes.Storage(unary.Type)),
             UnaryOperator.Not => Scalar(unary.Operand) == 0 ? 1 : 0,
             UnaryOperator.Complement => ~Scalar(unary.Operand),

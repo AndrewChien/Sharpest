@@ -107,7 +107,7 @@ internal sealed partial class Frontend
         TypeParameterSymbol p => p.Constraint == TypeParameterConstraint.Unmanaged,
         EnumTypeSymbol => true,
         NamedTypeSymbol { IsStruct: true, IsRefLike: false } named => named.Fields.All(f => IsUnmanaged(f.Type)),
-        _ => IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool
+        _ => NumericTypes.IsNumeric(type) || type == TypeSymbol.Bool
     };
 
     private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments,

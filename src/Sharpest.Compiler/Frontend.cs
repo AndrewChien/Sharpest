@@ -574,7 +574,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
         if (syntax is PredefinedTypeSyntax predefined)
         {
-            if (IntegerTypes.FromKeyword(predefined.Keyword.Kind()) is { } integer) return integer;
+            if (NumericTypes.FromKeyword(predefined.Keyword.Kind()) is { } number) return number;
             if (predefined.Keyword.IsKind(SyntaxKind.BoolKeyword)) return TypeSymbol.Bool;
             if (predefined.Keyword.IsKind(SyntaxKind.StringKeyword)) return TypeSymbol.String;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
@@ -1005,13 +1005,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (expectedType is EnumTypeSymbol && EnumOperations.IsZero(Constant(expression)))
                 value = ConvertScalar(value, expectedType, value.Location);
             if (expectedType is not null && value.Type != expectedType &&
-                (IntegerTypes.Implicit(value.Type, expectedType) ||
-                Constant(expression, !IsUnchecked(expression)) is { } number && IntegerTypes.ConstantConversion(number, expectedType)))
+                (NumericTypes.Implicit(value.Type, expectedType) ||
+                Constant(expression, !IsUnchecked(expression)) is { } number && NumericTypes.ConstantConversion(number, expectedType)))
                 value = ConvertScalar(value, expectedType, value.Location);
             return ConvertView(value, expectedType, expression);
         }
 
         private static bool IsInteger(TypeSymbol type) => IntegerTypes.IsInteger(type);
+        private static bool IsNumeric(TypeSymbol type) => NumericTypes.IsNumeric(type);
         private static HirExpression PromoteByte(HirExpression value) => IntegerTypes.IsNarrow(value.Type)
             ? new HirUnary(IntegerTypes.Widen(value.Type), value, TypeSymbol.Int, value.Location) : value;
         private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType)
@@ -1042,6 +1043,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirConstant(wide, TypeSymbol.Long, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is ulong unsignedWide:
                     return new HirConstant(unchecked((long)unsignedWide), TypeSymbol.ULong, location);
+                case LiteralExpressionSyntax literal when literal.Token.Value is float single:
+                    return new HirConstant(NumericTypes.Encode(single, TypeSymbol.Float), TypeSymbol.Float, location);
+                case LiteralExpressionSyntax literal when literal.Token.Value is double real:
+                    return new HirConstant(NumericTypes.Encode(real, TypeSymbol.Double), TypeSymbol.Double, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
                     return new HirConstant(boolean ? 1 : 0, TypeSymbol.Bool, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is char character:
@@ -1094,11 +1099,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case ImplicitArrayCreationExpressionSyntax array:
                     var elements = array.Initializer.Expressions.Select(BindExpression).ToArray();
                     if (elements.Length == 0) diagnostics.Report("SHP1004", "隐式数组需要至少一个元素。", array);
-                    var elementType = elements.Any(e => e.Type == TypeSymbol.ULong) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.ULong : elements.Any(e => e.Type == TypeSymbol.Long) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.Long : elements.Any(e => e.Type == TypeSymbol.NUInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NUInt : elements.Any(e => e.Type == TypeSymbol.NInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NInt : elements.Any(e => e.Type == TypeSymbol.UInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.UInt
+                    var elementType = elements.All(e => IsNumeric(e.Type)) && elements.Any(e => NumericTypes.IsFloating(e.Type)) ? elements.Any(e => e.Type == TypeSymbol.Double) ? TypeSymbol.Double : TypeSymbol.Float : elements.Any(e => e.Type == TypeSymbol.ULong) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.ULong : elements.Any(e => e.Type == TypeSymbol.Long) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.Long : elements.Any(e => e.Type == TypeSymbol.NUInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NUInt : elements.Any(e => e.Type == TypeSymbol.NInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NInt : elements.Any(e => e.Type == TypeSymbol.UInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.UInt
                         : elements.Any(e => e.Type == TypeSymbol.Int) && elements.All(e => IsInteger(e.Type))
                             ? TypeSymbol.Int : elements.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                     if (elementType == TypeSymbol.Int) elements = elements.Select(PromoteByte).ToArray();
-                    if (elementType == TypeSymbol.UInt || IntegerTypes.Is64(elementType)) elements = elements.Select(value => IntegerTypes.Implicit(value.Type, elementType)
+                    if (elementType == TypeSymbol.UInt || IntegerTypes.Is64(elementType) || NumericTypes.IsFloating(elementType)) elements = elements.Select(value => NumericTypes.Implicit(value.Type, elementType)
                         ? ConvertScalar(value, elementType, value.Location) : value).ToArray();
                     var inferredArray = frontend.ArrayOf(elementType);
                     foreach (var element in elements) RequireType(element, inferredArray.ElementType, array);
@@ -1190,6 +1195,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             var target = frontend.BindType(cast.Type, false, function.Container);
             var value = BindExpressionCore(cast.Expression, target);
+            if (NumericTypes.IsFloating(value.Type) && (IsInteger(target) || target is EnumTypeSymbol) &&
+                Constant(cast, !IsUnchecked(cast)) is { } floatingConstant) return floatingConstant;
             if (!PreserveUserConversion(value, cast.Expression, explicitCast: true) && HasStandardCast(value.Type, target, cast.Expression))
                 return ConvertStandardCast(value, target, cast.Expression);
             if (BindUserConversion(value, target, cast.Expression, explicitCast: true) is { } converted) return converted;
@@ -1372,8 +1379,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindUserIncrement(target, delta, postfix, syntax) is { } userIncrement) return userIncrement;
             if (target.Type is VariantTypeSymbol { IsNullable: true } nullable)
                 return BindNullableIncrement(target, nullable, delta, postfix, syntax);
-            if (!IsInteger(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", syntax);
-            return new HirIncrement(target, delta, postfix, SourceLocation.At(syntax)) { IsChecked = IsChecked(syntax) };
+            if (!IsNumeric(target.Type) && target.Type is not EnumTypeSymbol) diagnostics.Report("SHP1004", "递增/递减需要 int、byte、char 或枚举。", syntax);
+            return new HirIncrement(target, delta, postfix, SourceLocation.At(syntax)) { IsChecked = !NumericTypes.IsFloating(target.Type) && IsChecked(syntax) };
         }
 
         private HirExpression BindAssignment(AssignmentExpressionSyntax assignment)
@@ -1437,7 +1444,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         diagnostics.Report("SHP1004", "枚举复合赋值的右侧类型不匹配。", assignment);
                     return new HirAssign(target, ConvertScalar(rhs, IntegerTypes.IsNarrow(enumeration.UnderlyingType) ? TypeSymbol.Int : enumeration.UnderlyingType, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
                 }
-                var narrowAssignment = IntegerTypes.IsNarrow(target.Type) &&
+                var narrowAssignment = (IntegerTypes.IsNarrow(target.Type) || NumericTypes.IsFloating(target.Type)) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken);
                 var right = BindExpression(assignment.Right, IsNull(assignment.Right)
                     ? target.Type is VariantTypeSymbol { IsNullable: true } ? target.Type : frontend.VariantOf(target.Type, null, nullable: true) : null);
@@ -1689,11 +1696,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (element is null)
             {
                 if (values.Length == 0) diagnostics.Report("SHP3047", "隐式 stackalloc 需要至少一个可推断类型的元素。", context);
-                element = values.Any(v => v.Type == TypeSymbol.ULong) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.ULong : values.Any(v => v.Type == TypeSymbol.Long) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.Long : values.Any(v => v.Type == TypeSymbol.NUInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NUInt : values.Any(v => v.Type == TypeSymbol.NInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NInt : values.Any(v => v.Type == TypeSymbol.UInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.UInt
+                element = values.All(v => IsNumeric(v.Type)) && values.Any(v => NumericTypes.IsFloating(v.Type)) ? values.Any(v => v.Type == TypeSymbol.Double) ? TypeSymbol.Double : TypeSymbol.Float : values.Any(v => v.Type == TypeSymbol.ULong) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.ULong : values.Any(v => v.Type == TypeSymbol.Long) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.Long : values.Any(v => v.Type == TypeSymbol.NUInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NUInt : values.Any(v => v.Type == TypeSymbol.NInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NInt : values.Any(v => v.Type == TypeSymbol.UInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.UInt
                     : values.Any(v => v.Type == TypeSymbol.Int) && values.All(v => IsInteger(v.Type))
                         ? TypeSymbol.Int : values.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                 if (element == TypeSymbol.Int) values = values.Select(PromoteByte).ToArray();
-                if (element == TypeSymbol.UInt || IntegerTypes.Is64(element)) values = values.Select(value => IntegerTypes.Implicit(value.Type, element)
+                if (element == TypeSymbol.UInt || IntegerTypes.Is64(element) || NumericTypes.IsFloating(element)) values = values.Select(value => NumericTypes.Implicit(value.Type, element)
                     ? ConvertScalar(value, element, value.Location) : value).ToArray();
             }
             if (!IsUnmanaged(element)) diagnostics.Report("SHP3047", "stackalloc 元素必须满足 unmanaged；不能含拥有值、视图或可空变体。", context);
@@ -1746,7 +1753,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             if (initializer is { Expressions.Count: 0 }) initializer = null;
             if (type is TypeParameterSymbol parameter) return BindTypeParameterConstruction(parameter, arguments, initializer, syntax);
-            if (IsScalar(type) && type is not EnumTypeSymbol)
+            if ((IsScalar(type) || IsNumeric(type)) && type is not EnumTypeSymbol)
             {
                 if (arguments is { Arguments.Count: > 0 } || initializer is not null)
                     diagnostics.Report("SHP1004", "标量构造需要零实参及空初始化器。", syntax);
@@ -1918,7 +1925,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (node is BinaryExpressionSyntax binary && (!IsScalar(left.Type) || !IsScalar(right.Type)))
             {
                 TypeSymbol[] targets = frontend.predefinedBinaryBindings.TryGetValue((node, conversionPath), out var predefined)
-                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt, TypeSymbol.Bool] : [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt];
+                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt, TypeSymbol.Float, TypeSymbol.Double, TypeSymbol.Bool] : [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt, TypeSymbol.Float, TypeSymbol.Double];
                 var applicable = targets.Where(target => (!IntegerTypes.IsNative(target) || left.Type == target || right.Type == target) &&
                     HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
                     HasConstructorArgumentConversion(right.Type, target, binary.Right)).ToArray();
@@ -1931,6 +1938,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 else if (applicable.Length > 1) diagnostics.Report("SHP3066", "隐式转换后存在多个适用的内建运算符。", node);
             }
+            if ((NumericTypes.IsFloating(left.Type) || NumericTypes.IsFloating(right.Type)) && IsNumeric(left.Type) && IsNumeric(right.Type))
+                return BindFloatingBinary(left, op.Value, right, node, location ?? SourceLocation.At(node), conversionPath);
             var shift = op is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight;
             if (!shift && IsInteger(left.Type) && IsInteger(right.Type))
             {
@@ -2067,6 +2076,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
             if (IsNameOfOperator(invocation)) return BindNameOf(invocation);
+            if (BindFloatingCall(invocation) is { } floatingCall) return floatingCall;
             var calledMember = CalledMember(invocation);
             HirExpression? instanceReceiver = invocation.Expression is MemberBindingExpressionSyntax ? conditionalReceiver : null;
             if (invocation.Expression is MemberAccessExpressionSyntax instance &&

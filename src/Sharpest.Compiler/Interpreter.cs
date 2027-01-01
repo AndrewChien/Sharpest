@@ -855,7 +855,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var old = incrementedPlace.Read().RequireInitialized();
                 var incrementType = IntegerTypes.Storage(increment.Type);
                 var nextScalar = EvaluateBinary(old.Scalar, increment.Delta > 0 ? BinaryOperator.Add : BinaryOperator.Subtract,
-                    1, increment.IsChecked, incrementType);
+                    NumericTypes.One(incrementType), increment.IsChecked, incrementType);
                 if (increment.IsChecked) nextScalar = CheckedScalar(IntegerTypes.Value(nextScalar, increment.Type), increment.Type);
                 var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
@@ -914,6 +914,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirConditional conditional:
                 return Evaluate(conditional.Condition, frame).Scalar != 0
                     ? Evaluate(conditional.WhenTrue, frame) : Evaluate(conditional.WhenFalse, frame);
+            case HirUnary { Operator: UnaryOperator.FloatConvert } conversion:
+                try { return new(conversion.Type, NumericTypes.Convert(Evaluate(conversion.Operand, frame).Scalar, conversion.Operand.Type, conversion.Type, conversion.IsChecked)); }
+                catch (OverflowException) { throw new SharpestPanicException("浮点到整数转换溢出。"); }
             case HirUnary unary:
                 if (unary.Operator == UnaryOperator.Identity)
                     return Evaluate(unary.Operand, frame) with { Type = unary.Type };
@@ -921,6 +924,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var operandNumber = IntegerTypes.Value(operand, unary.Operand.Type);
                 var unaryResult = unary.Operator switch
                 {
+                    UnaryOperator.FloatIsNaN => double.IsNaN(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
+                    UnaryOperator.FloatIsFinite => double.IsFinite(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
+                    UnaryOperator.FloatIsInfinity => double.IsInfinity(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
+                    UnaryOperator.FloatHash => NumericTypes.Hash(operand, unary.Operand.Type),
+                    UnaryOperator.Negate when NumericTypes.IsFloating(unary.Type) => NumericTypes.Negate(operand, unary.Type),
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => EvaluateBinary(0, BinaryOperator.Subtract, operand, unary.IsChecked, unary.Type),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
                     UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : IntegerTypes.Truncate(operandNumber, IntegerTypes.Storage(unary.Type)),
@@ -1370,6 +1378,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private static long EvaluateBinary(long left, BinaryOperator op, long right, bool checkOverflow = false, TypeSymbol? type = null)
     {
         type ??= TypeSymbol.Int;
+        if (NumericTypes.IsFloating(type)) return NumericTypes.Evaluate(left, op, right, type);
         if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && !IntegerTypes.IsUnsigned(type) &&
             left == IntegerTypes.Minimum(IntegerTypes.Storage(type)) && right == -1)
             throw new SharpestPanicException("整数除法或余数运算溢出。");

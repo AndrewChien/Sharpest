@@ -63,7 +63,7 @@ internal sealed partial class Frontend
                 if (input.Pending is not { } pending) return input;
                 var expected = InputType(other);
                 if (pending.IsKind(SyntaxKind.NullLiteralExpression) && expected is not VariantTypeSymbol { IsNullable: true } &&
-                    expected is not null && (IsScalar(expected) || IsTupleValue(expected)))
+                    expected is not null && (IsScalar(expected) || IsNumeric(expected) || IsTupleValue(expected)))
                     expected = frontend.VariantOf(expected, null, nullable: true);
                 return new(BindExpression(pending, expected), Origin: pending);
             }

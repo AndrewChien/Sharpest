@@ -133,6 +133,7 @@
 | [64 位有符号整数](rfcs/0242-int64.md) | long 值域／混合提升、截断前检查、i64 原生运算及极值模式 |
 | [64 位无符号整数](rfcs/0243-uint64.md) | ulong 完整值域、符号互转检查、无符号 i64 与20位十进制插值 |
 | [目标位宽整数](rfcs/0244-native-integers.md) | nint／nuint 类型身份、可移植常量、x64 运算与转换 |
+| [float／double 浮点基础](rfcs/0245-floating-point.md) | IEEE 运算、NaN／负零、常量与运行时转换、精确余数及原生生成 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

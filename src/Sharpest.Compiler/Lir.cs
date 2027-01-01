@@ -1161,7 +1161,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var next = Temporary(incrementType, expression.Location);
                 var promoted = ConvertInteger(old, incrementType, expression.Location);
                 current.Instructions.Add(new LirBinary(next, promoted, increment.Delta > 0 ? BinaryOperator.Add : BinaryOperator.Subtract,
-                    new(incrementType, null, 1), expression.Location) { IsChecked = increment.IsChecked });
+                    new(incrementType, null, NumericTypes.One(incrementType)), expression.Location) { IsChecked = increment.IsChecked });
                 var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location, increment.IsChecked);
                 current.Instructions.Add(new LirStore(incrementedPlace, incrementValue, expression.Location));
                 return increment.IsPostfix ? old : incrementValue;
@@ -1925,6 +1925,12 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     private Operand ConvertInteger(Operand value, TypeSymbol type, SourceLocation location, bool checkOverflow = false)
     {
         if (value.Type == type) return value;
+        if (NumericTypes.IsFloating(value.Type) || NumericTypes.IsFloating(type))
+        {
+            var converted = Temporary(type, location);
+            current.Instructions.Add(new LirUnary(converted, UnaryOperator.FloatConvert, value, location) { IsChecked = checkOverflow });
+            return Operand.From(converted);
+        }
         if (value.Type is EnumTypeSymbol source)
         {
             var scalar = Temporary(source.UnderlyingType, location);

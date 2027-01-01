@@ -13,8 +13,8 @@ internal sealed partial class LlvmEmitter
         var operations = program.Functions.SelectMany(function => function.Blocks).SelectMany(block => block.Instructions)
             .Select(instruction => instruction switch
             {
-                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary => CheckedIntrinsic(binary.Operator, IntegerTypes.IsUnsigned(binary.Left.Type)) + ".with.overflow." + Type(binary.Left.Type),
-                LirUnary { IsChecked: true, Operator: UnaryOperator.Negate } unary => CheckedIntrinsic(BinaryOperator.Subtract) + ".with.overflow." + Type(unary.Operand.Type),
+                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary when !NumericTypes.IsFloating(binary.Left.Type) => CheckedIntrinsic(binary.Operator, IntegerTypes.IsUnsigned(binary.Left.Type)) + ".with.overflow." + Type(binary.Left.Type),
+                LirUnary { IsChecked: true, Operator: UnaryOperator.Negate } unary when !NumericTypes.IsFloating(unary.Operand.Type) => CheckedIntrinsic(BinaryOperator.Subtract) + ".with.overflow." + Type(unary.Operand.Type),
                 _ => null
             }).OfType<string>().Distinct();
         foreach (var op in operations)

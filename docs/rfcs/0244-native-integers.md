@@ -37,4 +37,4 @@
 
 使用固定 Roslyn 核对共同 C# 语义，以独立 HIR 执行器检查结果和资源配对；少量带超时的 Release 原生程序检查正常路径及 panic。生成代码检查只确认相应有符号／无符号 i64 和溢出 intrinsic，不替代 Rust 性能及内存验收。不运行长性能校准、历史回放或全量配置矩阵。
 
-实际批次、失败修正和验证范围写入[进度](../进度.md)，用法见 [native-integers 示例](../../examples/native-integers/README.md)。浮点、更广 BCL、其他平台和完整 C# 数值兼容仍待实现。
+实际批次、失败修正和验证范围写入[进度](../进度.md)，用法见 [native-integers 示例](../../examples/native-integers/README.md)。浮点基础见 [RFC 0245](0245-floating-point.md)；更广 BCL、其他平台和完整 C# 数值兼容仍待实现。

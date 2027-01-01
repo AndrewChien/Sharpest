@@ -96,7 +96,7 @@ internal sealed partial class Frontend
             return null;
         var type = ResolveType(syntax.ToString(), container, syntax) ?? NativeIntegerType(syntax);
         if (type is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
-        return IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol ? type : null;
+        return NumericTypes.IsNumeric(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol ? type : null;
     }
 
     private HirConstant? ResolveEnumConstant(ExpressionSyntax syntax, string container, EnumTypeSymbol? declaration)
@@ -139,6 +139,8 @@ internal sealed partial class Frontend
             var source = ScalarStorage(value.Type);
             var target = ScalarStorage(type);
             if (source == target) return value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location);
+            if (NumericTypes.IsFloating(source) || NumericTypes.IsFloating(target))
+                return new HirUnary(UnaryOperator.FloatConvert, value, type, location) { IsChecked = checkOverflow };
             if (IntegerTypes.IsNarrow(source))
                 value = new HirUnary(IntegerTypes.Widen(source), value, TypeSymbol.Int, location);
             var op = IntegerTypes.Is64(target) ? IntegerTypes.IsUnsigned(target) ? UnaryOperator.ToUInt64 : UnaryOperator.ToInt64

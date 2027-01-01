@@ -61,13 +61,13 @@ internal static class ScalarPatterns
         if (syntax is DefaultExpressionSyntax fallback)
         {
             var type = fallback.Type is PredefinedTypeSyntax primitive
-                ? primitive.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : IntegerTypes.FromKeyword(primitive.Keyword.Kind())
+                ? primitive.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : NumericTypes.FromKeyword(primitive.Keyword.Kind())
                 : resolveType?.Invoke(fallback.Type);
             return type is null ? null : new(0, type, location);
         }
         if (syntax is SizeOfExpressionSyntax { Type: PredefinedTypeSyntax sizeType })
         {
-            var type = sizeType.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : IntegerTypes.FromKeyword(sizeType.Keyword.Kind());
+            var type = sizeType.Keyword.IsKind(SyntaxKind.BoolKeyword) ? TypeSymbol.Bool : NumericTypes.FromKeyword(sizeType.Keyword.Kind());
             return type is null ? null : new(TargetLayout.Get(type).Size, TypeSymbol.Int, location);
         }
         if (syntax is LiteralExpressionSyntax literal)
@@ -76,12 +76,17 @@ internal static class ScalarPatterns
             if (literal.Token.Value is uint unsigned) return new(unchecked((int)unsigned), TypeSymbol.UInt, location);
             if (literal.Token.Value is long wide) return new(wide, TypeSymbol.Long, location);
             if (literal.Token.Value is ulong unsignedWide) return new(unchecked((long)unsignedWide), TypeSymbol.ULong, location);
+            if (literal.Token.Value is float single) return new(NumericTypes.Encode(single, TypeSymbol.Float), TypeSymbol.Float, location);
+            if (literal.Token.Value is double real) return new(NumericTypes.Encode(real, TypeSymbol.Double), TypeSymbol.Double, location);
             if (literal.Token.Value is bool flag) return new(flag ? 1 : 0, TypeSymbol.Bool, location);
             if (literal.Token.Value is char character) return new(character, TypeSymbol.Char, location);
         }
-        if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax integerType } member &&
-            IntegerTypes.FromKeyword(integerType.Keyword.Kind()) is { } integer)
+        if (syntax is MemberAccessExpressionSyntax { Expression: TypeSyntax memberType } member &&
+            (memberType is PredefinedTypeSyntax predefined ? NumericTypes.FromKeyword(predefined.Keyword.Kind()) : resolveType?.Invoke(memberType)) is { } integer)
         {
+            if (NumericTypes.IsFloating(integer))
+                return NumericTypes.Member(integer, member.Name.Identifier.ValueText) is { } bits ? new(bits, integer, location) : null;
+            if (!IntegerTypes.IsInteger(integer) || IntegerTypes.IsNative(integer)) return null;
             if (member.Name.Identifier.ValueText == "MinValue") return new(IntegerTypes.Truncate(IntegerTypes.Minimum(integer), integer), integer, location);
             if (member.Name.Identifier.ValueText == "MaxValue") return new(IntegerTypes.Truncate(IntegerTypes.Maximum(integer), integer), integer, location);
         }
@@ -91,13 +96,21 @@ internal static class ScalarPatterns
         try
         {
             if (syntax is CastExpressionSyntax cast && Evaluate(cast.Expression, checkOverflow) is { } source &&
-                (IsInteger(source.Type) || source.Type is EnumTypeSymbol))
+                (NumericTypes.IsNumeric(source.Type) || source.Type is EnumTypeSymbol))
             {
                 TypeSymbol? target = cast.Type is PredefinedTypeSyntax primitive
-                    ? IntegerTypes.FromKeyword(primitive.Keyword.Kind()) : resolveType?.Invoke(cast.Type);
+                    ? NumericTypes.FromKeyword(primitive.Keyword.Kind()) : resolveType?.Invoke(cast.Type);
                 var storage = target is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : target;
-                if (storage is not null && IntegerTypes.IsInteger(storage))
+                if (storage is not null && NumericTypes.IsNumeric(storage))
                 {
+                    if (NumericTypes.IsFloating(source.Type) || NumericTypes.IsFloating(storage))
+                    {
+                        long converted;
+                        try { converted = NumericTypes.Convert(source.Value, source.Type, storage, true); }
+                        catch (OverflowException) when (!checkOverflow) { converted = 0; }
+                        return !IntegerTypes.IsNative(storage) || IntegerTypes.Fits(IntegerTypes.Value(converted, storage), IntegerTypes.ConstantType(storage))
+                            ? new(converted, target!, location) : null;
+                    }
                     var number = IntegerTypes.Value(source.Value, source.Type);
                     if (IntegerTypes.IsNative(storage))
                         return IntegerTypes.Fits(number, IntegerTypes.ConstantType(storage)) ? new((long)number, target!, location) : null;
@@ -118,14 +131,14 @@ internal static class ScalarPatterns
                         conditionalType = whenFalse.Type;
                     else
                     {
-                        if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type)) return null;
-                        if (IntegerTypes.ConstantConversion(whenFalse, whenTrue.Type)) conditionalType = whenTrue.Type;
-                        else if (IntegerTypes.ConstantConversion(whenTrue, whenFalse.Type)) conditionalType = whenFalse.Type;
+                        if (!NumericTypes.IsNumeric(whenTrue.Type) || !NumericTypes.IsNumeric(whenFalse.Type)) return null;
+                        if (NumericTypes.ConstantConversion(whenFalse, whenTrue.Type)) conditionalType = whenTrue.Type;
+                        else if (NumericTypes.ConstantConversion(whenTrue, whenFalse.Type)) conditionalType = whenFalse.Type;
                         else return null;
                     }
                 }
                 var selected = condition.Value != 0 ? whenTrue : whenFalse;
-                return new(IntegerTypes.Truncate(IntegerTypes.Value(selected.Value, selected.Type), IntegerTypes.Storage(conditionalType)), conditionalType, location);
+                return new(NumericTypes.Convert(selected.Value, selected.Type, conditionalType), conditionalType, location);
             }
             if (syntax is PrefixUnaryExpressionSyntax unary)
             {
@@ -137,6 +150,9 @@ internal static class ScalarPatterns
                         return new(long.MinValue, TypeSymbol.Long, location);
                 }
                 if (Evaluate(unary.Operand, checkOverflow) is not { } operand) return null;
+                if (NumericTypes.IsFloating(operand.Type))
+                    return unary.IsKind(SyntaxKind.UnaryPlusExpression) ? operand : unary.IsKind(SyntaxKind.UnaryMinusExpression)
+                        ? new(NumericTypes.Negate(operand.Value, operand.Type), operand.Type, location) : null;
                 if (operand.Type is EnumTypeSymbol enumOperand)
                     return unary.IsKind(SyntaxKind.BitwiseNotExpression)
                         ? new(IntegerTypes.Truncate(~operand.Value, enumOperand.UnderlyingType), enumOperand, location) : null;
@@ -162,6 +178,13 @@ internal static class ScalarPatterns
                 return EnumConstant(left, binary.Kind(), right, checkOverflow, location);
             var op = Operator(binary.Kind());
             if (op is null) return null;
+            if ((NumericTypes.IsFloating(left.Type) || NumericTypes.IsFloating(right.Type)) && NumericTypes.BinaryType(left.Type, right.Type) is { } floating)
+            {
+                if (op is not (BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply or BinaryOperator.Divide or BinaryOperator.Remainder or
+                    BinaryOperator.Equal or BinaryOperator.NotEqual or BinaryOperator.Less or BinaryOperator.LessOrEqual or BinaryOperator.Greater or BinaryOperator.GreaterOrEqual)) return null;
+                return new(NumericTypes.Evaluate(NumericTypes.Convert(left.Value, left.Type, floating), op.Value,
+                    NumericTypes.Convert(right.Value, right.Type, floating), floating), IsComparison(op.Value) ? TypeSymbol.Bool : floating, location);
+            }
             var shift = op is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight;
             TypeSymbol? numericType;
             if (left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool &&

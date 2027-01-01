@@ -171,9 +171,9 @@ internal sealed partial class Frontend
             if (reference) return false;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return HasStandardArgumentConversion(ConversionUnderlying(source), nullable.ValueType, source is VariantTypeSymbol ? null : syntax);
-            if (IntegerTypes.Implicit(source, target)) return true;
+            if (NumericTypes.Implicit(source, target)) return true;
             if (syntax is not null && Constant(syntax, !IsUnchecked(syntax)) is { } number &&
-                IntegerTypes.ConstantConversion(number, target)) return true;
+                NumericTypes.ConstantConversion(number, target)) return true;
             if (target is EnumTypeSymbol && IntegerTypes.IsInteger(source) && source != TypeSymbol.Char &&
                 syntax is not null && EnumOperations.IsZero(Constant(syntax))) return true;
             if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && TupleArrayIdentity.SameElement(sequence.ElementType, view.ElementType))
@@ -189,7 +189,7 @@ internal sealed partial class Frontend
             if (TupleArrayIdentity.Matches(source, target)) return true;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return BetterConstructorTarget(source is VariantTypeSymbol { IsNullable: true } value ? value.ValueType : source, nullable.ValueType);
-            if (IntegerTypes.Implicit(source, target) ||
+            if (NumericTypes.Implicit(source, target) ||
                 source == TypeSymbol.SByte && (target == TypeSymbol.Byte || target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||
                 source == TypeSymbol.Short && (target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||
                 source == TypeSymbol.Int && (target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||

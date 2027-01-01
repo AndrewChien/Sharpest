@@ -93,7 +93,7 @@ internal sealed partial class Frontend
                 (!appliedUserConversions.TryGetValue(input, out var applied) || applied != key);
         }
 
-        private static bool ConversionValueType(TypeSymbol type) => IsScalar(type) || type is NamedTypeSymbol { IsStruct: true, IsRefLike: false } or
+        private static bool ConversionValueType(TypeSymbol type) => IsScalar(type) || IsNumeric(type) || type is NamedTypeSymbol { IsStruct: true, IsRefLike: false } or
             TypeParameterSymbol { Constraint: TypeParameterConstraint.Struct or TypeParameterConstraint.Unmanaged };
 
         private bool HasStandardCast(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax)
@@ -103,7 +103,7 @@ internal sealed partial class Frontend
                 return HasStandardCast(ConversionUnderlying(source), nullableTarget.ValueType, syntax);
             if (source is VariantTypeSymbol { IsNullable: true } nullableSource)
                 return HasStandardCast(nullableSource.ValueType, target, syntax);
-            return (IsInteger(source) || source is EnumTypeSymbol) && (IsInteger(target) || target is EnumTypeSymbol);
+            return (IsNumeric(source) || source is EnumTypeSymbol) && (IsNumeric(target) || target is EnumTypeSymbol);
         }
 
         // The pre/post step of a user conversion cannot itself execute user code.
@@ -253,13 +253,21 @@ internal sealed partial class Frontend
                 return ConvertStandardCast(new HirVariantUnwrap(value, 1, SourceLocation.At(syntax)), target, syntax, checkConstant);
             if (HasStandardArgumentConversion(value.Type, target, syntax))
                 return ConvertExpression(value, syntax, target, userConversions: false);
-            if ((IsInteger(value.Type) || value.Type is EnumTypeSymbol) && (IsInteger(target) || target is EnumTypeSymbol))
+            if ((IsNumeric(value.Type) || value.Type is EnumTypeSymbol) && (IsNumeric(target) || target is EnumTypeSymbol))
             {
                 var storage = ScalarStorage(target);
                 var context = CastContext(syntax);
-                if (checkConstant && !IsUnchecked(context) && !IntegerTypes.IsNative(storage) && Constant(syntax, !IsUnchecked(context)) is { } source &&
-                    !IntegerTypes.Fits(IntegerTypes.Value(source.Value, source.Type), storage))
-                    diagnostics.Report("SHP1004", "数值常量转换超出目标底层范围；需要显式 unchecked。", syntax);
+                if (checkConstant && !IsUnchecked(context) && !IntegerTypes.IsNative(storage) && Constant(syntax, !IsUnchecked(context)) is { } source)
+                {
+                    bool overflow;
+                    if (NumericTypes.IsFloating(source.Type) || NumericTypes.IsFloating(storage))
+                    {
+                        try { NumericTypes.Convert(source.Value, source.Type, storage, true); overflow = false; }
+                        catch (OverflowException) { overflow = true; }
+                    }
+                    else overflow = !IntegerTypes.Fits(IntegerTypes.Value(source.Value, source.Type), storage);
+                    if (overflow) diagnostics.Report("SHP1004", "数值常量转换超出目标底层范围；需要显式 unchecked。", syntax);
+                }
                 return ConvertScalar(value, target, SourceLocation.At(syntax), IsChecked(context));
             }
             return value;

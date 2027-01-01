@@ -17,7 +17,7 @@ internal sealed partial class Frontend
     };
 
     private static bool IsConstructorValueType(TypeSymbol type) =>
-        IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool ||
+        NumericTypes.IsNumeric(type) || type == TypeSymbol.Bool ||
         type is EnumTypeSymbol or NamedTypeSymbol { IsStruct: true, IsRefLike: false } or
             TypeParameterSymbol { Constraint: TypeParameterConstraint.Struct or TypeParameterConstraint.Unmanaged };
 

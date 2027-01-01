@@ -41,7 +41,9 @@ public sealed partial class Interpreter
                 for (var i = 0; i < value.View!.Length; i++)
                 {
                     Step();
-                    Append(value.View.Storage.ReadField(value.View.Offset + i) with { Type = type.ElementType });
+                    var item = value.View.Storage.ReadField(value.View.Offset + i);
+                    Append(NumericTypes.IsFloating(item.Type) || NumericTypes.IsFloating(type.ElementType)
+                        ? new(type.ElementType, NumericTypes.Convert(item.Scalar, item.Type, type.ElementType)) : item with { Type = type.ElementType });
                 }
         }
         return result;

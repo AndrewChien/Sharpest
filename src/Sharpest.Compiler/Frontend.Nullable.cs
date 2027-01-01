@@ -90,9 +90,9 @@ internal sealed partial class Frontend
             if (value.Type is NamedTypeSymbol { IsTuple: true } && target.ValueType is NamedTypeSymbol { IsTuple: true } tuple &&
                 value.Type != tuple && syntax is ExpressionSyntax tupleSyntax)
                 payload = ConvertTuple(value, tuple, tupleSyntax);
-            if (value.Type != target.ValueType && (IntegerTypes.Implicit(value.Type, target.ValueType) ||
+            if (value.Type != target.ValueType && (NumericTypes.Implicit(value.Type, target.ValueType) ||
                 syntax is ExpressionSyntax expression && Constant(expression) is { } constant &&
-                IntegerTypes.ConstantConversion(constant, target.ValueType)))
+                NumericTypes.ConstantConversion(constant, target.ValueType)))
                 payload = ConvertScalar(payload, target.ValueType, payload.Location);
             if (target.ValueType is EnumTypeSymbol && syntax is ExpressionSyntax number && EnumOperations.IsZero(Constant(number)))
                 payload = ConvertScalar(payload, target.ValueType, payload.Location);
@@ -178,7 +178,7 @@ internal sealed partial class Frontend
             if (BindUserOperator(token, [operand], syntax) is { } userOperator) return userOperator;
             if (operand.Type is VariantTypeSymbol { IsNullable: true } type)
             {
-                if (!IsScalar(type.ValueType))
+                if (!IsScalar(type.ValueType) && !IsNumeric(type.ValueType))
                 {
                     diagnostics.Report("SHP1004", "提升的一元运算需要当前支持的标量负载。", syntax);
                     return operand;
@@ -196,6 +196,8 @@ internal sealed partial class Frontend
                 var storage = IntegerTypes.IsNarrow(enumeration.UnderlyingType) ? TypeSymbol.Int : enumeration.UnderlyingType;
                 return ConvertScalar(new HirUnary(op, ConvertScalar(operand, storage, location), storage, location), operand.Type, location);
             }
+            if (NumericTypes.IsFloating(operand.Type) && op is UnaryOperator.Identity or UnaryOperator.Negate)
+                return new HirUnary(op, operand, operand.Type, location);
             var required = op == UnaryOperator.Not ? TypeSymbol.Bool : IntegerTypes.IsNative(operand.Type) ? operand.Type : operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong
                 : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate ? TypeSymbol.Long
                 : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
@@ -208,8 +210,15 @@ internal sealed partial class Frontend
                         required = op == UnaryOperator.Negate ? TypeSymbol.Long : TypeSymbol.UInt;
                     else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.Long, unarySyntax.Operand)) required = TypeSymbol.Long;
                     else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.ULong, unarySyntax.Operand)) required = TypeSymbol.ULong;
+                    else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.Float, unarySyntax.Operand)) required = TypeSymbol.Float;
+                    else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.Double, unarySyntax.Operand)) required = TypeSymbol.Double;
                 }
                 operand = ConvertExpression(operand, unarySyntax.Operand, required);
+            }
+            if (NumericTypes.IsFloating(required) && op is not (UnaryOperator.Identity or UnaryOperator.Negate))
+            {
+                diagnostics.Report("SHP1004", "浮点类型不支持按位取反或逻辑取反。", syntax);
+                return operand;
             }
             if ((required == TypeSymbol.ULong || required == TypeSymbol.NUInt) && op == UnaryOperator.Negate)
             {
@@ -218,15 +227,15 @@ internal sealed partial class Frontend
             }
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);
             RequireType(operand, required, syntax);
-            if (op == UnaryOperator.Negate) CheckConstantArithmetic(syntax);
-            return new HirUnary(op, operand, required, location) { IsChecked = IsChecked(syntax) };
+            if (op == UnaryOperator.Negate && !NumericTypes.IsFloating(required)) CheckConstantArithmetic(syntax);
+            return new HirUnary(op, operand, required, location) { IsChecked = !NumericTypes.IsFloating(required) && IsChecked(syntax) };
         }
 
         private HirExpression BindLiftedBinary(HirExpression left, SyntaxKind token, HirExpression right,
             BinaryOperator op, SyntaxNode syntax, SourceLocation location, string conversionPath)
         {
             static TypeSymbol Payload(TypeSymbol type) => type is VariantTypeSymbol { IsNullable: true } nullable ? nullable.ValueType : type;
-            if (!IsScalar(Payload(left.Type)) || !IsScalar(Payload(right.Type)) || op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr)
+            if ((!IsScalar(Payload(left.Type)) && !IsNumeric(Payload(left.Type))) || (!IsScalar(Payload(right.Type)) && !IsNumeric(Payload(right.Type))) || op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr)
             {
                 diagnostics.Report("SHP1004", "提升运算需要当前支持的标量负载；bool? 不支持 && 或 ||。", syntax);
                 return left;
@@ -287,7 +296,7 @@ internal sealed partial class Frontend
                     ? frontend.VariantOf(enumeration.UnderlyingType, null, nullable: true) : type;
             var right = BindExpression(syntax.Right, rightType);
             if (BindUserCompound(target, token, right, syntax) is { } userCompound) return userCompound;
-            if (!IsScalar(type.ValueType))
+            if (!IsScalar(type.ValueType) && !IsNumeric(type.ValueType))
             {
                 diagnostics.Report("SHP1004", "可空复合赋值需要当前支持的标量负载或适用的用户运算符。", syntax);
                 return target;
@@ -307,7 +316,7 @@ internal sealed partial class Frontend
         private HirExpression BindNullableIncrement(HirExpression target, VariantTypeSymbol type, int delta,
             bool postfix, ExpressionSyntax syntax)
         {
-            if (!IsInteger(type.ValueType) && type.ValueType is not EnumTypeSymbol)
+            if (!IsNumeric(type.ValueType) && type.ValueType is not EnumTypeSymbol)
             {
                 diagnostics.Report("SHP1004", "可空增减需要已支持的整数或枚举负载。", syntax);
                 return target;
@@ -323,8 +332,8 @@ internal sealed partial class Frontend
         {
             if (value.Type == target) return value;
             if (value.Type is not VariantTypeSymbol { IsNullable: true } source ||
-                (!IsInteger(source.ValueType) && source.ValueType is not EnumTypeSymbol) ||
-                (!IsInteger(target.ValueType) && target.ValueType is not EnumTypeSymbol))
+                (!IsNumeric(source.ValueType) && source.ValueType is not EnumTypeSymbol) ||
+                (!IsNumeric(target.ValueType) && target.ValueType is not EnumTypeSymbol))
             {
                 RequireType(value, target, syntax);
                 return value;

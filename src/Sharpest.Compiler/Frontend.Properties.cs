@@ -246,7 +246,7 @@ internal sealed partial class Frontend
             {
                 value = number;
                 if (type is VariantTypeSymbol { IsNullable: true } nullable) value = LiftNullable(value, nullable, syntax);
-                else if (IntegerTypes.ConstantConversion(number, type))
+                else if (NumericTypes.ConstantConversion(number, type))
                     value = ConvertScalar(value, type, value.Location);
                 else if (type is EnumTypeSymbol && EnumOperations.IsZero(number)) value = ConvertScalar(value, type, value.Location);
             }

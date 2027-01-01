@@ -54,11 +54,11 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "const string 需要非空引用的有效 UTF-8 编译期字符串；不能调用函数、使用普通变量或格式化标量。", item);
                 return null;
             }
-            if (!IsScalar(type)) frontend.Unsupported(item, "const 目前仅支持已支持的整数、bool、枚举和 string");
+            if (!IsScalar(type) && !IsNumeric(type)) frontend.Unsupported(item, "const 目前仅支持已支持的数值、bool、枚举和 string");
             var initializer = item.Initializer?.Value;
-            var value = initializer is null ? null : initializer.IsKind(SyntaxKind.DefaultLiteralExpression) && IsScalar(type)
+            var value = initializer is null ? null : initializer.IsKind(SyntaxKind.DefaultLiteralExpression) && (IsScalar(type) || IsNumeric(type))
                 ? new HirConstant(0, type, SourceLocation.At(initializer)) : Constant(initializer, !IsUnchecked(initializer));
-            if (value is not null && PatternConstantFits(value, type)) return new HirConstant(IntegerTypes.Truncate(IntegerTypes.Value(value.Value, value.Type), ScalarStorage(type)), type, SourceLocation.At(item));
+            if (value is not null && (PatternConstantFits(value, type) || NumericTypes.ConstantConversion(value, type))) return new HirConstant(NumericTypes.Convert(value.Value, value.Type, type), type, SourceLocation.At(item));
             diagnostics.Report("SHP1004", "const 需要可隐式转换到声明类型的编译期常量；常量运算默认检查溢出。", item);
             return null;
         }
