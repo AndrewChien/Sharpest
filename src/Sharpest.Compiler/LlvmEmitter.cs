@@ -214,6 +214,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
         emitter.EmitIndexOfAnyHelpers(program);
+        emitter.EmitBinarySearchHelpers(program);
         emitter.EmitFloatingSequenceEqualHelpers(program);
         emitter.EmitInterpolationRuntime(program);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
@@ -750,6 +751,7 @@ internal sealed partial class LlvmEmitter
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
             case LirStackAlloc stack: EmitStackBuffer(stack); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
+            case LirBinarySearch search: EmitBinarySearch(search); break;
             case LirIndexOfAnyValues search: EmitIndexOfAnyValues(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanReverse reverse: EmitSpanReverse(reverse); break;

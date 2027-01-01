@@ -133,6 +133,11 @@ public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Ope
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
 }
+public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [Value];
+}
 public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
@@ -989,6 +994,12 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var found = Temporary(TypeSymbol.Bool, search.Location);
                 current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
                 return Operand.From(found);
+            case HirBinarySearch search:
+                var binarySource = LowerBorrowPlace(search.Receiver);
+                var binaryValue = LowerExpression(search.Value);
+                var binaryResult = Temporary(TypeSymbol.Int, search.Location);
+                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location));
+                return Operand.From(binaryResult);
             case HirIndexOfAnyValues search:
                 var valuesSource = LowerBorrowPlace(search.Receiver);
                 var valuesNeedles = LowerBorrowPlace(search.Values);

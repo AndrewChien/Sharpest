@@ -54,6 +54,9 @@ internal static class SourceOwnership
                         case LirElementAddress element:
                             operations.AddRange(Access(element.Array, new ReadOwner(Name(element.Array.Canonical.Root), site, Path(element.Array)), site));
                             break;
+                        case LirBinarySearch search:
+                            operations.AddRange(Access(search.Source, new ReadOwner(Name(search.Source.Canonical.Root), site, Path(search.Source)), site));
+                            break;
                         case LirIndexOfAny search:
                             operations.AddRange(Access(search.Source, new ReadOwner(Name(search.Source.Canonical.Root), site, Path(search.Source)), site));
                             break;
@@ -268,6 +271,7 @@ internal static class SourceOwnership
                 .OfType<Place>().Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSpanCopy>().Select(c => c.TargetView))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSequenceEqual>().Select(e => e.Right))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirIndexOfAnyValues>().SelectMany(s => new[] { s.Source, s.Values }))
+                .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirBinarySearch>().Select(s => s.Source))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirCollectionCopy>().Select(c => c.Target))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListAddRange>().Select(c => c.Source).OfType<Place>())
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListInsertRange>().Select(c => c.Source).OfType<Place>())
