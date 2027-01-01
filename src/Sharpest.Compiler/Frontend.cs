@@ -1434,7 +1434,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expression = BindConstructorTarget(syntax) ?? BindMutationExpression(syntax);
             if (expression is HirPropertyTarget)
             {
-                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 的 ??= 和解构目标尚未开放");
+                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 的解构目标尚未开放");
                 return expression;
             }
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };

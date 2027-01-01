@@ -96,7 +96,7 @@ public sealed class PropertySetterBodyTests
     [Theory]
     [InlineData("struct C{public int Value{set{}}}", "C c=new();return c.Value;")]
     [InlineData("struct C{public int Value{get=>0;private set{}}}", "C c=new();c.Value=7;return 0;")]
-    [InlineData("struct C{public int? Value{get=>null;set{}}}", "C c=new();c.Value??=7;return 0;")]
+    [InlineData("struct C{public int? Value{set{}}}", "C c=new();c.Value??=7;return 0;")]
     [InlineData(Counter, "C c=new(){Value+=7};return 0;")]
     [InlineData(Counter, "C c=new();Read(in c);return 0;")]
     [InlineData(Owner, "C c=new(){Stored=new Leaf()};Leaf item=(c.Value=new Leaf());return 0;")]

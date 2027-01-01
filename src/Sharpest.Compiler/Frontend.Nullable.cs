@@ -316,7 +316,14 @@ internal sealed partial class Frontend
 
         private HirExpression BindCoalesceAssignment(AssignmentExpressionSyntax syntax)
         {
-            var target = BindPlace(syntax.Left);
+            var target = BindPlace(syntax.Left, allowSetter: true);
+            if (target is HirPropertyTarget property && target.Type is VariantTypeSymbol { IsNullable: true })
+                return BindPropertyUpdate(property, syntax, local => BindCoalesceAssignmentTarget(syntax, local), onlyWhenNull: true);
+            return BindCoalesceAssignmentTarget(syntax, target);
+        }
+
+        private HirExpression BindCoalesceAssignmentTarget(AssignmentExpressionSyntax syntax, HirExpression target)
+        {
             if (target.Type is not VariantTypeSymbol { IsNullable: true } type)
             {
                 diagnostics.Report("SHP3029", "??= 左侧需要可写的 T? 位置。", syntax.Left);

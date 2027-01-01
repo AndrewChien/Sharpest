@@ -32,6 +32,6 @@ HIR 解释器、LIR 降低和借用来源遍历均接入该节点。内部拥有
 
 ## 仍未开放
 
-用户 setter 的成员声明初值、用户 init 函数体、接口 setter、访问器属性、readonly/ref 返回属性 setter、拥有类型复合更新、`??=`、解构写入和一般嵌套成员初始化语法继续沿既有边界拒绝。对象初始化项只支持简单 `=`；[RFC 0227](0227-copy-property-updates.md) 的复合更新用于普通表达式位置。
+用户 setter 的成员声明初值、用户 init 函数体、接口 setter、访问器属性、readonly/ref 返回属性 setter、拥有类型的其他复合更新、解构写入和一般嵌套成员初始化语法继续沿既有边界拒绝。对象初始化项只支持简单 `=`；[RFC 0227](0227-copy-property-updates.md) 的复合更新和 [RFC 0229](0229-property-coalescing-assignment.md) 的 `??=` 用于普通表达式位置。
 
 示例见 [setter 对象初始化器](../../examples/property-initializers/README.md)。本功能不构成总体性能、内存或编译速度验收。

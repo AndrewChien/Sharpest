@@ -19,9 +19,19 @@ public sealed partial class Interpreter
                 frame[index.Id] = Evaluate(update.Target.Index!, frame);
                 frame.Scopes[^1].Add(index.Id);
             }
-            frame[update.Previous.Variable.Id] = Evaluate(update.Previous.Initializer!, frame);
+            var previous = Evaluate(update.Previous.Initializer!, frame);
+            Adopt(previous);
+            frame[update.Previous.Variable.Id] = previous;
             frame.Scopes[^1].Add(update.Previous.Variable.Id);
-            var result = Evaluate(update.Update, frame);
+            if (update.OnlyWhenNull && previous.Variant!.Tag != 0)
+                return update.Type.IsCopy ? update.Type == previous.Type ? previous : previous.Variant.Payload! : RuntimeValue.Default(TypeSymbol.Void);
+            RuntimeValue result;
+            if (update.Type.IsCopy) result = Evaluate(update.Update, frame);
+            else
+            {
+                CoalesceAssign((HirCoalesceAssign)update.Update, frame);
+                result = RuntimeValue.Default(TypeSymbol.Void);
+            }
             Invoke(update.Setter, frame);
             return result;
         }

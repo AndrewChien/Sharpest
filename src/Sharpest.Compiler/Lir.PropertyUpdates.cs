@@ -32,13 +32,38 @@ internal sealed partial class Lowering
             reservation = Reserve();
             references[update.Receiver!.Id] = receiver!;
         }
-        var result = CopyToTemporary(LowerExpression(update.Update), location);
+        Slot? result = update.Type.IsCopy ? Temporary(update.Type, location) : null;
+        LirBlock? join = null;
+        if (update.OnlyWhenNull)
+        {
+            var present = NewBlock();
+            var missing = NewBlock();
+            join = NewBlock();
+            var test = Temporary(TypeSymbol.Bool, location);
+            current.Instructions.Add(new LirVariantTest(test, new Place(previous, []), 1, location));
+            current.Terminator = new LirBranch(Operand.From(test), present.Id, missing.Id, location);
+            current = present;
+            if (result is not null)
+            {
+                if (update.Type == previous.Type) Transfer(result, Operand.From(previous), location);
+                else current.Instructions.Add(new LirVariantUnwrap(result, Operand.From(previous), 1, location));
+            }
+            Goto(join, location);
+            current = missing;
+        }
+        if (result is not null) Transfer(result, LowerExpression(update.Update), location);
+        else LowerCoalesceAssignment((HirCoalesceAssign)update.Update);
         Activate();
         LowerExpression(update.Setter);
+        if (join is not null)
+        {
+            Goto(join, location);
+            current = join;
+        }
         if (reservation is not null) current.Instructions.Add(new LirBorrowEnd(reservation, location));
         if (update.Receiver is { } saved) references.Remove(saved.Id);
         EndScope(location);
-        return result;
+        return result is null ? new(TypeSymbol.Void, null, 0) : Operand.From(result);
 
         string Reserve()
         {
