@@ -170,7 +170,8 @@ public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression V
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value, SourceLocation Location,
     HirExpression? Comparer = null, FunctionSymbol? Compare = null, bool ComparerFirst = false,
-    FunctionSymbol? Comparable = null, bool NeedleReceiver = false)
+    FunctionSymbol? Comparable = null, bool NeedleReceiver = false, HirExpression? Index = null, HirExpression? Count = null,
+    IReadOnlyList<int>? ArgumentEvaluationOrder = null)
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirSort(HirExpression Receiver, SourceLocation Location, HirExpression? Comparison = null,
     FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null) : HirExpression(TypeSymbol.Void, Location);

@@ -314,7 +314,10 @@ internal static class BorrowReturns
                     break;
                 case HirIndexOfAnyValues search: Expression(search.Receiver); Expression(search.Values); break;
                 case HirBinarySearch search:
-                    Expression(search.Receiver); Expression(search.Value);
+                    Expression(search.Receiver);
+                    if (search.Index is not null) Expression(search.Index);
+                    if (search.Count is not null) Expression(search.Count);
+                    Expression(search.Value);
                     if (search.Comparer is not null) Expression(search.Comparer);
                     break;
                 case HirSort sort:

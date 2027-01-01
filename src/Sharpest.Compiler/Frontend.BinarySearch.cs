@@ -13,7 +13,9 @@ internal sealed partial class Frontend
             if (receiver?.Type is not (SpanTypeSymbol or ListTypeSymbol) ||
                 CalledMember(invocation) is not { Identifier.ValueText: "BinarySearch" } member) return null;
             var element = ((SequenceTypeSymbol)receiver.Type).ElementType;
-            if (invocation.ArgumentList.Arguments.Count == 2) return BindComparerBinarySearch(invocation, receiver, member, element);
+            if (invocation.ArgumentList.Arguments.Count == 2 ||
+                receiver.Type is ListTypeSymbol && invocation.ArgumentList.Arguments.Count == 4)
+                return BindComparerBinarySearch(invocation, receiver, member, element);
             var parameter = receiver.Type is ListTypeSymbol ? "item" : "comparable";
             var arguments = invocation.ArgumentList.Arguments;
             var comparable = ResolveComparable(element);

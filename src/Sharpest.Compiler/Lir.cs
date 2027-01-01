@@ -1002,14 +1002,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var found = Temporary(TypeSymbol.Bool, search.Location);
                 current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
                 return Operand.From(found);
-            case HirBinarySearch search:
-                var binarySource = LowerBorrowPlace(search.Receiver);
-                Operand? binaryComparer = search.ComparerFirst ? LowerExpression(search.Comparer!) : null;
-                var binaryValue = LowerExpression(search.Value);
-                if (search.Comparer is not null && !search.ComparerFirst) binaryComparer = LowerExpression(search.Comparer);
-                var binaryResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location, binaryComparer, search.Compare, search.Comparable, search.NeedleReceiver));
-                return Operand.From(binaryResult);
+            case HirBinarySearch search: return LowerBinarySearch(search);
             case HirIndexOfAnyValues search:
                 var valuesSource = LowerBorrowPlace(search.Receiver);
                 var valuesNeedles = LowerBorrowPlace(search.Values);

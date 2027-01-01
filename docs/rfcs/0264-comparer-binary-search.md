@@ -23,9 +23,9 @@ int missing = list.BinarySearch(item: 8, comparer: new Descending()); // ~1
 
 元素与比较器必须为非借用 Copy 值。比较器须名义实现 `System.Collections.Generic.IComparer<T>`，提供 `public int Compare(T x, T y)` 实例方法，不能仅按同名方法进行鸭子类型匹配。元素支持已有标量、枚举、Copy 结构体／记录／元组／可空及零大小值。比较器支持实例字段、可变或只读方法、泛型结构体及继承接口中的契约；泛型方法可用 `where T : unmanaged` 和 `where C : unmanaged, IComparer<T>` 保证开放模板的 Copy 与接口条件。
 
-编译器在词法上使用 `IComparer` 且源码未声明同全名、同泛型元数类型时注入普通源码接口，签名为 `int Compare(T x, T y)`。接口沿现有具体化、实现检查及静态分派流程处理。本原型不开放泛型方差、接口值／装箱／动态分派、class 比较器、拥有型比较器或拥有／借用元素的按值比较。`null`／无目标类型的 `default` 不表示默认比较器；默认顺序应调用原有单参数重载。
+编译器在词法上使用 `IComparer` 且源码未声明同全名、同泛型元数类型时注入普通源码接口，签名为 `int Compare(T x, T y)`。接口沿现有具体化、实现检查及静态分派流程处理。本原型不开放泛型方差、接口值／装箱／动态分派、class 比较器、拥有型比较器或拥有／借用元素的按值比较。List 双参数与后续四参数范围形式按 [RFC 0271](0271-list-binary-search-ranges.md) 支持 null／无类型 default 字面量选择默认顺序；Span 比较器重载仍要求具体结构体，默认顺序使用单参数形式。
 
-范围重载、`Comparer<T>.Default`、`Comparer<T>.Create`、用户 `IComparable`、静态调用与显式方法泛型实参仍未开放。参数形状或缺少匹配的名义比较契约报告 SHP3015（List）／SHP3045（Span）；非 Copy／借用值报告 SHP3057，类型转换、接口实现、初始化与所有权错误使用已有诊断。
+List 范围查询另见 RFC 0271；默认用户 IComparable<T> 另见 [RFC 0266](0266-comparable-sequences.md)。Comparer<T>.Default／Create、静态调用与显式方法泛型实参仍未开放。参数形状或缺少匹配的名义比较契约报告 SHP3015（List）／SHP3045（Span）；非 Copy／借用值报告 SHP3057，类型转换、接口实现、初始化与所有权错误使用已有诊断。
 
 ## 查询语义
 

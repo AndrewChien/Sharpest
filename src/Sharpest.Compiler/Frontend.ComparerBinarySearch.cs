@@ -14,14 +14,18 @@ internal sealed partial class Frontend
             var supplied = syntax.ArgumentList.Arguments;
             var location = SourceLocation.At(syntax);
             var code = receiver.Type is ListTypeSymbol ? "SHP3015" : "SHP3045";
+            var range = supplied.Count == 4;
+            var valuePosition = range ? 2 : 0;
+            var comparerPosition = valuePosition + 1;
             HirExpression Invalid(string message)
             {
                 diagnostics.Report(code, message, syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (member is not IdentifierNameSyntax || supplied.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None)))
-                return Invalid("BinarySearch 比较器重载需要两个按值参数。");
-            var names = new[] { receiver.Type is ListTypeSymbol ? "item" : "value", "comparer" };
+                return Invalid("BinarySearch 需要按值 item/value、comparer，或 List 的 index、count、item、comparer 参数。");
+            var names = range ? new[] { "index", "count", "item", "comparer" }
+                : new[] { receiver.Type is ListTypeSymbol ? "item" : "value", "comparer" };
             var signature = new FunctionSymbol(-1, "BinarySearch", "", TypeSymbol.Int,
                 names.Select(name => new VariableSymbol(-1, name, element, location)).ToArray(), location);
             if (!BindNamedArgumentOrder(signature, supplied, syntax, out var order, reportErrors: false))
@@ -31,25 +35,36 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3057", "BinarySearch 比较器重载当前需要非借用 Copy 元素。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            order ??= [0, 1];
-            var arguments = new HirExpression[2];
+            order ??= Enumerable.Range(0, supplied.Count).ToArray();
+            var comparerSyntax = supplied[Array.IndexOf(order, comparerPosition)].Expression;
+            while (comparerSyntax is ParenthesizedExpressionSyntax parentheses) comparerSyntax = parentheses.Expression;
+            var useDefault = receiver.Type is ListTypeSymbol &&
+                (comparerSyntax.IsKind(SyntaxKind.NullLiteralExpression) || comparerSyntax.IsKind(SyntaxKind.DefaultLiteralExpression));
+            var arguments = new HirExpression?[supplied.Count];
             for (var index = 0; index < supplied.Count; index++)
             {
                 var position = order[index];
-                arguments[position] = BindExpression(supplied[index].Expression, position == 0 ? element : null);
-                if (position == 0) RequireType(arguments[position], element, supplied[index]);
+                if (position == comparerPosition && useDefault) continue;
+                var target = position == comparerPosition ? null : position == valuePosition ? element : TypeSymbol.Int;
+                arguments[position] = BindExpression(supplied[index].Expression, target);
+                if (target is not null) RequireType(arguments[position]!, target, supplied[index]);
             }
-            var comparer = arguments[1];
-            if (!comparer.Type.IsCopy || comparer.Type.IsBorrowedValue)
+            var comparer = arguments[comparerPosition];
+            if (comparer is not null && (!comparer.Type.IsCopy || comparer.Type.IsBorrowedValue))
             {
                 diagnostics.Report("SHP3057", "BinarySearch 当前需要非借用 Copy 结构体比较器，以按值保留独立状态。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            var compare = ResolveSequenceCompare(comparer.Type, element);
-            if (compare is null) return Invalid("BinarySearch 需要名义实现 System.Collections.Generic.IComparer<T>.Compare(T x, T y) 的结构体比较器。");
+            var compare = comparer is null ? null : ResolveSequenceCompare(comparer.Type, element);
+            var comparable = useDefault ? ResolveComparable(element) : null;
+            if (useDefault ? !IsNumeric(element) && element != TypeSymbol.Bool && comparable is null : compare is null)
+                return Invalid("BinarySearch 需要元素默认顺序或名义实现 System.Collections.Generic.IComparer<T>.Compare(T x, T y) 的结构体比较器。");
             var source = receiver.Type is SpanTypeSymbol { ReadOnly: true } ? receiver
                 : MakeView(frontend.SpanOf(element, true), receiver, null, null, syntax);
-            return new HirBinarySearch(source, arguments[0], location, comparer, compare, order[0] == 1);
+            return new HirBinarySearch(source, arguments[valuePosition]!, location, comparer, compare,
+                !range && !useDefault && order[0] == comparerPosition, Comparable: comparable,
+                Index: range ? arguments[0] : null, Count: range ? arguments[1] : null,
+                ArgumentEvaluationOrder: range ? order : null);
         }
 
         private FunctionSymbol? ResolveSequenceCompare(TypeSymbol comparerType, TypeSymbol element) =>

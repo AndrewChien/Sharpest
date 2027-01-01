@@ -5,14 +5,34 @@ public sealed partial class Interpreter
     private RuntimeValue BinarySearch(HirBinarySearch search, Frame frame)
     {
         var view = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
-        var comparer = search.ComparerFirst ? Evaluate(search.Comparer!, frame) : null;
-        var needle = Evaluate(search.Value, frame);
-        if (search.Comparer is not null && !search.ComparerFirst) comparer = Evaluate(search.Comparer, frame);
+        RuntimeValue? comparer = null;
+        RuntimeValue needle = null!;
+        var start = 0;
+        var count = view.Length;
+        if (search.Index is not null)
+        {
+            foreach (var position in search.ArgumentEvaluationOrder!)
+                switch (position)
+                {
+                    case 0: start = (int)Evaluate(search.Index, frame).Scalar; break;
+                    case 1: count = (int)Evaluate(search.Count!, frame).Scalar; break;
+                    case 2: needle = Evaluate(search.Value, frame); break;
+                    case 3 when search.Comparer is not null: comparer = Evaluate(search.Comparer, frame); break;
+                }
+            if ((uint)start > (uint)view.Length || (uint)count > (uint)(view.Length - start))
+                throw new SharpestPanicException("List.BinarySearch 范围越界。");
+        }
+        else
+        {
+            if (search.ComparerFirst) comparer = Evaluate(search.Comparer!, frame);
+            needle = Evaluate(search.Value, frame);
+            if (search.Comparer is not null && !search.ComparerFirst) comparer = Evaluate(search.Comparer, frame);
+        }
         var state = comparer is null ? null : new RuntimePlace(new Cell(comparer), []);
         var needleState = search.Comparable is not null && search.NeedleReceiver ? new RuntimePlace(new Cell(needle), []) : null;
         var element = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
-        var low = 0;
-        var high = view.Length - 1;
+        var low = start;
+        var high = start + count - 1;
         while (low <= high)
         {
             var middle = low + ((high - low) >> 1);
