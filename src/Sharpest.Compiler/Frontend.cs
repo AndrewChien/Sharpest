@@ -2026,7 +2026,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var single = member.Identifier.ValueText == "IndexOf";
             var count = single ? 1 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
-                (IsInteger(element) || element == TypeSymbol.Bool);
+                (IsNumeric(element) || element == TypeSymbol.Bool);
             var used = 0;
             var outOfPosition = false;
             for (var i = 0; i < args.Count; i++)
@@ -2041,8 +2041,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (!valid)
             {
-                diagnostics.Report("SHP3045", single ? "IndexOf 当前需要已支持的整数或 bool 视图和一个按值 value 元素。" :
-                    "IndexOfAny 当前需要已支持的整数或 bool 视图和两个按值 value0/value1 元素。", invocation);
+                diagnostics.Report("SHP3045", single ? "IndexOf 当前需要已支持的数值或 bool 视图和一个按值 value 元素。" :
+                    "IndexOfAny 当前需要已支持的数值或 bool 视图和两个按值 value0/value1 元素。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var source = span.ReadOnly ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, member);
@@ -2064,11 +2064,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var args = invocation.ArgumentList.Arguments;
                     var element = span.ElementType;
                     if (equalMember is not IdentifierNameSyntax ||
-                        !IsInteger(element) && element != TypeSymbol.Bool ||
+                        !IsNumeric(element) && element != TypeSymbol.Bool ||
                         args.Count != 1 || args.Any(a => a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "other" ||
                             !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     {
-                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要已支持的整数或 bool 视图和一个按值 other 视图。", invocation);
+                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要已支持的数值或 bool 视图和一个按值 other 视图。", invocation);
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
                     }
                     var type = frontend.SpanOf(element, true);

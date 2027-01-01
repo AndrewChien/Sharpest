@@ -10,9 +10,9 @@ int index = values.IndexOf(item: 7); // 1
 bool found = values.Contains(7);    // true
 ```
 
-支持List<int>、List<byte>、List<char>和List<bool>的IndexOf(item)及Contains(item)，允许单个按值位置参数或item:具名参数。IndexOf返回等值元素的最小下标；空集合或无匹配返回-1。Contains返回是否存在匹配。参数可沿已有规则进行隐式转换，接收者和item按源码顺序各求值一次；即使Count为零也求值item。调用结果可以忽略。
+支持现有整数、bool和float／double元素的List.IndexOf(item)及Contains(item)，允许单个按值位置参数或item:具名参数。IndexOf返回等值元素的最小下标；空集合或无匹配返回-1。Contains返回是否存在匹配。参数可沿已有规则进行隐式转换，接收者和item按源码顺序各求值一次；即使Count为零也求值item。调用结果可以忽略。
 
-比较使用上述四种标量的值相等。char按完整UTF-16码元比较，包括NUL和未配对代理项；bool沿已有规范0／1存储。当前不接受范围IndexOf重载、自定义比较器、用户相等实现、显式方法类型实参，以及枚举、可空值、string、拥有元素或用户struct搜索；不能以位相等冒充这些类型的C#默认相等。非法内建形状报告SHP3015，元素实参转换沿既有类型诊断。用户类型同名方法和其他接收者上的扩展方法仍沿普通绑定。
+整数／bool使用值相等，浮点默认值相等及原生helper见 [RFC 0247](0247-floating-collections.md)：NaN与NaN相等、正负零相等。char按完整UTF-16码元比较，包括NUL和未配对代理项；bool沿已有规范0／1存储。当前不接受范围IndexOf重载、自定义比较器、用户相等实现、显式方法类型实参，以及枚举、可空值、string、拥有元素或用户struct搜索；不能以位相等冒充这些类型的C#默认相等。非法内建形状报告SHP3015，元素实参转换沿既有类型诊断。用户类型同名方法和其他接收者上的扩展方法仍沿普通绑定。
 
 ## 有效前缀与借用
 
@@ -26,7 +26,7 @@ bool found = values.Contains(7);    // true
 
 绑定为集合有效前缀的只读Span视图，复用HirIndexOfAny的单值形式。该HIR通过ReturnsFound区分布尔结果，解释器沿独立序列模型返回首下标或存在性。Lowering只求值一次item，LirIndexOfAny的两个needle Operand引用同一已求值值；Contains随后使用已有整数>=0判断，不新增LIR搜索操作或运行时包装。
 
-LLVM继续使用已有按元素宽度划分的有界搜索helper，没有新对象布局、委托、比较器或BCL依赖。搜索上界来自Count，整块可读时才加载，尾部逐元素扫描；不把备用容量当作可读有效元素。已有所有权、确定赋值、借用来源和范围分析继续适用。
+LLVM按存储类型选择有界搜索helper，浮点使用RFC0247的默认值相等，没有新对象布局、委托、比较器或BCL依赖。搜索上界来自Count，整块可读时才加载，尾部逐元素扫描；不把备用容量当作可读有效元素。已有所有权、确定赋值、借用来源和范围分析继续适用。
 
 按值删除由 [RFC 0216](0216-list-scalar-remove.md) 接续，复用首匹配搜索和现有 RemoveAt；删除需要独占权限，不能沿用只读查询权限。
 

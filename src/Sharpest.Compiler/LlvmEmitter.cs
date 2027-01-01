@@ -164,7 +164,7 @@ internal sealed partial class LlvmEmitter
         emitter.Line("declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)");
         if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanCopy or LirListRemoveAt or LirListRemoveRange or LirListInsert or LirListInsertRange))
             emitter.Line("declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg)");
-        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual))
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSequenceEqual equal && !NumericTypes.IsFloating(((SpanTypeSymbol)equal.Left.Type).ElementType)))
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
         emitter.EmitCheckedDeclarations(program);
         emitter.EmitFloatingDeclarations(program);
@@ -213,6 +213,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
         emitter.EmitIndexOfAnyHelpers(program);
+        emitter.EmitFloatingSequenceEqualHelpers(program);
         emitter.EmitInterpolationRuntime(program);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
         return emitter;
@@ -1192,10 +1193,17 @@ internal sealed partial class LlvmEmitter
         Line($"equal_compare{id}:");
         var pointer = Register($"extractvalue %sharpest.array {left}, 0");
         var other = Register($"extractvalue %sharpest.array {right}, 0");
-        var wide = Register($"zext i32 {length} to i64");
-        var bytes = Register($"mul i64 {wide}, {TargetLayout.Get(((SpanTypeSymbol)equal.Left.Type).ElementType).Size}");
-        var compared = Register($"call i32 @memcmp(ptr {pointer}, ptr {other}, i64 {bytes})");
-        var same = Register($"icmp eq i32 {compared}, 0");
+        var element = ((SpanTypeSymbol)equal.Left.Type).ElementType;
+        string same;
+        if (NumericTypes.IsFloating(element))
+            same = Register($"call i1 @sharpest_sequence_equal_{Type(element)}(ptr {pointer}, ptr {other}, i32 {length})");
+        else
+        {
+            var wide = Register($"zext i32 {length} to i64");
+            var bytes = Register($"mul i64 {wide}, {TargetLayout.Get(element).Size}");
+            var compared = Register($"call i32 @memcmp(ptr {pointer}, ptr {other}, i64 {bytes})");
+            same = Register($"icmp eq i32 {compared}, 0");
+        }
         Line($"  br label %equal_done{id}");
         Line($"equal_done{id}:");
         Store(equal.Target, Register($"phi i1 [ false, %equal_false{id} ], [ true, %equal_empty{id} ], [ {same}, %equal_compare{id} ]"));

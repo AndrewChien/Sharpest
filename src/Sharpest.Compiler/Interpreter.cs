@@ -687,7 +687,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 for (var i = 0; i < searchView.Length; i++)
                 {
                     var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
-                    if (item == firstNeedle || item == secondNeedle) return new(search.Type, search.ReturnsFound ? 1 : i);
+                    if (NumericTypes.ValueEquals(item, firstNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType) ||
+                        NumericTypes.ValueEquals(item, secondNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType))
+                        return new(search.Type, search.ReturnsFound ? 1 : i);
                 }
                 return new(search.Type, search.ReturnsFound ? 0 : -1);
             case HirSequenceEqual equal:
@@ -695,7 +697,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;
                 var same = equalLeft.Length == equalRight.Length;
                 for (var i = 0; same && i < equalLeft.Length; i++)
-                    same = equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar == equalRight.Storage.ReadField(equalRight.Offset + i).Scalar;
+                    same = NumericTypes.ValueEquals(equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar,
+                        equalRight.Storage.ReadField(equalRight.Offset + i).Scalar, ((SpanTypeSymbol)equal.Left.Type).ElementType);
                 return new(TypeSymbol.Bool, same ? 1 : 0);
             case HirSpanReverse reverse:
                 var reverseView = BorrowPlace(reverse.Receiver, frame).Read().RequireInitialized().View!;

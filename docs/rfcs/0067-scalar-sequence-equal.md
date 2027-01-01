@@ -4,11 +4,11 @@
 
 ## 接口与值语义
 
-沿用 C# 的 `span.SequenceEqual(other)` 和 `span.SequenceEqual(other:value)` 拼写。接收者为 Span<T> 或 ReadOnlySpan<T>，当前 T 限定 int、byte、char、bool；参数为同元素 ReadOnlySpan，允许现有数组及可写视图隐式转换。返回 bool，不保存任一输入，不拥有或复制缓冲区。
+沿用 C# 的 `span.SequenceEqual(other)` 和 `span.SequenceEqual(other:value)` 拼写。接收者为 Span<T> 或 ReadOnlySpan<T>，T 支持现有整数、bool 和 float／double（浮点契约见 [RFC 0247](0247-floating-collections.md)）；参数为同元素 ReadOnlySpan，允许现有数组及可写视图隐式转换。返回 bool，不保存任一输入，不拥有或复制缓冲区。
 
 先求值接收者，再求值参数，各一次；即使长度不同或双方为空，仍完成两侧表达式求值。长度不同返回 false；长度均为零返回 true，以上路径不解引用数据指针。其他情况逐元素值相同才返回 true。NUL、全部16位 char 码元、未配对代理项与 int 高位均参与比较，不进行大小写折叠、修剪、转码或规范化。
 
-四种类型在当前目标有无填充的固定标量表示，bool 存储由既有 zext/store i8 路径规范为0／1，因此本子集可用字节相等实现值相等。不能把 Copy 直接解释为可按字节比较：结构体填充、可空值非活动负载和用户 Equals 契约都需要另行处理。本轮对这些元素明确诊断 SHP3037，不读取填充字节猜测结果。
+整数在当前目标有无填充的固定标量表示，bool 存储由既有 zext/store i8 路径规范为0／1，因此整数／bool子集可用字节相等实现值相等；浮点使用独立的默认值相等，不能按字节比较。不能把 Copy 直接解释为可按字节比较：结构体填充、可空值非活动负载和用户 Equals 契约都需要另行处理。本轮对这些元素明确诊断 SHP3037，不读取填充字节猜测结果。
 
 用户类型的同名实例方法继续按普通方法绑定。静态 MemoryExtensions 调用、显式泛型参数、自定义比较器和用户 IEquatable 契约尚未接通；本原型不代表用户泛型或全部 BCL API 已实现。
 
@@ -20,7 +20,7 @@
 
 专用 HIR 保存两侧表达式；LIR 保存两侧真实 Place 和 bool 目标。确定赋值检查两个句柄，所有权检查读取全部底层候选，范围分析只给结果0／1而不清除来源事实。引用返回推断遍历两侧，不漏掉调用／字段中的借用来源。参考解释器按逻辑标量比较，与原生实现独立。
 
-原生路径先比较长度、判空，非空等长才以64位计算 `length * elementSize` 并调用 memcmp；不增加 noalias，不为重叠只读输入作不成立的假设。不分配、不释放、不修改输入或容器句柄。Windows 链接沿用既有本机 CRT；实际对象含 memcmp 外部引用时，沿用 CPU 初始化入口，不能只因IR里有未使用声明而引入启动开销。
+原生路径先比较长度、判空，非空等长的整数／bool才以64位计算 `length * elementSize` 并调用 memcmp，浮点调用独立有界向量helper；不增加 noalias，不为重叠只读输入作不成立的假设。不分配、不释放、不修改输入或容器句柄。Windows 链接沿用既有本机 CRT；实际对象含 memcmp 外部引用时，沿用 CPU 初始化入口，不能只因IR里有未使用声明而引入启动开销。
 
 ## 验证与采用
 

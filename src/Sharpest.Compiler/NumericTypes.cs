@@ -79,6 +79,9 @@ internal static class NumericTypes
         }, type);
     }
 
+    public static bool ValueEquals(long left, long right, TypeSymbol type) => IsFloating(type)
+        ? Decode(left, type).Equals(Decode(right, type)) : left == right;
+
     public static int Hash(long bits, TypeSymbol type)
     {
         var number = Decode(bits, type);

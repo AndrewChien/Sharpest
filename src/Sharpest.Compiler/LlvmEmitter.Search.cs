@@ -21,15 +21,16 @@ internal sealed partial class LlvmEmitter
 
     private void EmitIndexOfAnyHelpers(LirProgram program)
     {
-        var widths = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirIndexOfAny>().Select(s => checked((int)TargetLayout.Get(((SpanTypeSymbol)s.Source.Type).ElementType).Size * 8))
-            .Distinct().Order().ToArray();
-        if (widths.Length == 0) return;
+        var types = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
+            .OfType<LirIndexOfAny>().Select(s => ((SpanTypeSymbol)s.Source.Type).ElementType)
+            .Select(type => (Scalar: type == TypeSymbol.Bool ? "i8" : Type(type), Width: checked((int)TargetLayout.Get(type).Size * 8)))
+            .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ToArray();
+        if (types.Length == 0) return;
         Line("declare i32 @llvm.cttz.i32(i32, i1 immarg)");
-        foreach (var width in widths)
+        foreach (var (scalar, width) in types)
         {
             var lanes = 128 / width;
-            var scalar = $"i{width}";
+            var floating = scalar is "float" or "double";
             var vector = $"<{lanes} x {scalar}>";
             Line($"define internal i32 @sharpest_index_of_any_{scalar}(ptr nocapture readonly %data, i32 %length, {scalar} %first, {scalar} %second) alwaysinline nounwind willreturn memory(argmem: read) {{");
             Line("entry:");
@@ -48,8 +49,16 @@ internal sealed partial class LlvmEmitter
             Line($"  %chunk = getelementptr {scalar}, ptr %data, i64 %index");
             // No vector load crosses the logical view boundary; no vector alignment is assumed.
             Line($"  %items = load {vector}, ptr %chunk, align 1");
-            Line($"  %eq_first = icmp eq {vector} %items, %firsts");
-            Line($"  %eq_second = icmp eq {vector} %items, %seconds");
+            if (floating)
+            {
+                EmitFloatingValueEquality("eq_first", vector, $"<{lanes} x i1>", "%items", "%firsts");
+                EmitFloatingValueEquality("eq_second", vector, $"<{lanes} x i1>", "%items", "%seconds");
+            }
+            else
+            {
+                Line($"  %eq_first = icmp eq {vector} %items, %firsts");
+                Line($"  %eq_second = icmp eq {vector} %items, %seconds");
+            }
             Line($"  %matches = or <{lanes} x i1> %eq_first, %eq_second");
             // Windows x64 is little endian: lane zero becomes the least significant mask bit.
             if (width == 16)
@@ -84,10 +93,12 @@ internal sealed partial class LlvmEmitter
             Line("tail_compare:");
             Line($"  %address = getelementptr {scalar}, ptr %data, i64 %cursor");
             Line($"  %item = load {scalar}, ptr %address, align 1");
-            Line($"  %is_first = icmp eq {scalar} %item, %first");
+            if (floating) EmitFloatingValueEquality("is_first", scalar, "i1", "%item", "%first");
+            else Line($"  %is_first = icmp eq {scalar} %item, %first");
             Line("  br i1 %is_first, label %found_tail, label %tail_second");
             Line("tail_second:");
-            Line($"  %is_second = icmp eq {scalar} %item, %second");
+            if (floating) EmitFloatingValueEquality("is_second", scalar, "i1", "%item", "%second");
+            else Line($"  %is_second = icmp eq {scalar} %item, %second");
             Line("  br i1 %is_second, label %found_tail, label %tail_next");
             Line("found_tail:");
             Line("  %tail_result = trunc i64 %cursor to i32");

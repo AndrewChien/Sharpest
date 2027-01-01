@@ -10,7 +10,7 @@ bool removed = values.Remove(item: 7); // true；剩余 3、7、11。
 bool missing = values.Remove(99);     // false；集合保持。
 ~~~
 
-T 支持现有 int／sbyte／byte／short／ushort／char／bool，接受一个按值位置实参或 item: 具名实参，返回 bool。元素实参使用既有隐式转换；不能利用外层接收类型改变集合元素类型。char 按 UTF-16 码元比较，包括 NUL 和未配对代理项；有符号整数比较完整数值，bool 使用已有规范值。
+T 支持现有整数、bool 和 float／double（浮点相等及原生搜索见 [RFC 0247](0247-floating-collections.md)），接受一个按值位置实参或 item: 具名实参，返回 bool。元素实参使用既有隐式转换；不能利用外层接收类型改变集合元素类型。char 按 UTF-16 码元比较，包括 NUL 和未配对代理项；有符号整数比较完整数值，bool 使用已有规范值。
 
 只搜索 [0, Count) 的已初始化前缀，删除最小下标的相等元素。命中后有序搬移后缀、Count 减一并返回 true；未命中或空集合返回 false，元素、Count 和 Capacity 均保持。重复值每次仅删除一个。Clear／RemoveAt 后的旧槽和备用容量不参与匹配，不读取未初始化备用空间。
 
@@ -30,7 +30,7 @@ in、ref readonly 接收者及只读拥有字段不能调用 Remove。仍活跃�
 
 Lowering 保存一次集合位置，预留两阶段 ref 借用，保存 item 后激活借用。只在内部建立有效前缀只读视图，用既有 LirIndexOfAny 单值形式取得首下标；该视图在删除前完成最后使用，不作为结果逃逸。下标非负才进入含既有 LirListRemoveAt 的分支，两个出口汇合后结束借用并返回命中标志。
 
-不新增 LIR 操作、LLVM helper、集合布局、比较器对象或 CLR 调用。复用现有按位宽划分的有界搜索和重叠安全搬移；源级组合不能单独证明最终机器码、运行性能或总体内存已达到 Rust 目标。
+删除本身不新增 LIR 操作、独立 LLVM helper、集合布局、比较器对象或 CLR 调用，复用对应元素的搜索 helper。复用现有按位宽划分的有界搜索和重叠安全搬移；源级组合不能单独证明最终机器码、运行性能或总体内存已达到 Rust 目标。
 
 ## 验证与边界
 
