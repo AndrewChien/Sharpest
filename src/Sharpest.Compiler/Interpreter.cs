@@ -247,10 +247,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     }
                     else if (input.Variant is { } active)
                     {
-                        var scalar = active.Payload is { } payload ? IntegerTypes.Value(payload.Scalar, payload.Type) : 0;
+                        var scalar = active.Payload is { } payload ? ScalarPatterns.Value(payload.Scalar, payload.Type) : 0;
                         if (!label.VariantCases.Any(item => item.Tag == active.Tag && item.Matches.Any(range => scalar >= range.Min && scalar <= range.Max))) continue;
                     }
-                    else if (!label.Matches.Any(range => IntegerTypes.Value(input.Scalar, input.Type) >= range.Min && IntegerTypes.Value(input.Scalar, input.Type) <= range.Max)) continue;
+                    else if (!label.Matches.Any(range => ScalarPatterns.Value(input.Scalar, input.Type) >= range.Min && ScalarPatterns.Value(input.Scalar, input.Type) <= range.Max)) continue;
                     foreach (var binding in label.Bindings) frame[binding.Id] = input;
                     foreach (var binding in label.VariantBindings)
                         frame[(binding.GuardVariable ?? binding.Variable).Id] = binding.Tag == -1 ? input : input.Variant!.Payload!;
@@ -883,7 +883,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirVariantIsPattern variantPattern:
                 var variantInput = BorrowPlace(variantPattern.Input, frame).Read().RequireInitialized();
                 var variantActive = variantInput.Variant!;
-                var variantScalar = variantActive.Payload is { } patternPayload ? IntegerTypes.Value(patternPayload.Scalar, patternPayload.Type) : 0;
+                var variantScalar = variantActive.Payload is { } patternPayload ? ScalarPatterns.Value(patternPayload.Scalar, patternPayload.Type) : 0;
                 var variantMatched = variantPattern.Cases.Any(item => item.Tag == variantActive.Tag &&
                     item.Matches.Any(range => variantScalar >= range.Min && variantScalar <= range.Max));
                 if (variantMatched)
@@ -894,7 +894,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return EvaluatePatternQuery(query, frame);
             case HirIsPattern pattern:
                 var patternValue = Evaluate(pattern.Input, frame).Scalar;
-                var patternMatched = pattern.Matches.Any(range => IntegerTypes.Value(patternValue, pattern.Input.Type) >= range.Min && IntegerTypes.Value(patternValue, pattern.Input.Type) <= range.Max);
+                var patternMatched = pattern.Matches.Any(range => ScalarPatterns.Value(patternValue, pattern.Input.Type) >= range.Min && ScalarPatterns.Value(patternValue, pattern.Input.Type) <= range.Max);
                 if (patternMatched)
                     foreach (var binding in pattern.Bindings) frame[binding.Id] = new(binding.Type, patternValue);
                 return new(TypeSymbol.Bool, patternMatched ? 1 : 0);
@@ -1007,7 +1007,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             foreach (var arm in selection.Arms)
             {
                 var active = input.Variant!;
-                var scalar = active.Payload is { } payload ? IntegerTypes.Value(payload.Scalar, payload.Type) : 0;
+                var scalar = active.Payload is { } payload ? ScalarPatterns.Value(payload.Scalar, payload.Type) : 0;
                 if (!arm.Cases.Any(c => c.Tag == active.Tag && c.Matches.Any(r => scalar >= r.Min && scalar <= r.Max))) continue;
                 frame.Scopes.Add([]);
                 try
@@ -1042,7 +1042,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var input = Evaluate(selection.Input, frame);
         foreach (var arm in selection.Arms)
         {
-            if (!arm.Matches.Any(range => IntegerTypes.Value(input.Scalar, input.Type) >= range.Min && IntegerTypes.Value(input.Scalar, input.Type) <= range.Max)) continue;
+            if (!arm.Matches.Any(range => ScalarPatterns.Value(input.Scalar, input.Type) >= range.Min && ScalarPatterns.Value(input.Scalar, input.Type) <= range.Max)) continue;
             frame.Scopes.Add([]);
             try
             {

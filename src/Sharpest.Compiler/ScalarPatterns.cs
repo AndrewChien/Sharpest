@@ -6,6 +6,16 @@ namespace Sharpest.Compiler;
 
 internal static class ScalarPatterns
 {
+    public static ScalarPatternRange Domain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? Domain(enumeration.UnderlyingType)
+        : NumericTypes.IsFloating(type) ? FloatingPatterns.Domain(type)
+        : type == TypeSymbol.Bool ? new(0, 1) : new(IntegerTypes.Minimum(type), IntegerTypes.Maximum(type));
+
+    public static Int128 Value(long bits, TypeSymbol type) => NumericTypes.IsFloating(type) ? FloatingPatterns.Key(bits, type)
+        : IntegerTypes.Value(bits, type);
+
+    public static Int128 ConstantKey(HirConstant constant, TypeSymbol type) => NumericTypes.IsFloating(type)
+        ? FloatingPatterns.Key(NumericTypes.Convert(constant.Value, constant.Type, type), type) : IntegerTypes.Value(constant.Value, constant.Type);
+
     public static bool IsIntMinimumLiteral(LiteralExpressionSyntax literal) =>
         literal.Token.Text.All(character => char.IsAsciiDigit(character) || character == '_');
 

@@ -96,7 +96,7 @@ public sealed class IsPatternTests
     [Theory]
     [InlineData("string text=\"A\";return text is string captured?7:0;", "SHP3020")]
     [InlineData("string text=\"A\";return text is null?1:0;", "SHP3020")]
-    [InlineData("Code value=Code.A;return value is >Code.None?1:0;", "SHP3020")]
+    [InlineData("Code value=Code.A;return value is >1?1:0;", "SHP3020")]
     [InlineData("string text=\"A\";return text is \"\\ud800\"?1:0;", "SHP3024")]
     [InlineData("Leaf value=new();return value is Leaf?1:0;", "SHP3020")]
     [InlineData("int value;return value is 7?1:0;", "SHP2001")]

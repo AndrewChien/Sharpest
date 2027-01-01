@@ -79,8 +79,6 @@ public sealed class FloatingPointTests
     [InlineData("float x=1;var y=x&&true;return 0;")]
     [InlineData("const int x=(int)double.NaN;return 0;")]
     [InlineData("const byte x=checked((byte)256.0);return 0;")]
-    [InlineData("double x=1;return x is >0?7:1;")]
-    [InlineData("double x=1;return x switch{1=>7,_=>1};")]
     public void Invalid_or_not_yet_supported_floating_programs_are_rejected(string body) =>
         Assert.False(FrontendTests.Compile(Source(body)).Success);
 

@@ -93,7 +93,7 @@ internal sealed partial class Frontend
             HirExpression Pattern(HirExpression value, PatternSyntax shape, bool allowBinding, bool ownsSlice = false)
             {
                 var recursiveQuery = UsesRecursiveQuery(value.Type, shape);
-                if (IsScalar(value.Type) && !recursiveQuery)
+                if (IsPatternScalar(value.Type) && !recursiveQuery)
                 {
                     var captures = new List<VariableSymbol>();
                     var matches = BindScalarPattern(shape, value.Type, captures, allowBinding);

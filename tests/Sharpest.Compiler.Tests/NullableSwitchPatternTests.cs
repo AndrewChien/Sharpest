@@ -91,7 +91,7 @@ public sealed class NullableSwitchPatternTests
     [InlineData("Leaf? value=new Leaf{Value=7};return value switch{Leaf and var item when Consume(item)>0=>7,_=>0};", "OWN2006")]
     [InlineData("Leaf? value=new Leaf{Value=7};return value switch{Leaf and var item when (item.Value=8)>0=>7,_=>0};", "SHP3006")]
     [InlineData("Leaf? value=new Leaf{Value=7};int result=value switch{not null=>7,null=>0};return value is null?0:result;", "OWN2001")]
-    [InlineData("Code? value=Code.A;return value switch{>Code.A=>7,_=>0};", "SHP3020")]
+    [InlineData("Code? value=Code.A;return value switch{>1=>7,_=>0};", "SHP3020")]
     public void Owning_guard_permissions_and_remaining_boundaries_are_checked(string body, string code) => Reject(Source(body), code);
 
     private static void Reject(string source, string code)

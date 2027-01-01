@@ -1351,10 +1351,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             var type = (VariantTypeSymbol)source.Type;
             var payloadType = item.Tag == 1 ? type.ValueType : type.ErrorType;
             var scalarType = payloadType is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : payloadType;
-            if (item.Tag != 0 && (IntegerTypes.IsInteger(scalarType) || scalarType == TypeSymbol.Bool) &&
-                !(item.Matches.Count == 1 && (scalarType == TypeSymbol.Bool
-                    ? item.Matches[0] == new ScalarPatternRange(0, 1)
-                    : item.Matches[0] == new ScalarPatternRange(IntegerTypes.Minimum(scalarType!), IntegerTypes.Maximum(scalarType!)))))
+            if (item.Tag != 0 && (NumericTypes.IsNumeric(scalarType) || scalarType == TypeSymbol.Bool) &&
+                !(item.Matches.Count == 1 && item.Matches[0] == ScalarPatterns.Domain(scalarType!)))
             {
                 var inspect = NewBlock();
                 current.Terminator = new LirBranch(Operand.From(active), inspect.Id, failure.Id, location);
@@ -1455,6 +1453,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
     {
+        if (NumericTypes.IsFloating(input.Type)) return LowerFloatingMembership(input, ranges, location);
         if (IntegerTypes.IsNarrow(input.Type) || input.Type is EnumTypeSymbol)
             input = ConvertInteger(input, IntegerTypes.IsNarrow(IntegerTypes.Storage(input.Type)) ? TypeSymbol.Int : IntegerTypes.Storage(input.Type), location);
         var minimum = IntegerTypes.Minimum(input.Type);

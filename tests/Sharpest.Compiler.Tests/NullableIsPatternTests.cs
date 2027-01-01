@@ -111,7 +111,7 @@ public sealed class NullableIsPatternTests
     [InlineData("Leaf? value=Make();return value is Leaf captured?7:0;", "SHP3029")]
     [InlineData("Leaf? value=Make();return value is var captured?7:0;", "SHP3029")]
     [InlineData("Leaf? value=Make();return value is {Value:7} captured?7:0;", "SHP3029")]
-    [InlineData("Code? value=Code.A;return value is >Code.A?7:0;", "SHP3020")]
+    [InlineData("Code? value=Code.A;return value is >1?7:0;", "SHP3020")]
     [InlineData("int? value;return value is var whole?7:0;", "SHP2001")]
     [InlineData("Leaf? value=Make();Leaf? moved=value;return value is null?0:7;", "OWN2001")]
     [InlineData("int? value=7;ref int? alias=ref value;bool found=value is int number;return found?alias.Value:0;", "OWN2002")]

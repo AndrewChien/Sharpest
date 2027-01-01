@@ -54,7 +54,7 @@ internal sealed partial class Frontend
                         if (recursive.Type is not null) RequirePayloadType(recursive.Type);
                         if (recursive.Designation is not null) Capture(recursive.Designation, type.ValueType, 1, allowBinding);
                         return [new(1, Domain(1))];
-                    case ConstantPatternSyntax or RelationalPatternSyntax when IsScalar(type.ValueType):
+                    case ConstantPatternSyntax or RelationalPatternSyntax when IsPatternScalar(type.ValueType):
                         return [new(1, BindScalarPattern(value, type.ValueType, [], allowBinding: false))];
                     default:
                         diagnostics.Report("SHP3029", "可空匹配支持 null、标量负载、同类型／空属性／var 及逻辑模式；其他负载模式尚未开放。", value);

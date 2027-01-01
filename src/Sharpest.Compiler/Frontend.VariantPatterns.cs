@@ -95,7 +95,7 @@ internal sealed partial class Frontend
                                 if (resolved != payloadType) diagnostics.Report("SHP3023", "模式类型必须与匹配值类型相同。", property.Pattern);
                                 matches = Domain(tag);
                             }
-                            else if (IsScalar(payloadType))
+                            else if (IsPatternScalar(payloadType))
                             {
                                 var scalarBindings = new List<VariableSymbol>();
                                 matches = BindScalarPattern(property.Pattern, payloadType, scalarBindings, allowBinding);

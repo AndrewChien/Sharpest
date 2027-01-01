@@ -13,7 +13,7 @@ internal sealed partial class Frontend
             NamedTypeSymbol { IsTuple: true } tuple => tuple.Fields.SelectMany(field => PatternDomain(field.Type)).ToArray(),
             VariantTypeSymbol { IsNullable: true } nullable => [new(0, 1), .. PatternDomain(nullable.ValueType)],
             SequenceTypeSymbol => [new(0, int.MaxValue)],
-            _ => [IsScalar(type) ? ScalarDomain(type) : new(0, 0)]
+            _ => [IsPatternScalar(type) ? ScalarDomain(type) : new(0, 0)]
         };
 
         private void AddPatternCoverage(PatternCoverage coverage, PatternSyntax pattern, TypeSymbol type, HirExpression test, HirExpression? guard)
@@ -93,7 +93,7 @@ internal sealed partial class Frontend
                 return product;
             }
             if (pattern is RecursivePatternSyntax { PositionalPatternClause: null, PropertyPatternClause.Subpatterns.Count: 0 }) return [domain];
-            if (IsScalar(type)) return BindScalarPattern(pattern, type, [], allowBinding: false).Select(range => new[] { range }).ToArray();
+            if (IsPatternScalar(type)) return BindScalarPattern(pattern, type, [], allowBinding: false).Select(range => new[] { range }).ToArray();
             return null;
 
             static IReadOnlyList<ScalarPatternRange[]>? Bounded(IEnumerable<ScalarPatternRange[]> boxes)

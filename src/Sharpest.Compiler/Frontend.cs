@@ -1015,10 +1015,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsNumeric(TypeSymbol type) => NumericTypes.IsNumeric(type);
         private static HirExpression PromoteByte(HirExpression value) => IntegerTypes.IsNarrow(value.Type)
             ? new HirUnary(IntegerTypes.Widen(value.Type), value, TypeSymbol.Int, value.Location) : value;
-        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => type is EnumTypeSymbol enumeration ? ScalarDomain(enumeration.UnderlyingType)
-            : type == TypeSymbol.Bool ? new(0, 1) : new(IntegerTypes.Minimum(type), IntegerTypes.Maximum(type));
+        private static bool IsPatternScalar(TypeSymbol type) => IsScalar(type) || NumericTypes.IsFloating(type);
+        private static ScalarPatternRange ScalarDomain(TypeSymbol type) => ScalarPatterns.Domain(type);
         private static bool PatternConstantFits(HirConstant constant, TypeSymbol type) =>
-            constant.Type == type || type is EnumTypeSymbol && EnumOperations.IsZero(constant) || IntegerTypes.ConstantConversion(constant, type);
+            constant.Type == type || type is EnumTypeSymbol && EnumOperations.IsZero(constant) || IntegerTypes.ConstantConversion(constant, type) ||
+            NumericTypes.IsFloating(type) && NumericTypes.Implicit(constant.Type, type);
 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
@@ -1215,8 +1216,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (input.Type == TypeSymbol.String)
                 input = BindStringDiscriminant(input, syntax.Arms.SelectMany(arm => arm.Pattern.DescendantNodesAndSelf()
                     .OfType<ConstantPatternSyntax>()).Select(pattern => pattern.Expression), out stringLabels);
-            if (!IsScalar(input.Type))
-                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为 int、byte、char、bool、枚举或 Option/Result。", syntax.GoverningExpression);
+            if (!IsPatternScalar(input.Type))
+                diagnostics.Report("SHP3020", "当前 switch 表达式的选择值必须为已支持的数值、bool、枚举、string、显式可空值或 Option/Result。", syntax.GoverningExpression);
             ScalarPatternRange[] domain = input is HirStringDiscriminant text ? [new(0, text.Values.Count)] : [ScalarDomain(input.Type)];
             var variable = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, SourceLocation.At(syntax));
             var arms = new List<HirSwitchArm>();
@@ -1313,24 +1314,33 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return domain;
                 case ConstantPatternSyntax constant:
                     if (Constant(constant.Expression) is { } value && PatternConstantFits(value, inputType))
-                        return [new(IntegerTypes.Value(value.Value, value.Type), IntegerTypes.Value(value.Value, value.Type))];
+                        return [new(ScalarPatterns.ConstantKey(value, inputType), ScalarPatterns.ConstantKey(value, inputType))];
                     diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
                     return [];
                 case RelationalPatternSyntax relation:
-                    if ((IsInteger(inputType) || inputType is EnumTypeSymbol) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
+                    if ((IsNumeric(inputType) || inputType is EnumTypeSymbol) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
                     {
                         Int128 low = domain[0].Min, high = domain[0].Max;
-                        var boundary = IntegerTypes.Value(bound.Value, bound.Type);
+                        var boundary = ScalarPatterns.ConstantKey(bound, inputType);
+                        if (NumericTypes.IsFloating(inputType))
+                        {
+                            if (boundary == high)
+                            {
+                                diagnostics.Report("SHP3020", "NaN 不能作为浮点关系模式的边界。", relation.Expression);
+                                return [];
+                            }
+                            high--; // Ordered relations never include the NaN class.
+                        }
                         switch (relation.OperatorToken.Kind())
                         {
                             case SyntaxKind.LessThanToken: if (boundary == domain[0].Min) return []; high = boundary - 1; break;
                             case SyntaxKind.LessThanEqualsToken: high = boundary; break;
-                            case SyntaxKind.GreaterThanToken: if (boundary == domain[0].Max) return []; low = boundary + 1; break;
+                            case SyntaxKind.GreaterThanToken: if (boundary == high) return []; low = boundary + 1; break;
                             case SyntaxKind.GreaterThanEqualsToken: low = boundary; break;
                         }
                         return low <= high ? [new(low, high)] : [];
                     }
-                    diagnostics.Report("SHP3020", "关系模式需要已支持的整数或枚举选择值，以及可隐式转换的有效编译期常量。", relation);
+                    diagnostics.Report("SHP3020", "关系模式需要已支持的数值或枚举选择值，以及可隐式转换的有效编译期常量。", relation);
                     return [];
                 default:
                     frontend.Unsupported(pattern, "尚未支持的 switch 模式");

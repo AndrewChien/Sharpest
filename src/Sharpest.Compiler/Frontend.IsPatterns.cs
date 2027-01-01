@@ -15,14 +15,14 @@ internal sealed partial class Frontend
                 return BindPositionalIsPattern(syntax, input);
             if (input.Type is VariantTypeSymbol variant) return BindVariantIsPattern(syntax, input, variant);
             var location = SourceLocation.At(syntax);
-            if (!IsScalar(input.Type) && input.Type != TypeSymbol.String)
+            if (!IsPatternScalar(input.Type) && input.Type != TypeSymbol.String)
             {
-                diagnostics.Report("SHP3020", "is 模式判断支持 int、byte、char、bool、枚举、string、显式可空值及 Option/Result。", syntax.Expression);
+                diagnostics.Report("SHP3020", "is 模式判断支持已开放的数值、bool、枚举、string、显式可空值及 Option/Result。", syntax.Expression);
                 return new HirConstant(0, TypeSymbol.Bool, location);
             }
             if (syntax.Pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Any())
             {
-                if (!IsScalar(input.Type))
+                if (!IsPatternScalar(input.Type))
                 {
                     diagnostics.Report("SHP3020", "is 捕获支持 Copy 标量；字符串拥有捕获尚未开放。", syntax.Pattern);
                     return new HirConstant(0, TypeSymbol.Bool, location);
@@ -104,11 +104,11 @@ internal sealed partial class Frontend
                 {
                     if (target is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax.Right);
                     if (target == nullable.ValueType) cases = [new(1, [ScalarDomain(nullable.ValueType)])];
-                    else if (!IsScalar(target) || !IsScalar(nullable.ValueType))
+                    else if (!IsPatternScalar(target) || !IsPatternScalar(nullable.ValueType))
                         diagnostics.Report("SHP3029", "可空 is 类型判断支持同类型负载与静态标量类型；其他引用类型测试尚未开放。", syntax.Right);
                 }
-                else if (IsScalar(nullable.ValueType) && ResolveConstantValue(syntax.Right) is HirConstant value && PatternConstantFits(value, nullable.ValueType))
-                    cases = [new(1, [new(IntegerTypes.Value(value.Value, value.Type), IntegerTypes.Value(value.Value, value.Type))])];
+                else if (IsPatternScalar(nullable.ValueType) && ResolveConstantValue(syntax.Right) is HirConstant value && PatternConstantFits(value, nullable.ValueType))
+                    cases = [new(1, [new(ScalarPatterns.ConstantKey(value, nullable.ValueType), ScalarPatterns.ConstantKey(value, nullable.ValueType))])];
                 else diagnostics.Report("SHP3029", "可空 is 判断需要受支持的负载类型或标量常量。", syntax.Right);
                 return new HirVariantIsPattern(input, cases, [], location);
             }
@@ -123,7 +123,7 @@ internal sealed partial class Frontend
             if (target is not null)
             {
                 if (target is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax.Right);
-                if ((!IsScalar(input.Type) && input.Type != TypeSymbol.String) || (!IsScalar(target) && target != TypeSymbol.String))
+                if ((!IsPatternScalar(input.Type) && input.Type != TypeSymbol.String) || (!IsPatternScalar(target) && target != TypeSymbol.String))
                 {
                     diagnostics.Report("SHP3020", "is 类型判断支持标量与 string；引用类型测试与装箱尚未开放。", syntax.Right);
                     return new HirConstant(0, TypeSymbol.Bool, location);
@@ -134,8 +134,8 @@ internal sealed partial class Frontend
                 return PatternTest(input, sameType ? domain : [], domain, location);
             }
             var constant = ResolveConstantValue(syntax.Right);
-            if (constant is HirConstant scalar && IsScalar(input.Type) && PatternConstantFits(scalar, input.Type))
-                return PatternTest(input, [new(IntegerTypes.Value(scalar.Value, scalar.Type), IntegerTypes.Value(scalar.Value, scalar.Type))], [ScalarDomain(input.Type)], location);
+            if (constant is HirConstant scalar && IsPatternScalar(input.Type) && PatternConstantFits(scalar, input.Type))
+                return PatternTest(input, [new(ScalarPatterns.ConstantKey(scalar, input.Type), ScalarPatterns.ConstantKey(scalar, input.Type))], [ScalarDomain(input.Type)], location);
             if (constant is HirStringLiteral text && input.Type == TypeSymbol.String)
                 return PatternTest(new HirStringDiscriminant(input, [text],
                     frontend.functions["Sharpest.CompilerRuntime.Text.Operations.Equal"], location), [new(1, 1)], [new(0, 1)], location);

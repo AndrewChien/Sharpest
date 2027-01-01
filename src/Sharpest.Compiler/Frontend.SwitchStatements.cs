@@ -31,7 +31,7 @@ internal sealed partial class Frontend
                             .OfType<ConstantPatternSyntax>().Select(constant => constant.Expression),
                         _ => []
                     }), out stringLabels);
-            if (!IsScalar(input.Type) && variant is null)
+            if (!IsPatternScalar(input.Type) && variant is null)
                 diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string、显式可空值或 Option/Result。", syntax.Expression);
             var constantMatches = new Dictionary<SwitchLabelSyntax, IReadOnlyList<ScalarPatternRange>>();
             var targets = new Dictionary<Int128, int>();
@@ -70,8 +70,8 @@ internal sealed partial class Frontend
                             diagnostics.Report("SHP3020", "case 需要可转换到选择值类型的有效编译期常量；常量运算默认检查溢出。", label);
                         else
                         {
-                            if (!targets.TryAdd(IntegerTypes.Value(value.Value, value.Type), index)) diagnostics.Report("SHP3025", "switch 语句不能重复声明相同值的 case 标签。", label);
-                            matches.Add(new(IntegerTypes.Value(value.Value, value.Type), IntegerTypes.Value(value.Value, value.Type)));
+                            if (!targets.TryAdd(ScalarPatterns.ConstantKey(value, nullable?.ValueType ?? input.Type), index)) diagnostics.Report("SHP3025", "switch 语句不能重复声明相同值的 case 标签。", label);
+                            matches.Add(new(ScalarPatterns.ConstantKey(value, nullable?.ValueType ?? input.Type), ScalarPatterns.ConstantKey(value, nullable?.ValueType ?? input.Type)));
                         }
                         constantMatches.Add(label, matches);
                     }
@@ -192,7 +192,7 @@ internal sealed partial class Frontend
                     code = context.Strings.GetValueOrDefault(Convert.ToHexString(text.Utf8), -1);
                 }
                 else if (Constant(syntax.Expression!) is { } value &&
-                    PatternConstantFits(value, context.InputType is VariantTypeSymbol { IsNullable: true } type ? type.ValueType : context.InputType)) code = IntegerTypes.Value(value.Value, value.Type);
+                    PatternConstantFits(value, context.InputType is VariantTypeSymbol { IsNullable: true } type ? type.ValueType : context.InputType)) code = ScalarPatterns.ConstantKey(value, context.InputType is VariantTypeSymbol { IsNullable: true } nullableInput ? nullableInput.ValueType : context.InputType);
                 else
                 {
                     diagnostics.Report("SHP3020", "goto case 需要可转换到选择值类型的有效编译期常量。", syntax);

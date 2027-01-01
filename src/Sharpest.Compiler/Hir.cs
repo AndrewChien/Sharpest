@@ -255,6 +255,7 @@ public sealed record HirConditional(HirExpression Condition, HirExpression WhenT
     SourceLocation Location) : HirExpression(WhenTrue.Type, Location);
 public sealed record HirConditionalReference(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,
     SourceLocation Location, bool ReadOnly = false) : HirExpression(WhenTrue.Type, Location);
+// Integer values or FloatingPatterns coordinates, selected by the input type.
 public readonly record struct ScalarPatternRange(Int128 Min, Int128 Max);
 public sealed record HirStringDiscriminant(HirExpression Input, IReadOnlyList<HirStringLiteral> Values,
     FunctionSymbol Equal, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);

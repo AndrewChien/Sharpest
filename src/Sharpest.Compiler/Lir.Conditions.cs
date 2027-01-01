@@ -128,7 +128,7 @@ internal sealed partial class Lowering
             if (tag == 0) return new(0, 0);
             var payload = tag == 1 ? type.ValueType : type.ErrorType!;
             if (payload is EnumTypeSymbol enumeration) payload = enumeration.UnderlyingType;
-            return payload == TypeSymbol.Bool ? new(0, 1) : new(IntegerTypes.Minimum(payload), IntegerTypes.Maximum(payload));
+            return ScalarPatterns.Domain(payload);
         }
         var tags = type.IsOption ? new[] { 0, 1 } : new[] { 1, 2 };
         var exhaustive = tags.All(tag => pattern.Cases.Any(item => item.Tag == tag &&
