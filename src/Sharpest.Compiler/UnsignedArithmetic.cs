@@ -1,6 +1,6 @@
 namespace Sharpest.Compiler;
 
-// Values remain raw i32 bits throughout HIR/LIR; the type selects unsigned semantics.
+// uint values retain raw i32 bits in HIR/LIR; the type selects unsigned semantics.
 internal static class UnsignedArithmetic
 {
     public static int Evaluate(int left, BinaryOperator op, int right, bool checkOverflow)

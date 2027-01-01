@@ -33,7 +33,8 @@ internal static class ArrayInitialization
             if (bound is HirBinary { Operator: BinaryOperator.Add, Right: HirConstant { Value: > 0 } extra } add)
             {
                 bound = add.Left;
-                suffix = extra.Value;
+                if (extra.Value > int.MaxValue) continue;
+                suffix = (int)extra.Value;
             }
             if (!StableBound(bound) || !Same(bound, condition.Right) || suffix > statements.Count - at - 2) continue;
             var complete = true;

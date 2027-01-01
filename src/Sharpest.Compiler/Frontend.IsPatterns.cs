@@ -108,7 +108,7 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3029", "可空 is 类型判断支持同类型负载与静态标量类型；其他引用类型测试尚未开放。", syntax.Right);
                 }
                 else if (IsScalar(nullable.ValueType) && ResolveConstantValue(syntax.Right) is HirConstant value && PatternConstantFits(value, nullable.ValueType))
-                    cases = [new(1, [new(value.Value, value.Value)])];
+                    cases = [new(1, [new(IntegerTypes.Value(value.Value, value.Type), IntegerTypes.Value(value.Value, value.Type))])];
                 else diagnostics.Report("SHP3029", "可空 is 判断需要受支持的负载类型或标量常量。", syntax.Right);
                 return new HirVariantIsPattern(input, cases, [], location);
             }
@@ -135,7 +135,7 @@ internal sealed partial class Frontend
             }
             var constant = ResolveConstantValue(syntax.Right);
             if (constant is HirConstant scalar && IsScalar(input.Type) && PatternConstantFits(scalar, input.Type))
-                return PatternTest(input, [new(scalar.Value, scalar.Value)], [ScalarDomain(input.Type)], location);
+                return PatternTest(input, [new(IntegerTypes.Value(scalar.Value, scalar.Type), IntegerTypes.Value(scalar.Value, scalar.Type))], [ScalarDomain(input.Type)], location);
             if (constant is HirStringLiteral text && input.Type == TypeSymbol.String)
                 return PatternTest(new HirStringDiscriminant(input, [text],
                     frontend.functions["Sharpest.CompilerRuntime.Text.Operations.Equal"], location), [new(1, 1)], [new(0, 1)], location);

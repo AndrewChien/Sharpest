@@ -6,24 +6,25 @@ internal static class IntegerTypes
 {
     public static TypeSymbol? FromKeyword(SyntaxKind keyword) => keyword switch
     {
-        SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.UIntKeyword => TypeSymbol.UInt, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
+        SyntaxKind.LongKeyword => TypeSymbol.Long, SyntaxKind.IntKeyword => TypeSymbol.Int, SyntaxKind.UIntKeyword => TypeSymbol.UInt, SyntaxKind.ByteKeyword => TypeSymbol.Byte,
         SyntaxKind.SByteKeyword => TypeSymbol.SByte, SyntaxKind.ShortKeyword => TypeSymbol.Short,
         SyntaxKind.UShortKeyword => TypeSymbol.UShort, SyntaxKind.CharKeyword => TypeSymbol.Char,
         _ => null
     };
 
-    public static bool IsInteger(TypeSymbol? type) => type == TypeSymbol.Int || type == TypeSymbol.UInt || IsNarrow(type);
+    public static bool IsInteger(TypeSymbol? type) => type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.UInt || IsNarrow(type);
     public static bool IsNarrow(TypeSymbol? type) => type == TypeSymbol.Byte || type == TypeSymbol.SByte ||
         type == TypeSymbol.Short || type == TypeSymbol.UShort || type == TypeSymbol.Char;
-    public static bool IsSigned(TypeSymbol type) => type == TypeSymbol.Int || type == TypeSymbol.SByte || type == TypeSymbol.Short;
-    public static long Minimum(TypeSymbol type) => type == TypeSymbol.SByte ? sbyte.MinValue
+    public static bool IsSigned(TypeSymbol type) => type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.SByte || type == TypeSymbol.Short;
+    public static long Minimum(TypeSymbol type) => type == TypeSymbol.Long ? long.MinValue : type == TypeSymbol.SByte ? sbyte.MinValue
         : type == TypeSymbol.Short ? short.MinValue : type == TypeSymbol.UInt || type == TypeSymbol.Byte || type == TypeSymbol.UShort || type == TypeSymbol.Char ? 0 : int.MinValue;
-    public static long Maximum(TypeSymbol type) => type == TypeSymbol.SByte ? sbyte.MaxValue
+    public static long Maximum(TypeSymbol type) => type == TypeSymbol.Long ? long.MaxValue : type == TypeSymbol.SByte ? sbyte.MaxValue
         : type == TypeSymbol.Short ? short.MaxValue : type == TypeSymbol.Byte ? byte.MaxValue
         : type == TypeSymbol.Char || type == TypeSymbol.UShort ? ushort.MaxValue : type == TypeSymbol.UInt ? uint.MaxValue : int.MaxValue;
     public static bool Fits(long value, TypeSymbol type) => value >= Minimum(type) && value <= Maximum(type);
 
     public static bool Implicit(TypeSymbol source, TypeSymbol target) => source == target && IsInteger(source) ||
+        target == TypeSymbol.Long && IsInteger(source) ||
         IsNarrow(source) && target == TypeSymbol.Int ||
         target == TypeSymbol.UInt && (source == TypeSymbol.Byte || source == TypeSymbol.UShort || source == TypeSymbol.Char) ||
         source == TypeSymbol.SByte && target == TypeSymbol.Short ||
@@ -36,20 +37,21 @@ internal static class IntegerTypes
 
     public static TypeSymbol Storage(TypeSymbol type) => type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
     public static bool IsUInt(TypeSymbol type) => Storage(type) == TypeSymbol.UInt;
-    public static long Value(int bits, TypeSymbol type) => IsUInt(type) ? unchecked((uint)bits) : bits;
+    public static long Value(long bits, TypeSymbol type) => IsUInt(type) ? unchecked((uint)bits) : bits;
 
     public static TypeSymbol? BinaryType(TypeSymbol left, TypeSymbol right, HirConstant? leftConstant = null, HirConstant? rightConstant = null)
     {
         if (!IsInteger(left) || !IsInteger(right)) return null;
+        if (left == TypeSymbol.Long || right == TypeSymbol.Long) return TypeSymbol.Long;
         if (left != TypeSymbol.UInt && right != TypeSymbol.UInt) return TypeSymbol.Int;
         bool FitsUInt(TypeSymbol type, HirConstant? constant) => type == TypeSymbol.UInt || Implicit(type, TypeSymbol.UInt) ||
             constant is not null && ConstantConversion(constant, TypeSymbol.UInt);
-        return FitsUInt(left, leftConstant) && FitsUInt(right, rightConstant) ? TypeSymbol.UInt : null;
+        return FitsUInt(left, leftConstant) && FitsUInt(right, rightConstant) ? TypeSymbol.UInt : TypeSymbol.Long;
     }
 
-    public static int Truncate(int value, TypeSymbol type) => type == TypeSymbol.SByte ? unchecked((sbyte)value)
+    public static long Truncate(long value, TypeSymbol type) => type == TypeSymbol.SByte ? unchecked((sbyte)value)
         : type == TypeSymbol.Short ? unchecked((short)value) : type == TypeSymbol.Byte ? unchecked((byte)value)
-        : type == TypeSymbol.Char || type == TypeSymbol.UShort ? unchecked((ushort)value) : value;
+        : type == TypeSymbol.Char || type == TypeSymbol.UShort ? unchecked((ushort)value) : type == TypeSymbol.Int || type == TypeSymbol.UInt ? unchecked((int)value) : value;
 
     public static UnaryOperator Widen(TypeSymbol type) => type == TypeSymbol.Byte ? UnaryOperator.WidenByte
         : type == TypeSymbol.SByte ? UnaryOperator.WidenSByte : type == TypeSymbol.Short ? UnaryOperator.WidenShort

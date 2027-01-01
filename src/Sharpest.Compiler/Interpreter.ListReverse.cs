@@ -6,7 +6,7 @@ public sealed partial class Interpreter
     {
         var list = BorrowPlace(reverse.Receiver, frame).Read().RequireInitialized().List!;
         var arguments = new int[reverse.Arguments.Count];
-        foreach (var position in reverse.ArgumentEvaluationOrder) arguments[position] = Evaluate(reverse.Arguments[position], frame).Scalar;
+        foreach (var position in reverse.ArgumentEvaluationOrder) arguments[position] = (int)Evaluate(reverse.Arguments[position], frame).Scalar;
         var index = arguments.Length == 0 ? 0 : arguments[0];
         var count = arguments.Length == 0 ? list.Count : arguments[1];
         if ((uint)index > (uint)list.Count || (uint)count > (uint)(list.Count - index))

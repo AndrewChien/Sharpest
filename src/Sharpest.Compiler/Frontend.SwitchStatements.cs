@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private sealed record SwitchJumpTargets(TypeSymbol InputType, IReadOnlyDictionary<int, int> Cases,
+        private sealed record SwitchJumpTargets(TypeSymbol InputType, IReadOnlyDictionary<long, int> Cases,
             IReadOnlyDictionary<string, int>? Strings, int DefaultSection, int NullSection);
         private readonly Stack<SwitchJumpTargets> switchJumps = [];
 
@@ -34,7 +34,7 @@ internal sealed partial class Frontend
             if (!IsScalar(input.Type) && variant is null)
                 diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string、显式可空值或 Option/Result。", syntax.Expression);
             var constantMatches = new Dictionary<SwitchLabelSyntax, IReadOnlyList<ScalarPatternRange>>();
-            var targets = new Dictionary<int, int>();
+            var targets = new Dictionary<long, int>();
             var defaultSection = -1;
             var nullSection = -1;
             for (var index = 0; index < syntax.Sections.Count; index++)
@@ -70,8 +70,8 @@ internal sealed partial class Frontend
                             diagnostics.Report("SHP3020", "case 需要可转换到选择值类型的有效编译期常量；常量运算默认检查溢出。", label);
                         else
                         {
-                            if (!targets.TryAdd(value.Value, index)) diagnostics.Report("SHP3025", "switch 语句不能重复声明相同值的 case 标签。", label);
-                            matches.Add(new(value.Value, value.Value));
+                            if (!targets.TryAdd(IntegerTypes.Value(value.Value, value.Type), index)) diagnostics.Report("SHP3025", "switch 语句不能重复声明相同值的 case 标签。", label);
+                            matches.Add(new(IntegerTypes.Value(value.Value, value.Type), IntegerTypes.Value(value.Value, value.Type)));
                         }
                         constantMatches.Add(label, matches);
                     }
@@ -175,7 +175,7 @@ internal sealed partial class Frontend
             var target = context.DefaultSection;
             if (syntax.IsKind(SyntaxKind.GotoCaseStatement))
             {
-                int code;
+                long code;
                 if (context.InputType is VariantTypeSymbol { IsNullable: true } && IsNull(syntax.Expression!))
                 {
                     target = context.NullSection;
@@ -192,7 +192,7 @@ internal sealed partial class Frontend
                     code = context.Strings.GetValueOrDefault(Convert.ToHexString(text.Utf8), -1);
                 }
                 else if (Constant(syntax.Expression!) is { } value &&
-                    PatternConstantFits(value, context.InputType is VariantTypeSymbol { IsNullable: true } type ? type.ValueType : context.InputType)) code = value.Value;
+                    PatternConstantFits(value, context.InputType is VariantTypeSymbol { IsNullable: true } type ? type.ValueType : context.InputType)) code = IntegerTypes.Value(value.Value, value.Type);
                 else
                 {
                     diagnostics.Report("SHP3020", "goto case 需要可转换到选择值类型的有效编译期常量。", syntax);

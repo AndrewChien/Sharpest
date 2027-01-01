@@ -8,8 +8,8 @@ public sealed partial class Interpreter
         RuntimeValue ReadSource() => BorrowPlace(insert.Source, frame).Read().RequireInitialized();
         RuntimeValue source;
         int index;
-        if (insert.SourceFirst) { source = ReadSource(); index = Evaluate(insert.Index, frame).Scalar; }
-        else { index = Evaluate(insert.Index, frame).Scalar; source = ReadSource(); }
+        if (insert.SourceFirst) { source = ReadSource(); index = (int)Evaluate(insert.Index, frame).Scalar; }
+        else { index = (int)Evaluate(insert.Index, frame).Scalar; source = ReadSource(); }
         var view = source.View ?? new RuntimeView(source, 0, SequenceLength(source));
         var oldCount = list.Count;
         if ((uint)index > (uint)oldCount) throw new SharpestPanicException("List.InsertRange 下标越界。");

@@ -948,32 +948,38 @@ internal sealed partial class LlvmEmitter
                     EmitCheckedArithmetic(unary.Target, BinaryOperator.Subtract, "0", operand);
                     break;
                 }
+                var operandType = Type(unary.Operand.Type);
                 if (unary.IsChecked && unary.Operator is UnaryOperator.NarrowByte or UnaryOperator.NarrowChar or
-                    UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort)
+                    UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort or UnaryOperator.ToUInt32 or UnaryOperator.ToInt32)
                 {
-                    var storage = unary.Target.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : unary.Target.Type;
-                    var minimum = IntegerTypes.IsUInt(unary.Operand.Type) ? 0 : IntegerTypes.Minimum(storage);
-                    var width = IntegerTypes.Maximum(storage) - minimum;
-                    var rangeOffset = minimum == 0 ? operand : Register($"sub i32 {operand}, {minimum}");
-                    EmitOverflowGuard(Register($"icmp ugt i32 {rangeOffset}, {width}"));
+                    var storage = IntegerTypes.Storage(unary.Target.Type);
+                    if (operandType == "i32" && storage == TypeSymbol.UInt)
+                        EmitOverflowGuard(Register($"icmp slt i32 {operand}, 0"));
+                    else
+                    {
+                        var minimum = IntegerTypes.IsUInt(unary.Operand.Type) ? 0 : IntegerTypes.Minimum(storage);
+                        var width = IntegerTypes.Maximum(storage) - minimum;
+                        var rangeOffset = minimum == 0 ? operand : Register($"sub {operandType} {operand}, {minimum}");
+                        EmitOverflowGuard(Register($"icmp ugt {operandType} {rangeOffset}, {width}"));
+                    }
                 }
-                if (unary.IsChecked && unary.Operator is UnaryOperator.ToUInt32 or UnaryOperator.ToInt32)
-                    EmitOverflowGuard(Register($"icmp slt i32 {operand}, 0"));
                 var value = unary.Operator switch
                 {
-                    UnaryOperator.Identity or UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => operand,
-                    UnaryOperator.Negate => Register($"sub i32 0, {operand}"),
+                    UnaryOperator.Identity => operand,
+                    UnaryOperator.ToInt64 => Register($"{(IntegerTypes.IsUInt(unary.Operand.Type) ? "zext" : "sext")} i32 {operand} to i64"),
+                    UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => operandType == "i64" ? Register($"trunc i64 {operand} to i32") : operand,
+                    UnaryOperator.Negate => Register($"sub {operandType} 0, {operand}"),
                     UnaryOperator.Not => Register($"xor i1 {operand}, true"),
-                    UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
+                    UnaryOperator.Complement => Register($"xor {operandType} {operand}, -1"),
                     UnaryOperator.WidenSByte => Register($"sext i8 {operand} to i32"),
                     UnaryOperator.WidenShort => Register($"sext i16 {operand} to i32"),
                     UnaryOperator.WidenUShort => Register($"zext i16 {operand} to i32"),
-                    UnaryOperator.NarrowSByte => Register($"trunc i32 {operand} to i8"),
-                    UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort => Register($"trunc i32 {operand} to i16"),
+                    UnaryOperator.NarrowSByte => Register($"trunc {operandType} {operand} to i8"),
+                    UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort => Register($"trunc {operandType} {operand} to i16"),
                     UnaryOperator.WidenByte => Register($"zext i8 {operand} to i32"),
-                    UnaryOperator.NarrowByte => Register($"trunc i32 {operand} to i8"),
+                    UnaryOperator.NarrowByte => Register($"trunc {operandType} {operand} to i8"),
                     UnaryOperator.WidenChar => Register($"zext i16 {operand} to i32"),
-                    UnaryOperator.NarrowChar => Register($"trunc i32 {operand} to i16"),
+                    UnaryOperator.NarrowChar => Register($"trunc {operandType} {operand} to i16"),
                     _ => throw new InvalidOperationException()
                 };
                 Store(unary.Target, value);
@@ -1304,6 +1310,7 @@ internal sealed partial class LlvmEmitter
     private void EmitBinary(LirBinary binary)
     {
         var unsigned = IntegerTypes.IsUInt(binary.Left.Type);
+        var operandType = Type(binary.Left.Type);
         var left = Read(binary.Left);
         var right = Read(binary.Right);
         if (binary.IsChecked && binary.Operator is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
@@ -1319,12 +1326,12 @@ internal sealed partial class LlvmEmitter
             if (needsZeroCheck || needsOverflowCheck)
             {
                 var invalid = needsZeroCheck
-                    ? Register($"icmp eq i32 {right}, 0")
+                    ? Register($"icmp eq {operandType} {right}, 0")
                     : "false";
                 if (needsOverflowCheck)
                 {
-                    var minimum = Register($"icmp eq i32 {left}, -2147483648");
-                    var negativeOne = divisorIsConstant ? "true" : Register($"icmp eq i32 {right}, -1");
+                    var minimum = Register($"icmp eq {operandType} {left}, {IntegerTypes.Minimum(IntegerTypes.Storage(binary.Left.Type))}");
+                    var negativeOne = divisorIsConstant ? "true" : Register($"icmp eq {operandType} {right}, -1");
                     var overflow = Register($"and i1 {minimum}, {negativeOne}");
                     invalid = needsZeroCheck ? Register($"or i1 {invalid}, {overflow}") : overflow;
                 }
@@ -1337,7 +1344,10 @@ internal sealed partial class LlvmEmitter
             }
         }
         if (binary.Operator is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight)
-            right = Register($"and i32 {right}, 31");
+        {
+            right = Register($"and i32 {right}, {(operandType == "i64" ? 63 : 31)}");
+            if (operandType == "i64") right = Register($"zext i32 {right} to i64");
+        }
         var opcode = binary.Operator switch
         {
             BinaryOperator.Add => "add", BinaryOperator.Subtract => "sub", BinaryOperator.Multiply => "mul",
@@ -1435,6 +1445,7 @@ internal sealed partial class LlvmEmitter
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
         if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return "i32";
+        if (type == TypeSymbol.Long) return "i64";
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return "i8";
         if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return "i16";
         if (type == TypeSymbol.String) return "%sharpest.string";

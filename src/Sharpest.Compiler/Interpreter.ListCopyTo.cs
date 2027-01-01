@@ -11,7 +11,7 @@ public sealed partial class Interpreter
         foreach (var position in copy.ArgumentEvaluationOrder)
         {
             if (position == arrayPosition) target = BorrowPlace(copy.Arguments[position], frame).Read().RequireInitialized();
-            else arguments[position] = Evaluate(copy.Arguments[position], frame).Scalar;
+            else arguments[position] = (int)Evaluate(copy.Arguments[position], frame).Scalar;
         }
         var range = arguments.Length == 4;
         var index = range ? arguments[0] : 0;

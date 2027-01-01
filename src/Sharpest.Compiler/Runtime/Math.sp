@@ -8,6 +8,7 @@ namespace System
         public static ushort Min(ushort val1, ushort val2) => val1 < val2 ? val1 : val2;
         public static int Min(int val1, int val2) => val1 < val2 ? val1 : val2;
         public static uint Min(uint val1, uint val2) => val1 < val2 ? val1 : val2;
+        public static long Min(long val1, long val2) => val1 < val2 ? val1 : val2;
 
         public static byte Max(byte val1, byte val2) => val1 > val2 ? val1 : val2;
         public static sbyte Max(sbyte val1, sbyte val2) => val1 > val2 ? val1 : val2;
@@ -15,6 +16,7 @@ namespace System
         public static ushort Max(ushort val1, ushort val2) => val1 > val2 ? val1 : val2;
         public static int Max(int val1, int val2) => val1 > val2 ? val1 : val2;
         public static uint Max(uint val1, uint val2) => val1 > val2 ? val1 : val2;
+        public static long Max(long val1, long val2) => val1 > val2 ? val1 : val2;
 
         public static (byte Quotient, byte Remainder) DivRem(byte left, byte right)
         {
@@ -52,6 +54,19 @@ namespace System
             return (quotient, left - quotient * right);
         }
 
+        public static (long Quotient, long Remainder) DivRem(long left, long right)
+        {
+            long quotient = left / right;
+            return (quotient, unchecked(left - quotient * right));
+        }
+
+        public static long DivRem(long a, long b, out long result)
+        {
+            long quotient = a / b;
+            result = unchecked(a - quotient * b);
+            return quotient;
+        }
+
         public static int DivRem(int a, int b, out int result)
         {
             int quotient = a / b;
@@ -62,9 +77,11 @@ namespace System
         public static sbyte Abs(sbyte value) => value < 0 ? checked((sbyte)-value) : value;
         public static short Abs(short value) => value < 0 ? checked((short)-value) : value;
         public static int Abs(int value) => value < 0 ? checked(-value) : value;
+        public static long Abs(long value) => value < 0 ? checked(-value) : value;
 
         public static int Sign(sbyte value) => value < 0 ? -1 : value > 0 ? 1 : 0;
         public static int Sign(short value) => value < 0 ? -1 : value > 0 ? 1 : 0;
         public static int Sign(int value) => value < 0 ? -1 : value > 0 ? 1 : 0;
+        public static int Sign(long value) => value < 0 ? -1 : value > 0 ? 1 : 0;
     }
 }

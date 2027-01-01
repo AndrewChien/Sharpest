@@ -27,7 +27,7 @@ internal sealed partial class Frontend
                     RequireType(value, target.ElementType, element);
                     if (target is SpanTypeSymbol { ReadOnly: true } && IsScalar(target.ElementType) && value.Type == target.ElementType &&
                         Constant(element.Expression, !IsUnchecked(element.Expression)) is { } constant)
-                        value = new HirConstant(constant.Value, target.ElementType, value.Location);
+                        value = new HirConstant(IntegerTypes.Truncate(IntegerTypes.Value(constant.Value, constant.Type), ScalarStorage(target.ElementType)), target.ElementType, value.Location);
                     elements.Add(new(value, false));
                 }
                 else if (item is SpreadElementSyntax spread)

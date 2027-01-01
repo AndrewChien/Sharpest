@@ -57,10 +57,6 @@ public sealed class UInt32Tests
     }
 
     [Theory]
-    [InlineData("uint x=1;int y=1;var z=x+y;return 0;")]
-    [InlineData("uint x=1;short y=1;var z=x+y;return 0;")]
-    [InlineData("uint x=1;var z=-x;return 0;")]
-    [InlineData("var z=-2147483648u;return 0;")]
     [InlineData("uint x=1;var z=x<<1u;return 0;")]
     [InlineData("uint x=-1;return 0;")]
     [InlineData("uint x=1;int y=x;return 0;")]

@@ -11,7 +11,8 @@ internal sealed partial class LlvmEmitter
             Line("@sharpest_format_true = private unnamed_addr constant [4 x i8] c\"True\", align 1");
             Line("@sharpest_format_false = private unnamed_addr constant [5 x i8] c\"False\", align 1");
         }
-        if (!scalars.Any(type => IntegerTypes.IsInteger(type) && type != TypeSymbol.Char)) return;
+        if (scalars.Contains(TypeSymbol.Long)) EmitInt64InterpolationRuntime();
+        if (!scalars.Any(type => IntegerTypes.IsInteger(type) && type != TypeSymbol.Char && type != TypeSymbol.Long)) return;
         Line("define internal i32 @sharpest_decimal_length(i32 %value, i1 %signed) {");
         Line("  %below_zero = icmp slt i32 %value, 0");
         Line("  %negative = and i1 %below_zero, %signed");
@@ -98,7 +99,7 @@ internal sealed partial class LlvmEmitter
                         var extended = Register($"select i1 {twoBytes}, i32 2, i32 3");
                         length = Register($"select i1 {ascii}, i32 1, i32 {extended}");
                     }
-                    else length = Register($"call i32 @sharpest_decimal_length(i32 {value}, i1 {(type == TypeSymbol.UInt ? "false" : "true")})");
+                    else length = Register($"call i32 @sharpest_decimal_length{(type == TypeSymbol.Long ? "_i64" : "")}({(type == TypeSymbol.Long ? "i64" : "i32")} {value}, i1 {(type == TypeSymbol.UInt ? "false" : "true")})");
                 }
             }
             parts.Add((type, value, length));
@@ -120,7 +121,7 @@ internal sealed partial class LlvmEmitter
             if (part.Type == TypeSymbol.String)
                 Line($"  call void @llvm.memcpy.p0.p0.i64(ptr {target}, ptr {part.Value}, i64 {wide}, i1 false)");
             else if (part.Type == TypeSymbol.Char) EmitInterpolatedChar(target, part.Value);
-            else Line($"  call void @sharpest_write_decimal(ptr {target}, i32 {part.Value}, i32 {part.Length}, i1 {(part.Type == TypeSymbol.UInt ? "false" : "true")})");
+            else Line($"  call void @sharpest_write_decimal{(part.Type == TypeSymbol.Long ? "_i64" : "")}(ptr {target}, {(part.Type == TypeSymbol.Long ? "i64" : "i32")} {part.Value}, i32 {part.Length}, i1 {(part.Type == TypeSymbol.UInt ? "false" : "true")})");
             offset = Register($"add nuw i64 {offset}, {wide}");
         }
         var size = Register($"trunc i64 {total} to i32");

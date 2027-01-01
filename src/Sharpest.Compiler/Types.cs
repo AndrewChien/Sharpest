@@ -4,6 +4,7 @@ public class TypeSymbol
 {
     public static readonly TypeSymbol Int = new("int");
     public static readonly TypeSymbol UInt = new("uint");
+    public static readonly TypeSymbol Long = new("long");
     public static readonly TypeSymbol Byte = new("byte");
     public static readonly TypeSymbol SByte = new("sbyte");
     public static readonly TypeSymbol Short = new("short");
@@ -76,7 +77,7 @@ public sealed class EnumMemberSymbol(string name, EnumTypeSymbol declaringType, 
     public string Name { get; } = name;
     public EnumTypeSymbol DeclaringType { get; } = declaringType;
     public SourceLocation Location { get; } = location;
-    public int Value { get; internal set; }
+    public long Value { get; internal set; }
 }
 
 public sealed record FieldSymbol(int Index, string Name, TypeSymbol Type, NamedTypeSymbol DeclaringType,
@@ -215,6 +216,7 @@ public static class TargetLayout
         // C# enums permit every underlying bit pattern, including unnamed values.
         if (type is EnumTypeSymbol enumeration) return Get(enumeration.UnderlyingType, active);
         if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return new(4, 4, []);
+        if (type == TypeSymbol.Long) return new(8, 8, []);
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return new(1, 1, []);
         if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));

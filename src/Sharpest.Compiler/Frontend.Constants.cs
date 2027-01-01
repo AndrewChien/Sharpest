@@ -58,7 +58,7 @@ internal sealed partial class Frontend
             var initializer = item.Initializer?.Value;
             var value = initializer is null ? null : initializer.IsKind(SyntaxKind.DefaultLiteralExpression) && IsScalar(type)
                 ? new HirConstant(0, type, SourceLocation.At(initializer)) : Constant(initializer, !IsUnchecked(initializer));
-            if (value is not null && PatternConstantFits(value, type)) return new HirConstant(value.Value, type, SourceLocation.At(item));
+            if (value is not null && PatternConstantFits(value, type)) return new HirConstant(IntegerTypes.Truncate(IntegerTypes.Value(value.Value, value.Type), ScalarStorage(type)), type, SourceLocation.At(item));
             diagnostics.Report("SHP1004", "const 需要可隐式转换到声明类型的编译期常量；常量运算默认检查溢出。", item);
             return null;
         }

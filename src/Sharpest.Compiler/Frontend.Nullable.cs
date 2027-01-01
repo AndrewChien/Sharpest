@@ -191,19 +191,24 @@ internal sealed partial class Frontend
                     new HirConditional(new HirVariantTest(value, 1, location),
                         new HirVariant(result, 1, operation, location), new HirVariant(result, 0, null, location), location), location);
             }
-            if (operand.Type is EnumTypeSymbol && op == UnaryOperator.Complement)
-                return ConvertScalar(new HirUnary(op, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
-            if (operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate)
+            if (operand.Type is EnumTypeSymbol enumeration && op == UnaryOperator.Complement)
             {
-                diagnostics.Report("SHP1004", "uint 的一元负号需要尚未支持的 long。", syntax);
-                return operand;
+                var storage = enumeration.UnderlyingType == TypeSymbol.Long ? TypeSymbol.Long
+                    : enumeration.UnderlyingType == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
+                return ConvertScalar(new HirUnary(op, ConvertScalar(operand, storage, location), storage, location), operand.Type, location);
             }
-            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
+            var required = op == UnaryOperator.Not ? TypeSymbol.Bool
+                : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate ? TypeSymbol.Long
+                : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
             if (syntax is PrefixUnaryExpressionSyntax unarySyntax)
             {
-                if (!IsScalar(operand.Type) && op is UnaryOperator.Identity or UnaryOperator.Complement &&
-                    HasConstructorArgumentConversion(operand.Type, TypeSymbol.UInt, unarySyntax.Operand) &&
-                    !HasConstructorArgumentConversion(operand.Type, TypeSymbol.Int, unarySyntax.Operand)) required = TypeSymbol.UInt;
+                if (!IsScalar(operand.Type) && op != UnaryOperator.Not &&
+                    !HasConstructorArgumentConversion(operand.Type, TypeSymbol.Int, unarySyntax.Operand))
+                {
+                    if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.UInt, unarySyntax.Operand))
+                        required = op == UnaryOperator.Negate ? TypeSymbol.Long : TypeSymbol.UInt;
+                    else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.Long, unarySyntax.Operand)) required = TypeSymbol.Long;
+                }
                 operand = ConvertExpression(operand, unarySyntax.Operand, required);
             }
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);

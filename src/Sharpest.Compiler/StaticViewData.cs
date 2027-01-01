@@ -43,17 +43,18 @@ internal static class StaticViewData
         {
             case 1: destination[0] = unchecked((byte)scalar); break;
             case 2: BinaryPrimitives.WriteUInt16LittleEndian(destination, unchecked((ushort)scalar)); break;
-            case 4: BinaryPrimitives.WriteInt32LittleEndian(destination, scalar); break;
+            case 4: BinaryPrimitives.WriteInt32LittleEndian(destination, unchecked((int)scalar)); break;
+            case 8: BinaryPrimitives.WriteInt64LittleEndian(destination, scalar); break;
         }
     }
 
-    private static int Scalar(HirExpression value) => value switch
+    private static long Scalar(HirExpression value) => value switch
     {
         HirConstant constant => constant.Value,
         HirDefault => 0,
         HirUnary unary => unary.Operator switch
         {
-            UnaryOperator.Negate => unchecked(-Scalar(unary.Operand)),
+            UnaryOperator.Negate => IntegerTypes.Truncate(unchecked(-Scalar(unary.Operand)), IntegerTypes.Storage(unary.Type)),
             UnaryOperator.Not => Scalar(unary.Operand) == 0 ? 1 : 0,
             UnaryOperator.Complement => ~Scalar(unary.Operand),
             UnaryOperator.NarrowByte => Scalar(unary.Operand) & 255,
@@ -61,6 +62,8 @@ internal static class StaticViewData
             UnaryOperator.NarrowShort => unchecked((short)Scalar(unary.Operand)),
             UnaryOperator.NarrowUShort => unchecked((ushort)Scalar(unary.Operand)),
             UnaryOperator.NarrowChar => Scalar(unary.Operand) & 65535,
+            UnaryOperator.ToInt64 => IntegerTypes.Value(Scalar(unary.Operand), unary.Operand.Type),
+            UnaryOperator.ToInt32 or UnaryOperator.ToUInt32 => unchecked((int)Scalar(unary.Operand)),
             _ => Scalar(unary.Operand)
         },
         _ => throw new InvalidOperationException("静态视图仅编码已验证的常量初始化项。")

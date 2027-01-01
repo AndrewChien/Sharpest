@@ -81,7 +81,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         public bool Alive { get; set; } = true;
     }
 
-    public int Run() => Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Value!.Scalar;
+    public int Run() => (int)Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Value!.Scalar;
 
     public InterpretationResult RunWithResources()
     {
@@ -561,10 +561,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(data.Type, View: new(new(data.Type, Fields: staticElements), 0, staticElements.Length));
             case HirRange range:
                 var rangeSource = BorrowPlace(range.Receiver, frame).Read().RequireInitialized();
-                var rangeStart = range.Start is null ? 0 : Evaluate(range.Start, frame).Scalar;
+                var rangeStart = range.Start is null ? 0 : (int)Evaluate(range.Start, frame).Scalar;
                 if (range.Receiver.Type is ArrayTypeSymbol && rangeStart < 0)
                     throw new SharpestPanicException("数组范围端点不能为负数。");
-                var rangeEnd = range.End is null ? SequenceLength(rangeSource) : Evaluate(range.End, frame).Scalar;
+                var rangeEnd = range.End is null ? SequenceLength(rangeSource) : (int)Evaluate(range.End, frame).Scalar;
                 if (range.Receiver.Type is ArrayTypeSymbol && rangeEnd < 0)
                     throw new SharpestPanicException("数组范围端点不能为负数。");
                 var rangeCount = SequenceLength(rangeSource);
@@ -576,15 +576,15 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     (rangeSource.View?.Offset ?? 0) + rangeStart, rangeEnd - rangeStart));
             case HirView view:
                 var source = BorrowPlace(view.Receiver, frame).Read().RequireInitialized();
-                var start = view.Start is null ? 0 : Evaluate(view.Start, frame).Scalar;
-                var viewLength = view.Length is null ? SequenceLength(source) - start : Evaluate(view.Length, frame).Scalar;
+                var start = view.Start is null ? 0 : (int)Evaluate(view.Start, frame).Scalar;
+                var viewLength = view.Length is null ? SequenceLength(source) - start : (int)Evaluate(view.Length, frame).Scalar;
                 if ((uint)start > (uint)SequenceLength(source) || (uint)viewLength > (uint)(SequenceLength(source) - start))
                     throw new SharpestPanicException("切片范围越界。");
                 var storage = source.View?.Storage ?? source;
                 var offset = (source.View?.Offset ?? 0) + start;
                 return new(view.Type, View: new(storage, offset, viewLength));
             case HirNewList creation:
-                var capacity = Evaluate(creation.Capacity, frame).Scalar;
+                var capacity = (int)Evaluate(creation.Capacity, frame).Scalar;
                 if (capacity < 0) throw new SharpestPanicException("List 容量不能为负数。");
                 var initializedList = new RuntimeValue(creation.Type, List: new(AllocateListBuffer(creation.ListType, capacity)));
                 // Keep the initialized prefix owned while later elements are evaluated.
@@ -608,8 +608,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(TypeSymbol.Void);
             case HirListRemoveRange removeRange:
                 var rangeList = BorrowPlace(removeRange.Receiver, frame).Read().RequireInitialized().List!;
-                var rangeFirst = Evaluate(removeRange.CountFirst ? removeRange.Count : removeRange.Index, frame).Scalar;
-                var rangeSecond = Evaluate(removeRange.CountFirst ? removeRange.Index : removeRange.Count, frame).Scalar;
+                var rangeFirst = (int)Evaluate(removeRange.CountFirst ? removeRange.Count : removeRange.Index, frame).Scalar;
+                var rangeSecond = (int)Evaluate(removeRange.CountFirst ? removeRange.Index : removeRange.Count, frame).Scalar;
                 var rangeIndex = removeRange.CountFirst ? rangeSecond : rangeFirst;
                 var removedRangeCount = removeRange.CountFirst ? rangeFirst : rangeSecond;
                 if ((uint)rangeIndex > (uint)rangeList.Count || (uint)removedRangeCount > (uint)(rangeList.Count - rangeIndex))
@@ -651,7 +651,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(TypeSymbol.Void);
             case HirListEnsureCapacity reserve:
                 var reserved = BorrowPlace(reserve.Receiver, frame).Read().RequireInitialized().List!;
-                var requested = Evaluate(reserve.Capacity, frame).Scalar;
+                var requested = (int)Evaluate(reserve.Capacity, frame).Scalar;
                 if (requested < 0) throw new SharpestPanicException("List 容量不能为负数。");
                 ReserveList((ListTypeSymbol)reserve.Receiver.Type, reserved, requested);
                 return new(TypeSymbol.Int, ListCapacity(reserved));
@@ -753,7 +753,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 ResizeBuffer(converted.Buffer, converted.Count, conversion.ArrayType.ElementType);
                 return new(conversion.Type, Object: converted.Buffer.Object);
             case HirStackAlloc stack:
-                var stackCount = Evaluate(stack.Length, frame).Scalar;
+                var stackCount = (int)Evaluate(stack.Length, frame).Scalar;
                 if (stackCount < 0) throw new SharpestPanicException("stackalloc 长度不能为负数。");
                 var stackElements = Enumerable.Range(0, stackCount).Select(_ => RuntimeValue.Default(stack.ViewType.ElementType)).ToArray();
                 var stackStorage = new OwnedObject(0, stack.Type, stackElements, 0);
@@ -761,7 +761,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 for (var i = 0; i < stack.Initializers.Count; i++) stackElements[i] = Evaluate(stack.Initializers[i], frame);
                 return new(stack.Type, View: new(new(stack.Type, Object: stackStorage), 0, stackCount));
             case HirNewArray creation:
-                var count = Evaluate(creation.Length, frame).Scalar;
+                var count = (int)Evaluate(creation.Length, frame).Scalar;
                 if (count < 0) throw new SharpestPanicException("数组长度不能为负数。");
                 var elements = Enumerable.Range(0, count).Select(_ => RuntimeValue.Default(creation.ArrayType.ElementType)).ToArray();
                 var arrayValue = count == 0 ? new RuntimeValue(creation.Type, Fields: elements)
@@ -853,7 +853,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
-                var nextScalar = increment.IsChecked ? CheckedScalar(IntegerTypes.Value(old.Scalar, increment.Type) + increment.Delta, increment.Type) : unchecked(old.Scalar + increment.Delta);
+                var incrementType = IntegerTypes.Storage(increment.Type);
+                var nextScalar = EvaluateBinary(old.Scalar, increment.Delta > 0 ? BinaryOperator.Add : BinaryOperator.Subtract,
+                    1, increment.IsChecked, incrementType);
+                if (increment.IsChecked) nextScalar = CheckedScalar(IntegerTypes.Value(nextScalar, increment.Type), increment.Type);
                 var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
@@ -918,9 +921,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var operandNumber = IntegerTypes.Value(operand, unary.Operand.Type);
                 var unaryResult = unary.Operator switch
                 {
-                    UnaryOperator.Identity => operand, UnaryOperator.Negate => unary.IsChecked ? CheckedScalar(-(long)operand, TypeSymbol.Int) : unchecked(-operand),
+                    UnaryOperator.Identity => operand, UnaryOperator.Negate => EvaluateBinary(0, BinaryOperator.Subtract, operand, unary.IsChecked, unary.Type),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
-                    UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : operand,
+                    UnaryOperator.ToInt64 => operandNumber,
+                    UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : unchecked((int)operand),
                     UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Byte) : operand & 255,
                     UnaryOperator.WidenSByte or UnaryOperator.WidenShort or UnaryOperator.WidenUShort => operand,
                     UnaryOperator.NarrowSByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.SByte) : unchecked((sbyte)operand),
@@ -1092,7 +1096,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     {
         var source = BorrowPlace(index.Receiver, frame);
         var value = source.Read().RequireInitialized();
-        var offset = Evaluate(index.Index, frame).Scalar;
+        var offset = (int)Evaluate(index.Index, frame).Scalar;
         var count = SequenceLength(value);
         if (index.FromEnd) offset = unchecked(count - offset);
         if ((uint)offset >= (uint)count) throw new SharpestPanicException("数组索引越界。");
@@ -1310,7 +1314,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private sealed record RuntimeVariant(int Tag, RuntimeValue? Payload);
 
     // Aggregate snapshots remain immutable; their unique objects have separately tracked payloads and liveness.
-    private sealed record RuntimeValue(TypeSymbol Type, int Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
+    private sealed record RuntimeValue(TypeSymbol Type, long Scalar = 0, RuntimeValue[]? Fields = null, bool Initialized = true,
         OwnedObject? Object = null, RuntimeView? View = null, RuntimeList? List = null, RuntimeIterator? Iterator = null, RuntimeVariant? Variant = null, int? TextLength = null, FunctionSymbol? Callable = null)
     {
         public static RuntimeValue Default(TypeSymbol type)
@@ -1356,44 +1360,21 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             throw new InvalidOperationException("参考执行器检测到未初始化值读取。");
     }
 
-    private static int CheckedScalar(long value, TypeSymbol type)
+    private static long CheckedScalar(long value, TypeSymbol type)
     {
         var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
         if (!IntegerTypes.Fits(value, storage)) throw new SharpestPanicException("整数运算或转换溢出。");
-        return (int)value;
+        return IntegerTypes.Truncate(value, storage);
     }
 
-    private static int EvaluateBinary(int left, BinaryOperator op, int right, bool checkOverflow = false, TypeSymbol? type = null)
+    private static long EvaluateBinary(long left, BinaryOperator op, long right, bool checkOverflow = false, TypeSymbol? type = null)
     {
-        if (type is not null && IntegerTypes.IsUInt(type))
-        {
-            try { return UnsignedArithmetic.Evaluate(left, op, right, checkOverflow); }
-            catch (OverflowException) { throw new SharpestPanicException("uint 运算溢出。"); }
-            catch (DivideByZeroException) { throw new SharpestPanicException("整数除数为零。"); }
-        }
-        if (checkOverflow && op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
-            return CheckedScalar(op switch
-            {
-                BinaryOperator.Add => (long)left + right, BinaryOperator.Subtract => (long)left - right,
-                _ => (long)left * right
-            }, TypeSymbol.Int);
-        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && right == 0)
-            throw new SharpestPanicException("整数除数为零。");
-        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && left == int.MinValue && right == -1)
+        type ??= TypeSymbol.Int;
+        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && !IntegerTypes.IsUInt(type) &&
+            left == IntegerTypes.Minimum(IntegerTypes.Storage(type)) && right == -1)
             throw new SharpestPanicException("整数除法或余数运算溢出。");
-        return op switch
-        {
-            BinaryOperator.Add => unchecked(left + right), BinaryOperator.Subtract => unchecked(left - right),
-            BinaryOperator.Multiply => unchecked(left * right), BinaryOperator.Divide => left / right,
-            BinaryOperator.Remainder => left % right, BinaryOperator.ShiftLeft => left << right,
-            BinaryOperator.ShiftRight => left >> right, BinaryOperator.UnsignedShiftRight => unchecked((int)((uint)left >> right)),
-            BinaryOperator.BitAnd => left & right,
-            BinaryOperator.BitOr => left | right, BinaryOperator.BitXor => left ^ right,
-            BinaryOperator.Equal => left == right ? 1 : 0, BinaryOperator.NotEqual => left != right ? 1 : 0,
-            BinaryOperator.Less => left < right ? 1 : 0, BinaryOperator.LessOrEqual => left <= right ? 1 : 0,
-            BinaryOperator.Greater => left > right ? 1 : 0, BinaryOperator.GreaterOrEqual => left >= right ? 1 : 0,
-            BinaryOperator.LogicalAnd => right != 0 ? 1 : 0, BinaryOperator.LogicalOr => right != 0 ? 1 : 0,
-            _ => throw new InvalidOperationException()
-        };
+        try { return IntegerArithmetic.Evaluate(left, op, right, type, checkOverflow); }
+        catch (OverflowException) { throw new SharpestPanicException("整数运算溢出。"); }
+        catch (DivideByZeroException) { throw new SharpestPanicException("整数除数为零。"); }
     }
 }
