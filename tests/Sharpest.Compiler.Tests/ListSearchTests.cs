@@ -103,7 +103,7 @@ public sealed class ListSearchTests
     [Theory]
     [InlineData("List<int> values=new();return values.IndexOf();", "SHP3015")]
     [InlineData("List<int> values=new();return values.Contains(1,2)?7:0;", "SHP3015")]
-    [InlineData("List<int> values=new();return values.IndexOf(1,0);", "SHP3015")]
+    [InlineData("List<int> values=new();return values.IndexOf(1,0,0,0);", "SHP3015")]
     [InlineData("List<int> values=new();return values.IndexOf(value:1);", "SHP3015")]
     [InlineData("List<int> values=new();return values.Contains(value:1)?7:0;", "SHP3015")]
     [InlineData("List<int> values=new();int item=7;return values.IndexOf(in item);", "SHP3015")]

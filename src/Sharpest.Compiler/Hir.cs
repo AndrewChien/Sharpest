@@ -150,8 +150,8 @@ public sealed record HirListPredicateQuery(HirExpression Receiver, ListPredicate
     : HirExpression(Kind == ListPredicateQueryKind.FindAll ? Receiver.Type : Kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast
         ? ((ListTypeSymbol)Receiver.Type).ElementType
         : Kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex ? TypeSymbol.Int : TypeSymbol.Bool, Location);
-public sealed record HirListLastIndexOf(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
-    IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location, FunctionSymbol? Equality = null)
+public sealed record HirListIndexSearch(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
+    IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location, FunctionSymbol? Equality = null, bool Reverse = false)
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListRemoveAll(HirExpression Receiver, HirExpression Match, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);

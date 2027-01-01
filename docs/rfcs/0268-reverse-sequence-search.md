@@ -16,7 +16,7 @@
 
 Span 实参名为 value；List 依次为 item、index、count。支持具名实参重排，形参数量由实际重载确定；错误名称、重复名称、非法位置混用、ref／in／out、显式方法泛型实参拒绝。用户类型与其他适用类型上的普通同名方法／扩展方法保持原分派。
 
-LastIndexOfAny 的后续双值／三值／候选视图形式见 [RFC 0269](0269-last-index-of-any.md)。本 RFC 不新增 IndexOf 范围重载、Array 静态搜索、MemoryExtensions 静态调用或外置 IEqualityComparer。接口对象、装箱、class／拥有／借用元素、可空元素本身的默认相等仍未开放。
+LastIndexOfAny 的后续双值／三值／候选视图形式见 [RFC 0269](0269-last-index-of-any.md)。List.IndexOf 的后续正向范围重载见 [RFC 0270](0270-list-index-ranges.md)。本 RFC 不新增 Array 静态搜索、MemoryExtensions 静态调用或外置 IEqualityComparer。接口对象、装箱、class／拥有／借用元素、可空元素本身的默认相等仍未开放。
 
 ## 范围与空集合
 

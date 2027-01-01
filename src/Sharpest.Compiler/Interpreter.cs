@@ -682,7 +682,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
             case HirBinarySearch search: return BinarySearch(search, frame);
             case HirIndexOfAny search: return IndexOfAny(search, frame);
-            case HirListLastIndexOf search: return LastIndexOfList(search, frame);
+            case HirListIndexSearch search: return SearchListIndex(search, frame);
             case HirIndexOfAnyValues search: return IndexOfAnyValues(search, frame);
             case HirSequenceEqual equal: return SequenceEqual(equal, frame);
             case HirSort sort: return Sort(sort, frame);

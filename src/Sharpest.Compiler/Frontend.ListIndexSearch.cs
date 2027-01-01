@@ -8,10 +8,14 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private HirExpression? BindListLastIndexOf(InvocationExpressionSyntax syntax, HirExpression? receiver)
+        private HirExpression? BindListIndexSearch(InvocationExpressionSyntax syntax, HirExpression? receiver)
         {
-            if (receiver?.Type is not ListTypeSymbol list || CalledMember(syntax) is not { Identifier.ValueText: "LastIndexOf" } member) return null;
+            if (receiver?.Type is not ListTypeSymbol list || CalledMember(syntax) is not { } member ||
+                member.Identifier.ValueText is not ("IndexOf" or "LastIndexOf")) return null;
             var supplied = syntax.ArgumentList.Arguments;
+            var reverse = member.Identifier.ValueText == "LastIndexOf";
+            // Keep the existing single-argument IndexOf fast path.
+            if (!reverse && supplied.Count == 1) return null;
             var location = SourceLocation.At(syntax);
             var element = list.ElementType;
             var equality = ResolveEquality(element);
@@ -19,7 +23,7 @@ internal sealed partial class Frontend
                 supplied.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None)) ||
                 !IsNumeric(element) && element != TypeSymbol.Bool && equality is null)
             {
-                diagnostics.Report("SHP3015", "List.LastIndexOf 需要标量或 IEquatable<T> 元素，以及按值 item[, index[, count]] 参数。", syntax);
+                diagnostics.Report("SHP3015", "List.IndexOf／LastIndexOf 需要标量或 IEquatable<T> 元素，以及按值 item[, index[, count]] 参数。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (equality is not null && (!element.IsCopy || element.IsBorrowedValue))
@@ -29,10 +33,10 @@ internal sealed partial class Frontend
             }
             string[] names = supplied.Count switch { 1 => ["item"], 2 => ["item", "index"], _ => ["item", "index", "count"] };
             var parameters = names.Select((name, index) => new VariableSymbol(-1, name, index == 0 ? element : TypeSymbol.Int, location)).ToArray();
-            var signature = new FunctionSymbol(-1, "LastIndexOf", "List", TypeSymbol.Int, parameters, location);
+            var signature = new FunctionSymbol(-1, member.Identifier.ValueText, "List", TypeSymbol.Int, parameters, location);
             if (!BindNamedArgumentOrder(signature, supplied, syntax, out var order, reportErrors: false))
             {
-                diagnostics.Report("SHP3015", "List.LastIndexOf 的参数名、位置或数量不匹配。", syntax);
+                diagnostics.Report("SHP3015", "List.IndexOf／LastIndexOf 的参数名、位置或数量不匹配。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             order ??= Enumerable.Range(0, supplied.Count).ToArray();
@@ -44,7 +48,7 @@ internal sealed partial class Frontend
                 RequireType(value, parameters[position].Type, supplied[index]);
                 arguments[position] = value;
             }
-            return new HirListLastIndexOf(receiver, arguments, order, location, equality);
+            return new HirListIndexSearch(receiver, arguments, order, location, equality, reverse);
         }
     }
 }

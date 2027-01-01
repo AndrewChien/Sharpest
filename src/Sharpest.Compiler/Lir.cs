@@ -1078,7 +1078,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             case HirListReverse reverse: return LowerListReverse(reverse);
             case HirListConvertAll conversion: return LowerListConvertAll(conversion);
             case HirListPredicateQuery query: return LowerListPredicateQuery(query);
-            case HirListLastIndexOf search: return LowerListLastIndexOf(search);
+            case HirListIndexSearch search: return LowerListIndexSearch(search);
             case HirListRemoveAll remove: return LowerListRemoveAll(remove);
             case HirListRemove remove: return LowerListRemove(remove);
             case HirListRemoveAt remove:

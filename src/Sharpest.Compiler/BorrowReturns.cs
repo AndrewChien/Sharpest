@@ -291,7 +291,7 @@ internal static class BorrowReturns
                     Expression(query.Receiver);
                     foreach (var index in query.ArgumentEvaluationOrder) Expression(query.Arguments[index]);
                     break;
-                case HirListLastIndexOf search:
+                case HirListIndexSearch search:
                     Expression(search.Receiver);
                     foreach (var index in search.ArgumentEvaluationOrder) Expression(search.Arguments[index]);
                     break;
