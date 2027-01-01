@@ -10,6 +10,8 @@ internal sealed partial class Frontend
     private TypeSymbol? ConditionalIdentity(TypeSymbol left, TypeSymbol right, SourceLocation location)
     {
         if (left == right) return left;
+        if (left is ArrayTypeSymbol aArray && right is ArrayTypeSymbol bArray)
+            return ConditionalIdentity(aArray.ElementType, bArray.ElementType, location) is { } element ? ArrayOf(element) : null;
         if (left is VariantTypeSymbol { IsNullable: true } first && right is VariantTypeSymbol { IsNullable: true } second)
             return ConditionalIdentity(first.ValueType, second.ValueType, location) is { } payload ? VariantOf(payload, null, nullable: true) : null;
         if (left is not NamedTypeSymbol { IsTuple: true } a || right is not NamedTypeSymbol { IsTuple: true } b || a.Fields.Count != b.Fields.Count)

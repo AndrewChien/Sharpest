@@ -151,6 +151,9 @@ internal sealed partial class Frontend
 
         private TypeSymbol MergeSwitchResultNames(TypeSymbol target, TypeSymbol[] sources, SourceLocation location)
         {
+            if (target is ArrayTypeSymbol array && sources.Length != 0 && sources.All(source => source is ArrayTypeSymbol))
+                return frontend.ArrayOf(MergeSwitchResultNames(array.ElementType,
+                    sources.Cast<ArrayTypeSymbol>().Select(source => source.ElementType).ToArray(), location));
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return frontend.VariantOf(MergeSwitchResultNames(nullable.ValueType, sources.Select(source =>
                     source is VariantTypeSymbol { IsNullable: true } value ? value.ValueType : source).ToArray(), location), null, nullable: true);

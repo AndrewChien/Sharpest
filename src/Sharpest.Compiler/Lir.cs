@@ -1161,6 +1161,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location, increment.IsChecked);
                 current.Instructions.Add(new LirStore(incrementedPlace, incrementValue, expression.Location));
                 return increment.IsPostfix ? old : incrementValue;
+            case HirUnary { Operator: UnaryOperator.Identity, Type: ArrayTypeSymbol } identity:
+                return LowerExpression(identity.Operand) with { Type = identity.Type };
             case HirUnary unary:
                 var operand = LowerExpression(unary.Operand);
                 var unaryResult = Temporary(unary.Type, expression.Location);
@@ -1874,6 +1876,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Place LowerBorrowPlace(HirExpression expression)
     {
+        if (expression is HirUnary { Operator: UnaryOperator.Identity, Type: ArrayTypeSymbol } identity)
+            return LowerBorrowPlace(identity.Operand);
         if (expression.Type is SpanTypeSymbol) return ViewPlace(LowerView(expression));
         if (expression is HirVariable or HirField or HirIndex or HirVariantPeek or HirConditionalReference or HirAssign { Type.IsCopy: false } or HirCoalesceAssign { Type.IsCopy: false } or HirCall { Function.ReturnMode: not ParameterMode.Value }) return LowerPlace(expression);
         var value = LowerExpression(expression);

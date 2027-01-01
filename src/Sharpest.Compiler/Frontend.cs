@@ -973,6 +973,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (userConversions && expectedType is not null && (PreserveUserConversion(value, expression, conversionPath) ||
                 !HasStandardArgumentConversion(value.Type, expectedType, expression)) &&
                 BindUserConversion(value, expectedType, expression, path: conversionPath) is { } converted) return converted;
+            if (expectedType is ArrayTypeSymbol && value.Type != expectedType && TupleArrayIdentity.Matches(value.Type, expectedType))
+                return new HirUnary(UnaryOperator.Identity, value, expectedType, value.Location);
             if (value.Type is NamedTypeSymbol { IsTuple: true } && expectedType is NamedTypeSymbol { IsTuple: true } target && value.Type != target)
                 return ConvertTuple(value, target, expression, conversionPath);
             if (expectedType is VariantTypeSymbol { IsNullable: true } nullable && value.Type != nullable)
@@ -1423,6 +1425,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static bool IsReadOnlyPlace(HirExpression expression) => expression switch
         {
             HirVariable variable => variable.Variable.Mode == ParameterMode.In,
+            HirUnary { Operator: UnaryOperator.Identity, Type: ArrayTypeSymbol } identity => IsReadOnlyPlace(identity.Operand),
             HirField field => field.Field.IsReadOnly || !field.IsPropertySetTarget && field.Field.IsAutoProperty || IsReadOnlyPlace(field.Receiver),
             HirAssign { IsPostfix: false, Target: HirField { IsPropertySetTarget: true } } => true,
             HirCoalesceAssign { Type.IsCopy: false } => true,
@@ -1446,18 +1449,21 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             HirVariable => true,
             HirField field => !field.Field.IsAutoProperty && IsPlace(field.Receiver),
-            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(index.Receiver),
+            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsPlace(ArrayIdentitySource(index.Receiver)),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
             _ => false
         };
+
+        private static HirExpression ArrayIdentitySource(HirExpression expression) => expression is
+            HirUnary { Operator: UnaryOperator.Identity, Type: ArrayTypeSymbol } identity ? ArrayIdentitySource(identity.Operand) : expression;
 
         private static bool IsBorrowPlace(HirExpression expression) => expression switch
         {
             HirVariable => true,
             HirVariantPeek peek => IsBorrowPlace(peek.Receiver),
             HirField field => !field.Field.IsAutoProperty && (field.Receiver.Type is NamedTypeSymbol { IsStruct: false } || IsBorrowPlace(field.Receiver)),
-            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(index.Receiver),
+            HirIndex index => index.Receiver.Type is SpanTypeSymbol || IsBorrowPlace(ArrayIdentitySource(index.Receiver)),
             HirCall call => call.Function.ReturnMode != ParameterMode.Value,
             HirConditionalReference choice => IsPlace(choice.WhenTrue) && IsPlace(choice.WhenFalse),
             _ => false
@@ -2324,7 +2330,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression ConvertView(HirExpression value, TypeSymbol? expectedType, SyntaxNode context)
         {
             if (expectedType is SpanTypeSymbol span && value.Type != span &&
-                value.Type is SequenceTypeSymbol sequence && sequence.ElementType == span.ElementType &&
+                value.Type is SequenceTypeSymbol sequence && TupleArrayIdentity.SameElement(sequence.ElementType, span.ElementType) &&
                 (value.Type is ArrayTypeSymbol || span.ReadOnly && value.Type is SpanTypeSymbol { ReadOnly: false }))
                 return value switch
                 {
@@ -2360,7 +2366,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private void RequireType(HirExpression value, TypeSymbol type, SyntaxNode node)
         {
-            if (value.Type != type) diagnostics.Report("SHP1004", $"需要 {type}，实际为 {value.Type}。", node);
+            if (!TupleArrayIdentity.Matches(value.Type, type)) diagnostics.Report("SHP1004", $"需要 {type}，实际为 {value.Type}。", node);
         }
     }
 }

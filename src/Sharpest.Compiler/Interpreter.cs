@@ -1042,6 +1042,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     {
         HirVariable { Variable.IsDiscard: true } variable => new(new Cell(RuntimeValue.Uninitialized(variable.Type)), []),
         HirVariable variable => frame.Places[variable.Variable.Id],
+        HirUnary { Operator: UnaryOperator.Identity, Type: ArrayTypeSymbol } identity => BorrowPlace(identity.Operand, frame),
         HirField field => BorrowPlace(field.Receiver, frame).Field(field.Field.Index),
         HirVariantPeek peek => VariantPeekPlace(peek, frame),
         HirIndex index => ArrayElement(index, frame),
@@ -1224,7 +1225,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         foreach (var roots in expressionRoots) roots.RemoveAll(root => SameOwner(root, value));
     }
 
-    private static bool SameOwner(RuntimeValue left, RuntimeValue right) => left.Type == right.Type &&
+    private static bool SameOwner(RuntimeValue left, RuntimeValue right) => TupleArrayIdentity.Matches(left.Type, right.Type) &&
         (left.Variant is { } variant ? ReferenceEquals(variant, right.Variant) : left.Iterator is { } iterator ? ReferenceEquals(iterator, right.Iterator) : left.List is { } list ? ReferenceEquals(list, right.List) : left.Object is { } resource ? resource == right.Object : ReferenceEquals(left.Fields, right.Fields));
 
     private void DropValue(RuntimeValue value)

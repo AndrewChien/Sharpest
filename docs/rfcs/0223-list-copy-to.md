@@ -17,7 +17,7 @@ values.CopyTo(count: 2, array: buffer, index: 1, arrayIndex: 0);
 
 接受上述位置参数及对应名称 array、arrayIndex、index、count，允许合法混合和具名重排；不接受显式泛型实参或 ref/in/out 实参修饰，形状错误报告 SHP3015。接收者不是内建 List 时不抢占用户同名方法。
 
-仅支持现有 Copy 元素，开放泛型须能证明 Copy，例如 where T : unmanaged；拥有或未证明 Copy 的输入报告 SHP3057，不隐式克隆拥有负载。目标须为相同元素类型的可写一维拥有数组，不接收 List、Span、ReadOnlySpan、null 或无合法默认值的数组句柄。Copy 元组、可空值、委托和零大小值沿已有类型规则；无默认值委托数组须提供完整初始化。现有元组名称参与的数组类型转换边界保持，本接口不新增命名／未命名元组数组互转。
+仅支持现有 Copy 元素，开放泛型须能证明 Copy，例如 where T : unmanaged；拥有或未证明 Copy 的输入报告 SHP3057，不隐式克隆拥有负载。目标须为相同元素类型的可写一维拥有数组，不接收 List、Span、ReadOnlySpan、null 或无合法默认值的数组句柄。Copy 元组、可空值、委托和零大小值沿已有类型规则；无默认值委托数组须提供完整初始化。命名／未命名或重命名的元组数组目标按 [RFC 0224](0224-tuple-array-identity.md) 的严格元素身份转换借用原缓冲区，元素类型本身仍须一致。
 
 虽然接口使用普通按值实参拼写，内建操作借用目标数组，不消费其拥有句柄；调用后两侧仍可独立使用、移动或正常释放。in／ref readonly 来源允许查询式复制，可写目标不能来自只读位置或 in／ref readonly 数组句柄；目标只读报告 SHP3006，元素不匹配及确定赋值沿既有诊断。
 

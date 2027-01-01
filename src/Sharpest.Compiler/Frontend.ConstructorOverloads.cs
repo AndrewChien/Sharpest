@@ -167,7 +167,7 @@ internal sealed partial class Frontend
 
         private bool HasStandardArgumentConversion(TypeSymbol source, TypeSymbol target, ExpressionSyntax? syntax, bool reference = false)
         {
-            if (source == target) return true;
+            if (TupleArrayIdentity.Matches(source, target)) return true;
             if (reference) return false;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return HasStandardArgumentConversion(ConversionUnderlying(source), nullable.ValueType, source is VariantTypeSymbol ? null : syntax);
@@ -176,7 +176,7 @@ internal sealed partial class Frontend
                 IntegerTypes.ConstantConversion(number, target)) return true;
             if (target is EnumTypeSymbol && IntegerTypes.IsInteger(source) && source != TypeSymbol.Char &&
                 syntax is not null && EnumOperations.IsZero(Constant(syntax))) return true;
-            if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && sequence.ElementType == view.ElementType)
+            if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && TupleArrayIdentity.SameElement(sequence.ElementType, view.ElementType))
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)
                 return tuple.Fields.Count == result.Fields.Count && tuple.Fields.Zip(result.Fields).All(pair =>
@@ -186,13 +186,13 @@ internal sealed partial class Frontend
 
         private bool BetterConstructorTarget(TypeSymbol source, TypeSymbol target)
         {
-            if (source == target) return true;
+            if (TupleArrayIdentity.Matches(source, target)) return true;
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return BetterConstructorTarget(source is VariantTypeSymbol { IsNullable: true } value ? value.ValueType : source, nullable.ValueType);
             if (IntegerTypes.Implicit(source, target) ||
                 source == TypeSymbol.SByte && (target == TypeSymbol.Byte || target == TypeSymbol.UShort) ||
                 source == TypeSymbol.Short && target == TypeSymbol.UShort) return true;
-            if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && sequence.ElementType == view.ElementType)
+            if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && TupleArrayIdentity.SameElement(sequence.ElementType, view.ElementType))
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)
                 return tuple.Fields.Count == result.Fields.Count && tuple.Fields.Zip(result.Fields).All(pair => BetterConstructorTarget(pair.First.Type, pair.Second.Type));
