@@ -967,7 +967,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var secondNeedle = search.Second is null ? firstNeedle : LowerExpression(search.Second);
                 var searchResult = Temporary(TypeSymbol.Int, search.Location);
                 current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location));
-                return Operand.From(searchResult);
+                if (!search.ReturnsFound) return Operand.From(searchResult);
+                var found = Temporary(TypeSymbol.Bool, search.Location);
+                current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
+                return Operand.From(found);
             case HirSequenceEqual equal:
                 var equalLeft = LowerBorrowPlace(equal.Left);
                 // Both sources remain live through right evaluation and the comparison.

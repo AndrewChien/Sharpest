@@ -662,9 +662,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 for (var i = 0; i < searchView.Length; i++)
                 {
                     var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
-                    if (item == firstNeedle || item == secondNeedle) return new(TypeSymbol.Int, i);
+                    if (item == firstNeedle || item == secondNeedle) return new(search.Type, search.ReturnsFound ? 1 : i);
                 }
-                return new(TypeSymbol.Int, -1);
+                return new(search.Type, search.ReturnsFound ? 0 : -1);
             case HirSequenceEqual equal:
                 var equalLeft = BorrowPlace(equal.Left, frame).Read().RequireInitialized().View!;
                 var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;

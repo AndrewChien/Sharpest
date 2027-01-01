@@ -1973,6 +1973,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;
+            if (BindListSearch(invocation, instanceReceiver) is { } listSearch) return listSearch;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
             {
                 var bound = frontend.BindVariant(generic, function.Container);

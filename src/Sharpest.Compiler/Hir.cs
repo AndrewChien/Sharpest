@@ -138,9 +138,9 @@ public sealed record HirListClear(HirExpression Receiver, SourceLocation Locatio
 public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListEnsureCapacity(HirExpression Receiver, HirExpression Capacity, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);
-// A null second needle represents IndexOf; the first expression is evaluated once.
-public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location)
-    : HirExpression(TypeSymbol.Int, Location);
+// A null second needle represents single-value search; ReturnsFound selects a bool result.
+public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location, bool ReturnsFound = false)
+    : HirExpression(ReturnsFound ? TypeSymbol.Bool : TypeSymbol.Int, Location);
 public sealed record HirSequenceEqual(HirExpression Left, HirExpression Right, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirSpanReverse(HirExpression Receiver, SourceLocation Location)
