@@ -11,21 +11,24 @@ internal sealed partial class Frontend
         private sealed record MethodInference(OverloadCandidate Shape, GenericMethod? Definition,
             Dictionary<TypeParameterSymbol, TypeSymbol> Types);
 
-        private static IEnumerable<(LambdaExpressionSyntax Lambda, DelegateTypeSymbol Type)> LambdaPatterns(ExpressionSyntax expression, TypeSymbol pattern)
+        private IEnumerable<(ExpressionSyntax Syntax, DelegateTypeSymbol Type)> CallbackPatterns(ExpressionSyntax expression, TypeSymbol pattern)
         {
-            if (WithoutParentheses(expression) is LambdaExpressionSyntax lambda && LambdaTarget(pattern) is { } type)
-                yield return (lambda, type);
-            else if (WithoutParentheses(expression) is TupleExpressionSyntax tuple && ConstructorTupleTarget(pattern) is { } target &&
+            var syntax = WithoutParentheses(expression);
+            if (LambdaTarget(pattern) is { } type && (syntax is LambdaExpressionSyntax ||
+                (syntax is SimpleNameSyntax or MemberAccessExpressionSyntax) && NeedsDelegateTarget(syntax)))
+                yield return (syntax, type);
+            else if (syntax is TupleExpressionSyntax tuple && ConstructorTupleTarget(pattern) is { } target &&
                 tuple.Arguments.Count == target.Fields.Count)
                 foreach (var (argument, field) in tuple.Arguments.Zip(target.Fields))
-                    foreach (var input in LambdaPatterns(argument.Expression, field.Type)) yield return input;
+                    foreach (var input in CallbackPatterns(argument.Expression, field.Type)) yield return input;
         }
 
         private bool InferLambdaSignatures(ExpressionSyntax expression, TypeSymbol pattern,
             IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
         {
-            foreach (var (lambda, type) in LambdaPatterns(expression, pattern))
+            foreach (var (expressionSyntax, type) in CallbackPatterns(expression, pattern))
             {
+                if (expressionSyntax is not LambdaExpressionSyntax lambda) continue;
                 var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
                     : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
                 if (supplied.Length != type.Invoke.Parameters.Count) return false;
@@ -53,7 +56,7 @@ internal sealed partial class Frontend
             _ => []
         };
 
-        private static void CollectLambdaBounds(TypeSymbol pattern, TypeSymbol actual, IReadOnlyList<TypeParameterSymbol> missing,
+        private static void CollectCallbackBounds(TypeSymbol pattern, TypeSymbol actual, IReadOnlyList<TypeParameterSymbol> missing,
             Dictionary<TypeParameterSymbol, List<TypeSymbol>> bounds)
         {
             if (pattern is TypeParameterSymbol parameter && missing.Contains(parameter))
@@ -75,13 +78,23 @@ internal sealed partial class Frontend
                     a.ErrorType is { } error && b.ErrorType is { } other ? [(a.ValueType, b.ValueType), (error, other)] : [(a.ValueType, b.ValueType)],
                 _ => []
             };
-            foreach (var (first, second) in children) CollectLambdaBounds(first, second, missing, bounds);
+            foreach (var (first, second) in children) CollectCallbackBounds(first, second, missing, bounds);
         }
 
-        private void InferLambdaOutputs(List<MethodInference> candidates, SeparatedSyntaxList<ArgumentSyntax> supplied)
+        private void InferCallbackOutputs(List<MethodInference> candidates, SeparatedSyntaxList<ArgumentSyntax> supplied)
         {
+            bool Unfixed(MethodInference candidate, TypeSymbol value) => candidate.Definition is { } definition &&
+                InferenceParameters(value).Any(parameter => definition.Parameters.Contains(parameter) && !candidate.Types.ContainsKey(parameter));
+
+            FunctionSymbol InputSignature(MethodInference candidate, DelegateTypeSymbol type, ExpressionSyntax syntax) => type.Invoke with
+            {
+                Parameters = type.Invoke.Parameters.Select(parameter => parameter with
+                    { Type = frontend.SubstituteType(parameter.Type, candidate.Types, syntax) }).ToArray(),
+                ReturnType = Unfixed(candidate, type.Invoke.ReturnType) ? TypeSymbol.Void : frontend.SubstituteType(type.Invoke.ReturnType, candidate.Types, syntax)
+            };
+
             var callbacks = candidates.ToDictionary(candidate => candidate, candidate => supplied.SelectMany((argument, index) =>
-                LambdaPatterns(argument.Expression, candidate.Shape.Parameter(index).Type)).ToArray());
+                CallbackPatterns(argument.Expression, candidate.Shape.Parameter(index).Type)).ToArray());
             // Discard dependency cycles before they can block another candidate's common input.
             candidates.RemoveAll(candidate =>
             {
@@ -91,8 +104,8 @@ internal sealed partial class Frontend
                 do
                 {
                     before = possible.Count;
-                    foreach (var (_, type) in callbacks[candidate])
-                        if (type.Invoke.ReturnMode == ParameterMode.Value && type.Invoke.Parameters.All(parameter =>
+                    foreach (var (syntax, type) in callbacks[candidate])
+                        if ((syntax is not LambdaExpressionSyntax || type.Invoke.ReturnMode == ParameterMode.Value) && type.Invoke.Parameters.All(parameter =>
                             InferenceParameters(parameter.Type).All(p => !definition.Parameters.Contains(p) || possible.Contains(p))))
                             possible.UnionWith(InferenceParameters(type.Invoke.ReturnType).Where(definition.Parameters.Contains));
                 } while (possible.Count != before);
@@ -102,26 +115,19 @@ internal sealed partial class Frontend
             do
             {
                 progress = false;
-                foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Lambda).Distinct())
+                foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Syntax).OfType<LambdaExpressionSyntax>().Distinct())
                 {
                     if (lambdaInputs.ContainsKey(lambda) || lambda is ParenthesizedLambdaExpressionSyntax { ReturnType: not null }) continue;
-                    if (!candidates.Any(candidate => candidate.Definition is { } definition && callbacks[candidate].Any(input => input.Lambda == lambda &&
+                    if (!candidates.Any(candidate => candidate.Definition is { } definition && callbacks[candidate].Any(input => input.Syntax == lambda &&
                         InferenceParameters(input.Type.Invoke.ReturnType).Any(parameter => definition.Parameters.Contains(parameter) && !candidate.Types.ContainsKey(parameter))))) continue;
                     var signatures = new List<FunctionSymbol>();
                     bool ready = true;
                     foreach (var candidate in candidates)
                     {
-                        foreach (var (syntax, type) in callbacks[candidate].Where(input => input.Lambda == lambda))
+                        foreach (var (syntax, type) in callbacks[candidate].Where(input => input.Syntax == lambda))
                         {
-                            bool Unfixed(TypeSymbol value) => candidate.Definition is { } definition &&
-                                InferenceParameters(value).Any(parameter => definition.Parameters.Contains(parameter) && !candidate.Types.ContainsKey(parameter));
-                            if (type.Invoke.Parameters.Any(parameter => Unfixed(parameter.Type))) { ready = false; break; }
-                            signatures.Add(type.Invoke with
-                            {
-                                Parameters = type.Invoke.Parameters.Select(parameter => parameter with
-                                    { Type = frontend.SubstituteType(parameter.Type, candidate.Types, syntax) }).ToArray(),
-                                ReturnType = Unfixed(type.Invoke.ReturnType) ? TypeSymbol.Void : frontend.SubstituteType(type.Invoke.ReturnType, candidate.Types, syntax)
-                            });
+                            if (type.Invoke.Parameters.Any(parameter => Unfixed(candidate, parameter.Type))) { ready = false; break; }
+                            signatures.Add(InputSignature(candidate, type, syntax));
                         }
                         if (!ready) break;
                     }
@@ -132,12 +138,21 @@ internal sealed partial class Frontend
                     if (candidate.Definition is not { } definition) continue;
                     var missing = definition.Parameters.Where(parameter => !candidate.Types.ContainsKey(parameter)).ToArray();
                     var bounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
-                    foreach (var (lambda, type) in callbacks[candidate])
-                    {
-                        if (!lambdaInputs.TryGetValue(lambda, out var input) || input.Binder.InferLambdaReturnType(input) is not { } result || result == TypeSymbol.Void) continue;
-                        CollectLambdaBounds(type.Invoke.ReturnType, result, missing, bounds);
-                    }
                     bool valid = true;
+                    foreach (var (syntax, type) in callbacks[candidate])
+                    {
+                        if (!InferenceParameters(type.Invoke.ReturnType).Any(missing.Contains)) continue;
+                        TypeSymbol? result;
+                        if (syntax is LambdaExpressionSyntax lambda)
+                            result = lambdaInputs.TryGetValue(lambda, out var input) ? input.Binder.InferLambdaReturnType(input) : null;
+                        else
+                        {
+                            if (type.Invoke.Parameters.Any(parameter => Unfixed(candidate, parameter.Type))) continue;
+                            result = InferMethodGroupResult(syntax, InputSignature(candidate, type, syntax));
+                            if (result is null) { valid = false; break; }
+                        }
+                        if (result is not null && result != TypeSymbol.Void) CollectCallbackBounds(type.Invoke.ReturnType, result, missing, bounds);
+                    }
                     foreach (var (parameter, values) in bounds)
                     {
                         var best = values.Distinct().Where(type => values.All(value => HasStandardArgumentConversion(value, type, null))).ToArray();

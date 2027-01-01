@@ -13,9 +13,18 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
+        private static bool SameMethodGroupInput(FunctionSymbol method, FunctionSymbol signature) =>
+            method.Receiver is null && method.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(signature.Parameters.Select(p => (p.Type, p.Mode)));
+
         private static bool SameMethodGroupSignature(FunctionSymbol method, DelegateTypeSymbol type) =>
-            method.Receiver is null && method.ReturnType == type.Invoke.ReturnType && method.ReturnMode == type.Invoke.ReturnMode &&
-            method.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode)));
+            SameMethodGroupInput(method, type.Invoke) && method.ReturnType == type.Invoke.ReturnType && method.ReturnMode == type.Invoke.ReturnMode;
+
+        private TypeSymbol? InferMethodGroupResult(ExpressionSyntax syntax, FunctionSymbol signature)
+        {
+            if (GetMethodGroupInput(syntax) is not { Target: { } target, Value: null } input) return null;
+            return input.Rebound ? SameMethodGroupInput(target, signature) ? target.ReturnType : null
+                : SelectMethodGroupCandidate(target, signature, syntax, input.Arguments, reportErrors: false, inferOutput: true)?.Signature.ReturnType;
+        }
 
         private bool? HasMethodGroupArgumentConversion(ExpressionSyntax syntax, TypeSymbol target)
         {
@@ -36,7 +45,11 @@ internal sealed partial class Frontend
         }
 
         private MethodCandidate? SelectMethodGroupCandidate(FunctionSymbol target, DelegateTypeSymbol type, ExpressionSyntax syntax,
-            GenericNameSyntax? explicitName, bool reportErrors)
+            GenericNameSyntax? explicitName, bool reportErrors) =>
+            SelectMethodGroupCandidate(target, type.Invoke, syntax, explicitName, reportErrors, inferOutput: false);
+
+        private MethodCandidate? SelectMethodGroupCandidate(FunctionSymbol target, FunctionSymbol signature, ExpressionSyntax syntax,
+            GenericNameSyntax? explicitName, bool reportErrors, bool inferOutput)
         {
             var group = frontend.MethodOverloads(target) ?? [target];
             var explicitTypes = explicitName?.TypeArgumentList.Arguments.Select(t => frontend.BindType(t, false, function.Container)).ToArray();
@@ -46,7 +59,7 @@ internal sealed partial class Frontend
             foreach (var method in group.Where(candidate => candidate.Receiver is null &&
                 (frozen is null || candidate.Name == frozen) &&
                 (candidate.IsAccessibleOutsideContainer || frontend.SameTypeDefinition(function.Container, candidate.Container)) &&
-                candidate.Parameters.Count == type.Invoke.Parameters.Count))
+                candidate.Parameters.Count == signature.Parameters.Count))
             {
                 var arguments = explicitTypes;
                 if (frontend.genericMethods.TryGetValue(method, out var definition))
@@ -54,7 +67,7 @@ internal sealed partial class Frontend
                     if (arguments is null)
                     {
                         var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
-                        if (!method.Parameters.Zip(type.Invoke.Parameters).All(pair =>
+                        if (!method.Parameters.Zip(signature.Parameters).All(pair =>
                             InferTypeArguments(pair.First.Type, pair.Second.Type, definition.Parameters, inferred)) ||
                             definition.Parameters.Any(p => !inferred.ContainsKey(p))) continue;
                         arguments = definition.Parameters.Select(p => inferred[p]).ToArray();
@@ -63,7 +76,8 @@ internal sealed partial class Frontend
                 }
                 else if (arguments is not null) continue;
                 if (ProjectMethodCandidate(method, arguments ?? [], syntax) is { } candidate &&
-                    SameMethodGroupSignature(candidate.Signature, type))
+                    SameMethodGroupInput(candidate.Signature, signature) && (inferOutput ||
+                        candidate.Signature.ReturnType == signature.ReturnType && candidate.Signature.ReturnMode == signature.ReturnMode))
                     matches.Add(candidate);
             }
             var best = matches.Where(candidate => matches.All(other => ReferenceEquals(candidate, other) || MoreSpecific(candidate, other))).ToArray();
