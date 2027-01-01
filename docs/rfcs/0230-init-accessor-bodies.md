@@ -6,7 +6,7 @@
 
 普通／泛型 class、可变及 readonly struct 的按值属性支持 `init { ... }` 和 `init => expression;`。可以只声明 init，也可与带函数体的 get 配对，访问器顺序任意。用户索引器支持同样的形式；多参数、其他按值类型及具名实参按 [RFC 0231](0231-indexer-arguments.md) 处理。隐式参数 value 与属性类型相同，按值传入，访问器返回 void；名称冲突、访问范围及 private/internal 缩窄规则沿用用户 setter。
 
-用户 init 与自动 init 分别表示：前者复用直接 setter 函数调用，不创建隐含 backing field；后者继续使用字段布局。泛型 getter 返回仍须满足已有的 Copy／拥有返回规则。public getter 可实现现有只读接口契约，不因此开放接口 init。
+用户 init 与自动 init 分别表示：前者复用直接 setter 函数调用，不创建隐含 backing field；后者继续使用字段布局。泛型 getter 返回仍须满足已有的 Copy／拥有返回规则。public getter 可实现现有只读接口契约，接口 init 及泛型对象初始化另见 [RFC 0234](0234-interface-init-initializers.md)。
 
 ~~~csharp
 class Settings
@@ -42,6 +42,6 @@ init 调用只允许在以下位置：
 
 前端在原有 setter 符号上单独记录 init 身份，绑定对应的访问器体并核对初始化上下文。直接 this 的字段写入复用原有初始化目标及普通存储、移动和清理；对象初始化器使用已有的完整对象局部与访问器调用序列。不增加 HIR／LIR 节点、运行时初始化标记、包装对象或动态分派。
 
-静态 init、接口 init、ref 返回属性的 init、访问器属性标注、显式 readonly 访问器声明、自动访问器与自定义访问器函数体混用、用户属性声明初值和一般嵌套成员初始化语法继续沿既有边界拒绝。索引器重载及选中声明后的 init 权限检查见 [RFC 0232](0232-indexer-overloads.md)。readonly struct 可以使用本 RFC 的 init 函数体，不因此获得构造阶段以外的写权限。
+静态 init、ref 返回属性的 init、访问器属性标注、显式 readonly 访问器声明、自动访问器与自定义访问器函数体混用、用户属性声明初值和一般嵌套成员初始化语法继续沿既有边界拒绝。索引器重载及选中声明后的 init 权限检查见 [RFC 0232](0232-indexer-overloads.md)。readonly struct 可以使用本 RFC 的 init 函数体，不因此获得构造阶段以外的写权限。
 
 示例见 [用户 init 函数体](../../examples/init-accessor-bodies/README.md)。本功能不构成总体性能、内存或编译速度验收。

@@ -172,8 +172,9 @@ internal sealed partial class Frontend
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
              propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword) &&
-                (!required.SourceName.StartsWith("<set_", StringComparison.Ordinal) || !initSetters.Contains(actual) &&
-                    d.Syntax.AccessorList!.Accessors.Any(accessor => accessor.IsKind(SyntaxKind.SetAccessorDeclaration) && accessor.Modifiers.Count == 0))) ||
+                (!required.SourceName.StartsWith("<set_", StringComparison.Ordinal) ||
+                    d.Syntax.AccessorList!.Accessors.Any(accessor => accessor.IsKind(initSetters.Contains(required)
+                        ? SyntaxKind.InitAccessorDeclaration : SyntaxKind.SetAccessorDeclaration) && accessor.Modifiers.Count == 0))) ||
              operatorDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
              conversionDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
     }
@@ -208,12 +209,14 @@ internal sealed partial class Frontend
         for (int index = 0; index < methodParameters.Length; index++)
             methodParameters[index].Interfaces = ((TypeParameterSymbol)binding.Contract.TypeArguments[index]).Interfaces
                 .Select(contract => SubstituteInterface(contract, map, site)).ToArray();
-        return (binding.Contract with
+        var signature = binding.Contract with
         {
             TypeArguments = methodParameters,
             ReturnType = SubstituteType(binding.Contract.ReturnType, map, site),
             Parameters = binding.Contract.Parameters.Select(p => p with { Type = SubstituteType(p.Type, map, site) }).ToArray()
-        }, map);
+        };
+        if (initSetters.Contains(binding.Contract)) initSetters.Add(signature);
+        return (signature, map);
     }
 
     private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool? getter = false,
@@ -267,6 +270,7 @@ internal sealed partial class Frontend
                     TypeArguments = method.TypeArguments, IsCheckedOperator = method.IsCheckedOperator };
             constraintMethods.Add(key, symbol);
             constraintDeclarations.Add(symbol, method);
+            if (initSetters.Contains(method)) initSetters.Add(symbol);
             if (setterGetters.TryGetValue(method, out var getter))
                 setterGetters.Add(symbol, getter is null ? null : ConstraintMethod(parameter, getter));
             if (genericMethods.TryGetValue(method, out var definition))

@@ -4,7 +4,7 @@
 
 ## 接口声明与实现
 
-使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体；按值返回及原有借用返回契约保持，下标形参按 [RFC 0231](0231-indexer-arguments.md) 扩为一个或多个既有按值类型，getter 仍没有类型参数。接口实例属性支持 public／abstract／new，与既有接口方法一样默认 public。静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续，显式声明 static abstract 并通过类型参数读取。get-only 索引器重载及具体化后保持接口契约见 [RFC 0232](0232-indexer-overloads.md)。实例 set／get-set 及自动属性写入映射由 [RFC 0233](0233-interface-setters.md) 接续；接口 init／静态 setter、静态索引器、默认实现和显式接口实现仍待实现。
+使用 C# 的 `T Value { get; }` 和 `T this[int index] { get; }` 语法。接口成员没有函数体；按值返回及原有借用返回契约保持，下标形参按 [RFC 0231](0231-indexer-arguments.md) 扩为一个或多个既有按值类型，getter 仍没有类型参数。接口实例属性支持 public／abstract／new，与既有接口方法一样默认 public。静态抽象 get 属性由 [RFC 0171](0171-static-abstract-interface-properties.md) 接续，显式声明 static abstract 并通过类型参数读取。get-only 索引器重载及具体化后保持接口契约见 [RFC 0232](0232-indexer-overloads.md)。实例 set／get-set 及自动属性写入映射由 [RFC 0233](0233-interface-setters.md) 接续；接口 init 与泛型对象初始化由 [RFC 0234](0234-interface-init-initializers.md) 接续；静态 setter、静态索引器、默认实现和显式接口实现仍待实现。
 
 ```csharp
 interface IColumn

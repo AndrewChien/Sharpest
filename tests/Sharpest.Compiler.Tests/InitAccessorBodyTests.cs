@@ -94,7 +94,7 @@ public sealed class InitAccessorBodyTests
     [InlineData("class C{public static int Value{init{}}}")]
     [InlineData("class C{public int Value{get=>0;set{}init{}}}")]
     [InlineData("class C{public ref int Value{get=>ref Value;init{}}}")]
-    [InlineData("interface C{int Value{get;init;}}")]
+    [InlineData("interface C{int Value{init{}}}")]
     public void Invalid_init_declarations_are_rejected_when_unused(string types)
     {
         var compilation = FrontendTests.Compile(Source(types, "return 0;"));

@@ -6,7 +6,7 @@
 
 形参由原来的单个 int 扩为一个或多个已有合法类型的按值参数。支持标量、枚举、Copy struct／元组、泛型参数、拥有值及借用视图，沿普通调用的类型转换、所有权和借用规则处理。参数名不得重复；带 setter／init 的索引器参数不能命名为 value。参数上的 ref/in/out、params、属性和默认值仍不开放。
 
-getter、setter、init、ref／ref readonly getter，以及已有的按值视图返回形式均使用同一参数绑定。get-only 接口索引器支持相同声明范围，实现须按原有规则精确匹配类型、数量及模式；接口实例 setter 由 [RFC 0233](0233-interface-setters.md) 接续，接口 init／静态 setter 仍未开放。
+getter、setter、init、ref／ref readonly getter，以及已有的按值视图返回形式均使用同一参数绑定。get-only 接口索引器支持相同声明范围，实现须按原有规则精确匹配类型、数量及模式；接口实例 setter 由 [RFC 0233](0233-interface-setters.md) 接续，接口 init 与泛型对象初始化由 [RFC 0234](0234-interface-init-initializers.md) 接续；接口静态 setter 仍未开放。
 
 ~~~csharp
 struct Grid
@@ -47,6 +47,6 @@ int result = grid[row: 1, column: 2] += 3;
 
 HirPropertyTarget 保存按形参排列的下标列表及源码求值顺序；HirCall 复用已有的 ArgumentEvaluationOrder。读取后更新将各 Copy 下标按源码顺序保存到内部局部，再供两个访问器调用使用。HIR 解释器、LIR 和借用来源遍历接入列表表示，复用普通调用、移动、参数清理及优化；不增加目标程序参数数组、包装对象、新 LIR 指令或运行库机制。
 
-索引器重载及同声明访问器配对由 [RFC 0232](0232-indexer-overloads.md) 接续。静态索引器、可选／params／引用形参、接口 init／静态 setter，以及数组本身的多维或具名下标仍未开放。本 RFC 扩展用户索引器，不改变数组／List／Span 的既有元素访问语法。
+索引器重载及同声明访问器配对由 [RFC 0232](0232-indexer-overloads.md) 接续。静态索引器、可选／params／引用形参、接口静态 setter，以及数组本身的多维或具名下标仍未开放。本 RFC 扩展用户索引器，不改变数组／List／Span 的既有元素访问语法。
 
 示例见 [多参数与具名索引器](../../examples/indexer-arguments/README.md)。本功能不构成总体性能、内存或编译速度验收。

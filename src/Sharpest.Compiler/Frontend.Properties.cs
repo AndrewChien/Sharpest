@@ -56,10 +56,10 @@ internal sealed partial class Frontend
         if (syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !validAccessors ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
-            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null && (initOnly || isStatic)) ||
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null && isStatic) ||
             setter is not null && (readOnly || owner.IsReadOnly && !isStatic && !initOnly || syntax.Type is RefTypeSyntax || initOnly && isStatic))
         {
-            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口 init／静态 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口静态 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count == 0 ||

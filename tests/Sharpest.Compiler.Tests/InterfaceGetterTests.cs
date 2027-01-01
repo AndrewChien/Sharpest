@@ -74,7 +74,7 @@ public sealed class InterfaceGetterTests
     [InlineData("interface I{int Item{get;}}struct Item:I{public int this[int i]=>i;}","","SHP3041")]
     [InlineData("interface I{}readonly record struct Item(int Value):I(123);","","SHP0002")]
     [InlineData("interface I{int Value{get;private set;}}","","SHP0002")]
-    [InlineData("interface I{int Value{get;init;}}","","SHP0002")]
+    [InlineData("interface I{int Value{get;private init;}}","","SHP0002")]
     [InlineData("interface I{int Value=>7;}","","SHP0002")]
     [InlineData("interface I{int Value{get=>7;}}","","SHP0002")]
     [InlineData("interface I{int this[ref byte i]{get;}}","","SHP0002")]

@@ -1,6 +1,6 @@
 # RFC 0232：用户索引器重载与访问器配对
 
-状态：原型。扩展 [RFC 0231](0231-indexer-arguments.md) 的索引器声明与实参绑定，复用普通方法的重载选择。适用于已有普通／泛型 class、struct 及接口索引器；接口实例 setter 由 [RFC 0233](0233-interface-setters.md) 接续。
+状态：原型。扩展 [RFC 0231](0231-indexer-arguments.md) 的索引器声明与实参绑定，复用普通方法的重载选择。适用于已有普通／泛型 class、struct 及接口索引器；接口实例 setter 由 [RFC 0233](0233-interface-setters.md)、接口 init 及泛型对象初始化由 [RFC 0234](0234-interface-init-initializers.md) 接续。
 
 ## 声明和签名
 
@@ -49,6 +49,6 @@ struct Grid
 
 索引器组、声明签名和访问器配对只用于前端分析。选中后沿普通 HirCall、HirPropertyTarget 和 HirPropertyUpdate 降低，复用既有 HIR 解释器、LIR、借用分析及原生调用；没有为重载增加目标程序的分派表、参数数组或运行库对象。
 
-静态索引器、参数默认值／params／引用形参、接口 init／静态 setter、显式接口实现、无关接口约束同名组的合并选择及完整 C# 成员查找仍未开放。借用类型 setter、拥有下标读取后更新、临时来源逃逸等原有边界保持。
+静态索引器、参数默认值／params／引用形参、接口静态 setter、显式接口实现、无关接口约束同名组的合并选择及完整 C# 成员查找仍未开放。借用类型 setter、拥有下标读取后更新、临时来源逃逸等原有边界保持。
 
 可运行代码见[索引器重载示例](../../examples/indexer-overloads/README.md)。实现过程和实际短验证范围见[进度](../进度.md)；共同 C# 语义差分及局部资源计数不替代以 Rust 为主对照的总体性能、内存或编译速度验收。

@@ -20,7 +20,7 @@ static T MakeValue<T>() where T : unmanaged => new T();
 
 ## 构造、默认值与安全
 
-支持 new T()、有目标的 new() 及空初始化器；带构造实参或非空类型参数初始化器继续诊断。标量的直接无参 new int()／new byte()／new char()／new bool() 同样生成已有零值。
+支持 new T()、有目标的 new() 及空初始化器；带构造实参继续诊断。通过接口 set/init 的非空类型参数对象初始化器由 [RFC 0234](0234-interface-init-initializers.md) 接续，保留真实构造、模板契约和完整拥有字段检查。标量的直接无参 new int()／new byte()／new char()／new bool() 同样生成已有零值。
 
 具体化后使用实际类型的既有构造路径：显式 struct 无参构造、class 初值／构造链、记录零构造、空 List、标量／枚举零值和值类型可空空状态分别沿现有规则处理。已声明的真正无参构造优先于带可选形参的构造。unmanaged 不意味着构造无副作用，不能据此把 new T() 改成 default(T) 或消除构造中的资源操作。
 

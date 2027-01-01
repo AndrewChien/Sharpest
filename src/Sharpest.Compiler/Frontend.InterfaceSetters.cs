@@ -15,13 +15,13 @@ internal sealed partial class Frontend
             required.Parameters.Count != (setter ? 2 : 1) ||
             !setter && !required.SourceName.StartsWith("<get_", StringComparison.Ordinal)) return null;
         var field = type.Fields.FirstOrDefault(field => field.Name == required.SourceName[5..^1] && field.IsAutoProperty);
-        if (field is null || (setter ? !field.HasSetter || field.Type != required.Parameters[^1].Type
+        if (field is null || (setter ? (initSetters.Contains(required) ? !field.HasInitSetter : !field.HasSetter) || field.Type != required.Parameters[^1].Type
                 : !field.Type.IsCopy || field.Type != required.ReturnType)) return null;
         bool accessible = !setter && type.IsReadOnlyRecord || typeDeclarations.Any(declaration => ReferenceEquals(declaration.Symbol, type) &&
             TypeMembers(declaration.Syntax).OfType<PropertyDeclarationSyntax>().Any(property =>
                 property.Identifier.ValueText == field.Name && property.Modifiers.Any(SyntaxKind.PublicKeyword) &&
                 (!setter || property.AccessorList!.Accessors.Any(accessor =>
-                    accessor.IsKind(SyntaxKind.SetAccessorDeclaration) && accessor.Modifiers.Count == 0))));
+                    accessor.IsKind(initSetters.Contains(required) ? SyntaxKind.InitAccessorDeclaration : SyntaxKind.SetAccessorDeclaration) && accessor.Modifiers.Count == 0))));
         return accessible ? field : null;
     }
 
@@ -63,23 +63,24 @@ internal sealed partial class Frontend
                 frontend.constraintSetterBindings.TryAdd(site, new(contract, ConstraintTypeContext()));
         }
 
-        private HirExpression? RebindConstraintSetter(HirExpression receiver, SyntaxNode site, BracketedArgumentListSyntax? arguments = null)
+        private HirExpression? RebindConstraintSetter(HirExpression receiver, SyntaxNode site, BracketedArgumentListSyntax? arguments = null,
+            bool initializing = false)
         {
             if (!frontend.IsConcreteGenericFunction(function) || receiver.Type is not NamedTypeSymbol owner ||
                 !frontend.constraintSetterBindings.TryGetValue(site, out var binding)) return null;
             var (required, _) = frontend.ConstraintSignature(binding, ConstraintTypeContext(), site);
             if (arguments is null && frontend.FindInterfaceAutoProperty(owner, required) is { } field)
-                return ReadField(receiver, field, SourceLocation.At(site));
+                return initializing ? new HirField(receiver, field, SourceLocation.At(site)) : ReadField(receiver, field, SourceLocation.At(site));
             var setter = frontend.FindInterfaceImplementation(owner, required);
             if (setter is null)
             {
                 diagnostics.Report("SHP3041", $"{owner} 缺少接口 setter {binding.Contract.SourceName} 的匹配实现。", site);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(site));
             }
-            if (arguments is null) return PropertyTarget(setter, receiver, null, site);
+            if (arguments is null) return PropertyTarget(setter, receiver, null, site, initializing);
             var signature = setter with { Parameters = setter.Parameters.SkipLast(1).ToArray() };
             return BindIndexerArguments(signature, arguments) is { } inputs
-                ? PropertyTarget(setter, receiver, inputs.Values, site, indexEvaluationOrder: inputs.Order)
+                ? PropertyTarget(setter, receiver, inputs.Values, site, initializing, indexEvaluationOrder: inputs.Order)
                 : new HirConstant(0, TypeSymbol.Int, SourceLocation.At(site));
         }
     }
