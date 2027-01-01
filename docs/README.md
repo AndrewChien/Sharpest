@@ -137,6 +137,7 @@
 | [浮点模式匹配](rfcs/0246-floating-patterns.md) | NaN／正负零、关系与逻辑、捕获、switch 覆盖及可空／递归叶查询 |
 | [浮点集合搜索与序列相等](rfcs/0247-floating-collections.md) | Span 查询、NaN／正负零值相等、有界向量与 List 首匹配删除 |
 | [浮点 Math／MathF](rfcs/0248-floating-math.md) | Min／Max、绝对值、符号、平方根、四种取整与符号零 |
+| [数值缓冲区 C ABI](rfcs/0251-numeric-buffer-exports.md) | 十三种数值视图、目标元素对齐、宽范围与跨类型重叠检查 |
 | [数值标量 C ABI](rfcs/0250-numeric-scalar-exports.md) | 十三种精确位宽标量、混合实参、视图／out int 组合与宿主调用 |
 | [数值 Clamp](rfcs/0249-numeric-clamp.md) | 十二种数值类型、源码顺序快照、NaN／零符号与无效范围 panic |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |

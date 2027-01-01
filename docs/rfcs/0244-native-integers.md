@@ -31,7 +31,7 @@
 
 字段、记录、元组、泛型 unmanaged、可空、in/ref/out、数组／List／Span、只读视图、标量与位置模式及完整十进制插值复用已有能力。隐式数组／stackalloc 只在已有元素类型中选择适用公共类型，不凭空生成 long 来接受 nint 与 uint 元素。记录哈希沿 64 位高低 32 位异或规则，允许碰撞。
 
-枚举底层仍只允许既有固定宽度整数，不接受 nint/nuint。数组长度与普通下标仍限既有 int/uint，Span／List 和 Index／Range 仍限 int；Main 仍返回 int/void，nint／nuint 按值参数与返回值的外部 C 导出由 [RFC 0250](0250-numeric-scalar-exports.md) 定义，其缓冲区仍未开放。内部 i64 布局不自动扩展外部 ABI。除下述 Clamp 外，Math 继续使用已有可隐式转换到的固定宽度重载。
+枚举底层仍只允许既有固定宽度整数，不接受 nint/nuint。数组长度与普通下标仍限既有 int/uint，Span／List 和 Index／Range 仍限 int；Main 仍返回 int/void，nint／nuint 按值参数与返回值的外部 C 导出由 [RFC 0250](0250-numeric-scalar-exports.md) 定义，相应缓冲区见 [RFC 0251](0251-numeric-buffer-exports.md)。内部 i64 布局不自动扩展外部 ABI。除下述 Clamp 外，Math 继续使用已有可隐式转换到的固定宽度重载。
 
 目标位宽 Math.Clamp 与基本类型 Clamp 见 [RFC 0249](0249-numeric-clamp.md)，沿目标位宽比较并保留独立类型身份。
 

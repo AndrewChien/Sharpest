@@ -110,11 +110,11 @@ public sealed class NativeIntegerTests
 
     [Theory]
     [InlineData("System.ReadOnlySpan<nuint>")]
-    public void Native_integer_buffers_remain_outside_the_C_ABI(string type)
+    public void Native_integer_buffers_use_the_numeric_C_ABI(string type)
     {
         var compilation=Compilation.CreateLibrary(new SourceFile("native-export.sp","public static class Api{public static int Read("+type+" value)=>7;}"));
         Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));
-        Assert.Throws<ArgumentException>(()=>compilation.EmitLibraryLlvm([new("read","Api.Read")]));
+        Assert.Contains("define i32 @sharpest_export_read(ptr %a0_data, i32 %a0_length)", compilation.EmitLibraryLlvm([new("read", "Api.Read")]));
     }
 
     [WindowsTheory]

@@ -26,9 +26,9 @@ public sealed record NativeExport(string Name, string Function)
             if (function.ReturnMode != ParameterMode.Value || function.Parameters.Any(p =>
                     p.Mode == ParameterMode.Out ? p.Type != TypeSymbol.Int : p.Mode != ParameterMode.Value ||
                     !NumericTypes.IsNumeric(p.Type) && (p.Type is not SpanTypeSymbol span ||
-                        span.ElementType != TypeSymbol.Byte && span.ElementType != TypeSymbol.Char && span.ElementType != TypeSymbol.Int)) ||
+                        !NumericTypes.IsNumeric(span.ElementType))) ||
                 (!NumericTypes.IsNumeric(function.ReturnType) && function.ReturnType != TypeSymbol.Void))
-                throw new ArgumentException($"当前 C ABI 只支持按值数值标量、Span<byte/char/int>、ReadOnlySpan<byte/char/int> 或复制输出的 out int 参数及数值标量/void 返回值：{export.Function}", nameof(exports));
+                throw new ArgumentException($"当前 C ABI 只支持按值数值标量、数值元素的 Span/ReadOnlySpan 或复制输出的 out int 参数及数值标量/void 返回值：{export.Function}", nameof(exports));
             functions.Add(function);
         }
         return functions;

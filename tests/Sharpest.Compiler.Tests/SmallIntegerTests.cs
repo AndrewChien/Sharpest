@@ -206,15 +206,12 @@ public sealed class SmallIntegerTests
     }
 
     [Theory] [InlineData("sbyte")] [InlineData("short")] [InlineData("ushort")]
-    public void Small_integer_buffers_remain_outside_the_C_ABI(string keyword)
+    public void Small_integer_buffers_use_the_numeric_C_ABI(string keyword)
     {
-        foreach (var parameter in new[] { $"ReadOnlySpan<{keyword}>" })
-        {
-            var compilation = Compilation.CreateLibrary(new SourceFile("small-export.sp",
-                $"using System;public static class Api{{public static int Read({parameter} n)=>0;}}"));
-            Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
-            Assert.Throws<ArgumentException>(() => compilation.EmitLibraryLlvm([new("read", "Api.Read")]));
-        }
+        var compilation = Compilation.CreateLibrary(new SourceFile("small-export.sp",
+            $"using System;public static class Api{{public static int Read(ReadOnlySpan<{keyword}> n)=>0;}}"));
+        Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
+        Assert.Contains("define i32 @sharpest_export_read(ptr %a0_data, i32 %a0_length)", compilation.EmitLibraryLlvm([new("read", "Api.Read")]));
     }
 
     [WindowsTheory]

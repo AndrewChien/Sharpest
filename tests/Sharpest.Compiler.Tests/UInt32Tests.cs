@@ -91,12 +91,12 @@ public sealed class UInt32Tests
 
     [Theory]
     [InlineData("System.ReadOnlySpan<uint>")]
-    public void Uint_buffers_remain_outside_the_C_ABI(string parameter)
+    public void Uint_buffers_use_the_numeric_C_ABI(string parameter)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("uint-export.sp",
             "public static class Api{public static int Read("+parameter+" value)=>7;}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
-        Assert.Throws<ArgumentException>(() => compilation.EmitLibraryLlvm([new("read", "Api.Read")]));
+        Assert.Contains("define i32 @sharpest_export_read(ptr %a0_data, i32 %a0_length)", compilation.EmitLibraryLlvm([new("read", "Api.Read")]));
     }
 
     [WindowsTheory]
