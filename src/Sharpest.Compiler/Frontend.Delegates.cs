@@ -210,6 +210,16 @@ internal sealed partial class Frontend
             return true;
         }
 
+        private bool MatchesLambdaReturnSignature(LambdaExpressionSyntax syntax, DelegateTypeSymbol type)
+        {
+            if (syntax is not ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType }) return true;
+            var reference = returnType as RefTypeSyntax;
+            var mode = reference is null ? ParameterMode.Value : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword)
+                ? ParameterMode.In : ParameterMode.Ref;
+            return mode == type.Invoke.ReturnMode &&
+                frontend.BindType(reference?.Type ?? returnType, reference is null, function.Container) == type.Invoke.ReturnType;
+        }
+
         private HirExpression BindLambda(LambdaExpressionSyntax syntax, DelegateTypeSymbol? type)
         {
             var location = SourceLocation.At(syntax);
@@ -227,14 +237,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "lambda 参数个数与委托签名不同。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType })
-            {
-                var reference = returnType as RefTypeSyntax;
-                var returnMode = reference is null ? ParameterMode.Value : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword)
-                    ? ParameterMode.In : ParameterMode.Ref;
-                if (frontend.BindType(reference?.Type ?? returnType, reference is null, function.Container) != type.Invoke.ReturnType || returnMode != type.Invoke.ReturnMode)
-                    diagnostics.Report("SHP1004", "lambda 返回类型或传递方式与委托签名不同。", returnType);
-            }
+            if (!MatchesLambdaReturnSignature(syntax, type))
+                diagnostics.Report("SHP1004", "lambda 返回类型或传递方式与委托签名不同。", ((ParenthesizedLambdaExpressionSyntax)syntax).ReturnType!);
             var floor = frontend.nextVariable;
             var parameters = supplied.Select((p, i) =>
             {

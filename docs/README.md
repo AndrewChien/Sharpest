@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [显式返回 lambda 实参](rfcs/0190-explicit-lambda-arguments.md) | 结果与引用模式筛选、同签名目标消歧、单次体绑定及所选借用契约 |
 | [方法组实参签名筛选](rfcs/0189-method-group-arguments.md) | 精确委托签名、泛型投影、返回兼容筛选、声明保持及借用契约 |
 | [switch 实参重载选择](rfcs/0188-switch-overloads.md) | 候选分支转换、自然类型恒等优先、泛型推断、单次绑定与借用来源 |
 | [switch 结果类型与转换](rfcs/0187-switch-conversions.md) | 自然结果优先、逐分支目标、元组名称、分支作用域与泛型保持 |

@@ -139,7 +139,7 @@ internal sealed partial class Frontend
                 var callable = target as DelegateTypeSymbol ?? (target as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
                 if (callable is null) return false;
                 var parameters = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter] : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
-                return parameters.Length == callable.Invoke.Parameters.Count && parameters.Select((parameter, index) =>
+                return MatchesLambdaReturnSignature(lambda, callable) && parameters.Length == callable.Invoke.Parameters.Count && parameters.Select((parameter, index) =>
                     DelegateParameterMode(parameter) == callable.Invoke.Parameters[index].Mode && (parameter.Type is null ||
                     frontend.BindType(parameter.Type, false, function.Container) == callable.Invoke.Parameters[index].Type)).All(matches => matches);
             }

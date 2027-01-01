@@ -90,6 +90,16 @@ internal sealed partial class Frontend
                     return first == second ? 0 : first ? 1 : -1;
                 }
             }
+            // An explicit return and identical input signatures give the body the same
+            // context for both delegates; bind it once, after other arguments break a tie.
+            if (input is null && operand is ParenthesizedLambdaExpressionSyntax { ReturnType: not null } &&
+                (left as DelegateTypeSymbol ?? (left as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol) is { } firstDelegate &&
+                (right as DelegateTypeSymbol ?? (right as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol) is { } secondDelegate &&
+                SameMethodGroupSignature(firstDelegate.Invoke, secondDelegate))
+            {
+                var first = BetterConstructorTarget(left, right); var second = BetterConstructorTarget(right, left);
+                return first == second ? 0 : first ? 1 : -1;
+            }
             var switchSyntax = WithoutParentheses(syntax) as SwitchExpressionSyntax;
             if (switchSyntax is not null && !switchInputs.ContainsKey(switchSyntax)) return 2;
             var inputType = input?.Type ?? (switchSyntax is null ? null : switchInputs[switchSyntax].Natural);
