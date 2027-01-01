@@ -45,7 +45,7 @@ IsScoped 仅作为编译期形参信息保留。借用返回固定点推断不�
 
 复用现有 HIR／LIR、LLVM 参数表示、真实返回地址、loan 与 drop，不增加运行时寿命表、检查分支、包装函数或分配。原生导出仍受既有类型和参数模式限制，不增加 CLR scoped 元数据互操作承诺。
 
-本 RFC 仅开放参数。scoped 局部、UnscopedRef、ref 字段、一般可写 ref struct、ref 重新绑定、跨包借用元数据及完整 C# ref-safe-context／safe-context 规则仍未实现。现有 Sharpest in 对唯一对象负载的冻结和整体来源保护继续比 C# 引用别名规则更严格，不用 scoped 放松它们。
+本 RFC 仅开放参数；局部 scoped 见 [RFC 0259](0259-scoped-locals.md)。UnscopedRef、ref 字段、一般可写 ref struct、ref 重新绑定、跨包借用元数据及完整 C# ref-safe-context／safe-context 规则仍未实现。现有 Sharpest in 对唯一对象负载的冻结和整体来源保护继续比 C# 引用别名规则更严格，不用 scoped 放松它们。
 
 ## 验证
 

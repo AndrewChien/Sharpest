@@ -8,4 +8,4 @@ dotnet run --project src/Sharpest.Cli -- interpret examples/scoped-parameters/Pr
 
 成功时打印 0，命令退出码为 0。使用 `run examples/scoped-parameters/Program.sp --profile release` 可生成并执行原生程序。
 
-scoped 不改变现有参数表示或增加运行时分配。它限制借用逃逸，不能从 scoped 输入返回引用／视图或初始化返回聚合的借用字段；返回 Copy 值仍合法。普通值类型或拥有数组的按值参数不能直接写 scoped，需要按已有规则选择引用或视图。scoped 局部及完整 C# 引用安全上下文尚未开放，见 [RFC 0258](../../docs/rfcs/0258-scoped-parameters.md)。
+scoped 不改变现有参数表示或增加运行时分配。它限制借用逃逸，不能从 scoped 输入返回引用／视图或初始化返回聚合的借用字段；返回 Copy 值仍合法。普通值类型或拥有数组的按值参数不能直接写 scoped，需要按已有规则选择引用或视图。局部 scoped 另见 [RFC 0259](../../docs/rfcs/0259-scoped-locals.md)，完整 C# 引用安全上下文尚未开放，见 [RFC 0258](../../docs/rfcs/0258-scoped-parameters.md)。

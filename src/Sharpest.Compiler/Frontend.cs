@@ -867,13 +867,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirStatement BindDeclaration(VariableDeclarationSyntax declaration)
         {
-            if (declaration.Type is RefTypeSyntax reference) return BindReferenceDeclaration(declaration, reference);
+            var isScoped = declaration.Type is ScopedTypeSyntax;
+            var declaredType = declaration.Type is ScopedTypeSyntax scoped ? scoped.Type : declaration.Type;
+            if (declaredType is RefTypeSyntax reference) return BindReferenceDeclaration(declaration, reference, isScoped);
             var statements = new List<HirStatement>();
             foreach (var item in declaration.Variables)
             {
                 var name = item.Identifier.ValueText;
-                var inferred = declaration.Type.IsVar;
-                var type = inferred ? TypeSymbol.Int : frontend.BindType(declaration.Type, allowVoid: false, function.Container);
+                var inferred = declaredType.IsVar;
+                var type = inferred ? TypeSymbol.Int : frontend.BindType(declaredType, allowVoid: false, function.Container);
                 if (inferred && (declaration.Variables.Count != 1 || item.Initializer is null))
                     diagnostics.Report("SHP1004", "var 需要单个带初始值的变量。", item);
                 TypeSymbol? target = inferred ? null : type;
@@ -889,6 +891,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (inferred && initializer is not null) type = initializer.Type;
                 if (type == TypeSymbol.Void)
                     diagnostics.Report("SHP1004", "变量不能为 void 类型。", item);
+                if (isScoped && !type.IsBorrowedValue)
+                    diagnostics.Report("SHP3069", "scoped 局部需要按值借用类型或 ref/ref readonly 绑定。", declaration.Type);
                 if (initializer is not null) RequireType(initializer, type, item);
                 if (type.IsBorrowedValue && initializer is null) diagnostics.Report("SHP3013", "当前视图局部必须在声明处绑定来源。", item);
                 if (scope.Declares(name) || scope.Descendants.Contains(name))
@@ -897,6 +901,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
                 var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item))
                 {
+                    IsScoped = isScoped,
                     IsUsingVariable = declaration.Parent is UsingStatementSyntax ||
                         declaration.Parent is LocalDeclarationStatementSyntax local && !local.UsingKeyword.IsKind(SyntaxKind.None)
                 };
@@ -906,7 +911,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new HirBlock(statements, SourceLocation.At(declaration), CreatesScope: false);
         }
 
-        private HirStatement BindReferenceDeclaration(VariableDeclarationSyntax declaration, RefTypeSyntax reference)
+        private HirStatement BindReferenceDeclaration(VariableDeclarationSyntax declaration, RefTypeSyntax reference, bool isScoped)
         {
             var statements = new List<HirStatement>();
             var mode = reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
@@ -933,7 +938,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 if (name == "_" && scope.NonlocalUses.Contains(name))
                     diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
-                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item), mode);
+                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item), mode) { IsScoped = isScoped };
                 scope.Locals.TryAdd(name, variable);
                 statements.Add(new HirDeclare(variable, new HirBorrowArgument(source, mode, SourceLocation.At(initializer)), SourceLocation.At(item)));
             }

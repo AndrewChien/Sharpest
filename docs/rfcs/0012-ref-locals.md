@@ -6,7 +6,7 @@
 
 ## 语法和来源
 
-沿用 C# 的 `ref T alias=ref source`、`ref readonly T alias=ref source` 和单变量 `ref var` 推断。本 RFC 的初始来源限定为已经声明的局部、参数或这些位置上的具名字段链，可以经过现有 ref 局部继续借用，必须用 ref 位置初始化。后续 RFC 0013 将合法借用调用结果纳入来源；临时对象字段、条件位置、ref 重新赋址及 scoped 仍未开放。
+沿用 C# 的 `ref T alias=ref source`、`ref readonly T alias=ref source` 和单变量 `ref var` 推断。本 RFC 的初始来源限定为已经声明的局部、参数或这些位置上的具名字段链，可以经过现有 ref 局部继续借用，必须用 ref 位置初始化。后续 RFC 0013 将合法借用调用结果纳入来源；临时对象字段、条件位置、ref 重新赋址仍未开放；局部 scoped 限定见 [RFC 0259](0259-scoped-locals.md)。
 
 ```csharp
 Owner owner=MakeOwner(1);

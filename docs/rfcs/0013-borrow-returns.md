@@ -43,7 +43,7 @@ return frozen.Value;
 
 推断只处理当前编译输入。没有冻结 `[BorrowedFrom]` 拼写、跨包签名编码或借用字段存储协议；公有方法当前可在同次编译中调用，借用返回本身不开放给现有仅 int/void 的 C 导出 ABI。
 
-scoped 参数按 [RFC 0258](0258-scoped-parameters.md) 排除返回来源，并在每条返回上检查不可逃逸；不限制合法 Copy 值或独立拥有值的返回。
+scoped 参数按 [RFC 0258](0258-scoped-parameters.md) 排除返回来源，并在每条返回上检查不可逃逸；不限制合法 Copy 值或独立拥有值的返回。局部 scoped 按 [RFC 0259](0259-scoped-locals.md) 在展开别名前排除返回来源，字段／元素、分支、转发与聚合构造继续保留限制。
 
 ## 真实地址与规范来源
 
