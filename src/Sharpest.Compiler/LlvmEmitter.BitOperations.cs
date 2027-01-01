@@ -11,7 +11,7 @@ internal sealed partial class LlvmEmitter
             .Concat(instructions.OfType<LirIndexOfAny>().Where(search => search.Equality is null)
                 .Select(search => (Name: (string?)(search.Reverse ? "ctlz" : "cttz"), Type: "i32")))
             .Concat(instructions.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is null)
-                .Select(_ => (Name: (string?)"cttz", Type: "i32"))).Distinct())
+                .Select(search => (Name: (string?)(search.Reverse ? "ctlz" : "cttz"), Type: "i32"))).Distinct())
             Line($"declare {type} @llvm.{name}.{type}({type}{(name == "ctpop" ? "" : ", i1 immarg")})");
         foreach (var (name, type) in instructions.OfType<LirBinary>()
             .Select(i => (Name: IntegerBitOperations.RotateIntrinsic(i.Operator), Type: Type(i.Left.Type)))

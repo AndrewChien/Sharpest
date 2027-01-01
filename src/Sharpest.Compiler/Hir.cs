@@ -166,7 +166,7 @@ public sealed record HirListEnsureCapacity(HirExpression Receiver, HirExpression
 // A null second needle represents single-value search; ReturnsFound selects a bool result.
 public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location, bool ReturnsFound = false, HirExpression? Third = null, FunctionSymbol? Equality = null, bool Reverse = false)
     : HirExpression(ReturnsFound ? TypeSymbol.Bool : TypeSymbol.Int, Location);
-public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression Values, SourceLocation Location, FunctionSymbol? Equality = null)
+public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression Values, SourceLocation Location, FunctionSymbol? Equality = null, bool Reverse = false)
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value, SourceLocation Location,
     HirExpression? Comparer = null, FunctionSymbol? Compare = null, bool ComparerFirst = false,

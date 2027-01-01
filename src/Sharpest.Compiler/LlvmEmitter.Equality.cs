@@ -40,8 +40,8 @@ internal sealed partial class LlvmEmitter
             .DistinctBy(search => (search.Equality!.Id, Count: search.Single ? 1 : search.Third is null ? 2 : 3, search.Reverse)))
             EmitEquatableSearchHelper(search.Equality!, search.Single ? 1 : search.Third is null ? 2 : 3, search.Reverse);
         foreach (var search in operations.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is not null)
-            .DistinctBy(search => search.Equality!.Id))
-            EmitEquatableSearchHelper(search.Equality!, 0);
+            .DistinctBy(search => (search.Equality!.Id, search.Reverse)))
+            EmitEquatableSearchHelper(search.Equality!, 0, search.Reverse);
         foreach (var equal in operations.OfType<LirSequenceEqual>().Where(equal => equal.Equality is not null)
             .DistinctBy(equal => equal.Equality!.Id))
         {
@@ -92,11 +92,11 @@ internal sealed partial class LlvmEmitter
         }
         else Line("  br label %search");
         Line("search:");
-        Line(reverse ? "  %cursor = phi i64 [ %size, %entry ], [ %next, %advance ]" : "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
-        Line(reverse ? "  %more = icmp ne i64 %cursor, 0" : "  %more = icmp ult i64 %index, %size");
+        Line(reverse ? "  %source_cursor = phi i64 [ %size, %entry ], [ %next, %advance ]" : "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
+        Line(reverse ? "  %more = icmp ne i64 %source_cursor, 0" : "  %more = icmp ult i64 %index, %size");
         Line("  br i1 %more, label %read, label %missing");
         Line("read:");
-        if (reverse) Line("  %index = sub i64 %cursor, 1");
+        if (reverse) Line("  %index = sub i64 %source_cursor, 1");
         Line($"  %address = getelementptr {scalar}, ptr %data, i64 %index");
         Line($"  %item = load {scalar}, ptr %address, align 1");
         if (count == 0)
@@ -126,7 +126,7 @@ internal sealed partial class LlvmEmitter
             }
         }
         Line("advance:");
-        Line(reverse ? "  %next = sub i64 %cursor, 1" : "  %next = add i64 %index, 1");
+        Line(reverse ? "  %next = sub i64 %source_cursor, 1" : "  %next = add i64 %index, 1");
         Line("  br label %search");
         Line("found:");
         Line("  %result = trunc i64 %index to i32");

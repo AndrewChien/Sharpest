@@ -138,11 +138,12 @@ public sealed class ExtendedIndexOfAnyTests
     }
 
     [WindowsTheory]
-    [InlineData(true)]
-    public async Task Native_both_inputs_stay_inside_readonly_guarded_ranges(bool optimize)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Native_both_inputs_stay_inside_readonly_guarded_ranges(bool optimize, bool reverse)
     {
         var source = "using System;static class Api{" + string.Concat(new[] { ("Byte", "byte"), ("Char", "char"), ("Double", "double") }
-            .Select(pair => $"public static int {pair.Item1}(ReadOnlySpan<{pair.Item2}> source,ReadOnlySpan<{pair.Item2}> values)=>source.IndexOfAny(values);")) + "}";
+            .Select(pair => $"public static int {pair.Item1}(ReadOnlySpan<{pair.Item2}> source,ReadOnlySpan<{pair.Item2}> values)=>source.{(reverse ? "LastIndexOfAny" : "IndexOfAny")}(values);")) + "}";
         var compilation = Compilation.CreateLibrary(new SourceFile("guarded-search.sp", source));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         using var directory = new TestDirectory();
@@ -194,7 +195,7 @@ public sealed class ExtendedIndexOfAnyTests
                         Marshal.Copy(needles, beforeValues, 0, beforeValues.Length);
                         Assert.True(VirtualProtect(data + page, (nuint)page, 0x02, out _));
                         Assert.True(VirtualProtect(values + page, (nuint)page, 0x02, out _));
-                        Assert.Equal(length == 0 || count == 0 ? -1 : count > 1 ? 0 : length - 1, search(input, length, needles, count));
+                        Assert.Equal(length == 0 || count == 0 ? -1 : reverse ? length - 1 : count > 1 ? 0 : length - 1, search(input, length, needles, count));
                         var after = new byte[before.Length];
                         var afterValues = new byte[beforeValues.Length];
                         Marshal.Copy(input, after, 0, after.Length);

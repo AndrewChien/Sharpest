@@ -140,7 +140,7 @@ public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, S
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Comparer is { } comparer ? [Value, comparer] : [Value];
 }
-public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location, FunctionSymbol? Equality = null) : LirInstruction(Location)
+public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location, FunctionSymbol? Equality = null, bool Reverse = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
@@ -1014,7 +1014,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var valuesSource = LowerBorrowPlace(search.Receiver);
                 var valuesNeedles = LowerBorrowPlace(search.Values);
                 var valuesResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirIndexOfAnyValues(valuesResult, valuesSource, valuesNeedles, search.Location, search.Equality));
+                current.Instructions.Add(new LirIndexOfAnyValues(valuesResult, valuesSource, valuesNeedles, search.Location, search.Equality, search.Reverse));
                 return Operand.From(valuesResult);
             case HirSequenceEqual equal:
                 var equalLeft = LowerBorrowPlace(equal.Left);

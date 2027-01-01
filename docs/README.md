@@ -399,6 +399,7 @@
 | [IComparable 元素默认排序与查询](rfcs/0266-comparable-sequences.md) | Copy 结构体默认顺序、CompareTo 静态分派、接收者快照与迁移差异 |
 | [IEquatable 元素搜索与序列相等](rfcs/0267-equatable-sequences.md) | 默认相等静态分派、多候选短路、List 删除与逐次完整快照 |
 | [Contains 与反向序列搜索](rfcs/0268-reverse-sequence-search.md) | 有界逆向向量扫描、List 范围绝对下标与默认相等静态调用 |
+| [LastIndexOfAny 反向多候选搜索](rfcs/0269-last-index-of-any.md) | 双值／三值／候选视图、最大匹配下标与有界逆向扫描 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

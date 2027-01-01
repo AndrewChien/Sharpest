@@ -2064,14 +2064,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression? BindSpanSearch(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
             if (CalledMember(invocation) is not { } member ||
-                member.Identifier.ValueText is not ("IndexOfAny" or "IndexOf" or "Contains" or "LastIndexOf") ||
+                member.Identifier.ValueText is not ("IndexOfAny" or "IndexOf" or "Contains" or "LastIndexOf" or "LastIndexOfAny") ||
                 instanceReceiver is null) return null;
             var receiver = instanceReceiver;
             if (receiver.Type is not SpanTypeSymbol span) return null;
             var args = invocation.ArgumentList.Arguments;
             var element = span.ElementType;
             var equality = ResolveEquality(element);
-            var single = member.Identifier.ValueText != "IndexOfAny";
+            var single = member.Identifier.ValueText is not ("IndexOfAny" or "LastIndexOfAny");
+            var reverse = member.Identifier.ValueText is "LastIndexOf" or "LastIndexOfAny";
             var values = !single && args.Count == 1;
             var count = single || values ? 1 : args.Count == 3 ? 3 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
@@ -2091,7 +2092,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (!valid)
             {
                 diagnostics.Report("SHP3045", single ? "IndexOf／Contains／LastIndexOf 需要标量或 IEquatable<T> 视图和一个按值 value 元素。" :
-                    "IndexOfAny 需要标量或 IEquatable<T> 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
+                    "IndexOfAny／LastIndexOfAny 需要标量或 IEquatable<T> 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             if (equality is not null && (!element.IsCopy || element.IsBorrowedValue))
@@ -2105,7 +2106,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var type = frontend.SpanOf(element, true);
                 var needles = BindExpression(args[0].Expression, type);
                 RequireType(needles, type, args[0]);
-                return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation), equality);
+                return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation), equality, reverse);
             }
             // Equality with either needle is symmetric; retain textual evaluation order even for reversed names.
             var first = BindExpression(args[0].Expression, element);
@@ -2115,7 +2116,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var third = count == 3 ? BindExpression(args[2].Expression, element) : null;
             if (third is not null) RequireType(third, element, args[2]);
             return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation),
-                ReturnsFound: member.Identifier.ValueText == "Contains", Third: third, Equality: equality, Reverse: member.Identifier.ValueText == "LastIndexOf");
+                ReturnsFound: member.Identifier.ValueText == "Contains", Third: third, Equality: equality, Reverse: reverse);
         }
 
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
@@ -2181,6 +2182,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
                     "Contains" or "LastIndexOf" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
+                    "LastIndexOfAny" => instanceReceiver.Type is not SpanTypeSymbol,
                     "BinarySearch" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "Sort" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     _ => false

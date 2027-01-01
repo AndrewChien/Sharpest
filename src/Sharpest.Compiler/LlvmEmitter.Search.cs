@@ -24,8 +24,9 @@ internal sealed partial class LlvmEmitter
         var third = search.Third is { } value ? Read(value) : null;
         if (third is not null && element == TypeSymbol.Bool) third = Register($"zext i1 {third} to i8");
         var extra = third is null ? "" : $", {storage} {third}";
-        var helper = search.Reverse ? $"sharpest_last_index_of_{storage}" : $"sharpest_index_of_any{(third is null ? "" : "3")}_{storage}";
-        var needles = search.Reverse ? "" : $", {storage} {second}{extra}";
+        var helper = search.Reverse ? $"sharpest_last_index_of{(search.Single ? "" : third is null ? "_any" : "_any3")}_{storage}"
+            : $"sharpest_index_of_any{(third is null ? "" : "3")}_{storage}";
+        var needles = search.Reverse && search.Single ? "" : $", {storage} {second}{extra}";
         Store(search.Target, Register($"call i32 @{helper}(ptr {pointer}, i32 {length}, {storage} {first}{needles})"));
     }
 
@@ -34,14 +35,15 @@ internal sealed partial class LlvmEmitter
         EmitLastIndexOfHelpers(program);
         var searches = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
         var types = searches.OfType<LirIndexOfAny>().Where(search => search.Equality is null && !search.Reverse)
-            .Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: s.Third is null ? 2 : 3))
-            .Concat(searches.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is null).Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: 0)))
-            .Select(s => (Scalar: s.Type == TypeSymbol.Bool ? "i8" : Type(s.Type), Width: checked((int)TargetLayout.Get(s.Type).Size * 8), s.Count))
-            .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ThenBy(type => type.Count).ToArray();
+            .Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: s.Third is null ? 2 : 3, Reverse: false))
+            .Concat(searches.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is null)
+                .Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: 0, s.Reverse)))
+            .Select(s => (Scalar: s.Type == TypeSymbol.Bool ? "i8" : Type(s.Type), Width: checked((int)TargetLayout.Get(s.Type).Size * 8), s.Count, s.Reverse))
+            .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ThenBy(type => type.Count).ThenBy(type => type.Reverse).ToArray();
         if (types.Length == 0) return;
-        foreach (var (scalar, width, count) in types)
+        foreach (var (scalar, width, count, reverse) in types)
         {
-            if (count == 0) { EmitIndexOfAnyValuesHelper(scalar, width); continue; }
+            if (count == 0) { EmitIndexOfAnyValuesHelper(scalar, width, reverse); continue; }
             var lanes = 128 / width;
             var floating = scalar is "float" or "double";
             var vector = $"<{lanes} x {scalar}>";

@@ -33,11 +33,15 @@ public sealed partial class Interpreter
         var view = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
         var needles = BorrowPlace(search.Values, frame).Read().RequireInitialized().View!;
         var element = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
-        for (var index = 0; index < view.Length; index++)
+        if (needles.Length == 0) return new(TypeSymbol.Int, -1);
+        for (var offset = 0; offset < view.Length; offset++)
+        {
+            var index = search.Reverse ? view.Length - 1 - offset : offset;
             for (var candidate = 0; candidate < needles.Length; candidate++)
                 if (SequenceValuesEqual(view.Storage.ReadField(view.Offset + index),
                     needles.Storage.ReadField(needles.Offset + candidate), element, search.Equality))
                     return new(TypeSymbol.Int, index);
+        }
         return new(TypeSymbol.Int, -1);
     }
 
