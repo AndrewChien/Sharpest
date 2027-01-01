@@ -81,13 +81,13 @@ internal sealed partial class Frontend
             return new(setter, receiver, index, SourceLocation.At(syntax));
         }
 
-        private HirExpression BindPropertyWrite(HirPropertyTarget target, AssignmentExpressionSyntax syntax)
+        private HirExpression BindPropertyWrite(HirPropertyTarget target, AssignmentExpressionSyntax syntax, bool discardResult = false)
         {
             if (!syntax.IsKind(SyntaxKind.SimpleAssignmentExpression))
                 return BindPropertyUpdate(target, syntax, local => BindAssignmentTarget(syntax, local));
             var value = BindExpression(syntax.Right, target.Type);
             RequireType(value, target.Type, syntax.Right);
-            if (!target.Type.IsCopy && !IsDiscarded(syntax))
+            if (!target.Type.IsCopy && !discardResult && !IsDiscarded(syntax))
                 diagnostics.Report("SHP3014", "拥有值已转交用户 setter；赋值结果只能丢弃，不能隐式复制。", syntax);
             var arguments = new List<HirExpression>();
             if (target.Receiver is not null) arguments.Add(new HirBorrowArgument(target.Receiver, ParameterMode.Ref, target.Location));

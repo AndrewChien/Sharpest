@@ -1193,6 +1193,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var result = Temporary(binary.Type, expression.Location);
                 current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location) { IsChecked = binary.IsChecked });
                 return Operand.From(result);
+            case HirObjectInitialization initialization:
+                return LowerObjectInitialization(initialization);
             case HirPropertyUpdate update:
                 return LowerPropertyUpdate(update);
             case HirPropertyWrite write:

@@ -783,7 +783,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expr = BindExpression(expression);
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                 diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
             return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
@@ -1761,36 +1761,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         fields.Add(new(field, new HirCall(declaration, [], declaration.Location)));
                         declarationFields.Add(field.Index);
                     }
-            var initialized = new HashSet<int>();
-            if (initializer is not null)
-            {
-                foreach (var item in initializer.Expressions)
-                {
-                    if (item is not AssignmentExpressionSyntax assignment || !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ||
-                        assignment.Left is not IdentifierNameSyntax name)
-                    {
-                        frontend.Unsupported(item, "非简单字段赋值的对象初始值设定项");
-                        continue;
-                    }
-                    var field = named.Fields.SingleOrDefault(f => f.Name == name.Identifier.ValueText);
-                    if (field is null)
-                    {
-                        diagnostics.Report("SHP3003", $"类型 {named} 不包含字段 {name}。", item);
-                        continue;
-                    }
-                    CheckFieldAccessibility(field, item);
-                    if (field.HasSetter || field.HasInitSetter) CheckSetterAccessibility(field, item);
-                    if (field.IsReadOnly && !field.HasInitSetter) diagnostics.Report("SHP3006", "readonly 字段与仅有 get 的自动属性只能在本类型构造函数中赋值。", item);
-                    if (!initialized.Add(field.Index)) diagnostics.Report("SHP1003", $"重复的字段初始值 {name}。", item);
-                    var value = BindExpression(assignment.Right, field.Type);
-                    RequireType(value, field.Type, assignment.Right);
-                    fields.Add(new(field, value));
-                }
-            }
-            foreach (var field in named.Fields.Where(f => constructor is null && !f.Type.HasDefaultValue && !initialized.Contains(f.Index) && !declarationFields.Contains(f.Index)))
-                diagnostics.Report("SHP3007", $"构造 {named} 必须显式初始化拥有字段 {field.Name}。", syntax);
-            return named.IsStruct ? new HirNewStruct(named, fields, SourceLocation.At(syntax), constructor)
-                : new HirNewObject(named, fields, SourceLocation.At(syntax), constructor);
+            return BindObjectInitializers(named, constructor, fields, declarationFields, initializer, syntax);
         }
 
         private HirExpression BindBinary(ExpressionSyntax left, SyntaxKind token, ExpressionSyntax right, SourceLocation location)
