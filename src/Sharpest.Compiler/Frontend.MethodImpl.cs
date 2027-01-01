@@ -17,8 +17,7 @@ internal sealed partial class Frontend
         name = ExpandUsingNamespaceAlias(name, method);
         var global = name.StartsWith("global::", StringComparison.Ordinal);
         if (global) name = name[8..];
-        var current = string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
-            .Reverse().Select(n => n.Name.ToString()));
+        var current = DeclaredNamespace(method);
         // A source type that shadows this BCL name must not gain compiler meaning.
         // Resolve enclosing namespace/type prefixes before accepting a short name.
         for (var scope = method.Parent is TypeDeclarationSyntax owner ? Join(current, owner.Identifier.ValueText) : current;

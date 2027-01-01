@@ -12,8 +12,7 @@ internal sealed partial class Frontend
         if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
         if (name is "Sharpest.CompilerServices.BorrowedFrom" or "Sharpest.CompilerServices.BorrowedFromAttribute") return true;
         if (name is not ("BorrowedFrom" or "BorrowedFromAttribute")) return false;
-        return ImportsNamespace(member, "Sharpest.CompilerServices") || string.Join(".", member.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
-            .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices";
+        return ImportsNamespace(member, "Sharpest.CompilerServices") || DeclaredNamespace(member) == "Sharpest.CompilerServices";
     }
 
     private void BindBorrowContract(FunctionSymbol symbol, MemberDeclarationSyntax member)

@@ -62,7 +62,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
-            ValidateGlobalImports();
+            ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
             ValidateStaticImports(roots);
             if (diagnostics.HasErrors) return null;
@@ -270,8 +270,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     CollectRecord(record, prefix);
                     break;
                 case BaseNamespaceDeclarationSyntax ns:
-                    CollectNameOfNamespace(Join(prefix, ns.Name.ToString()));
-                    CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
+                    CollectNameOfNamespace(Join(prefix, NamespaceName(ns.Name)));
+                    CollectTypes(ns.Members, Join(prefix, NamespaceName(ns.Name)));
                     break;
                 case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax:
                     if (type.AttributeLists.Count != 0 || type.ParameterList is not null)

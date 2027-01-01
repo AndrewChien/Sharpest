@@ -29,8 +29,7 @@ internal sealed partial class Frontend
             var shortName = name is "ReadOnlyReceiver" or "ReadOnlyReceiverAttribute";
             var imported = ImportsNamespace(method, "Sharpest.CompilerServices");
             var recognized = name is "Sharpest.CompilerServices.ReadOnlyReceiver" or "Sharpest.CompilerServices.ReadOnlyReceiverAttribute" ||
-                shortName && (imported || string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
-                    .Reverse().Select(ns => ns.Name.ToString())) == "Sharpest.CompilerServices");
+                shortName && (imported || DeclaredNamespace(method) == "Sharpest.CompilerServices");
             if (!recognized || list.Target is not null || attribute.ArgumentList is { Arguments.Count: > 0 } || readOnly || isStatic)
                 Unsupported(attribute, "仅实例方法或 getter 可声明一次无参数的 Sharpest.CompilerServices.ReadOnlyReceiver 属性");
             else readOnly = true;

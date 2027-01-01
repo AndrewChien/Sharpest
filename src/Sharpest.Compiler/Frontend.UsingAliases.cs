@@ -99,8 +99,13 @@ internal sealed partial class Frontend
 
     private string? ResolveNamespaceName(string name, SyntaxNode context)
     {
+        if (name.Contains('@') || name.Contains('\\')) name = NamespaceName(SyntaxFactory.ParseName(name));
         if (name.StartsWith("global::", StringComparison.Ordinal))
-            return nameOfNamespaces.Contains(name[8..]) ? name[8..] : null;
+        {
+            var absolute = name[8..];
+            var firstPart = absolute.Split('.')[0];
+            return !types.ContainsKey(firstPart) && nameOfNamespaces.Contains(absolute) ? absolute : null;
+        }
         var (first, rest, qualified) = AliasNameParts(name);
         foreach (var (prefix, declaration) in NamespaceScopes(context))
         {
@@ -118,6 +123,7 @@ internal sealed partial class Frontend
                 var candidate = target.Namespace is { } ns ? rest.Length == 0 ? ns : Join(ns, rest) : null;
                 return candidate is not null && nameOfNamespaces.Contains(candidate) ? candidate : null;
             }
+            if (!qualified && types.ContainsKey(Join(prefix, first))) return null;
             if (!qualified && nameOfNamespaces.Contains(direct)) return direct;
             if (!qualified && declared) return null;
         }

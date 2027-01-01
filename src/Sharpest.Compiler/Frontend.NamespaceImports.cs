@@ -6,7 +6,8 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly Dictionary<string, UsingDirectiveSyntax> globalNamespaceImports = new(StringComparer.Ordinal);
+    private readonly List<UsingDirectiveSyntax> globalNamespaceImports = [];
+    private readonly Dictionary<UsingDirectiveSyntax, string?> namespaceImportTargets = [];
 
     private void CollectGlobalImports(IEnumerable<CompilationUnitSyntax> roots)
     {
@@ -17,24 +18,50 @@ internal sealed partial class Frontend
             {
                 if (directive.GlobalKeyword.IsKind(SyntaxKind.None)) { ordinarySeen = true; continue; }
                 if (ordinarySeen) diagnostics.Report("SHP1004", "global using 必须位于本文件的普通 using 之前。", directive);
-                if (directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None) && directive.Name is { } name)
-                    globalNamespaceImports.TryAdd(WithoutGlobal(name.ToString()), directive);
+                if (directive.Alias is null && directive.StaticKeyword.IsKind(SyntaxKind.None))
+                    globalNamespaceImports.Add(directive);
             }
         }
     }
 
-    private void ValidateGlobalImports()
+    private void ValidateNamespaceImports(IEnumerable<CompilationUnitSyntax> roots)
     {
-        foreach (var (name, directive) in globalNamespaceImports)
-            if (!nameOfNamespaces.Contains(name))
-                diagnostics.Report(types.ContainsKey(name) ? "SHP1004" : "SHP1002",
-                    "global using 需要源码或已有内建命名空间，不能导入类型或未解析名称。", directive);
+        foreach (var directive in roots.SelectMany(root => root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+            .Where(d => d.Alias is null && d.StaticKeyword.IsKind(SyntaxKind.None))) BindNamespaceImport(directive);
     }
 
-    private static string WithoutGlobal(string name) => name.StartsWith("global::", StringComparison.Ordinal) ? name[8..] : name;
+    private string? BindNamespaceImport(UsingDirectiveSyntax directive)
+    {
+        if (namespaceImportTargets.TryGetValue(directive, out var existing)) return existing;
+        var syntax = directive.NamespaceOrType;
+        if (syntax is not NameSyntax nameSyntax)
+        {
+            diagnostics.Report("SHP1004", "using 需要命名空间名称，不能导入类型语法。", directive);
+            namespaceImportTargets[directive] = null;
+            return null;
+        }
+        var name = NamespaceName(nameSyntax);
+        var generic = syntax.DescendantNodesAndSelf().OfType<GenericNameSyntax>().Any();
+        var target = generic ? null : ResolveNamespaceName(name, syntax);
+        if (target is null)
+            diagnostics.Report(generic || ResolveType(name, DeclaredNamespace(directive), syntax) is not null ? "SHP1004" : "SHP1002",
+                "using 需要源码或已有内建命名空间，不能导入类型或未解析名称；请检查拼写及是否传入声明所在的 .sp 文件。", directive);
+        namespaceImportTargets[directive] = target;
+        return target;
+    }
+
+    private static string NamespaceName(NameSyntax syntax) => syntax switch
+    {
+        IdentifierNameSyntax name => name.Identifier.ValueText,
+        QualifiedNameSyntax name => NamespaceName(name.Left) + "." + NamespaceName(name.Right),
+        AliasQualifiedNameSyntax name =>
+            (name.Alias.Identifier.ValueText == "global" && name.Alias.Identifier.Text != "global" ? "@global" : name.Alias.Identifier.ValueText) +
+                "::" + NamespaceName(name.Name),
+        _ => syntax.ToString()
+    };
 
     private static string DeclaredNamespace(SyntaxNode node) => string.Join(".", node.AncestorsAndSelf()
-        .OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(ns => ns.Name.ToString()));
+        .OfType<BaseNamespaceDeclarationSyntax>().Reverse().Select(ns => NamespaceName(ns.Name)));
 
     private static IEnumerable<(string Prefix, SyntaxNode? Declaration)> NamespaceScopes(SyntaxNode context)
     {
@@ -52,7 +79,8 @@ internal sealed partial class Frontend
     private IEnumerable<string> NamespaceImports(SyntaxNode? declaration, string prefix)
     {
         if (prefix.Length == 0)
-            foreach (var import in globalNamespaceImports.Keys) yield return import;
+            foreach (var directive in globalNamespaceImports)
+                if (BindNamespaceImport(directive) is { } import) yield return import;
         var directives = declaration switch
         {
             CompilationUnitSyntax root => root.Usings,
@@ -63,7 +91,7 @@ internal sealed partial class Frontend
         {
             if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None) ||
                 !directive.GlobalKeyword.IsKind(SyntaxKind.None) || directive.Name is null) continue;
-            yield return ResolveNamespaceName(directive.Name.ToString(), directive) ?? WithoutGlobal(directive.Name.ToString());
+            if (BindNamespaceImport(directive) is { } import) yield return import;
         }
     }
 

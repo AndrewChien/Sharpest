@@ -14,8 +14,7 @@ internal sealed partial class Frontend
     private void RegisterExtensionMethod(FunctionSymbol symbol, MethodDeclarationSyntax syntax)
     {
         if (!extensionMethods.TryGetValue(symbol.SourceName, out var methods)) extensionMethods.Add(symbol.SourceName, methods = []);
-        methods.Add(new(symbol, string.Join(".", syntax.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
-            .Reverse().Select(ns => ns.Name.ToString()))));
+        methods.Add(new(symbol, DeclaredNamespace(syntax)));
     }
 
     private sealed partial class BodyBinder
