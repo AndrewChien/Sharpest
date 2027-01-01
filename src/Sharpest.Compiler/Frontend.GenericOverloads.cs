@@ -116,18 +116,21 @@ internal sealed partial class Frontend
                 if (frontend.genericMethods.TryGetValue(shape.Function, out var definition) && types is null)
                 {
                     var inferred = new Dictionary<TypeParameterSymbol, TypeSymbol>();
+                    var numericBounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
                     var valid = extensionReceiver is null || InferTypeArguments(shape.Function.Parameters[0].Type,
                         extensionReceiver.Type, definition.Parameters, inferred, shape.Function.Parameters[0].Mode == ParameterMode.Value);
                     for (int index = 0; index < supplied.Count; index++)
                     {
                         var pattern = shape.Parameter(index).Type;
+                        var valueParameter = shape.Parameter(index).Mode == ParameterMode.Value;
+                        var valueArgument = supplied[index].RefKindKeyword.IsKind(SyntaxKind.None);
                         if (inputs.TryGetValue(index, out var input))
-                            valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred, shape.Parameter(index).Mode == ParameterMode.Value);
+                            valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred, valueParameter, valueArgument ? numericBounds : null);
                         else if (WithoutParentheses(supplied[index].Expression) is SwitchExpressionSyntax selection &&
                             switchInputs.GetValueOrDefault(selection)?.Natural is { } natural)
-                            valid &= InferTypeArguments(pattern, natural, definition.Parameters, inferred, shape.Parameter(index).Mode == ParameterMode.Value);
+                            valid &= InferTypeArguments(pattern, natural, definition.Parameters, inferred, valueParameter, valueArgument ? numericBounds : null);
                         else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
-                            valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
+                            valid &= InferTuple(pattern, tuple, definition.Parameters, inferred, valueArgument ? numericBounds : null);
                     }
                     for (int index = 0; index < supplied.Count; index++)
                     {
@@ -136,14 +139,14 @@ internal sealed partial class Frontend
                         valid &= InferLambdaSignatures(supplied[index].Expression, shape.Parameter(index).Type, definition.Parameters, inferred);
                     }
                     if (!valid) continue;
-                    inferences.Add(new(shape, definition, inferred));
+                    inferences.Add(new(shape, definition, inferred, numericBounds));
                 }
                 else
                 {
                     frontend.genericMethods.TryGetValue(shape.Function, out var explicitDefinition);
                     if (explicitDefinition is not null && types!.Length != explicitDefinition.Parameters.Count) continue;
                     inferences.Add(new(shape, explicitDefinition, explicitDefinition is null ? [] :
-                        explicitDefinition.Parameters.Zip(types!).ToDictionary(pair => pair.First, pair => pair.Second)));
+                        explicitDefinition.Parameters.Zip(types!).ToDictionary(pair => pair.First, pair => pair.Second), []));
                 }
             }
             InferCallbackOutputs(inferences, supplied, candidate =>
@@ -192,18 +195,18 @@ internal sealed partial class Frontend
             }
 
             bool InferTuple(TypeSymbol pattern, TupleExpressionSyntax tuple, IReadOnlyList<TypeParameterSymbol> parameters,
-                Dictionary<TypeParameterSymbol, TypeSymbol> inferred)
+                Dictionary<TypeParameterSymbol, TypeSymbol> inferred, Dictionary<TypeParameterSymbol, List<TypeSymbol>>? numericBounds)
             {
                 if (pattern is NamedTypeSymbol { IsTuple: true } targetTuple && targetTuple.Fields.Count == tuple.Arguments.Count)
                     return tuple.Arguments.Select((argument, index) =>
                         tupleElements.TryGetValue(argument.Expression, out var input)
-                            ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred, spanConversions: true)
+                            ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred, spanConversions: true, numericBounds)
                             : WithoutParentheses(argument.Expression) is SwitchExpressionSyntax selection &&
                                 switchInputs.GetValueOrDefault(selection)?.Natural is { } natural
-                                ? InferTypeArguments(targetTuple.Fields[index].Type, natural, parameters, inferred, spanConversions: true)
+                                ? InferTypeArguments(targetTuple.Fields[index].Type, natural, parameters, inferred, spanConversions: true, numericBounds)
                                 : WithoutParentheses(argument.Expression) is not TupleExpressionSyntax nested ||
-                                    InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred)).All(valid => valid);
-                return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred, spanConversions: true);
+                                    InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred, numericBounds)).All(valid => valid);
+                return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred, spanConversions: true, numericBounds);
             }
 
             TypeSymbol? NaturalTupleType(TupleExpressionSyntax tuple)

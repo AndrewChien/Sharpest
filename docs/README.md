@@ -154,6 +154,7 @@
 | [引用 lambda 推断](rfcs/0194-reference-lambda-inference.md) | 返回写法过滤、共同引用模式、精确输出、位置保持与借用来源 |
 | [方法组泛型输出推断](rfcs/0193-method-group-output-inference.md) | 已知输入选声明、结果补足外层泛型、混合回调依赖和最终精确转换 |
 | [lambda 泛型推断](rfcs/0192-lambda-generic-inference.md) | 显式签名、已知输入过滤、共同体输出、依赖与结果下界合并 |
+| [泛型调用的数值推断](rfcs/0254-numeric-call-inference.md) | 按值数值下界、精确依据、元组／可空及回调依赖 |
 | [lambda 自然结果筛选](rfcs/0191-lambda-result-arguments.md) | 共同形参上下文、表达式体／块体结果、转换排序、绑定复用及借用来源 |
 | [显式返回 lambda 实参](rfcs/0190-explicit-lambda-arguments.md) | 结果与引用模式筛选、同签名目标消歧、单次体绑定及所选借用契约 |
 | [方法组实参签名筛选](rfcs/0189-method-group-arguments.md) | 精确委托签名、泛型投影、返回兼容筛选、声明保持及借用契约 |

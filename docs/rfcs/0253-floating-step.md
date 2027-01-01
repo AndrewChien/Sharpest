@@ -15,7 +15,7 @@
 
 Math／MathF 继续由嵌入的 Sharpest 源码门面实现，参与普通别名、命名空间导入、静态导入、方法组和源码遮蔽。基本类型可使用 `using F = float;` 一类已有别名，基本类型静态方法组及 System.Single／System.Double 的 CLR 全名仍未开放。没有泛型重载，也不接纳 ref／in／out。
 
-泛型调用遵守现有推断范围。例如 `Apply<T>(Func<T,T> f, T x)` 可使用 `Apply(next, 1d)` 或 `Apply<double>(Math.BitIncrement, 1)`。现有精确类型推断不能合并 `Func<double,double>` 和 int 实参对 T 的不同推断，因此 `Apply(next, 1)` 仍被拒绝；普通 identity 回调也能复现，完整数值下界推断不由此接口扩展。
+泛型调用遵守 [RFC 0254](0254-numeric-call-inference.md) 的数值下界与精确依据合并。例如 `Apply<T>(Func<T,T> f, T x)` 在 next 为 `Func<double,double>` 时可使用 `Apply(next, 1)`，推断 T 为 double；`Apply(next, 1d)` 或显式 `Apply<double>(Math.BitIncrement, 1)` 也保持可用。完整泛型数值接口及基本类型数学方法组不因此开放。
 
 这些调用不是语言常量表达式，不能用于 const 或可选形参默认值。静态视图编码器不将新一元操作误当作恒等操作；包含它们的集合初始化使用既有运行时路径。
 

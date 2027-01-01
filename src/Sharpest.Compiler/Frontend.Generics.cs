@@ -190,10 +190,17 @@ internal sealed partial class Frontend
         };
 
     private static bool InferTypeArguments(TypeSymbol pattern, TypeSymbol actual,
-        IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred, bool spanConversions = false)
+        IReadOnlyList<TypeParameterSymbol> parameters, Dictionary<TypeParameterSymbol, TypeSymbol> inferred, bool spanConversions = false,
+        Dictionary<TypeParameterSymbol, List<TypeSymbol>>? numericBounds = null)
     {
         if (pattern is TypeParameterSymbol parameter && parameters.Contains(parameter))
         {
+            if (numericBounds is not null && NumericTypes.IsNumeric(actual))
+            {
+                if (!numericBounds.TryGetValue(parameter, out var values)) numericBounds.Add(parameter, values = []);
+                values.Add(actual);
+                return true;
+            }
             if (inferred.TryGetValue(parameter, out var prior)) return prior == actual;
             inferred.Add(parameter, actual);
         }
@@ -207,7 +214,7 @@ internal sealed partial class Frontend
             expectedTuple.Fields.Count == actualTuple.Fields.Count)
         {
             for (var i = 0; i < expectedTuple.Fields.Count; i++)
-                if (!InferTypeArguments(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type, parameters, inferred, spanConversions)) return false;
+                if (!InferTypeArguments(expectedTuple.Fields[i].Type, actualTuple.Fields[i].Type, parameters, inferred, spanConversions, numericBounds)) return false;
         }
         else if (pattern is NamedTypeSymbol expected && actual is NamedTypeSymbol actualNamed &&
             expected.TypeArguments.Count != 0 && (expected.GenericDefinition ?? expected) == (actualNamed.GenericDefinition ?? actualNamed))
@@ -226,7 +233,7 @@ internal sealed partial class Frontend
             return InferTypeArguments(iterator.ElementType, source.ElementType, parameters, inferred);
         else if (pattern is VariantTypeSymbol variant && actual is VariantTypeSymbol value &&
             variant.IsNullable == value.IsNullable && variant.IsOption == value.IsOption)
-            return InferTypeArguments(variant.ValueType, value.ValueType, parameters, inferred) &&
+            return InferTypeArguments(variant.ValueType, value.ValueType, parameters, inferred, spanConversions, variant.IsNullable ? numericBounds : null) &&
                 (variant.ErrorType is not { } error || InferTypeArguments(error, value.ErrorType!, parameters, inferred));
         return true;
     }

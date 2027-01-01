@@ -9,7 +9,7 @@ internal sealed partial class Frontend
     private sealed partial class BodyBinder
     {
         private sealed record MethodInference(OverloadCandidate Shape, GenericMethod? Definition,
-            Dictionary<TypeParameterSymbol, TypeSymbol> Types);
+            Dictionary<TypeParameterSymbol, TypeSymbol> Types, Dictionary<TypeParameterSymbol, List<TypeSymbol>> NumericBounds);
 
         private IEnumerable<(ExpressionSyntax Syntax, DelegateTypeSymbol Type)> CallbackPatterns(ExpressionSyntax expression, TypeSymbol pattern)
         {
@@ -105,7 +105,7 @@ internal sealed partial class Frontend
             candidates.RemoveAll(candidate =>
             {
                 if (candidate.Definition is not { } definition) return false;
-                var possible = new HashSet<TypeParameterSymbol>(candidate.Types.Keys);
+                var possible = new HashSet<TypeParameterSymbol>(candidate.Types.Keys.Concat(candidate.NumericBounds.Keys));
                 int before;
                 do
                 {
@@ -121,7 +121,9 @@ internal sealed partial class Frontend
             bool progress;
             do
             {
-                progress = hasCallbacks && candidates.RemoveAll(candidate => !acceptsKnownInputs(candidate)) != 0;
+                progress = candidates.RemoveAll(candidate => candidate.NumericBounds.Any(bound =>
+                    candidate.Types.TryGetValue(bound.Key, out var type) && bound.Value.Any(value => !HasStandardArgumentConversion(value, type, null))) ||
+                    hasCallbacks && !acceptsKnownInputs(candidate)) != 0;
                 foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Syntax).OfType<AnonymousFunctionExpressionSyntax>().Distinct())
                 {
                     if (lambdaInputs.ContainsKey(lambda) || lambda is ParenthesizedLambdaExpressionSyntax { ReturnType: not null }) continue;
@@ -144,7 +146,8 @@ internal sealed partial class Frontend
                 {
                     if (candidate.Definition is not { } definition) continue;
                     var missing = definition.Parameters.Where(parameter => !candidate.Types.ContainsKey(parameter)).ToArray();
-                    var bounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
+                    var bounds = candidate.NumericBounds.Where(pair => missing.Contains(pair.Key))
+                        .ToDictionary(pair => pair.Key, pair => new List<TypeSymbol>(pair.Value));
                     var exactBounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
                     bool valid = true;
                     foreach (var (syntax, type) in callbacks[candidate])
@@ -162,7 +165,13 @@ internal sealed partial class Frontend
                         if (result is not null && result != TypeSymbol.Void)
                             CollectCallbackBounds(type.Invoke.ReturnType, result, missing, type.Invoke.ReturnMode == ParameterMode.Value ? bounds : exactBounds);
                     }
-                    foreach (var parameter in bounds.Keys.Concat(exactBounds.Keys).Distinct())
+                    var bounded = bounds.Keys.Concat(exactBounds.Keys).Distinct().ToArray();
+                    // A callback's result must wait for its other input type parameters.
+                    var independent = bounded.Where(parameter => !callbacks[candidate].Any(input =>
+                        InferenceParameters(input.Type.Invoke.ReturnType).Contains(parameter) && input.Type.Invoke.Parameters
+                            .SelectMany(p => InferenceParameters(p.Type)).Any(other => other != parameter && missing.Contains(other)))).ToArray();
+                    // Existing bounds can break a cycle when no independent variable can be fixed.
+                    foreach (var parameter in independent.Length != 0 ? independent : bounded)
                     {
                         var values = bounds.GetValueOrDefault(parameter) ?? [];
                         var exact = exactBounds.GetValueOrDefault(parameter) ?? [];
