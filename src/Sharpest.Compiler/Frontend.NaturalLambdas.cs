@@ -12,13 +12,14 @@ internal sealed partial class Frontend
         {
             var supplied = syntax is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
                 : ((ParenthesizedLambdaExpressionSyntax)syntax).ParameterList.Parameters.ToArray();
-            if (supplied.Length > 16 || supplied.Any(parameter => parameter.Type is null || parameter.Default is not null ||
+            if (supplied.Length > 16 || supplied.Any(parameter => parameter.Type is null ||
                 parameter.Modifiers.Count > 1 || parameter.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.InKeyword) &&
                     !modifier.IsKind(SyntaxKind.RefKeyword) && !modifier.IsKind(SyntaxKind.OutKeyword)) || parameter.AttributeLists.Count != 0) ||
                 !MatchesLambdaReturnMode(syntax, ParameterMode.Value)) return null;
             var parameters = supplied.Select(parameter => new VariableSymbol(-1, parameter.Identifier.ValueText,
                 frontend.BindType(parameter.Type!, false, function.Container), SourceLocation.At(parameter), DelegateParameterMode(parameter))).ToArray();
             if (parameters.Any(parameter => parameter.Type.IsBorrowedValue && parameter.Mode != ParameterMode.Value)) return null;
+            var defaults = GetLambdaDefaults(syntax, supplied, parameters);
             TypeSymbol? result;
             if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType })
                 result = frontend.BindType(returnType, true, function.Container);
@@ -30,7 +31,7 @@ internal sealed partial class Frontend
                 result = lambdaInputs.TryGetValue(syntax, out var input) ? input.Binder.InferLambdaReturnType(input) : null;
             }
             if (result is null || result.IsBorrowedValue) return null;
-            return frontend.NaturalDelegate(parameters, result, SourceLocation.At(syntax));
+            return frontend.NaturalDelegate(parameters, result, SourceLocation.At(syntax), defaults);
         }
     }
 }

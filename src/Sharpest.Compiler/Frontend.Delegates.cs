@@ -152,7 +152,8 @@ internal sealed partial class Frontend
     private static bool SameDelegateDefinition(DelegateTypeSymbol left, DelegateTypeSymbol right) =>
         left.IsSynthesized || right.IsSynthesized
             ? left.IsSynthesized && right.IsSynthesized && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) &&
-                left.Invoke.Parameters.Select(parameter => parameter.Mode).SequenceEqual(right.Invoke.Parameters.Select(parameter => parameter.Mode))
+                left.Invoke.Parameters.Select(parameter => parameter.Mode).SequenceEqual(right.Invoke.Parameters.Select(parameter => parameter.Mode)) &&
+                SameNaturalDefaults(left.ParameterDefaults, right.ParameterDefaults)
             : left.IsBuiltin && right.IsBuiltin
             ? (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
             : !left.IsBuiltin && !right.IsBuiltin && (left.GenericDefinition ?? left) == (right.GenericDefinition ?? right);
@@ -247,7 +248,7 @@ internal sealed partial class Frontend
             var parameters = supplied.Select((p, i) =>
             {
                 var expected = type.Invoke.Parameters[i];
-                if (p.Default is not null || p.AttributeLists.Count != 0 ||
+                if (p.AttributeLists.Count != 0 ||
                     p.Modifiers.Count > 1 || p.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword)) ||
                     p.Type is not null && frontend.BindType(p.Type, false, function.Container) != expected.Type ||
                     DelegateParameterMode(p) != expected.Mode)
@@ -256,6 +257,7 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1003", "lambda 参数不能遮蔽外部局部或参数。", p);
                 return prepared?.Parameters[i] ?? new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
             }).ToArray();
+            GetLambdaDefaults(syntax, supplied, parameters);
             var symbol = new FunctionSymbol(frontend.functions.Count, "<lambda" + frontend.functions.Count + ">", function.Container,
                 type.Invoke.ReturnType, parameters, location, ReturnMode: type.Invoke.ReturnMode);
             symbol.BorrowReturnContracts.Add(type.Invoke);

@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/natural-method-
 dotnet run --project src/Sharpest.Cli -c Release -- run examples/natural-method-group-locals/Program.sp --profile release -o artifacts/natural-method-group-locals.exe
 ```
 
-成功时解释结果与原生退出码均为0。没有显式类型实参的泛型方法不能凭空确定类型；不一致重载、引用／借用返回及可选签名仍需显式用户委托；in／ref／out输入的自然合成委托见 [RFC 0198](../../docs/rfcs/0198-natural-reference-delegates.md)。完整规则见 [RFC 0196](../../docs/rfcs/0196-natural-method-group-locals.md)。
+成功时解释结果与原生退出码均为0。没有显式类型实参的泛型方法不能凭空确定类型；不一致重载或引用／借用返回仍需显式用户委托；自然可选签名见 [RFC 0199](../../docs/rfcs/0199-natural-optional-delegates.md)；in／ref／out输入的自然合成委托见 [RFC 0198](../../docs/rfcs/0198-natural-reference-delegates.md)。完整规则见 [RFC 0196](../../docs/rfcs/0196-natural-method-group-locals.md)。

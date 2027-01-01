@@ -77,7 +77,7 @@ public sealed class NaturalReferenceDelegateTests
     [InlineData("var read=(out int item)=>item;return 0;")]
     [InlineData("var work=(ref int first,ref int second)=>{first=7;second=0;};int value=0;work(ref value,ref value);return 0;")]
     [InlineData("var read=(ref int item)=>ref item;return 0;")]
-    [InlineData("var read=(ref int item,int other=7)=>item+other;return 0;")]
+    [InlineData("var read=(ref int item=7)=>item;return 0;")]
     public void Synthesized_types_keep_safety_and_source_contract_boundaries(string body)
     {
         var compilation = FrontendTests.Compile(Source(body));

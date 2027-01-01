@@ -26,7 +26,7 @@ var identity = Same<int>;  // Func<int, int>
 
 ## 范围边界
 
-当前自然入口最多16个输入；纯按值输入使用Func／Action，in／ref／out输入按RFC0198形成合成委托。引用／借用返回仍需显式用户委托及必要BorrowedFrom契约，可选参数仍需显式用户委托。可选参数不能在自然推断时静默丢弃默认值或改成普通Func；带可选参数的自然合成委托与默认值传播尚未开放。实例方法组捕获、多播、委托变型及params等未开放签名仍按现有边界拒绝。
+当前自然入口最多16个输入；无默认值的纯按值输入使用Func／Action，in／ref／out输入按RFC0198形成合成委托。引用／借用返回仍需显式用户委托及必要BorrowedFrom契约；可选参数按 [RFC 0199](0199-natural-optional-delegates.md) 合成委托并保留默认值，不能静默改成普通Func。实例方法组捕获、多播、委托变型及params等未开放签名仍按现有边界拒绝。
 
 泛型方法直接类型参数的按值实参可按 [RFC 0197](0197-natural-function-arguments.md) 使用自然方法组类型；条件／switch及整个无目标元组中的自然函数类型联合推断仍待扩展；可以先保存推断出的委托局部，再交给已有泛型API或放入元组。lambda局部变量沿RFC0195，尚无输入类型的var read=value=>value仍不能推断。
 

@@ -89,7 +89,7 @@ public sealed class NaturalLambdaTests
     [InlineData("var read=()=>{int saved;return saved;};return 0;", "SHP2001")]
     [InlineData("var read=(Leaf value)=>{Leaf moved=value;return value.Value;};return 0;", "OWN2001")]
     [InlineData("var read=(ref int value)=>ref value;return 0;", "SHP3058")]
-    [InlineData("var read=(int value=7)=>value;return 0;", "SHP3058")]
+    [InlineData("var read=(params int[] values)=>values.Length;return 0;", "SHP3058")]
     [InlineData("var read=(ReadOnlySpan<int> values)=>values;return 0;", "SHP3058")]
     [InlineData("var read=(int value,int value)=>value;return 0;", "SHP1003")]
     [InlineData("int value=7;var read=(int value)=>value;return 0;", "SHP1003")]

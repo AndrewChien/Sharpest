@@ -83,7 +83,7 @@ public sealed class NaturalMethodGroupTests
     }
 
     [Theory]
-    [InlineData("var read=Read;return 0;", "static int Read(int value=7)=>value;", "", "SHP3058")]
+    [InlineData("var read=Read;return 0;", "static int Read(int value=Other())=>value;static int Other()=>7;", "", "SHP3032")]
     [InlineData("var read=Read;return 0;", "static int Read(in ReadOnlySpan<int> value)=>value.Length;", "", "SHP3013")]
     [InlineData("var read=Read;return 0;", "static ref int Read(ref int value)=>ref value;", "", "SHP3058")]
     [InlineData("var read=Read;return 0;", "static ReadOnlySpan<int> Read(ReadOnlySpan<int> values)=>values;", "", "SHP3058")]

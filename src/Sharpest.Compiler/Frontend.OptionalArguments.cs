@@ -62,15 +62,17 @@ internal sealed partial class Frontend
     private HirExpression?[] GetCallDefaults(FunctionSymbol target,InvocationExpressionSyntax invocation,FunctionSymbol caller)
     {
         if(IsConcreteGenericFunction(caller) && callDefaults.TryGetValue(invocation,out var original))
-            return original.Select((value,index)=>value is null || value.Type==target.Parameters[index].Type?value:
-                value switch
-                {
-                    HirDefault fallback=>new HirDefault(target.Parameters[index].Type,fallback.Location),
-                    HirVariant { Payload:null } variant=>new HirVariant((VariantTypeSymbol)target.Parameters[index].Type,variant.Tag,null,variant.Location),
-                    _=>throw new InvalidOperationException("Only type-dependent default/empty values require substitution.")
-                }).ToArray();
+            return original.Select((value,index)=>SubstituteParameterDefault(value,target.Parameters[index].Type)).ToArray();
         var values=GetMethodDefaults(target);
         if(IsOpenFunction(caller)) callDefaults.TryAdd(invocation,values);
         return values;
     }
+
+    private static HirExpression? SubstituteParameterDefault(HirExpression? value, TypeSymbol type) => value is null || value.Type == type ? value :
+        value switch
+        {
+            HirDefault fallback => new HirDefault(type, fallback.Location),
+            HirVariant { Payload: null } variant => new HirVariant((VariantTypeSymbol)type, variant.Tag, null, variant.Location),
+            _ => throw new InvalidOperationException("Only type-dependent default/empty values require substitution.")
+        };
 }

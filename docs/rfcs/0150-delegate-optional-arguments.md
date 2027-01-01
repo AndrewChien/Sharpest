@@ -17,7 +17,7 @@ static T Pick<T>(T input, bool enabled, T other) where T : unmanaged => enabled 
 
 目标 static 方法和无捕获 lambda 仍须提供完整参数列表，参数类型／模式、结果类型／返回模式须完全一致。目标自己的默认值可以不同，也可以没有默认值；方法组转换不省略目标形参，不生成减少参数数量的适配器。通过委托调用时使用委托的默认值，直接调用目标方法时使用该方法的默认值。
 
-Func／Action 的既有签名没有默认值，不从目标方法继承默认值。lambda 参数自身的默认值、params、变型、捕获、实例方法组、多播与自然 lambda 类型不在本规则中开放。
+Func／Action 的既有签名没有默认值，不从目标方法继承默认值。lambda 参数自身的默认值及自然类型另见 [RFC 0199](0199-natural-optional-delegates.md)；params、变型、捕获、实例方法组及多播仍未开放。
 
 ## 默认值与类型环境
 
