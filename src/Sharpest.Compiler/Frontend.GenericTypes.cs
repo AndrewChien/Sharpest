@@ -156,6 +156,7 @@ internal sealed partial class Frontend
         try
         {
             EnsureFields(symbol,definition.Syntax);
+            if(typeFieldsReady) EnsureRecordEqualityInterface(symbol,site);
             if(genericMembersReady) EnsureMembers(symbol,definition.Syntax);
         }
         finally { genericTypeDepth--; }

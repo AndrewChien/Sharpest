@@ -115,7 +115,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectTypes(roots[^1].Members, "");
             }
             if (!types.ContainsKey("System.IEquatable`1") &&
-                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IEquatable")))
+                (typeDeclarations.Any(declaration => declaration.Symbol.IsReadOnlyRecord) ||
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IEquatable"))))
             {
                 AddRuntime("Equality");
                 CollectTypes(roots[^1].Members, "");
@@ -137,6 +138,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             typeFieldsReady = true;
             CheckTypeLayouts();
             if (diagnostics.HasErrors) return null;
+            // All field declarations are complete before deciding which records are Copy.
+            for (var index = 0; index < typeDeclarations.Count; index++)
+                EnsureRecordEqualityInterface(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
             CheckTypeArguments();
             if (diagnostics.HasErrors) return null;
             CheckRefStructFields();

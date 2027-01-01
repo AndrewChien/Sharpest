@@ -66,6 +66,16 @@ internal sealed partial class Frontend
         (type == TypeSymbol.String || type.IsCopy ||
         type is NamedTypeSymbol { IsStruct: true } named && named.Fields.All(field => CanCompareRecord(field.Type)));
 
+    private void EnsureRecordEqualityInterface(NamedTypeSymbol type, SyntaxNode site)
+    {
+        if (!type.IsReadOnlyRecord || !type.IsCopy || !CanCompareRecord(type) ||
+            types.GetValueOrDefault("System.IEquatable`1") is not NamedTypeSymbol { IsInterface: true } contract ||
+            !genericTypes.TryGetValue(contract, out var definition)) return;
+        var implementation = InstantiateType(definition, [type], site);
+        if (!InterfaceClosure(type.Interfaces).Contains(implementation))
+            type.Interfaces = [.. type.Interfaces, implementation];
+    }
+
     private static bool ReplacesRecordMember(NamedTypeSymbol type, MethodDeclarationSyntax method,
         IReadOnlyList<VariableSymbol> parameters) => method.TypeParameterList is null && method.Identifier.ValueText switch
     {

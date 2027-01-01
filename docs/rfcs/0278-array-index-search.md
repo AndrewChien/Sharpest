@@ -22,13 +22,13 @@ IndexOf 按下标递增返回首个相等项，LastIndexOf 按下标递减返回
 
 ## 相等与迁移边界
 
-元素须为非借用 Copy，当前默认相等支持整数、目标位宽整数、char、bool、float／double、枚举，以及名义实现 System.IEquatable<T> 的用户结构体。浮点使用默认值相等，NaN 相等、正负零相等；枚举按底层完整位模式相等，未命名值合法。支持已有泛型／继承接口、宽结构体和含可空字段的结构体；记录须显式声明当前 IEquatable<T> 契约，可复用已合成的 Equals。
+元素须为非借用 Copy，当前默认相等支持整数、目标位宽整数、char、bool、float／double、枚举，以及名义实现 System.IEquatable<T> 的用户结构体。浮点使用默认值相等，NaN 相等、正负零相等；枚举按底层完整位模式相等，未命名值合法。支持已有泛型／继承接口、宽结构体和含可空字段的结构体；闭合、非借用 Copy 只读记录按 [RFC 0279](0279-record-equatable-contract.md) 自动登记 `IEquatable<Self>`，复用已合成的 Equals，无需显式接口声明。
 
 用户相等使用“来源元素新快照.Equals(针值新快照)”，每次重新建立完整接收者，不把可变状态回写来源或调用者。正向首个／反向末个相等项立即短路；用户 Equals 的分配、调用及 panic 效果保留。零大小元素也按逻辑下标参与比较。
 
 unmanaged 用户模板可保留 Array 查询，具体化后仍检查实际元素是否有默认相等；IEquatable 结构体可使用 unmanaged, IEquatable<T>。无约束 T 不自动获得 Copy。缺少默认相等沿SHP3045，非Copy／借用元素沿SHP3057，错误实参形状／推断沿普通重载诊断。
 
-不新增普通结构体的隐式逐字段 ValueType.Equals、记录自动接口声明、可空元素本身的默认相等、class／拥有元素查询、IEqualityComparer、接口值／装箱、非泛型 System.Array 基类重载或多维数组入口。Array 枚举查询不扩大直接 Span 枚举相等 API 或一般枚举运算。
+不新增普通结构体的隐式逐字段 ValueType.Equals、可空元素本身的默认相等、class／拥有元素查询、IEqualityComparer、接口值／装箱、非泛型 System.Array 基类重载或多维数组入口。Array 枚举查询不扩大直接 Span 枚举相等 API 或一般枚举运算。
 
 ## 借用、实现与资源
 

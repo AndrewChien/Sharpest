@@ -29,7 +29,7 @@ bool removed = list.Remove(new Row { Key = 7 });
 
 支持非借用 Copy 用户结构体名义实现 `System.IEquatable<T>`，T 为元素自身类型，提供 public 实例方法 `bool Equals(T other)`，形参和结果均按值传递。普通同名方法、其他命名空间的同名接口和 `IEquatable<其他类型>` 不构成契约；不按字节相同、字段相同或用户 `==` 运算符替代 Equals。
 
-接口是内嵌普通源码 `Runtime/Equality.sp`，源码出现 IEquatable 且未提供同全名、同泛型元数声明时注入。支持宽结构体、含可空字段的 Copy 结构体、泛型结构体、继承接口和 `where T : unmanaged, IEquatable<T>`。只读记录可显式声明该接口并使用已有合成 Equals；其字段仍须满足现有记录比较约束，本 RFC 不开放覆盖记录合成成员，也不为所有记录自动添加接口。
+接口是内嵌普通源码 `Runtime/Equality.sp`，源码出现 IEquatable 或只读记录，且未提供同全名、同泛型元数声明时注入。支持宽结构体、含可空字段的 Copy 结构体、泛型结构体、继承接口和 `where T : unmanaged, IEquatable<T>`。闭合、非借用 Copy 只读记录按 [RFC 0279](0279-record-equatable-contract.md) 自动登记该接口并复用已有合成 Equals，显式／继承声明去重；其字段仍须满足现有记录比较约束，不开放覆盖记录合成成员，拥有记录和含不透明类型参数的开放记录不自动获得按值接口。
 
 | 操作 | 参数与结果 |
 | --- | --- |
