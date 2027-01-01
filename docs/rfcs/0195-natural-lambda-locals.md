@@ -11,7 +11,7 @@ var work = static () => { };
 var create = Leaf () => new() { Value = 7 };
 ```
 
-入口为局部var声明的直接lambda初始化式，可以带外层括号；复用同一声明绑定路径的for初始化也支持。每个参数必须显式写类型，且按值传递；无参lambda天然满足输入完整性。结果可显式声明，或从表达式体／块体各return的自然公共类型确定。无值体形成Action，有值体形成Func，最多16个按值输入；显式结果可以为new、null、default等提供上下文，隐式结果缺少自然类型时仍拒绝。
+入口为局部var声明的直接lambda初始化式，可以带外层括号；复用同一声明绑定路径的for初始化也支持。本RFC的Func／Action形参须显式写类型、按值传递；in／ref／out形参另按 [RFC 0198](0198-natural-reference-delegates.md) 合成委托；无参lambda天然满足输入完整性。结果可显式声明，或从表达式体／块体各return的自然公共类型确定。无值体形成Action，有值体形成Func，最多16个按值输入；显式结果可以为new、null、default等提供上下文，隐式结果缺少自然类型时仍拒绝。
 
 只有直接lambda初始化使用这个新增入口。局部var直接静态方法组的自然类型见 [RFC 0196](0196-natural-method-group-locals.md)。泛型方法直接类型参数的按值实参可按 [RFC 0197](0197-natural-function-arguments.md) 使用自然函数类型；分支及整个无目标元组的lambda自然类型联合推断仍待扩展；已有明确委托目标的回调绑定继续沿原规则。先保存推断出的委托局部，再放入元组或传给已有泛型API，不需要新增表示。
 
@@ -27,7 +27,7 @@ var create = Leaf () => new() { Value = 7 };
 
 结果仍为现有非空Copy函数指针，Windows x64大小8字节；不创建包装对象、捕获环境、类型元数据或运行时推断机制。按值拥有参数仍移动，拥有结果继续由调用方确定性释放。局部副本是相同函数指针的Copy，不能借自然推断获得共享拥有语义。
 
-自然入口暂不合成匿名委托签名。in／ref／out参数、引用返回、借用视图或ref struct返回、可选／params参数及参数属性须使用既有显式用户委托和必要BorrowedFrom契约。Func借用返回的既有限制保持。带输入的隐式形参不能凭空推断；捕获、async、匿名方法、多播和委托变型仍未开放。
+in／ref／out形参可按RFC0198形成合成委托；引用返回、借用视图或ref struct返回仍须显式用户委托及必要BorrowedFrom契约。自然入口的可选／params参数及参数属性仍未开放。Func借用返回的既有限制保持。带输入的隐式形参不能凭空推断；捕获、async、匿名方法、多播和委托变型仍未开放。
 
 ## 验证
 

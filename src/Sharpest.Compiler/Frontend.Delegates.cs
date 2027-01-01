@@ -150,7 +150,10 @@ internal sealed partial class Frontend
     }
 
     private static bool SameDelegateDefinition(DelegateTypeSymbol left, DelegateTypeSymbol right) =>
-        left.IsBuiltin && right.IsBuiltin
+        left.IsSynthesized || right.IsSynthesized
+            ? left.IsSynthesized && right.IsSynthesized && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) &&
+                left.Invoke.Parameters.Select(parameter => parameter.Mode).SequenceEqual(right.Invoke.Parameters.Select(parameter => parameter.Mode))
+            : left.IsBuiltin && right.IsBuiltin
             ? (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
             : !left.IsBuiltin && !right.IsBuiltin && (left.GenericDefinition ?? left) == (right.GenericDefinition ?? right);
 
@@ -225,7 +228,7 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(syntax);
             if (type is null)
             {
-                diagnostics.Report("SHP3058", "lambda 需要可用的委托目标；var 自然类型仅支持形参类型明确的按值 Func／Action 签名。", syntax);
+                diagnostics.Report("SHP3058", "lambda 需要可用的委托目标；自然类型需要明确形参类型、受支持的传递方式及非借用按值结果。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (syntax.Modifiers.Any(m => !m.IsKind(SyntaxKind.StaticKeyword)) || syntax.AttributeLists.Count != 0)

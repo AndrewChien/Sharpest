@@ -21,7 +21,7 @@ internal sealed partial class Frontend
             var first = group.FirstOrDefault();
             // C#12 compares the declaration signatures before explicit method type substitution.
             if (first is null || first.Receiver is not null || first.ReturnMode != ParameterMode.Value ||
-                first.ReturnType.IsBorrowedValue || first.Parameters.Count > 16 || first.Parameters.Any(p => p.Mode != ParameterMode.Value) ||
+                first.ReturnType.IsBorrowedValue || first.Parameters.Count > 16 || first.Parameters.Any(parameter => parameter.Type.IsBorrowedValue && parameter.Mode != ParameterMode.Value) ||
                 group.Any(method => !SameMethodGroupInput(method, first) || method.ReturnType != first.ReturnType || method.ReturnMode != first.ReturnMode ||
                     frontend.GetMethodDefaults(method).Any(value => value is not null)))
                 return CannotInfer();
@@ -31,16 +31,14 @@ internal sealed partial class Frontend
             {
                 if (ProjectMethodCandidate(method, types ?? [], syntax) is not { Signature: var signature }) continue;
                 if (signature.ReturnType.IsBorrowedValue) return CannotInfer();
-                var arguments = signature.Parameters.Select(parameter => parameter.Type).ToArray();
-                return frontend.BuiltinDelegate(signature.ReturnType == TypeSymbol.Void,
-                    signature.ReturnType == TypeSymbol.Void ? arguments : [..arguments, signature.ReturnType], SourceLocation.At(syntax));
+                return frontend.NaturalDelegate(signature.Parameters, signature.ReturnType, SourceLocation.At(syntax));
             }
             return CannotInfer();
 
             DelegateTypeSymbol? CannotInfer()
             {
                 if (reportErrors)
-                    diagnostics.Report("SHP3058", "自然方法组需要一致的可访问 static 声明签名及完整类型实参；仅支持按值 Func／Action，请为其他签名显式声明委托。", syntax);
+                    diagnostics.Report("SHP3058", "自然方法组需要一致的可访问 static 声明签名及完整类型实参；引用／借用返回或可选签名请显式声明委托。", syntax);
                 return null;
             }
         }

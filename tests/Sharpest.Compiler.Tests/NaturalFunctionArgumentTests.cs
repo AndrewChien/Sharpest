@@ -87,7 +87,7 @@ public sealed class NaturalFunctionArgumentTests
     [Theory]
     [InlineData("int saved=7;var read=Keep(()=>saved);return 0;", "SHP3058")]
     [InlineData("var read=Keep((Leaf value)=>{Leaf moved=value;return value.Value;});return 0;", "OWN2001")]
-    [InlineData("var read=Keep((ref int value)=>value);return 0;", "SHP3038")]
+    [InlineData("var read=Keep((ref int value)=>ref value);return 0;", "SHP3038")]
     public void Natural_inference_keeps_safety_and_representation_boundaries(string body, string code)
     {
         var compilation = FrontendTests.Compile(Source(body, Keep));
