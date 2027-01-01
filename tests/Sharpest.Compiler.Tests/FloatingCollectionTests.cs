@@ -60,7 +60,7 @@ public sealed class FloatingCollectionTests
     [InlineData("float[] a=[1f];double[] b=[1.0];return a.AsSpan().SequenceEqual(b)?7:1;", "SHP1004")]
     [InlineData("List<float> a=new();a.Remove(double.NaN);return 0;", "SHP1004")]
     [InlineData("float[] a=[1f];return a.AsSpan().IndexOf(true);", "SHP1004")]
-    [InlineData("double[] a=[1.0];return a.AsSpan().IndexOfAny(1);", "SHP3045")]
+    [InlineData("double[] a=[1.0];return a.AsSpan().IndexOfAny(1);", "SHP1004")]
     [InlineData("double[] a=[1.0];return a.AsSpan().IndexOf<double>(1);", "SHP3045")]
     [InlineData("double[] a=[1.0];return a.AsSpan().SequenceEqual(other:ref a)?1:0;", "SHP3037")]
     [InlineData("List<double> a=new();ref readonly List<double> r=ref a;return r.Remove(1)?1:0;", "SHP3006")]

@@ -306,7 +306,9 @@ internal static class BorrowReturns
                 case HirIndexOfAny search:
                     Expression(search.Receiver); Expression(search.First);
                     if (search.Second is not null) Expression(search.Second);
+                    if (search.Third is not null) Expression(search.Third);
                     break;
+                case HirIndexOfAnyValues search: Expression(search.Receiver); Expression(search.Values); break;
                 case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;
                 case HirSpanReverse reverse: Expression(reverse.Receiver); break;
                 case HirSpanFill fill: Expression(fill.Receiver); Expression(fill.Value); break;

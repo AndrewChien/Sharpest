@@ -684,14 +684,26 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var searchView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
                 var firstNeedle = Evaluate(search.First, frame).Scalar;
                 var secondNeedle = search.Second is null ? firstNeedle : Evaluate(search.Second, frame).Scalar;
+                var thirdNeedle = search.Third is null ? (long?)null : Evaluate(search.Third, frame).Scalar;
                 for (var i = 0; i < searchView.Length; i++)
                 {
                     var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
                     if (NumericTypes.ValueEquals(item, firstNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType) ||
-                        NumericTypes.ValueEquals(item, secondNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType))
+                        NumericTypes.ValueEquals(item, secondNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType) ||
+                        thirdNeedle is { } third && NumericTypes.ValueEquals(item, third, ((SpanTypeSymbol)search.Receiver.Type).ElementType))
                         return new(search.Type, search.ReturnsFound ? 1 : i);
                 }
                 return new(search.Type, search.ReturnsFound ? 0 : -1);
+            case HirIndexOfAnyValues search:
+                var valuesSource = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
+                var valuesNeedles = BorrowPlace(search.Values, frame).Read().RequireInitialized().View!;
+                var valuesElement = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
+                for (var i = 0; i < valuesSource.Length; i++)
+                    for (var j = 0; j < valuesNeedles.Length; j++)
+                        if (NumericTypes.ValueEquals(valuesSource.Storage.ReadField(valuesSource.Offset + i).Scalar,
+                            valuesNeedles.Storage.ReadField(valuesNeedles.Offset + j).Scalar, valuesElement))
+                            return new(TypeSymbol.Int, i);
+                return new(TypeSymbol.Int, -1);
             case HirSequenceEqual equal:
                 var equalLeft = BorrowPlace(equal.Left, frame).Read().RequireInitialized().View!;
                 var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;

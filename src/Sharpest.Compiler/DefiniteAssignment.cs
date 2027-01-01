@@ -124,6 +124,11 @@ internal static class DefiniteAssignment
                 if (instruction is LirSpanReverse reverse) CheckPlace(reverse.TargetView, initialized, reverse.Location, diagnostics);
                 if (instruction is LirSpanFill fill) CheckPlace(fill.TargetView, initialized, fill.Location, diagnostics);
                 if (instruction is LirIndexOfAny search) CheckPlace(search.Source, initialized, search.Location, diagnostics);
+                if (instruction is LirIndexOfAnyValues searchValues)
+                {
+                    CheckPlace(searchValues.Source, initialized, searchValues.Location, diagnostics);
+                    CheckPlace(searchValues.Values, initialized, searchValues.Location, diagnostics);
+                }
                 if (instruction is LirSequenceEqual equal)
                 {
                     CheckPlace(equal.Left, initialized, equal.Location, diagnostics);

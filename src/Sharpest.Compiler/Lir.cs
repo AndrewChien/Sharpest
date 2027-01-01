@@ -128,10 +128,15 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
-public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location, Operand? Third = null) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
-    public override IEnumerable<Operand> Inputs => [First, Second];
+    public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
+}
+public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
 }
 public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
 {
@@ -977,12 +982,19 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 // the evaluated operand; it must not evaluate the expression twice.
                 var firstNeedle = LowerExpression(search.First);
                 var secondNeedle = search.Second is null ? firstNeedle : LowerExpression(search.Second);
+                var thirdNeedle = search.Third is null ? (Operand?)null : LowerExpression(search.Third);
                 var searchResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location));
+                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location, thirdNeedle));
                 if (!search.ReturnsFound) return Operand.From(searchResult);
                 var found = Temporary(TypeSymbol.Bool, search.Location);
                 current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
                 return Operand.From(found);
+            case HirIndexOfAnyValues search:
+                var valuesSource = LowerBorrowPlace(search.Receiver);
+                var valuesNeedles = LowerBorrowPlace(search.Values);
+                var valuesResult = Temporary(TypeSymbol.Int, search.Location);
+                current.Instructions.Add(new LirIndexOfAnyValues(valuesResult, valuesSource, valuesNeedles, search.Location));
+                return Operand.From(valuesResult);
             case HirSequenceEqual equal:
                 var equalLeft = LowerBorrowPlace(equal.Left);
                 // Both sources remain live through right evaluation and the comparison.

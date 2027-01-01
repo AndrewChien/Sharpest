@@ -57,6 +57,10 @@ internal static class SourceOwnership
                         case LirIndexOfAny search:
                             operations.AddRange(Access(search.Source, new ReadOwner(Name(search.Source.Canonical.Root), site, Path(search.Source)), site));
                             break;
+                        case LirIndexOfAnyValues search:
+                            operations.AddRange(Access(search.Source, new ReadOwner(Name(search.Source.Canonical.Root), site, Path(search.Source)), site));
+                            operations.AddRange(Access(search.Values, new ReadOwner(Name(search.Values.Canonical.Root), site, Path(search.Values)), site));
+                            break;
                         case LirSequenceEqual equal:
                             operations.AddRange(Access(equal.Left, new ReadOwner(Name(equal.Left.Canonical.Root), site, Path(equal.Left)), site));
                             operations.AddRange(Access(equal.Right, new ReadOwner(Name(equal.Right.Canonical.Root), site, Path(equal.Right)), site));
@@ -263,6 +267,7 @@ internal static class SourceOwnership
                     LirVariantAddress a => a.Source, LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListInsert insertedList => insertedList.List, LirListAdd a => a.List, LirListClear c => c.List, LirListRemoveAt r => r.List, LirListRemoveRange r => r.List, LirListEnsureCapacity r => r.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirSpanCopy c => c.Source, LirSpanReverse r => r.TargetView, LirSpanFill f => f.TargetView, LirSequenceEqual e => e.Left, LirIndexOfAny s => s.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSpanCopy>().Select(c => c.TargetView))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSequenceEqual>().Select(e => e.Right))
+                .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirIndexOfAnyValues>().SelectMany(s => new[] { s.Source, s.Values }))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirCollectionCopy>().Select(c => c.Target))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListAddRange>().Select(c => c.Source).OfType<Place>())
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirListInsertRange>().Select(c => c.Source).OfType<Place>())

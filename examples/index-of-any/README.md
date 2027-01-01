@@ -1,6 +1,6 @@
 # 双值视图搜索
 
-`Span<T>`／`ReadOnlySpan<T>.IndexOfAny(value0,value1)` 查找任一值最早出现的位置；空视图和未匹配返回 `-1`。当前元素支持 `int`、`byte`、`char`、`bool`。
+`Span<T>`／`ReadOnlySpan<T>.IndexOfAny(value0,value1)` 查找任一值最早出现的位置；空视图和未匹配返回 `-1`。当前元素支持已有整数、char、bool 和 float／double；三值及值集合形式见[新示例](../index-of-any-values/README.md)。
 
 ```powershell
 dotnet run --project src/Sharpest.Cli -c Release -- build examples/index-of-any/Program.sp --profile release -o artifacts/index-of-any.exe

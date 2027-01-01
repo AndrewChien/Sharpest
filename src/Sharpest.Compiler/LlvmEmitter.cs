@@ -750,6 +750,7 @@ internal sealed partial class LlvmEmitter
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
             case LirStackAlloc stack: EmitStackBuffer(stack); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
+            case LirIndexOfAnyValues search: EmitIndexOfAnyValues(search); break;
             case LirSequenceEqual equal: EmitSequenceEqual(equal); break;
             case LirSpanReverse reverse: EmitSpanReverse(reverse); break;
             case LirSpanFill fill: EmitSpanFill(fill); break;

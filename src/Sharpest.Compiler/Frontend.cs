@@ -815,7 +815,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expr = BindExpression(expression);
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirIndexOfAnyValues and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                 diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
             return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
@@ -2051,7 +2051,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var args = invocation.ArgumentList.Arguments;
             var element = span.ElementType;
             var single = member.Identifier.ValueText == "IndexOf";
-            var count = single ? 1 : 2;
+            var values = !single && args.Count == 1;
+            var count = single || values ? 1 : args.Count == 3 ? 3 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
                 (IsNumeric(element) || element == TypeSymbol.Bool);
             var used = 0;
@@ -2059,8 +2060,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             for (var i = 0; i < args.Count; i++)
             {
                 var name = args[i].NameColon?.Name.Identifier.ValueText;
-                var position = name is null ? i : single ? name == "value" ? 0 : -1 :
-                    name switch { "value0" => 0, "value1" => 1, _ => -1 };
+                var position = name is null ? i : single || values ? name == (values ? "values" : "value") ? 0 : -1 :
+                    name switch { "value0" => 0, "value1" => 1, "value2" => 2, _ => -1 };
                 if (position < 0 || position >= count || (used & (1 << position)) != 0 ||
                     name is null && outOfPosition || !args[i].RefKindKeyword.IsKind(SyntaxKind.None)) valid = false;
                 else used |= 1 << position;
@@ -2069,16 +2070,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (!valid)
             {
                 diagnostics.Report("SHP3045", single ? "IndexOf 当前需要已支持的数值或 bool 视图和一个按值 value 元素。" :
-                    "IndexOfAny 当前需要已支持的数值或 bool 视图和两个按值 value0/value1 元素。", invocation);
+                    "IndexOfAny 需要数值或 bool 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var source = span.ReadOnly ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, member);
+            if (values)
+            {
+                var type = frontend.SpanOf(element, true);
+                var needles = BindExpression(args[0].Expression, type);
+                RequireType(needles, type, args[0]);
+                return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation));
+            }
             // Equality with either needle is symmetric; retain textual evaluation order even for reversed names.
             var first = BindExpression(args[0].Expression, element);
             RequireType(first, element, args[0]);
             var second = single ? null : BindExpression(args[1].Expression, element);
             if (second is not null) RequireType(second, element, args[1]);
-            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation));
+            var third = count == 3 ? BindExpression(args[2].Expression, element) : null;
+            if (third is not null) RequireType(third, element, args[2]);
+            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation), Third: third);
         }
 
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)

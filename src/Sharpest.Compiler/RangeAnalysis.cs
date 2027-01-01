@@ -267,6 +267,7 @@ internal static class RangeAnalysis
                 case LirStackAlloc stack: Write(stack.Target, IntRange.Full); break;
                 case LirSpanToArray copy: Write(copy.Target, IntRange.Full); break;
                 case LirIndexOfAny search: Write(search.Target, new(-1, int.MaxValue)); break;
+                case LirIndexOfAnyValues search: Write(search.Target, new(-1, int.MaxValue)); break;
                 case LirSequenceEqual equal: Write(equal.Target, new(0, 1)); break;
                 case LirSpanReverse reverse:
                     foreach (var candidate in reverse.TargetView.Sources) Write(candidate.Root, IntRange.Full);

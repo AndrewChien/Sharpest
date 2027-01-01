@@ -16,29 +16,41 @@ internal sealed partial class LlvmEmitter
             first = Register($"zext i1 {first} to i8");
             second = Register($"zext i1 {second} to i8");
         }
-        Store(search.Target, Register($"call i32 @sharpest_index_of_any_{storage}(ptr {pointer}, i32 {length}, {storage} {first}, {storage} {second})"));
+        var third = search.Third is { } value ? Read(value) : null;
+        if (third is not null && element == TypeSymbol.Bool) third = Register($"zext i1 {third} to i8");
+        var extra = third is null ? "" : $", {storage} {third}";
+        Store(search.Target, Register($"call i32 @sharpest_index_of_any{(third is null ? "" : "3")}_{storage}(ptr {pointer}, i32 {length}, {storage} {first}, {storage} {second}{extra})"));
     }
 
     private void EmitIndexOfAnyHelpers(LirProgram program)
     {
-        var types = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirIndexOfAny>().Select(s => ((SpanTypeSymbol)s.Source.Type).ElementType)
-            .Select(type => (Scalar: type == TypeSymbol.Bool ? "i8" : Type(type), Width: checked((int)TargetLayout.Get(type).Size * 8)))
-            .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ToArray();
+        var searches = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
+        var types = searches.OfType<LirIndexOfAny>()
+            .Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: s.Third is null ? 2 : 3))
+            .Concat(searches.OfType<LirIndexOfAnyValues>().Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: 0)))
+            .Select(s => (Scalar: s.Type == TypeSymbol.Bool ? "i8" : Type(s.Type), Width: checked((int)TargetLayout.Get(s.Type).Size * 8), s.Count))
+            .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ThenBy(type => type.Count).ToArray();
         if (types.Length == 0) return;
         Line("declare i32 @llvm.cttz.i32(i32, i1 immarg)");
-        foreach (var (scalar, width) in types)
+        foreach (var (scalar, width, count) in types)
         {
+            if (count == 0) { EmitIndexOfAnyValuesHelper(scalar, width); continue; }
             var lanes = 128 / width;
             var floating = scalar is "float" or "double";
             var vector = $"<{lanes} x {scalar}>";
-            Line($"define internal i32 @sharpest_index_of_any_{scalar}(ptr nocapture readonly %data, i32 %length, {scalar} %first, {scalar} %second) alwaysinline nounwind willreturn memory(argmem: read) {{");
+            var extra = count == 3 ? $", {scalar} %third" : "";
+            Line($"define internal i32 @sharpest_index_of_any{(count == 3 ? "3" : "")}_{scalar}(ptr nocapture readonly %data, i32 %length, {scalar} %first, {scalar} %second{extra}) alwaysinline nounwind willreturn memory(argmem: read) {{");
             Line("entry:");
             Line("  %size = zext i32 %length to i64");
             Line($"  %first_lane = insertelement {vector} poison, {scalar} %first, i32 0");
             Line($"  %firsts = shufflevector {vector} %first_lane, {vector} poison, <{lanes} x i32> zeroinitializer");
             Line($"  %second_lane = insertelement {vector} poison, {scalar} %second, i32 0");
             Line($"  %seconds = shufflevector {vector} %second_lane, {vector} poison, <{lanes} x i32> zeroinitializer");
+            if (count == 3)
+            {
+                Line($"  %third_lane = insertelement {vector} poison, {scalar} %third, i32 0");
+                Line($"  %thirds = shufflevector {vector} %third_lane, {vector} poison, <{lanes} x i32> zeroinitializer");
+            }
             Line("  br label %chunks");
             Line("chunks:");
             Line("  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
@@ -59,22 +71,15 @@ internal sealed partial class LlvmEmitter
                 Line($"  %eq_first = icmp eq {vector} %items, %firsts");
                 Line($"  %eq_second = icmp eq {vector} %items, %seconds");
             }
-            Line($"  %matches = or <{lanes} x i1> %eq_first, %eq_second");
-            // Windows x64 is little endian: lane zero becomes the least significant mask bit.
-            if (width == 16)
+            if (count == 3)
             {
-                // Preserve both byte sign bits of each matching UTF-16 lane for PMOVMSKB.
-                Line("  %wide = sext <8 x i1> %matches to <8 x i16>");
-                Line("  %bytes = bitcast <8 x i16> %wide to <16 x i8>");
-                Line("  %byte_matches = icmp slt <16 x i8> %bytes, zeroinitializer");
-                Line("  %bits = bitcast <16 x i1> %byte_matches to i16");
-                Line("  %mask = zext i16 %bits to i32");
+                if (floating) EmitFloatingValueEquality("eq_third", vector, $"<{lanes} x i1>", "%items", "%thirds");
+                else Line($"  %eq_third = icmp eq {vector} %items, %thirds");
+                Line($"  %first_two = or <{lanes} x i1> %eq_first, %eq_second");
+                Line($"  %matches = or <{lanes} x i1> %first_two, %eq_third");
             }
-            else
-            {
-                Line($"  %bits = bitcast <{lanes} x i1> %matches to i{lanes}");
-                Line($"  %mask = zext i{lanes} %bits to i32");
-            }
+            else Line($"  %matches = or <{lanes} x i1> %eq_first, %eq_second");
+            EmitSearchMask(width, lanes);
             Line("  %hit = icmp ne i32 %mask, 0");
             Line("  br i1 %hit, label %found_chunk, label %advance");
             Line("found_chunk:");
@@ -99,7 +104,14 @@ internal sealed partial class LlvmEmitter
             Line("tail_second:");
             if (floating) EmitFloatingValueEquality("is_second", scalar, "i1", "%item", "%second");
             else Line($"  %is_second = icmp eq {scalar} %item, %second");
-            Line("  br i1 %is_second, label %found_tail, label %tail_next");
+            Line($"  br i1 %is_second, label %found_tail, label %{(count == 3 ? "tail_third" : "tail_next")}");
+            if (count == 3)
+            {
+                Line("tail_third:");
+                if (floating) EmitFloatingValueEquality("is_third", scalar, "i1", "%item", "%third");
+                else Line($"  %is_third = icmp eq {scalar} %item, %third");
+                Line("  br i1 %is_third, label %found_tail, label %tail_next");
+            }
             Line("found_tail:");
             Line("  %tail_result = trunc i64 %cursor to i32");
             Line("  ret i32 %tail_result");
@@ -109,6 +121,25 @@ internal sealed partial class LlvmEmitter
             Line("missing:");
             Line("  ret i32 -1");
             Line("}");
+        }
+    }
+
+    private void EmitSearchMask(int width, int lanes)
+    {
+        // Windows x64 is little endian: lane zero becomes the least significant mask bit.
+        if (width == 16)
+        {
+            // Preserve both byte sign bits of each matching UTF-16 lane for PMOVMSKB.
+            Line("  %wide = sext <8 x i1> %matches to <8 x i16>");
+            Line("  %bytes = bitcast <8 x i16> %wide to <16 x i8>");
+            Line("  %byte_matches = icmp slt <16 x i8> %bytes, zeroinitializer");
+            Line("  %bits = bitcast <16 x i1> %byte_matches to i16");
+            Line("  %mask = zext i16 %bits to i32");
+        }
+        else
+        {
+            Line($"  %bits = bitcast <{lanes} x i1> %matches to i{lanes}");
+            Line($"  %mask = zext i{lanes} %bits to i32");
         }
     }
 }

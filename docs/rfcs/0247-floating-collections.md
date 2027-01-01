@@ -27,7 +27,7 @@ Remove 沿用两阶段独占预留：允许实参暂时共享读取同一 List�
 
 ## 中间表示与原生实现
 
-继续复用 HirIndexOfAny／LirIndexOfAny、HirSequenceEqual／LirSequenceEqual 和 HirListRemove，无比较器对象或新 LIR 操作。解释器通过解码后的浮点值相等独立实现 NaN／零契约；整数仍沿原值比较。
+继续复用 HirIndexOfAny／LirIndexOfAny、HirSequenceEqual／LirSequenceEqual 和 HirListRemove，双值形式不增加比较器对象或新 LIR 操作；后续三值及集合搜索的表示与相同浮点语义见 [RFC 0260](0260-index-of-any-overloads.md)。解释器通过解码后的浮点值相等独立实现 NaN／零契约；整数仍沿原值比较。
 
 搜索 helper 从单纯位宽身份扩展为 LLVM 存储类型身份，float／i32、double／i64 可以同时存在于同一模块。浮点使用128位向量，每块4个float或2个double；有序 fcmp oeq 与双方 fcmp uno 的合取按 lane 合并。首匹配沿原掩码／非零 cttz 路径返回；尾部执行相同的标量值相等。整数 helper 保留原比较与掩码逻辑。
 
