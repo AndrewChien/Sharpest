@@ -859,10 +859,24 @@ internal sealed partial class LlvmEmitter
                 var original = LoadArrayHeader(Address(view.Source));
                 var originalLength = Register($"extractvalue %sharpest.array {original}, 1");
                 var start = Read(view.Start);
-                PanicIf(Register($"icmp ugt i32 {start}, {originalLength}"));
-                var remaining = Register($"sub i32 {originalLength}, {start}");
+                string remaining;
+                if (view.ReverseRange)
+                {
+                    var empty = Register($"icmp eq i32 {originalLength}, 0");
+                    var invalidEmptyStart = Register($"icmp ne i32 {start}, -1");
+                    var invalidStart = Register($"icmp uge i32 {start}, {originalLength}");
+                    PanicIf(Register($"select i1 {empty}, i1 {invalidEmptyStart}, i1 {invalidStart}"));
+                    // The validated inclusive end is -1 for empty input, otherwise at most Count - 1.
+                    remaining = Register($"add i32 {start}, 1");
+                }
+                else
+                {
+                    PanicIf(Register($"icmp ugt i32 {start}, {originalLength}"));
+                    remaining = Register($"sub i32 {originalLength}, {start}");
+                }
                 var viewLength = view.Length is { } explicitLength ? Read(explicitLength) : remaining;
                 if (view.Length is not null) PanicIf(Register($"icmp ugt i32 {viewLength}, {remaining}"));
+                if (view.ReverseRange) start = Register($"sub i32 {remaining}, {viewLength}");
                 var originalData = Register($"extractvalue %sharpest.array {original}, 0");
                 var wideStart = Register($"zext i32 {start} to i64");
                 var viewData = Register($"getelementptr {Type(((SpanTypeSymbol)view.Target.Type).ElementType)}, ptr {originalData}, i64 {wideStart}");

@@ -262,7 +262,7 @@ public sealed record LirRangeEndpoint(Operand Value, SourceLocation Location) : 
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => [Value];
 }
-public sealed record LirNewView(Slot Target, Place Source, Operand Start, Operand? Length, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirNewView(Slot Target, Place Source, Operand Start, Operand? Length, SourceLocation Location, bool ReverseRange = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Length is { } length ? [Start, length] : [Start];

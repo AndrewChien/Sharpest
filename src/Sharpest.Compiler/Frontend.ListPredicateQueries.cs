@@ -11,25 +11,33 @@ internal sealed partial class Frontend
         private HirExpression? BindListPredicateQuery(InvocationExpressionSyntax syntax, HirExpression? receiver)
         {
             if (receiver?.Type is not ListTypeSymbol list || CalledMember(syntax) is not { } member ||
-                member.Identifier.ValueText is not ("FindIndex" or "Exists" or "TrueForAll")) return null;
+                member.Identifier.ValueText is not ("FindIndex" or "Exists" or "TrueForAll" or "Find" or "FindLast" or "FindLastIndex")) return null;
             var supplied = syntax.ArgumentList.Arguments;
             var location = SourceLocation.At(syntax);
             var kind = member.Identifier.ValueText switch
             {
                 "FindIndex" => ListPredicateQueryKind.FindIndex,
                 "Exists" => ListPredicateQueryKind.Exists,
-                _ => ListPredicateQueryKind.TrueForAll
+                "TrueForAll" => ListPredicateQueryKind.TrueForAll,
+                "Find" => ListPredicateQueryKind.Find,
+                "FindLast" => ListPredicateQueryKind.FindLast,
+                _ => ListPredicateQueryKind.FindLastIndex
             };
             if (member is not IdentifierNameSyntax || supplied.Count < 1 ||
-                supplied.Count > (kind == ListPredicateQueryKind.FindIndex ? 3 : 1) ||
+                supplied.Count > (kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex ? 3 : 1) ||
                 supplied.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None)))
             {
-                diagnostics.Report("SHP3015", "List 谓词查询需要按值 match；FindIndex 另支持 startIndex、count 范围重载。", syntax);
+                diagnostics.Report("SHP3015", "List 谓词查询需要按值 match；FindIndex／FindLastIndex 另支持 startIndex、count 范围重载。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (!list.ElementType.IsCopy)
             {
                 diagnostics.Report("SHP3057", "List 谓词查询当前仅支持 Copy 元素，不能隐式复制拥有元素供按值回调使用。", syntax);
+                return new HirConstant(0, TypeSymbol.Int, location);
+            }
+            if ((kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast) && !list.ElementType.HasDefaultValue)
+            {
+                diagnostics.Report("SHP3005", "List.Find／FindLast 的未命中结果需要元素类型具有合法默认值。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             var predicate = frontend.BuiltinDelegate(false, [list.ElementType], location, predicate: true);

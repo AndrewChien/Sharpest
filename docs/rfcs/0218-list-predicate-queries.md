@@ -26,7 +26,7 @@ Exists 遇到第一个 true 返回 true；TrueForAll 遇到第一个 false 返�
 
 CollectionsMarshal.AsSpan 先建立可写视图；随后转 ReadOnlySpan 的子视图仍保持父独占借用，不能在子视图最后使用前绕过它从原 List 查询。只读句柄类型本身不等于原来源已恢复共享权限。
 
-形状、名称、数量及 ref/in/out 错误报告 SHP3015；确定赋值、移动、转换和权限冲突沿既有诊断。回调 panic 仍致命终止，不展开栈或恢复执行。此查询不新增闭包捕获、任意拥有元素回调、Find／FindAll／FindLastIndex 或完整 List API。
+形状、名称、数量及 ref/in/out 错误报告 SHP3015；确定赋值、移动、转换和权限冲突沿既有诊断。回调 panic 仍致命终止，不展开栈或恢复执行。此查询不新增闭包捕获、任意拥有元素回调、FindAll 或完整 List API；Find／FindLast／FindLastIndex 的接续契约见 [RFC 0219](0219-list-find-and-reverse-queries.md)。
 
 ## 实现与成本
 
