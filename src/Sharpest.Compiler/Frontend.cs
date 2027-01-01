@@ -541,6 +541,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (generic is not null && (generic.Identifier.ValueText == "Func" && generic.TypeArgumentList.Arguments.Count >= 1 ||
             generic.Identifier.ValueText == "Action"))
             return BuiltinDelegate(generic.Identifier.ValueText == "Action", generic.TypeArgumentList.Arguments.Select(a => BindType(a, false, container)).ToArray(), SourceLocation.At(syntax));
+        if (generic is { Identifier.ValueText: "Predicate", TypeArgumentList.Arguments.Count: 1 })
+            return BuiltinDelegate(false, [BindType(generic.TypeArgumentList.Arguments[0], false, container)], SourceLocation.At(syntax), predicate: true);
         if (BuiltinTypeName(syntax, "System") is IdentifierNameSyntax { Identifier.ValueText: "Action" }) return BuiltinDelegate(true, [], SourceLocation.At(syntax));
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
             return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
@@ -744,7 +746,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -2013,6 +2015,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;
             if (BindListSearch(invocation, instanceReceiver) is { } listSearch) return listSearch;
+            if (BindListRemoveAll(invocation, instanceReceiver) is { } removeAll) return removeAll;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && StaticVariantType(factory.Expression) is { } bound)
             {
                 var args = invocation.ArgumentList.Arguments;

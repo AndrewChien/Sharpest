@@ -1038,6 +1038,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                     removeRange.CountFirst ? rangeSecond : rangeFirst, removeRange.CountFirst ? rangeFirst : rangeSecond, removeRange.Location));
                 current.Instructions.Add(new LirBorrowEnd(rangeLoan, removeRange.Location));
                 return new(TypeSymbol.Void, null, 0);
+            case HirListRemoveAll remove: return LowerListRemoveAll(remove);
             case HirListRemove remove: return LowerListRemove(remove);
             case HirListRemoveAt remove:
                 var removedFrom = LowerBorrowPlace(remove.Receiver);

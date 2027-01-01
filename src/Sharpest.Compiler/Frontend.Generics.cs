@@ -171,7 +171,7 @@ internal sealed partial class Frontend
         {
             TypeParameterSymbol parameter => map.GetValueOrDefault(parameter) ?? parameter,
             DelegateTypeSymbol { IsBuiltin: true } callable => BuiltinDelegate(callable.Invoke.ReturnType == TypeSymbol.Void,
-                callable.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), SourceLocation.At(site)),
+                callable.TypeArguments.Select(t => SubstituteType(t, map, site)).ToArray(), SourceLocation.At(site), callable.IsPredicate),
             DelegateTypeSymbol { IsSynthesized: true } callable => NaturalDelegate(callable.Invoke.Parameters.Select(parameter =>
                 parameter with { Type = SubstituteType(parameter.Type, map, site) }).ToArray(),
                 SubstituteType(callable.Invoke.ReturnType, map, site), SourceLocation.At(site),

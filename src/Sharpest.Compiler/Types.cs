@@ -97,6 +97,7 @@ public sealed class DelegateTypeSymbol(string name, string fullName) : TypeSymbo
     public FunctionSymbol Invoke { get; internal set; } = null!;
     public IReadOnlyList<TypeSymbol> TypeArguments { get; init; } = [];
     internal bool IsBuiltin { get; init; }
+    internal bool IsPredicate { get; init; }
     internal bool IsSynthesized { get; init; }
     internal IReadOnlyList<HirExpression?> ParameterDefaults { get; init; } = [];
     internal DelegateTypeSymbol? GenericDefinition { get; init; }

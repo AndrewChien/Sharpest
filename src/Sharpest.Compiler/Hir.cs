@@ -133,6 +133,8 @@ public sealed record HirListInsert(HirExpression Receiver, HirExpression Index, 
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListRemoveRange(HirExpression Receiver, HirExpression Index, HirExpression Count, bool CountFirst, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirListRemoveAll(HirExpression Receiver, HirExpression Match, SourceLocation Location)
+    : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListRemove(HirExpression Receiver, HirExpression Item, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirListRemoveAt(HirExpression Receiver, HirExpression Index, SourceLocation Location)
