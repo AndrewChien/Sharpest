@@ -16,7 +16,7 @@ class 约束允许非静态用户 class，以及现有 string／数组／List �
 
 借用返回沿用参数及固定字段来源、条件候选和整段视图契约。[RFC 0167](0167-element-reference-returns.md) 接通数组／视图／List 元素的引用返回：真实元素指针与完整来源锚点分别表示，非泛型及泛型都保留权限和寿命检查。泛型原生导出使用非泛型包装器，尚未实现仅根据导出请求启动具体化。
 
-用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法由 [RFC 0076](0076-instance-generic-methods.md) 接续，用户方法具名实参由 [RFC 0090](0090-named-user-arguments.md) 接续。普通泛型方法重载由 [RFC 0159](0159-generic-method-overloads.md) 接续。基类／类型参数依赖约束、new()／notnull、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
+用户泛型类型由 [RFC 0069](0069-user-generic-types.md) 接续，用户接口及组合约束由 [RFC 0070](0070-static-interface-constraints.md) 接续。实例泛型方法由 [RFC 0076](0076-instance-generic-methods.md) 接续，用户方法具名实参由 [RFC 0090](0090-named-user-arguments.md) 接续。普通泛型方法重载由 [RFC 0159](0159-generic-method-overloads.md) 接续。构造约束与new T()由 [RFC 0202](0202-generic-construction.md) 接续。基类／类型参数依赖约束、notnull、动态接口和跨包泛型 IR 尚未开放；不通过忽略类型实参或约束来接受它们。
 
 ## 先验证模板，再绑定具体函数体
 

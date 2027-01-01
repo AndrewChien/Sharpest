@@ -150,6 +150,7 @@ internal sealed partial class Frontend
                 TypeParameterConstraint.Unmanaged => !typeFieldsReady && argument is NamedTypeSymbol || IsUnmanaged(argument),
                 _ => true
             };
+            if (parameters[i].HasConstructorConstraint) valid &= HasPublicDefaultConstructor(argument);
             if (typeFieldsReady && !bindingConstraintShape && parameters[i].Interfaces.Count != 0)
             {
                 var map = parameters.Zip(arguments).ToDictionary(p => p.First, p => p.Second);

@@ -81,7 +81,7 @@ public sealed class GenericMethodTests
     [InlineData("static void Bad<T>(out T value){}","SHP2001")]
     [InlineData("static T Bad<T>(T value) where T:unmanaged=>Other(value);static U Other<U>(U value) where U:class=>value;","SHP3038")]
     [InlineData("static T Bad<T>(T value)=>Other(value);static U Other<U>(U value) where U:unmanaged=>value;","SHP3038")]
-    [InlineData("static T Bad<T>(T value) where T:new()=>value;","SHP3038")]
+    [InlineData("static T Bad<T>()=>new T();","SHP3038")]
     [InlineData("static T Bad<T>(T value) where T:IDisposable=>value;","SHP3038")]
     [InlineData("static T Bad<T,T>(T value)=>value;","SHP1003")]
     [InlineData("static T Bad<T>(T value)=>7;","SHP1004")]

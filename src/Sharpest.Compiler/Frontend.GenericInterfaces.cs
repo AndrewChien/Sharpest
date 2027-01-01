@@ -14,7 +14,8 @@ internal sealed partial class Frontend
             !actual.Parameters.Skip(offset).Zip(required.Parameters.Skip(offset)).All(pair => pair.First.Mode == pair.Second.Mode &&
                 SameConstructorParameterType(pair.First.Type, pair.Second.Type, renaming))) return false;
         return actual.TypeArguments.Cast<TypeParameterSymbol>().Zip(required.TypeArguments.Cast<TypeParameterSymbol>()).All(pair =>
-            pair.First.Constraint == pair.Second.Constraint && SameInterfaces(pair.First.Interfaces, pair.Second.Interfaces));
+            pair.First.Constraint == pair.Second.Constraint && pair.First.HasConstructorConstraint == pair.Second.HasConstructorConstraint &&
+            SameInterfaces(pair.First.Interfaces, pair.Second.Interfaces));
 
         bool SameInterfaces(IReadOnlyList<NamedTypeSymbol> left, IReadOnlyList<NamedTypeSymbol> right)
         {

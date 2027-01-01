@@ -95,7 +95,7 @@ public sealed class GenericDelegateTests
     [InlineData("Map<Span<int>> callback;return 0;", "", "", "SHP3038")]
     [InlineData("Map<Leaf> callback=static item=>item;Leaf value=new(){Value=7};callback(value);return value.Value;", "", "", "OWN2001")]
     [InlineData("Checked<int> callback=Identity<int>;return 0;", "", "interface IEntry{int Read();}delegate T Checked<T>(T value) where T:IEntry;", "SHP3038")]
-    [InlineData("return 0;", "", "delegate int Bad<T>(T value,T value2) where T:new();", "SHP3038")]
+    [InlineData("return 0;", "", "delegate int Bad<T>(T value,T value2) where T:struct,new();", "SHP3038")]
     [InlineData("return 0;", "", "delegate Grow<Grow<T>> Grow<T>();", "SHP3039")]
     [InlineData("return 0;", "", "delegate T Small<T>(T value) where T:unmanaged;delegate Item Early(Small<Item> callback);struct Item{public Leaf Value;}", "SHP3038")]
     [InlineData("return Apply(static value=>value);", "static int Apply<T>(Map<T> callback)=>0;", "", "SHP3038")]

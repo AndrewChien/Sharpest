@@ -182,7 +182,8 @@ internal sealed partial class Frontend
         // Method parameters have their own identity; their interface constraints
         // may also mention an enclosing interface/caller type parameter.
         var methodParameters = binding.Contract.TypeArguments.Cast<TypeParameterSymbol>()
-            .Select(parameter => new TypeParameterSymbol(parameter.Name, parameter.Constraint)).ToArray();
+            .Select(parameter => new TypeParameterSymbol(parameter.Name, parameter.Constraint)
+                { HasConstructorConstraint = parameter.HasConstructorConstraint }).ToArray();
         for (int index = 0; index < methodParameters.Length; index++)
             map[(TypeParameterSymbol)binding.Contract.TypeArguments[index]] = methodParameters[index];
         for (int index = 0; index < methodParameters.Length; index++)

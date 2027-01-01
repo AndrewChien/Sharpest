@@ -1613,6 +1613,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindNewStruct(TypeSymbol type, ArgumentListSyntax? arguments,
             InitializerExpressionSyntax? initializer, SyntaxNode syntax)
         {
+            if (initializer is { Expressions.Count: 0 }) initializer = null;
+            if (type is TypeParameterSymbol parameter) return BindTypeParameterConstruction(parameter, arguments, initializer, syntax);
+            if (IsScalar(type) && type is not EnumTypeSymbol)
+            {
+                if (arguments is { Arguments.Count: > 0 } || initializer is not null)
+                    diagnostics.Report("SHP1004", "标量构造需要零实参及空初始化器。", syntax);
+                return new HirDefault(type, SourceLocation.At(syntax));
+            }
             if (type is DelegateTypeSymbol callable) return BindDelegateCreation(callable, arguments, initializer, syntax);
             if (type is ListTypeSymbol list)
             {

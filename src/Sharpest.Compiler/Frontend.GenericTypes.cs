@@ -39,12 +39,20 @@ internal sealed partial class Frontend
         {
             var clauses = constraints.Where(c => c.Name.Identifier.ValueText == parameter.Identifier.ValueText).ToArray();
             var kind = TypeParameterConstraint.Any;
+            var constructor = false;
             if (clauses.Length > 1 || parameter.AttributeLists.Count != 0 || !parameter.VarianceKeyword.IsKind(SyntaxKind.None))
                 diagnostics.Report("SHP3038", "重复的约束子句、参数属性和变型尚未开放。", parameter);
             if (clauses.Length == 1)
                 for (var index = 0; index < clauses[0].Constraints.Count; index++)
                 {
                     var entry = clauses[0].Constraints[index];
+                    if (entry is ConstructorConstraintSyntax)
+                    {
+                        if (constructor || index != clauses[0].Constraints.Count - 1 || kind is TypeParameterConstraint.Struct or TypeParameterConstraint.Unmanaged)
+                            diagnostics.Report("SHP3038", "new() 约束只能出现一次、必须位于末尾，且不能与 struct 或 unmanaged 同时声明。", entry);
+                        constructor = true;
+                        continue;
+                    }
                     var category = entry switch
                     {
                         ClassOrStructConstraintSyntax c when c.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword) && c.QuestionToken.IsKind(SyntaxKind.None) => TypeParameterConstraint.Class,
@@ -58,10 +66,10 @@ internal sealed partial class Frontend
                         else kind = category;
                     }
                     else if (entry is not TypeConstraintSyntax)
-                        diagnostics.Report("SHP3038", "当前支持类别约束与用户接口约束；new() 等其他约束尚未开放。", entry);
+                        diagnostics.Report("SHP3038", "当前支持类别约束、用户接口约束和 new()；其他约束尚未开放。", entry);
                 }
             if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "泛型类型参数名称重复。", parameter);
-            else parameters.Add(new(parameter.Identifier.ValueText, kind));
+            else parameters.Add(new(parameter.Identifier.ValueText, kind) { HasConstructorConstraint = constructor });
         }
         foreach (var clause in constraints)
             if (!parameters.Any(p => p.Name == clause.Name.Identifier.ValueText)) diagnostics.Report("SHP3038", "约束需要引用本声明的类型参数。", clause);

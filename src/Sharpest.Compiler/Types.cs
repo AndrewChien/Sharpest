@@ -23,6 +23,8 @@ internal enum TypeParameterConstraint { Any, Class, Struct, Unmanaged }
 internal sealed class TypeParameterSymbol(string name, TypeParameterConstraint constraint) : TypeSymbol(name)
 {
     public TypeParameterConstraint Constraint { get; } = constraint;
+    public bool HasConstructorConstraint { get; init; }
+    public bool CanConstruct => HasConstructorConstraint || Constraint is TypeParameterConstraint.Struct or TypeParameterConstraint.Unmanaged;
     public IReadOnlyList<NamedTypeSymbol> Interfaces { get; set; } = [];
     public override bool IsCopy => Constraint == TypeParameterConstraint.Unmanaged;
     public override bool HasDefaultValue => Constraint == TypeParameterConstraint.Unmanaged;
