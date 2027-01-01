@@ -3,7 +3,8 @@ namespace Sharpest.Compiler;
 internal sealed partial class LlvmEmitter
 {
     private static string BinarySearchStorage(TypeSymbol element) => element == TypeSymbol.Bool ? "i8" : Type(element);
-    private static string BinarySearchKind(TypeSymbol element, FunctionSymbol? compare = null) => compare is not null
+    private static string BinarySearchKind(TypeSymbol element, FunctionSymbol? compare = null, FunctionSymbol? comparable = null,
+        bool needleReceiver = false) => comparable is not null ? $"comparable_{(needleReceiver ? "needle" : "item")}_{comparable.Id}" : compare is not null
         ? "comparer_" + compare.Id : BinarySearchStorage(element) +
         (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
 
@@ -16,27 +17,32 @@ internal sealed partial class LlvmEmitter
         var value = Read(search.Value);
         if (element == TypeSymbol.Bool) value = Register($"zext i1 {value} to i8");
         var comparer = search.Comparer is { } state ? $", {Type(state.Type)} {Read(state)}" : "";
-        Store(search.Target, Register($"call i32 @sharpest_binary_search_{BinarySearchKind(element, search.Compare)}(ptr {pointer}, i32 {length}, {BinarySearchStorage(element)} {value}{comparer})"));
+        Store(search.Target, Register($"call i32 @sharpest_binary_search_{BinarySearchKind(element, search.Compare, search.Comparable, search.NeedleReceiver)}(ptr {pointer}, i32 {length}, {BinarySearchStorage(element)} {value}{comparer})"));
     }
 
     private void EmitBinarySearchHelpers(LirProgram program)
     {
         var elements = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirBinarySearch>().Select(s => (Element: ((SpanTypeSymbol)s.Source.Type).ElementType, Comparer: s.Comparer?.Type, s.Compare))
-            .DistinctBy(s => BinarySearchKind(s.Element, s.Compare)).OrderBy(s => BinarySearchKind(s.Element, s.Compare));
-        foreach (var (element, comparer, compare) in elements)
+            .OfType<LirBinarySearch>().Select(s => (Element: ((SpanTypeSymbol)s.Source.Type).ElementType, Comparer: s.Comparer?.Type, s.Compare, s.Comparable, s.NeedleReceiver))
+            .DistinctBy(s => BinarySearchKind(s.Element, s.Compare, s.Comparable, s.NeedleReceiver)).OrderBy(s => BinarySearchKind(s.Element, s.Compare, s.Comparable, s.NeedleReceiver));
+        foreach (var (element, comparer, compare, comparable, needleReceiver) in elements)
         {
             var scalar = BinarySearchStorage(element);
             var context = comparer is null ? "" : $", {Type(comparer)} %comparer_value";
             // User comparison can allocate, mutate its private state, or panic.
-            var attributes = compare is null ? "alwaysinline nounwind willreturn memory(argmem: read)" : "alwaysinline nounwind";
-            Line($"define internal i32 @sharpest_binary_search_{BinarySearchKind(element, compare)}(ptr nocapture readonly %data, i32 %length, {scalar} %value{context}) {attributes} {{");
+            var attributes = compare is null && comparable is null ? "alwaysinline nounwind willreturn memory(argmem: read)" : "alwaysinline nounwind";
+            Line($"define internal i32 @sharpest_binary_search_{BinarySearchKind(element, compare, comparable, needleReceiver)}(ptr nocapture readonly %data, i32 %length, {scalar} %value{context}) {attributes} {{");
             Line("entry:");
             if (comparer is not null)
             {
                 Line($"  %comparer = alloca {Type(comparer)}");
                 Line($"  store {Type(comparer)} %comparer_value, ptr %comparer");
                 if (element == TypeSymbol.Bool) Line("  %value_bool = trunc i8 %value to i1");
+            }
+            if (comparable is not null)
+            {
+                Line($"  %receiver = alloca {scalar}");
+                if (needleReceiver) Line($"  store {scalar} %value, ptr %receiver");
             }
             Line("  %size = zext i32 %length to i64");
             Line("  %last = sub i64 %size, 1");
@@ -52,7 +58,14 @@ internal sealed partial class LlvmEmitter
             Line("  %middle = add i64 %low, %half");
             Line($"  %address = getelementptr {scalar}, ptr %data, i64 %middle");
             Line($"  %item = load {scalar}, ptr %address, align 1");
-            if (compare is not null)
+            if (comparable is not null)
+            {
+                if (!needleReceiver) Line($"  store {scalar} %item, ptr %receiver");
+                Line($"  %order = call i32 @s{comparable.Id}(ptr %receiver, {Type(element)} {(needleReceiver ? "%item" : "%value")})");
+                Line($"  %less = icmp {(needleReceiver ? "sgt" : "slt")} i32 %order, 0");
+                Line($"  %greater = icmp {(needleReceiver ? "slt" : "sgt")} i32 %order, 0");
+            }
+            else if (compare is not null)
             {
                 var item = "%item";
                 var value = "%value";

@@ -3,7 +3,8 @@ namespace Sharpest.Compiler;
 internal sealed partial class LlvmEmitter
 {
     private static string SortStorage(TypeSymbol element) => element == TypeSymbol.Bool ? "i8" : Type(element);
-    private static string SortKind(TypeSymbol element, bool custom = false, FunctionSymbol? compare = null) => compare is not null
+    private static string SortKind(TypeSymbol element, bool custom = false, FunctionSymbol? compare = null, FunctionSymbol? comparable = null) => comparable is not null
+        ? "comparable_" + comparable.Id : compare is not null
         ? "comparer_" + compare.Id : custom
         ? "comparison_" + (element == TypeSymbol.Bool ? "bool" : Type(element).TrimStart('%').Replace('.', '_')) : SortStorage(element) +
         (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
@@ -15,18 +16,19 @@ internal sealed partial class LlvmEmitter
         var data = Register($"extractvalue %sharpest.array {view}, 0");
         var length = Register($"extractvalue %sharpest.array {view}, 1");
         var comparison = sort.Comparison is { } value ? $", {(sort.Compare is null ? "ptr" : Type(value.Type))} {Read(value)}" : "";
-        Line($"  call void @sharpest_sort_{SortKind(element, sort.Comparison is not null, sort.Compare)}(ptr {data}, i32 {length}{comparison})");
+        Line($"  call void @sharpest_sort_{SortKind(element, sort.Comparison is not null, sort.Compare, sort.Comparable)}(ptr {data}, i32 {length}{comparison})");
     }
 
     private void EmitSortHelpers(LirProgram program)
     {
         var elements = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirSpanSort>().Select(s => (Element: ((SpanTypeSymbol)s.TargetView.Type).ElementType, Custom: s.Comparison is not null, Comparer: s.Comparison?.Type, s.Compare))
-            .DistinctBy(s => SortKind(s.Element, s.Custom, s.Compare)).OrderBy(s => SortKind(s.Element, s.Custom, s.Compare));
-        foreach (var (element, custom, comparer, compare) in elements)
+            .OfType<LirSpanSort>().Select(s => (Element: ((SpanTypeSymbol)s.TargetView.Type).ElementType, Custom: s.Comparison is not null, Comparer: s.Comparison?.Type, s.Compare, s.Comparable))
+            .DistinctBy(s => SortKind(s.Element, s.Custom, s.Compare, s.Comparable)).OrderBy(s => SortKind(s.Element, s.Custom, s.Compare, s.Comparable));
+        foreach (var (element, custom, comparer, compare, comparable) in elements)
         {
             var scalar = SortStorage(element);
-            var name = "sharpest_sort_" + SortKind(element, custom, compare);
+            var name = "sharpest_sort_" + SortKind(element, custom, compare, comparable);
+            var userComparison = custom || comparable is not null;
             var context = custom ? ", ptr %comparison" : "";
             var rootContext = compare is null ? context : $", {Type(comparer!)} %comparer_value";
             var rootState = compare is null ? "" : $$"""
@@ -34,7 +36,7 @@ internal sealed partial class LlvmEmitter
                   store {{Type(comparer!)}} %comparer_value, ptr %comparison
                 """;
             // A user callback can allocate, perform I/O, or panic; do not promise argmem-only effects.
-            var attributes = custom ? "nounwind" : "nounwind memory(argmem: readwrite)";
+            var attributes = userComparison ? "nounwind" : "nounwind memory(argmem: readwrite)";
             var aggregate = scalar.StartsWith('%');
             var largerValue = aggregate ? $$"""
                   %larger_ptr = select i1 %right_larger, ptr %right_ptr, ptr %left_ptr
@@ -58,8 +60,15 @@ internal sealed partial class LlvmEmitter
                   %candidate = select i1 %lower_less, {{scalar}} %last_value, {{scalar}} %lower
                   %pivot = select i1 %upper_less, {{scalar}} %upper, {{scalar}} %candidate
                 """;
-            Line($"define internal i1 @{name}_less({scalar} %left, {scalar} %right{context}) alwaysinline nounwind{(custom ? "" : " memory(none)")} {{");
-            if (custom)
+            Line($"define internal i1 @{name}_less({scalar} %left, {scalar} %right{context}) alwaysinline nounwind{(userComparison ? "" : " memory(none)")} {{");
+            if (comparable is not null)
+            {
+                Line($"  %receiver = alloca {scalar}");
+                Line($"  store {scalar} %left, ptr %receiver");
+                Line($"  %order = call i32 @s{comparable.Id}(ptr %receiver, {Type(element)} %right)");
+                Line("  %less = icmp slt i32 %order, 0");
+            }
+            else if (custom)
             {
                 var left = "%left";
                 var right = "%right";

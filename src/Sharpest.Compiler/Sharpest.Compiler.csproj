@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Runtime/BitOperations.sp" LogicalName="Sharpest.Compiler.BitOperations.sp" />
     <EmbeddedResource Include="Runtime/Disposal.sp" LogicalName="Sharpest.Compiler.Disposal.sp" />
     <EmbeddedResource Include="Runtime/Comparison.sp" LogicalName="Sharpest.Compiler.Comparison.sp" />
+    <EmbeddedResource Include="Runtime/Comparable.sp" LogicalName="Sharpest.Compiler.Comparable.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.10" />

@@ -102,6 +102,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Comparison");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.IComparable`1") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IComparable")))
+            {
+                AddRuntime("Comparable");
+                CollectTypes(roots[^1].Members, "");
+            }
             ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
             ValidateStaticImports(roots);

@@ -20,7 +20,7 @@ list.Sort(order);
 
 新增可写 `Span<T>.Sort(comparer)` 与 `List<T>.Sort(comparer)`，返回 void。比较器名义实现 `System.Collections.Generic.IComparer<T>`，提供 `public int Compare(T x, T y)` 实例方法；比较器和元素均须为非借用 Copy 值。支持实例字段、可变／只读 Compare、泛型结构体、继承接口与 unmanaged 接口约束，元素包括已有标量、枚举、Copy 结构体／宽结构体／记录／元组／可空及零大小值。普通同名方法不构成比较契约。
 
-保留 `Sort()` 默认标量顺序与 `Sort(comparison)` 无捕获委托路径。具名 `comparer:` 选择名义接口路径，具名 `comparison:` 选择 `Comparison<T>`；位置实参优先使用自身的匹配名义比较契约，否则沿既有委托目标类型与转换规则。lambda／方法组仍按 Comparison 绑定；条件／switch 比较器优先保留自然类型，不能只因包含 default 分支便强制按委托绑定。带用户隐式转换的具体比较器，位置实参保留其匹配接口身份，显式 `comparison:` 则使用已有转换规则。
+保留 `Sort()` 默认标量顺序与 `Sort(comparison)` 无捕获委托路径；IComparable<T> 用户元素的默认顺序另见 [RFC 0266](0266-comparable-sequences.md)。具名 `comparer:` 选择名义接口路径，具名 `comparison:` 选择 `Comparison<T>`；位置实参优先使用自身的匹配名义比较契约，否则沿既有委托目标类型与转换规则。lambda／方法组仍按 Comparison 绑定；条件／switch 比较器优先保留自然类型，不能只因包含 default 分支便强制按委托绑定。带用户隐式转换的具体比较器，位置实参保留其匹配接口身份，显式 `comparison:` 则使用已有转换规则。
 
 复用二分查询的接口解析，避免各 API 独立进行签名或鸭子类型判断。错误参数形状或具名 comparer 缺少名义契约报告 SHP3015（List）／SHP3045（Span）；非 Copy／借用值报告 SHP3057；只读来源、初始化、接口实现和转换错误沿既有诊断。
 

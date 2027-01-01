@@ -16,17 +16,18 @@ internal sealed partial class Frontend
             var list = receiver.Type is ListTypeSymbol;
             var arguments = invocation.ArgumentList.Arguments;
             var custom = arguments.Count == 1;
+            var comparable = custom ? null : ResolveComparable(element);
             var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
             if (member is not IdentifierNameSyntax || arguments.Count > 1 ||
                 custom && (arguments[0].NameColon is { Name.Identifier.ValueText: not ("comparison" or "comparer") } || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None)) ||
-                !custom && !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar)
+                !custom && !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null)
             {
-                diagnostics.Report(list ? "SHP3015" : "SHP3045", "Sort 需要无参数标量默认顺序，或单个按值 comparison／comparer 参数。", invocation);
+                diagnostics.Report(list ? "SHP3015" : "SHP3045", "Sort 需要标量或 IComparable<T> 默认顺序，或单个按值 comparison／comparer 参数。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
-            if (custom && (!element.IsCopy || element.IsBorrowedValue))
+            if ((custom || comparable is not null) && (!element.IsCopy || element.IsBorrowedValue))
             {
-                diagnostics.Report("SHP3057", "Sort 比较器重载当前需要非借用 Copy 元素，不能隐式复制拥有元素供按值回调使用。", invocation);
+                diagnostics.Report("SHP3057", "Sort 用户比较当前需要非借用 Copy 元素，不能隐式复制拥有元素供按值回调使用。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             if (receiver.Type is SpanTypeSymbol { ReadOnly: true } || IsReadOnlyPlace(receiver))
@@ -60,7 +61,7 @@ internal sealed partial class Frontend
                     RequireType(comparison, type, argument);
                 }
             }
-            return new HirSort(receiver, SourceLocation.At(invocation), comparison, compare);
+            return new HirSort(receiver, SourceLocation.At(invocation), comparison, compare, comparable);
         }
     }
 }

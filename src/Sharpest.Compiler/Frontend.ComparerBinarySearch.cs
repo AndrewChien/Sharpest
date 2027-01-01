@@ -52,7 +52,14 @@ internal sealed partial class Frontend
             return new HirBinarySearch(source, arguments[0], location, comparer, compare, order[0] == 1);
         }
 
-        private FunctionSymbol? ResolveSequenceCompare(TypeSymbol comparerType, TypeSymbol element)
+        private FunctionSymbol? ResolveSequenceCompare(TypeSymbol comparerType, TypeSymbol element) =>
+            ResolveComparisonMethod(comparerType, element, "System.Collections.Generic.IComparer`1", "Compare", 2);
+
+        private FunctionSymbol? ResolveComparable(TypeSymbol element) =>
+            ResolveComparisonMethod(element, element, "System.IComparable`1", "CompareTo", 1);
+
+        private FunctionSymbol? ResolveComparisonMethod(TypeSymbol comparerType, TypeSymbol element,
+            string interfaceName, string methodName, int arity)
         {
             var interfaces = comparerType switch
             {
@@ -60,14 +67,14 @@ internal sealed partial class Frontend
                 TypeParameterSymbol parameter => parameter.Interfaces,
                 _ => Array.Empty<NamedTypeSymbol>()
             };
-            var definition = frontend.types.GetValueOrDefault("System.Collections.Generic.IComparer`1");
+            var definition = frontend.types.GetValueOrDefault(interfaceName);
             var contract = InterfaceClosure(interfaces).FirstOrDefault(candidate => candidate.IsInterface &&
                 ReferenceEquals(candidate.GenericDefinition ?? candidate, definition) &&
                 candidate.TypeArguments.Count == 1 && candidate.TypeArguments[0] == element);
             var required = contract is null ? null : frontend.functions.Values.FirstOrDefault(method =>
-                method.Container == contract.FullName && method.SourceName == "Compare" && method.Receiver is not null &&
+                method.Container == contract.FullName && method.SourceName == methodName && method.Receiver is not null &&
                 method.TypeArguments.Count == 0 && method.ReturnMode == ParameterMode.Value && method.ReturnType == TypeSymbol.Int &&
-                method.Parameters.Count == 3 && method.Parameters.Skip(1).All(parameter => parameter.Type == element && parameter.Mode == ParameterMode.Value));
+                method.Parameters.Count == arity + 1 && method.Parameters.Skip(1).All(parameter => parameter.Type == element && parameter.Mode == ParameterMode.Value));
             return required is null ? null : comparerType is NamedTypeSymbol namedComparer
                 ? frontend.FindInterfaceImplementation(namedComparer, required)
                 : frontend.ConstraintMethod((TypeParameterSymbol)comparerType, required);

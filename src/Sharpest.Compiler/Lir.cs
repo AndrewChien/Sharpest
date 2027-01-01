@@ -134,7 +134,8 @@ public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Ope
     public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
 }
 public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, SourceLocation Location,
-    Operand? Comparer = null, FunctionSymbol? Compare = null) : LirInstruction(Location)
+    Operand? Comparer = null, FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null,
+    bool NeedleReceiver = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Comparer is { } comparer ? [Value, comparer] : [Value];
@@ -150,7 +151,7 @@ public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, Sour
     public override IEnumerable<Operand> Inputs => [];
 }
 public sealed record LirSpanSort(Place TargetView, SourceLocation Location, Operand? Comparison = null,
-    FunctionSymbol? Compare = null) : LirInstruction(Location)
+    FunctionSymbol? Compare = null, FunctionSymbol? Comparable = null) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
     public override IEnumerable<Operand> Inputs => Comparison is { } comparison ? [comparison] : [];
@@ -1007,7 +1008,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var binaryValue = LowerExpression(search.Value);
                 if (search.Comparer is not null && !search.ComparerFirst) binaryComparer = LowerExpression(search.Comparer);
                 var binaryResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location, binaryComparer, search.Compare));
+                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location, binaryComparer, search.Compare, search.Comparable, search.NeedleReceiver));
                 return Operand.From(binaryResult);
             case HirIndexOfAnyValues search:
                 var valuesSource = LowerBorrowPlace(search.Receiver);

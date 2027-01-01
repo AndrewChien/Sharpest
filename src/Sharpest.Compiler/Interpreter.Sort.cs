@@ -17,6 +17,8 @@ public sealed partial class Interpreter
         bool Less(RuntimeValue left, RuntimeValue right)
         {
             Step();
+            if (sort.Comparable is { } comparable)
+                return Call(comparable, [new RuntimeArgument(null, new RuntimePlace(new Cell(left), [])), new RuntimeArgument(right)]).Value!.Scalar < 0;
             if (sort.Compare is { } compare) return Call(compare, [new RuntimeArgument(null, state), new RuntimeArgument(left), new RuntimeArgument(right)]).Value!.Scalar < 0;
             if (comparison is not null) return Call(comparison, [new RuntimeArgument(left), new RuntimeArgument(right)]).Value!.Scalar < 0;
             return NumericTypes.IsFloating(element)
