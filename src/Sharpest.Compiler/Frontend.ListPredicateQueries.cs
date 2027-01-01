@@ -11,7 +11,7 @@ internal sealed partial class Frontend
         private HirExpression? BindListPredicateQuery(InvocationExpressionSyntax syntax, HirExpression? receiver)
         {
             if (receiver?.Type is not ListTypeSymbol list || CalledMember(syntax) is not { } member ||
-                member.Identifier.ValueText is not ("FindIndex" or "Exists" or "TrueForAll" or "Find" or "FindLast" or "FindLastIndex")) return null;
+                member.Identifier.ValueText is not ("FindIndex" or "Exists" or "TrueForAll" or "Find" or "FindLast" or "FindLastIndex" or "FindAll")) return null;
             var supplied = syntax.ArgumentList.Arguments;
             var location = SourceLocation.At(syntax);
             var kind = member.Identifier.ValueText switch
@@ -21,7 +21,8 @@ internal sealed partial class Frontend
                 "TrueForAll" => ListPredicateQueryKind.TrueForAll,
                 "Find" => ListPredicateQueryKind.Find,
                 "FindLast" => ListPredicateQueryKind.FindLast,
-                _ => ListPredicateQueryKind.FindLastIndex
+                "FindLastIndex" => ListPredicateQueryKind.FindLastIndex,
+                _ => ListPredicateQueryKind.FindAll
             };
             if (member is not IdentifierNameSyntax || supplied.Count < 1 ||
                 supplied.Count > (kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex ? 3 : 1) ||

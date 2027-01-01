@@ -4,6 +4,7 @@ internal sealed partial class Lowering
 {
     private Operand LowerListPredicateQuery(HirListPredicateQuery query)
     {
+        if (query.Kind == ListPredicateQueryKind.FindAll) return LowerListFindAll(query);
         var location = query.Location;
         var target = LowerBorrowPlace(query.Receiver);
         var reservation = $"query{loan++}";

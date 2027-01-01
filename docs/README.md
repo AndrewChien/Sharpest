@@ -108,6 +108,7 @@
 | [Predicate与List批量删除](rfcs/0217-list-remove-all.md) | 独立名义委托、Copy元素、单次稳定压缩与回调借用 |
 | [只读List谓词查询](rfcs/0218-list-predicate-queries.md) | Exists／TrueForAll、FindIndex范围、具名求值顺序与共享借用 |
 | [List取值与反向查询](rfcs/0219-list-find-and-reverse-queries.md) | Find／FindLast、合法默认值、FindLastIndex包含式反向范围 |
+| [List保序独立过滤](rfcs/0220-list-find-all.md) | FindAll、单次谓词、按命中增长、结果独立拥有与正常清理 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

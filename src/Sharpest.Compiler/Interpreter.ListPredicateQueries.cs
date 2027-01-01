@@ -4,6 +4,7 @@ public sealed partial class Interpreter
 {
     private RuntimeValue QueryList(HirListPredicateQuery query, Frame frame)
     {
+        if (query.Kind == ListPredicateQueryKind.FindAll) return FindAllInList(query, frame);
         var list = BorrowPlace(query.Receiver, frame).Read().RequireInitialized().List!;
         var arguments = new RuntimeValue[query.Arguments.Count];
         foreach (var position in query.ArgumentEvaluationOrder) arguments[position] = Evaluate(query.Arguments[position], frame);
