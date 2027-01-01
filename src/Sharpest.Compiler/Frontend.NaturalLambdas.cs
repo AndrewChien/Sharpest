@@ -8,10 +8,9 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private DelegateTypeSymbol? NaturalLambdaType(LambdaExpressionSyntax syntax)
+        private DelegateTypeSymbol? NaturalLambdaType(AnonymousFunctionExpressionSyntax syntax)
         {
-            var supplied = syntax is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
-                : ((ParenthesizedLambdaExpressionSyntax)syntax).ParameterList.Parameters.ToArray();
+            if (AnonymousParameters(syntax) is not { } supplied) return null;
             if (supplied.Length > 16 || supplied.Any(parameter => parameter.Type is null ||
                 parameter.Modifiers.Count > 1 || parameter.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.InKeyword) &&
                     !modifier.IsKind(SyntaxKind.RefKeyword) && !modifier.IsKind(SyntaxKind.OutKeyword)) || parameter.AttributeLists.Count != 0) ||

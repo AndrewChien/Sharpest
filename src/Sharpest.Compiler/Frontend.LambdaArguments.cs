@@ -12,25 +12,25 @@ internal sealed partial class Frontend
             Dictionary<ExpressionSyntax, HirExpression> Elements, HirReturn? Return = null);
         private sealed record LambdaInput(BodyBinder Binder, FunctionSymbol Context, IReadOnlyList<VariableSymbol> Parameters,
             IReadOnlyList<LambdaResult> Results, HirBlock? Block, IReadOnlyList<VariableSymbol> Outputs);
-        private readonly Dictionary<LambdaExpressionSyntax, LambdaInput> lambdaInputs = [];
+        private readonly Dictionary<AnonymousFunctionExpressionSyntax, LambdaInput> lambdaInputs = [];
         private List<LambdaResult>? lambdaResults;
         private TypeSymbol[] lambdaResultTargets = [];
 
         private static DelegateTypeSymbol? LambdaTarget(TypeSymbol type) =>
             type as DelegateTypeSymbol ?? (type as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
 
-        private bool MatchesLambdaParameters(LambdaExpressionSyntax syntax, DelegateTypeSymbol type) => MatchesLambdaParameters(syntax, type.Invoke);
+        private bool MatchesLambdaParameters(AnonymousFunctionExpressionSyntax syntax, DelegateTypeSymbol type) => MatchesLambdaParameters(syntax, type.Invoke);
 
-        private bool MatchesLambdaParameters(LambdaExpressionSyntax syntax, FunctionSymbol signature)
+        private bool MatchesLambdaParameters(AnonymousFunctionExpressionSyntax syntax, FunctionSymbol signature)
         {
-            var parameters = syntax is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
-                : ((ParenthesizedLambdaExpressionSyntax)syntax).ParameterList.Parameters.ToArray();
+            var parameters = AnonymousParameters(syntax);
+            if (parameters is null) return signature.Parameters.All(parameter => parameter.Mode != ParameterMode.Out);
             return parameters.Length == signature.Parameters.Count && parameters.Select((parameter, index) =>
                 DelegateParameterMode(parameter) == signature.Parameters[index].Mode && (parameter.Type is null ||
                 frontend.BindType(parameter.Type, false, function.Container) == signature.Parameters[index].Type)).All(matches => matches);
         }
 
-        private static bool MatchesLambdaReturnMode(LambdaExpressionSyntax syntax, ParameterMode mode)
+        private static bool MatchesLambdaReturnMode(AnonymousFunctionExpressionSyntax syntax, ParameterMode mode)
         {
             if (syntax is ParenthesizedLambdaExpressionSyntax { ReturnType: { } result })
                 return mode == (result is not RefTypeSyntax reference ? ParameterMode.Value :
@@ -42,7 +42,7 @@ internal sealed partial class Frontend
                     (statement.Expression is RefExpressionSyntax) == (mode != ParameterMode.Value));
         }
 
-        private bool HasLambdaArgumentConversion(LambdaExpressionSyntax syntax, TypeSymbol target)
+        private bool HasLambdaArgumentConversion(AnonymousFunctionExpressionSyntax syntax, TypeSymbol target)
         {
             if (LambdaTarget(target) is not { } type || !MatchesLambdaReturnMode(syntax, type.Invoke.ReturnMode) ||
                 !MatchesLambdaReturnSignature(syntax, type) || !MatchesLambdaParameters(syntax, type))
@@ -102,29 +102,28 @@ internal sealed partial class Frontend
                     }
                     finally { scope = previous; }
                     return;
-                case LambdaExpressionSyntax lambda when
+                case AnonymousFunctionExpressionSyntax lambda when
                     lambda is not ParenthesizedLambdaExpressionSyntax { ReturnType: not null } && !lambdaInputs.ContainsKey(lambda):
                     PrepareLambdaInput(lambda, targets.Select(LambdaTarget).OfType<DelegateTypeSymbol>().Select(type => type.Invoke).ToArray());
                     return;
             }
         }
 
-        private void PrepareLambdaInput(LambdaExpressionSyntax lambda, IReadOnlyList<FunctionSymbol> signatures)
+        private void PrepareLambdaInput(AnonymousFunctionExpressionSyntax lambda, IReadOnlyList<FunctionSymbol> signatures)
         {
             var types = signatures
                 .Where(type => MatchesLambdaParameters(lambda, type) && MatchesLambdaReturnMode(lambda, type.ReturnMode)).ToArray();
-            if (types.Length == 0 || types.Any(type => type.ReturnMode != types[0].ReturnMode ||
+            var supplied = AnonymousParameters(lambda);
+            if (types.Length == 0 || types.Any(type => type.ReturnMode != types[0].ReturnMode || supplied is not null &&
                 !type.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(types[0].Parameters.Select(p => (p.Type, p.Mode))))) return;
-            var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
-                : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
             var floor = frontend.nextVariable;
-            var parameters = supplied.Select((p, i) => new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText,
+            var parameters = (supplied ?? []).Select((p, i) => new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText,
                 types[0].Parameters[i].Type, SourceLocation.At(p), types[0].Parameters[i].Mode)).ToArray();
             // This context supplies lexical and generic identity only. It is never a function address or emitted body.
             var context = new FunctionSymbol(-1, "<lambda-input>", function.Container, TypeSymbol.Void, parameters,
                 SourceLocation.At(lambda), ReturnMode: types[0].ReturnMode);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(context, binding);
-            var binder = new BodyBinder(frontend, diagnostics, context) { captureFloor = floor, scope = new Scope(scope) };
+            var binder = CreateAnonymousBinder(context, floor);
             foreach (var parameter in parameters) binder.scope.Locals.TryAdd(parameter.Name, parameter);
             binder.lambdaResults = [];
             binder.lambdaResultTargets = types.Select(type => type.ReturnType).ToArray();
@@ -175,7 +174,7 @@ internal sealed partial class Frontend
             expression is InvocationExpressionSyntax or AssignmentExpressionSyntax or ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax ||
             expression.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression;
 
-        private int CompareLambdaResultConversions(LambdaExpressionSyntax syntax, TypeSymbol left, TypeSymbol right)
+        private int CompareLambdaResultConversions(AnonymousFunctionExpressionSyntax syntax, TypeSymbol left, TypeSymbol right)
         {
             var first = LambdaTarget(left); var second = LambdaTarget(right);
             if (first is null || second is null) return 2;
@@ -230,7 +229,7 @@ internal sealed partial class Frontend
             return natural;
         }
 
-        private HirBlock CompleteLambdaInput(LambdaExpressionSyntax syntax, FunctionSymbol symbol, LambdaInput input)
+        private HirBlock CompleteLambdaInput(AnonymousFunctionExpressionSyntax syntax, FunctionSymbol symbol, LambdaInput input)
         {
             function = symbol;
             var body = input.Block is null ? CompleteResult(input.Results.Single()) : (HirBlock)CompleteStatement(input.Block);

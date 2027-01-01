@@ -14,7 +14,7 @@ internal sealed partial class Frontend
         private IEnumerable<(ExpressionSyntax Syntax, DelegateTypeSymbol Type)> CallbackPatterns(ExpressionSyntax expression, TypeSymbol pattern)
         {
             var syntax = WithoutParentheses(expression);
-            if (LambdaTarget(pattern) is { } type && (syntax is LambdaExpressionSyntax ||
+            if (LambdaTarget(pattern) is { } type && (syntax is AnonymousFunctionExpressionSyntax ||
                 (syntax is SimpleNameSyntax or MemberAccessExpressionSyntax) && NeedsDelegateTarget(syntax)))
                 yield return (syntax, type);
             else if (syntax is TupleExpressionSyntax tuple && ConstructorTupleTarget(pattern) is { } target &&
@@ -28,10 +28,14 @@ internal sealed partial class Frontend
         {
             foreach (var (expressionSyntax, type) in CallbackPatterns(expression, pattern))
             {
-                if (expressionSyntax is not LambdaExpressionSyntax lambda) continue;
+                if (expressionSyntax is not AnonymousFunctionExpressionSyntax lambda) continue;
                 if (!MatchesLambdaReturnMode(lambda, type.Invoke.ReturnMode)) return false;
-                var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
-                    : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
+                var supplied = AnonymousParameters(lambda);
+                if (supplied is null)
+                {
+                    if (type.Invoke.Parameters.Any(parameter => parameter.Mode == ParameterMode.Out)) return false;
+                    continue;
+                }
                 if (supplied.Length != type.Invoke.Parameters.Count) return false;
                 for (int i = 0; i < supplied.Length; i++)
                     if (DelegateParameterMode(supplied[i]) != type.Invoke.Parameters[i].Mode || supplied[i].Type is { } syntax &&
@@ -118,7 +122,7 @@ internal sealed partial class Frontend
             do
             {
                 progress = hasCallbacks && candidates.RemoveAll(candidate => !acceptsKnownInputs(candidate)) != 0;
-                foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Syntax).OfType<LambdaExpressionSyntax>().Distinct())
+                foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Syntax).OfType<AnonymousFunctionExpressionSyntax>().Distinct())
                 {
                     if (lambdaInputs.ContainsKey(lambda) || lambda is ParenthesizedLambdaExpressionSyntax { ReturnType: not null }) continue;
                     if (!candidates.Any(candidate => candidate.Definition is { } definition && callbacks[candidate].Any(input => input.Syntax == lambda &&
@@ -147,7 +151,7 @@ internal sealed partial class Frontend
                     {
                         if (!InferenceParameters(type.Invoke.ReturnType).Any(missing.Contains)) continue;
                         TypeSymbol? result;
-                        if (syntax is LambdaExpressionSyntax lambda)
+                        if (syntax is AnonymousFunctionExpressionSyntax lambda)
                             result = lambdaInputs.TryGetValue(lambda, out var input) ? input.Binder.InferLambdaReturnType(input) : null;
                         else
                         {

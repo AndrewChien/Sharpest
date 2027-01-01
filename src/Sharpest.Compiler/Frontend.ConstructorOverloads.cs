@@ -125,7 +125,7 @@ internal sealed partial class Frontend
                     syntax is IdentifierNameSyntax { Identifier.ValueText: "_" } && scope.Lookup("_") is null && ImplicitField("_") is null;
             if (syntax.IsKind(SyntaxKind.NullLiteralExpression) || syntax.IsKind(SyntaxKind.DefaultLiteralExpression)) return true;
             if (syntax is ImplicitObjectCreationExpressionSyntax or CollectionExpressionSyntax or InitializerExpressionSyntax or
-                ImplicitStackAllocArrayCreationExpressionSyntax or LambdaExpressionSyntax or TupleExpressionSyntax) return true;
+                ImplicitStackAllocArrayCreationExpressionSyntax or AnonymousFunctionExpressionSyntax or TupleExpressionSyntax) return true;
             if (syntax is ConditionalExpressionSyntax choice)
                 return NeedsConstructorArgumentTarget(WithoutParentheses(choice.WhenTrue), false, targets) ||
                     NeedsConstructorArgumentTarget(WithoutParentheses(choice.WhenFalse), false, targets);
@@ -142,7 +142,7 @@ internal sealed partial class Frontend
             if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression)) return target.HasDefaultValue;
             if (syntax is ConditionalExpressionSyntax conditional) return HasConditionalArgumentConversion(conditional, target);
             if (syntax is SwitchExpressionSyntax selection) return HasSwitchArgumentConversion(selection, target);
-            if (syntax is LambdaExpressionSyntax lambda) return HasLambdaArgumentConversion(lambda, target);
+            if (syntax is AnonymousFunctionExpressionSyntax lambda) return HasLambdaArgumentConversion(lambda, target);
             if (syntax is TupleExpressionSyntax tuple)
             {
                 if (target is VariantTypeSymbol { IsNullable: true } nullable) target = nullable.ValueType;

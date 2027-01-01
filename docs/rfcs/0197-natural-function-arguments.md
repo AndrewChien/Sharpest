@@ -2,6 +2,8 @@
 
 状态：原型。将 [lambda 自然类型](0195-natural-lambda-locals.md)及[静态方法组自然类型](0196-natural-method-group-locals.md)接入已有泛型方法候选推断。
 
+匿名方法按 [RFC 0200](0200-anonymous-methods.md) 在显式完整参数列表下复用本RFC的自然函数实参入口；省略参数列表不提供自然输入签名。
+
 ## 类型来源与范围
 
 ```csharp

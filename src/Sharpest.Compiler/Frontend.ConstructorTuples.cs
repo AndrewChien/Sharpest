@@ -100,7 +100,7 @@ internal sealed partial class Frontend
                 var first = BetterConstructorTarget(left, right); var second = BetterConstructorTarget(right, left);
                 return first == second ? 0 : first ? 1 : -1;
             }
-            if (input is null && operand is LambdaExpressionSyntax lambda)
+            if (input is null && operand is AnonymousFunctionExpressionSyntax lambda)
                 return CompareLambdaResultConversions(lambda, left, right);
             var switchSyntax = WithoutParentheses(syntax) as SwitchExpressionSyntax;
             if (switchSyntax is not null && !switchInputs.ContainsKey(switchSyntax)) return 2;

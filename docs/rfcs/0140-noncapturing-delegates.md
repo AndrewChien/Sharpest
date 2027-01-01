@@ -22,9 +22,9 @@ Update update = (ref int value) => value++;
 
 方法组仅转换签名完全相同的 static 方法，形参类型、in／ref／out 模式及结果类型／返回方式必须一致；没有变体转换、转换适配器或实例接收者捕获。泛型 static 方法组支持显式类型实参，例如 `Identity<int>`，也可按 [RFC 0144](0144-method-group-inference.md) 从目标委托形参类型推断，并复用既有实例化检查；不从目标返回类型补足缺失推断。重载解析仍遵守当前原型边界。
 
-普通及static lambda可在明确委托目标下使用隐式／显式形参、表达式体和块体；局部var直接初始化另可按 [RFC 0195](0195-natural-lambda-locals.md) 推断现有Func／Action。void 表达式体必须是合法语句表达式；可显式写 in／ref／out 形参。显式返回类型可按 [RFC 0190](0190-explicit-lambda-arguments.md) 参与多个候选的签名筛选，选定目标后才绑定函数体。局部var直接静态方法组的自然类型另见 [RFC 0196](0196-natural-method-group-locals.md)。没有输入类型的var f = x => ...仍不能推断；一般自然函数类型联合推断、async、匿名方法delegate { ... }尚未开放。
+普通及static lambda可在明确委托目标下使用隐式／显式形参、表达式体和块体；局部var直接初始化另可按 [RFC 0195](0195-natural-lambda-locals.md) 推断现有Func／Action。void 表达式体必须是合法语句表达式；可显式写 in／ref／out 形参。显式返回类型可按 [RFC 0190](0190-explicit-lambda-arguments.md) 参与多个候选的签名筛选，选定目标后才绑定函数体。局部var直接静态方法组的自然类型另见 [RFC 0196](0196-natural-method-group-locals.md)。没有输入类型的var f = x => ...仍不能推断；匿名方法delegate { ... }按 [RFC 0200](0200-anonymous-methods.md) 接入共享绑定；一般自然函数类型联合推断和async仍未开放。
 
-lambda 降低成普通静态函数。绑定保留外部词法名称以检查遮蔽，但禁止读取、写入、借用或调用外部局部／参数；也不提供外部 this 或隐式实例字段。即使捕获值是 Copy，也不悄悄复制到环境对象。内层 lambda 同样不能捕获外层 lambda 参数；无捕获的嵌套 lambda 可以返回或保存。需要状态时通过普通显式参数传入；捕获闭包仍待独立生命周期与环境布局契约。
+lambda 降低成普通静态函数。绑定保留外部词法名称以检查遮蔽，可读取可见局部const的编译期值，但禁止读取、写入、借用或调用外部普通局部／参数；也不提供外部 this 或隐式实例字段。即使捕获值是 Copy，也不悄悄复制到环境对象。内层 lambda 同样不能捕获外层 lambda 参数；无捕获的嵌套 lambda 可以返回或保存。需要状态时通过普通显式参数传入；捕获闭包仍待独立生命周期与环境布局契约。
 
 ## 调用、所有权与 ABI
 

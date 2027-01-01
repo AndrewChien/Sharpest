@@ -188,7 +188,7 @@ internal sealed partial class Frontend
 
         private bool NeedsDelegateTarget(ExpressionSyntax syntax) => WithoutParentheses(syntax) switch
         {
-            LambdaExpressionSyntax or GenericNameSyntax => true,
+            AnonymousFunctionExpressionSyntax or GenericNameSyntax => true,
             IdentifierNameSyntax id => scope.LookupFunction(id.Identifier.ValueText) is not null || scope.Lookup(id.Identifier.ValueText) is null && ImplicitField(id.Identifier.ValueText) is null &&
                 !frontend.instanceProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)) &&
                 !frontend.staticProperties.ContainsKey(Join(function.Container, id.Identifier.ValueText)),
@@ -210,11 +210,11 @@ internal sealed partial class Frontend
         private bool Captures(VariableSymbol variable, SyntaxNode syntax)
         {
             if (captureScope?.Lookup(variable.Name) != variable && (captureFloor < 0 || variable.Id >= captureFloor)) return false;
-            diagnostics.Report("SHP3058", "当前 lambda／局部静态函数不能捕获外部局部、参数或接收者；请显式传参。", syntax);
+            diagnostics.Report("SHP3058", "当前匿名函数／局部静态函数不能捕获外部局部、参数或接收者；请显式传参。", syntax);
             return true;
         }
 
-        private bool MatchesLambdaReturnSignature(LambdaExpressionSyntax syntax, DelegateTypeSymbol type)
+        private bool MatchesLambdaReturnSignature(AnonymousFunctionExpressionSyntax syntax, DelegateTypeSymbol type)
         {
             if (syntax is not ParenthesizedLambdaExpressionSyntax { ReturnType: { } returnType }) return true;
             var reference = returnType as RefTypeSyntax;
@@ -224,28 +224,30 @@ internal sealed partial class Frontend
                 frontend.BindType(reference?.Type ?? returnType, reference is null, function.Container) == type.Invoke.ReturnType;
         }
 
-        private HirExpression BindLambda(LambdaExpressionSyntax syntax, DelegateTypeSymbol? type)
+        private HirExpression BindLambda(AnonymousFunctionExpressionSyntax syntax, DelegateTypeSymbol? type)
         {
             var location = SourceLocation.At(syntax);
             if (type is null)
             {
-                diagnostics.Report("SHP3058", "lambda 需要可用的委托目标；自然类型需要明确形参类型、受支持的传递方式及非借用按值结果。", syntax);
+                diagnostics.Report("SHP3058", "匿名函数需要可用的委托目标；自然类型需要完整参数列表、明确形参类型、受支持的传递方式及非借用按值结果。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            if (syntax.Modifiers.Any(m => !m.IsKind(SyntaxKind.StaticKeyword)) || syntax.AttributeLists.Count != 0)
-                diagnostics.Report("SHP3058", "当前 lambda 支持同步、无捕获表达式体或块体，不支持 async 或属性。", syntax);
-            var supplied = syntax is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
-                : ((ParenthesizedLambdaExpressionSyntax)syntax).ParameterList.Parameters.ToArray();
-            if (supplied.Length != type.Invoke.Parameters.Count)
+            if (syntax.Modifiers.Any(m => !m.IsKind(SyntaxKind.StaticKeyword)) || syntax is LambdaExpressionSyntax { AttributeLists.Count: > 0 })
+                diagnostics.Report("SHP3058", "当前匿名函数支持同步、无捕获函数体，不支持 async 或属性。", syntax);
+            var supplied = AnonymousParameters(syntax);
+            if (supplied is null ? type.Invoke.Parameters.Any(parameter => parameter.Mode == ParameterMode.Out)
+                : supplied.Length != type.Invoke.Parameters.Count)
             {
-                diagnostics.Report("SHP1004", "lambda 参数个数与委托签名不同。", syntax);
+                diagnostics.Report("SHP1004", "匿名函数参数列表与委托签名不同；省略参数列表不能匹配 out 形参。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (!MatchesLambdaReturnSignature(syntax, type))
                 diagnostics.Report("SHP1004", "lambda 返回类型或传递方式与委托签名不同。", ((ParenthesizedLambdaExpressionSyntax)syntax).ReturnType!);
             lambdaInputs.TryGetValue(syntax, out var prepared);
             var floor = frontend.nextVariable;
-            var parameters = supplied.Select((p, i) =>
+            var parameters = supplied is null ? type.Invoke.Parameters.Select((parameter, index) =>
+                new VariableSymbol(frontend.nextVariable++, "<ignored" + index + ">", parameter.Type, location, parameter.Mode)).ToArray()
+                : supplied.Select((p, i) =>
             {
                 var expected = type.Invoke.Parameters[i];
                 if (p.AttributeLists.Count != 0 ||
@@ -257,13 +259,13 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1003", "lambda 参数不能遮蔽外部局部或参数。", p);
                 return prepared?.Parameters[i] ?? new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
             }).ToArray();
-            GetLambdaDefaults(syntax, supplied, parameters);
+            if (supplied is not null) GetLambdaDefaults(syntax, supplied, parameters);
             var symbol = new FunctionSymbol(frontend.functions.Count, "<lambda" + frontend.functions.Count + ">", function.Container,
                 type.Invoke.ReturnType, parameters, location, ReturnMode: type.Invoke.ReturnMode);
             symbol.BorrowReturnContracts.Add(type.Invoke);
             frontend.functions.Add(symbol.FullName, symbol);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(symbol, binding);
-            var binder = prepared?.Binder ?? new BodyBinder(frontend, diagnostics, symbol) { captureFloor = floor, scope = new Scope(scope) };
+            var binder = prepared?.Binder ?? CreateAnonymousBinder(symbol, floor);
             foreach (var parameter in parameters)
                 if (prepared is null ? !binder.scope.Locals.TryAdd(parameter.Name, parameter) : parameters.Count(p => p.Name == parameter.Name) > 1)
                     diagnostics.Report("SHP1003", "lambda 参数名称重复。", syntax);

@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [无捕获匿名方法](rfcs/0200-anonymous-methods.md) | delegate块体、显式／省略参数列表、自然类型、泛型推断和拥有清理 |
 | [自然可选参数委托](rfcs/0199-natural-optional-delegates.md) | lambda／方法组默认值、合成身份、泛型具体化、目标默认值与调用展开 |
 | [自然引用参数委托](rfcs/0198-natural-reference-delegates.md) | in／ref／out自然签名、合成类型身份、泛型替换、具名调用与安全边界 |
 | [自然函数类型实参](rfcs/0197-natural-function-arguments.md) | 泛型按值类型参数、直接／元组元素、自然类型缓存、目标回退与回调依赖 |

@@ -617,6 +617,8 @@ lambda 继续使用 `x => ...` 写法。非捕获 lambda 可以降低为函数�
 
 当前无捕获单播子集见 [RFC 0140](docs/rfcs/0140-noncapturing-delegates.md)：委托声明、Func／Action、static 方法组和具有目标类型的 lambda 使用非空 Copy 函数指针，不分配包装对象；调用复用按值移动和 in／ref／out 规则。D? 为显式可空值并复用零指针 niche，与 C# 的可空引用注解不同。用户委托的 Span／只读借用聚合及 ref／ref readonly 返回按 [RFC 0149](docs/rfcs/0149-delegate-borrowed-results.md) 显式声明 BorrowedFrom 来源；目标实际来源须为声明集合的子集，调用保护全部声明来源，未调用泛型中的方法组地址也接受检查。间接调用和取址目标使用统一内部参数表示，不增加包装器；Func 的借用结果、捕获、实例方法组及多播仍待独立契约。
 
+无捕获匿名方法按 [RFC 0200](docs/rfcs/0200-anonymous-methods.md) 支持delegate (...) { ... }及static写法，复用匿名函数的重载筛选、共同体绑定、泛型输入／输出推断和单指针表示。明确完整参数列表可参与局部var及泛型自然函数实参推断；省略整个列表的delegate { ... }须有明确目标且不能匹配out形参，体中不提供目标参数名称。实际ABI和拥有输入清理保持，不能从返回体补造输入签名或跳过泛型依赖。lambda／匿名方法读取可见局部const时展开编译期值，普通变量、参数及this捕获仍未开放；匿名方法不能声明可选参数或params。
+
 用户泛型委托及回调实参推断见 [RFC 0141](docs/rfcs/0141-generic-delegates.md)：构造类型按声明与实际类型身份去重并检查约束，开放模板保持完整安全检查；已有委托值可贡献泛型调用推断，目标由其他实参确定后再绑定 lambda／方法组。具体签名仍使用单个函数指针，不引入泛型字典或环境对象；lambda 显式签名及共同输入下的自然结果可按 [RFC 0192](docs/rfcs/0192-lambda-generic-inference.md) 补足方法类型参数；泛型变型仍未开放。
 
 泛型静态方法组可按 [RFC 0144](docs/rfcs/0144-method-group-inference.md) 从目标委托形参类型推断自身类型实参，适用于普通与局部定义，之后仍检查完整签名、约束、访问和开放模板安全。目标返回类型不补足方法组自身缺失的类型实参，不增加转换适配器或运行时分派。

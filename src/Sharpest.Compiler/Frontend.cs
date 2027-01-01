@@ -800,7 +800,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (inferred && item.Initializer is { Value: var expression })
                     target = WithoutParentheses(expression) switch
                     {
-                        LambdaExpressionSyntax lambda => NaturalLambdaType(lambda),
+                        AnonymousFunctionExpressionSyntax lambda => NaturalLambdaType(lambda),
                         SimpleNameSyntax or MemberAccessExpressionSyntax when NeedsDelegateTarget(expression) => NaturalMethodGroupType(WithoutParentheses(expression)),
                         _ => null
                     };
@@ -960,7 +960,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindExpressionCore(ExpressionSyntax expression, TypeSymbol? expectedType)
         {
             var callableType = expectedType as DelegateTypeSymbol ?? (expectedType as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
-            if (expression is LambdaExpressionSyntax lambda) return BindLambda(lambda, callableType);
+            if (expression is AnonymousFunctionExpressionSyntax lambda) return BindLambda(lambda, callableType);
             if (callableType is not null && expression is IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax &&
                 BindMethodGroup(expression, callableType) is { } methodGroup) return methodGroup;
             var location = SourceLocation.At(expression);
@@ -988,7 +988,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case InterpolatedStringExpressionSyntax interpolation:
                     return BindStringInterpolation(interpolation);
                 case IdentifierNameSyntax identifier:
-                    if (scope.Lookup(identifier.Identifier.ValueText) is { } captured && Captures(captured, identifier))
+                    if (scope.Lookup(identifier.Identifier.ValueText) is { } captured && !localConstants.ContainsKey(captured) && Captures(captured, identifier))
                         return new HirConstant(0, TypeSymbol.Int, location);
                     return BindIdentifier(identifier);
                 case ThisExpressionSyntax self:

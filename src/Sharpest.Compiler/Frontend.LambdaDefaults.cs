@@ -6,9 +6,9 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private readonly Dictionary<LambdaExpressionSyntax, HirExpression?[]> lambdaDefaults = [];
+        private readonly Dictionary<AnonymousFunctionExpressionSyntax, HirExpression?[]> lambdaDefaults = [];
 
-        private HirExpression?[] GetLambdaDefaults(LambdaExpressionSyntax syntax, IReadOnlyList<ParameterSyntax> supplied,
+        private HirExpression?[] GetLambdaDefaults(AnonymousFunctionExpressionSyntax syntax, IReadOnlyList<ParameterSyntax> supplied,
             IReadOnlyList<VariableSymbol> parameters)
         {
             if (lambdaDefaults.TryGetValue(syntax, out var existing)) return existing;
@@ -21,6 +21,8 @@ internal sealed partial class Frontend
                 if (parameter.Default is { } fallback)
                 {
                     optionalSeen = true;
+                    if (syntax is AnonymousMethodExpressionSyntax)
+                        diagnostics.Report("SHP3050", "匿名方法不能声明可选参数；请使用 lambda 或用户委托默认值。", parameter);
                     if (parameter.Type is null || parameters[index].Mode is ParameterMode.Ref or ParameterMode.Out)
                         diagnostics.Report("SHP3050", "lambda 可选参数需要明确类型，且不能使用 ref/out。", parameter);
                     values[index] = BindParameterDefault(parameters[index].Type, fallback.Value);

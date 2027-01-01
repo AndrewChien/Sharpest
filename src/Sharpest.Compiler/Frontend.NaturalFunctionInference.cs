@@ -21,7 +21,7 @@ internal sealed partial class Frontend
             {
                 type = syntax switch
                 {
-                    LambdaExpressionSyntax lambda => NaturalLambdaType(lambda),
+                    AnonymousFunctionExpressionSyntax lambda => NaturalLambdaType(lambda),
                     SimpleNameSyntax or MemberAccessExpressionSyntax when NeedsDelegateTarget(syntax) => NaturalMethodGroupType(syntax, reportErrors: false),
                     _ => null
                 };
