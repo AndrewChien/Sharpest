@@ -6,11 +6,13 @@ internal static class FloatingMath
     {
         "Abs" => UnaryOperator.FloatAbs, "Sign" => UnaryOperator.FloatSign, "Sqrt" => UnaryOperator.FloatSqrt,
         "Floor" => UnaryOperator.FloatFloor, "Ceiling" => UnaryOperator.FloatCeiling,
-        "Truncate" => UnaryOperator.FloatTruncate, "Round" => UnaryOperator.FloatRound, _ => null
+        "Truncate" => UnaryOperator.FloatTruncate, "Round" => UnaryOperator.FloatRound,
+        "BitIncrement" => UnaryOperator.FloatBitIncrement, "BitDecrement" => UnaryOperator.FloatBitDecrement, _ => null
     };
 
     public static bool IsOperation(UnaryOperator operation) => operation is UnaryOperator.FloatAbs or UnaryOperator.FloatSign or
-        UnaryOperator.FloatSqrt or UnaryOperator.FloatFloor or UnaryOperator.FloatCeiling or UnaryOperator.FloatTruncate or UnaryOperator.FloatRound;
+        UnaryOperator.FloatSqrt or UnaryOperator.FloatFloor or UnaryOperator.FloatCeiling or UnaryOperator.FloatTruncate or UnaryOperator.FloatRound or
+        UnaryOperator.FloatBitIncrement or UnaryOperator.FloatBitDecrement;
 
     public static int? RoundingMode(UnaryOperator operation) => operation switch
     {
@@ -20,6 +22,17 @@ internal static class FloatingMath
 
     public static long Evaluate(UnaryOperator operation, long bits, TypeSymbol type)
     {
+        if (operation is UnaryOperator.FloatBitIncrement or UnaryOperator.FloatBitDecrement)
+        {
+            var decrement = operation == UnaryOperator.FloatBitDecrement;
+            if (type == TypeSymbol.Float)
+            {
+                var input = BitConverter.Int32BitsToSingle(unchecked((int)bits));
+                return unchecked((uint)BitConverter.SingleToInt32Bits(decrement ? MathF.BitDecrement(input) : MathF.BitIncrement(input)));
+            }
+            var input64 = BitConverter.Int64BitsToDouble(bits);
+            return BitConverter.DoubleToInt64Bits(decrement ? Math.BitDecrement(input64) : Math.BitIncrement(input64));
+        }
         var value = NumericTypes.Decode(bits, type);
         if (operation == UnaryOperator.FloatSign)
         {

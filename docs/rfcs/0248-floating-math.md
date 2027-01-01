@@ -10,6 +10,9 @@
 | Math.Abs／Sign | float 或 double，各自独立重载 | Abs 保持类型，Sign 返回 int；value |
 | Math.Sqrt／Floor／Truncate | 一个 double | double；d |
 | Math.Ceiling／Round | 一个 double | double；a |
+| Math.BitIncrement／BitDecrement | 一个 double | double；x |
+| MathF.BitIncrement／BitDecrement | 一个 float | float；x |
+| float／double.BitIncrement、BitDecrement | 一个同类型值 | 保持类型；x |
 | MathF.Min／Max | 两个 float | float；x、y |
 | MathF.Abs／Sign／Sqrt／Floor／Ceiling／Truncate／Round | 一个 float | Sign 返回 int，其余 float；x |
 | float／double.Abs、Sign | 一个同类型值 | Abs 保持类型，Sign 返回 int；value |
@@ -48,6 +51,6 @@ helper 以 alwaysinline 形式生成，按 LIR 实际包含的操作声明 intri
 
 相关整数数学重载保持兼容：当 int／long DivRem 并存时，out var／out _ 不贡献输入转换排序，由已有输入选择更优重载；仅输出类型不同时仍须报歧义。输出变量的类型在选中声明后确定，不提前绑定为任意候选类型。
 
-Clamp 独立见 [RFC 0249](0249-numeric-clamp.md)，MathF 没有该接口。Round 的 digits／MidpointRounding 重载、三角函数、decimal／Half、完整泛型数值接口及完整数学 BCL 继续另行推进。基本类型数学方法组、浮点插值／格式化、更广外部 C ABI 和其他平台也不由本 RFC 自动开放。
+相邻可表示值 BitIncrement／BitDecrement 独立见 [RFC 0253](0253-floating-step.md)，包括 NaN 输入位模式、符号零及无穷端点；其原生实现使用整数位操作。Clamp 独立见 [RFC 0249](0249-numeric-clamp.md)，MathF 没有该接口。Round 的 digits／MidpointRounding 重载、三角函数、decimal／Half、完整泛型数值接口及完整数学 BCL 继续另行推进。基本类型数学方法组、浮点插值／格式化、更广外部 C ABI 和其他平台也不由本 RFC 自动开放。
 
 示例见 [floating-math](../../examples/floating-math/README.md)，实际批次、失败修正与范围写入[进度](../进度.md)。Rust 仍是运行性能、内存和生成代码质量主对照；局部语义、严格 IR、无新分配及少量原生执行不构成整体性能或内存达标结论，也不证明对任意带 GC 程序更快。

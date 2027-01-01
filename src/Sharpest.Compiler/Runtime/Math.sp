@@ -27,6 +27,8 @@ namespace System
         public static double Abs(double value) => double.Abs(value);
         public static int Sign(float value) => float.Sign(value);
         public static int Sign(double value) => double.Sign(value);
+        public static double BitIncrement(double x) => double.BitIncrement(x);
+        public static double BitDecrement(double x) => double.BitDecrement(x);
         public static double Sqrt(double d) => double.Sqrt(d);
         public static double Floor(double d) => double.Floor(d);
         public static double Ceiling(double a) => double.Ceiling(a);

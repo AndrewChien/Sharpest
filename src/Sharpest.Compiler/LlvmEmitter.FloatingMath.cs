@@ -11,6 +11,9 @@ internal sealed partial class LlvmEmitter
             var intrinsic = operation == UnaryOperator.FloatAbs ? "fabs" : "sqrt";
             Line($"declare {Type(type)} @llvm.{intrinsic}.{(type == TypeSymbol.Float ? "f32" : "f64")}({Type(type)})");
         }
+        foreach (var type in unary.Where(value => value.Operator is UnaryOperator.FloatBitIncrement or UnaryOperator.FloatBitDecrement)
+            .Select(value => value.Operand.Type).Distinct())
+            EmitFloatingStepHelper(type);
         foreach (var type in unary.Where(value => FloatingMath.RoundingMode(value.Operator) is not null).Select(value => value.Operand.Type).Distinct())
             EmitFloatingRoundHelper(type);
     }
@@ -18,6 +21,12 @@ internal sealed partial class LlvmEmitter
     private void EmitFloatingMathUnary(LirUnary unary, string operand)
     {
         var type = Type(unary.Operand.Type);
+        if (unary.Operator is UnaryOperator.FloatBitIncrement or UnaryOperator.FloatBitDecrement)
+        {
+            var decrement = unary.Operator == UnaryOperator.FloatBitDecrement ? "true" : "false";
+            Store(unary.Target, Register($"call {type} @sharpest_step_{type}({type} {operand}, i1 {decrement})"));
+            return;
+        }
         if (FloatingMath.RoundingMode(unary.Operator) is { } mode)
         {
             Store(unary.Target, Register($"call {type} @sharpest_round_{type}({type} {operand}, i32 {mode})"));

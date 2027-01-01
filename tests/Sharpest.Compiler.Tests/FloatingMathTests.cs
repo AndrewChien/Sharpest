@@ -106,7 +106,7 @@ public sealed class FloatingMathTests
         Assert.DoesNotContain(primitive.Hir!.Functions, f => f.Symbol.Container is "System.Math" or "System.MathF");
         var mathf = FrontendTests.Compile(Source("return (int)MathF.Sqrt(49);"));
         Assert.True(mathf.Success, string.Join("\n", mathf.Diagnostics));
-        Assert.Equal(9, mathf.Hir!.Functions.Count(f => f.Symbol.Container == "System.MathF"));
+        Assert.Equal(11, mathf.Hir!.Functions.Count(f => f.Symbol.Container == "System.MathF"));
         Assert.DoesNotContain(mathf.Hir.Functions, f => f.Symbol.Container == "System.Math");
     }
 
