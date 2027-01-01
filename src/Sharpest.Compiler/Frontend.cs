@@ -753,6 +753,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirReturn BindReturn(ExpressionSyntax? expression, SyntaxNode context)
         {
+            if (lambdaResults is not null) return CollectLambdaResult(expression, context);
             var location = SourceLocation.At(context);
             if (constructorReceiver is not null)
             {
@@ -903,6 +904,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (value.Type != TypeSymbol.Bool)
                 value = BindUserOperator(SyntaxKind.TrueKeyword, [value], expression, [expression], path) ?? value;
             RequireType(value, TypeSymbol.Bool, expression);
+            if (lambdaResults is not null && Constant(expression) is { Type: var type } constant && type == TypeSymbol.Bool)
+                return constant;
             return value;
         }
 

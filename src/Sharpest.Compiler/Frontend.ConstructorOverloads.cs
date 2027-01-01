@@ -100,6 +100,14 @@ internal sealed partial class Frontend
             // null/default and lambda shape can reject candidates without speculative bodies.
             candidates.RemoveAll(candidate => supplied.Where((argument, index) => !inferred.ContainsKey(index) &&
                 !AcceptsContextualConstructorArgument(argument.Expression, candidate.Parameter(index).Type)).Any());
+            if (candidates.Count > 1)
+            {
+                foreach (var (argument, index) in supplied.Select((argument, index) => (argument, index)))
+                    if (!inferred.ContainsKey(index))
+                        PrepareLambdaArgument(argument.Expression, candidates.Select(candidate => candidate.Parameter(index).Type).Distinct().ToArray());
+                candidates.RemoveAll(candidate => supplied.Where((argument, index) => !inferred.ContainsKey(index) &&
+                    !AcceptsContextualConstructorArgument(argument.Expression, candidate.Parameter(index).Type)).Any());
+            }
             if (candidates.Count == 1) return candidates[0].Function;
             var best = candidates.Where(candidate => candidates.All(other => ReferenceEquals(candidate, other) ||
                 BetterConstructor(candidate, other, supplied, inferred, tupleElements, extensionReceiver?.Type))).ToArray();
@@ -134,15 +142,7 @@ internal sealed partial class Frontend
             if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression)) return target.HasDefaultValue;
             if (syntax is ConditionalExpressionSyntax conditional) return HasConditionalArgumentConversion(conditional, target);
             if (syntax is SwitchExpressionSyntax selection) return HasSwitchArgumentConversion(selection, target);
-            if (syntax is LambdaExpressionSyntax lambda)
-            {
-                var callable = target as DelegateTypeSymbol ?? (target as VariantTypeSymbol)?.ValueType as DelegateTypeSymbol;
-                if (callable is null) return false;
-                var parameters = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter] : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
-                return MatchesLambdaReturnSignature(lambda, callable) && parameters.Length == callable.Invoke.Parameters.Count && parameters.Select((parameter, index) =>
-                    DelegateParameterMode(parameter) == callable.Invoke.Parameters[index].Mode && (parameter.Type is null ||
-                    frontend.BindType(parameter.Type, false, function.Container) == callable.Invoke.Parameters[index].Type)).All(matches => matches);
-            }
+            if (syntax is LambdaExpressionSyntax lambda) return HasLambdaArgumentConversion(lambda, target);
             if (syntax is TupleExpressionSyntax tuple)
             {
                 if (target is VariantTypeSymbol { IsNullable: true } nullable) target = nullable.ValueType;

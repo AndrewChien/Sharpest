@@ -239,6 +239,7 @@ internal sealed partial class Frontend
             }
             if (!MatchesLambdaReturnSignature(syntax, type))
                 diagnostics.Report("SHP1004", "lambda 返回类型或传递方式与委托签名不同。", ((ParenthesizedLambdaExpressionSyntax)syntax).ReturnType!);
+            lambdaInputs.TryGetValue(syntax, out var prepared);
             var floor = frontend.nextVariable;
             var parameters = supplied.Select((p, i) =>
             {
@@ -250,18 +251,20 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1004", "lambda 参数类型或传递方式与委托签名不同。", p);
                 if (scope.Declares(p.Identifier.ValueText))
                     diagnostics.Report("SHP1003", "lambda 参数不能遮蔽外部局部或参数。", p);
-                return new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
+                return prepared?.Parameters[i] ?? new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
             }).ToArray();
             var symbol = new FunctionSymbol(frontend.functions.Count, "<lambda" + frontend.functions.Count + ">", function.Container,
                 type.Invoke.ReturnType, parameters, location, ReturnMode: type.Invoke.ReturnMode);
             symbol.BorrowReturnContracts.Add(type.Invoke);
             frontend.functions.Add(symbol.FullName, symbol);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(symbol, binding);
-            var binder = new BodyBinder(frontend, diagnostics, symbol) { captureFloor = floor, scope = new Scope(scope) };
+            var binder = prepared?.Binder ?? new BodyBinder(frontend, diagnostics, symbol) { captureFloor = floor, scope = new Scope(scope) };
             foreach (var parameter in parameters)
-                if (!binder.scope.Locals.TryAdd(parameter.Name, parameter)) diagnostics.Report("SHP1003", "lambda 参数名称重复。", syntax);
+                if (prepared is null ? !binder.scope.Locals.TryAdd(parameter.Name, parameter) : parameters.Count(p => p.Name == parameter.Name) > 1)
+                    diagnostics.Report("SHP1003", "lambda 参数名称重复。", syntax);
             HirBlock body;
-            if (syntax.Body is BlockSyntax block) body = binder.BindBlock(block, false);
+            if (prepared is not null) body = binder.CompleteLambdaInput(syntax, symbol, prepared);
+            else if (syntax.Body is BlockSyntax block) body = binder.BindBlock(block, false);
             else if (symbol.ReturnType == TypeSymbol.Void) body = binder.BindVoidExpressionBody((ExpressionSyntax)syntax.Body);
             else body = binder.BindExpressionBody((ExpressionSyntax)syntax.Body);
             binder.PopScope();
