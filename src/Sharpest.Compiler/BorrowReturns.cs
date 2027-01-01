@@ -346,6 +346,7 @@ internal static class BorrowReturns
                         Expression(index.Initializer!);
                     }
                     Expression(property.Setter); break;
+                case HirDispose dispose: Expression(dispose.Value); break;
                 case HirPropertyWrite write: Expression(write.Call); break;
                 case HirDiscardAssignment discarded: Expression(discarded.Value); break;
                 case HirAssign assign:

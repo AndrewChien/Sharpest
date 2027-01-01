@@ -71,6 +71,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Math");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.IDisposable") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IDisposable")))
+            {
+                AddRuntime("Disposal");
+                CollectTypes(roots[^1].Members, "");
+                disposableInterface = (NamedTypeSymbol)types["System.IDisposable"];
+            }
             ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
             ValidateStaticImports(roots);
@@ -741,10 +748,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return new HirEmpty(location);
                 case LocalDeclarationStatementSyntax local:
                     var isConstant = local.Modifiers.Any(SyntaxKind.ConstKeyword);
-                    if (local.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.ConstKeyword)) || !local.UsingKeyword.IsKind(SyntaxKind.None) ||
-                        !local.AwaitKeyword.IsKind(SyntaxKind.None))
-                        frontend.Unsupported(local, "using、await 或其他局部修饰符");
+                    if (local.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.ConstKeyword)) || !local.AwaitKeyword.IsKind(SyntaxKind.None))
+                        frontend.Unsupported(local, "await 或其他局部修饰符");
+                    if (!local.UsingKeyword.IsKind(SyntaxKind.None)) return BindUsingDeclaration(local.Declaration);
                     return isConstant ? BindConstantDeclaration(local.Declaration) : BindDeclaration(local.Declaration);
+                case UsingStatementSyntax resource: return BindUsing(resource);
                 case ExpressionStatementSyntax expression:
                     if (expression.Expression is AssignmentExpressionSyntax deconstruction && HasTupleDeclarations(deconstruction.Left))
                         return IsTupleDeclaration(deconstruction.Left) ? BindTupleDeclaration(deconstruction) : BindMixedTupleDeclaration(deconstruction);
@@ -784,7 +792,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expr = BindExpression(expression);
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                 diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
             return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
@@ -829,7 +837,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             RequireType(place, function.ReturnType, context);
             if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
-            if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place) || IsClassReceiver(place)))
+            if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place) || IsClassReceiver(place) || IsUsingBinding(place)))
                 diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
             return new(place, SourceLocation.At(context), function.ReturnMode);
         }
@@ -864,7 +872,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP1003", $"局部变量 {name} 与当前或嵌套声明空间冲突。", item);
                 if (name == "_" && scope.NonlocalUses.Contains(name))
                     diagnostics.Report("SHP1002", "局部变量 _ 不能在声明之前用作 out 丢弃位置。", item);
-                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item));
+                var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(item))
+                {
+                    IsUsingVariable = declaration.Parent is UsingStatementSyntax ||
+                        declaration.Parent is LocalDeclarationStatementSyntax local && !local.UsingKeyword.IsKind(SyntaxKind.None)
+                };
                 scope.Locals.TryAdd(name, variable);
                 statements.Add(new HirDeclare(variable, initializer, SourceLocation.At(item)));
             }
@@ -889,7 +901,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var type = inferred ? null : frontend.BindType(reference.Type, allowVoid: false, function.Container);
                 var source = BindExpression(initializer.Expression);
                 if (!IsPlace(source)) diagnostics.Report("SHP3008", "ref 局部来源必须是已有局部、参数、字段或合法借用调用位置。", initializer);
-                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source) || IsClassReceiver(source)))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(source) || IsIterationStorage(source) || IsClassReceiver(source) || IsUsingBinding(source)))
                     diagnostics.Report("SHP3006", "不能从只读借用建立可写 ref 局部。", initializer);
                 type ??= source.Type;
                 if (type.IsBorrowedValue) diagnostics.Report("SHP3013", "ref 借用值句柄局部尚未开放。", item);
@@ -1433,6 +1445,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindPlace(ExpressionSyntax syntax)
         {
             var expression = BindInitializationTarget(syntax) ?? BindMutationExpression(syntax);
+            if (IsUsingBinding(expression)) diagnostics.Report("SHP3070", "不能重新赋值 using 资源绑定。", syntax);
             if (expression is HirPropertyTarget) return expression;
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };
             if (!constructorTarget) expression = BindAutoPropertyTarget(expression, syntax);

@@ -218,9 +218,9 @@ internal sealed partial class Frontend
                 if (extension && mode == ParameterMode.Value)
                     receiver = ConvertExpression(receiver, invocation.Expression, parameter.Type);
                 if (extension) RequireType(receiver, parameter.Type, invocation.Expression);
-                if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver))
+                if (mode == ParameterMode.Ref && !IsBorrowPlace(receiver) && !frontend.IsResourceDisposal(target!))
                     diagnostics.Report("SHP3004", "可写实例接收者需要变量、字段、数组元素或 ref 返回位置；请先保存临时值。", invocation.Expression);
-                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver) || extension && IsClassReceiver(receiver)))
+                if (mode == ParameterMode.Ref && (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver) || extension && (IsClassReceiver(receiver) || IsUsingBinding(receiver))))
                     diagnostics.Report("SHP3006", "不能通过只读接收者调用可写实例方法。", invocation.Expression);
                 arguments.Add(mode == ParameterMode.Value ? receiver : new HirBorrowArgument(receiver, mode, receiver.Location));
             }
@@ -243,6 +243,8 @@ internal sealed partial class Frontend
             }
             if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
+            if (callable is null && !extension && arguments.Count == 1 && frontend.IsResourceDisposal(target) && receiver is not null)
+                return BindDispose(receiver, invocation);
             if (arguments.Count == target.Parameters.Count &&
                 (parameterOrder is null || !parameterOrder.Where((position,index)=>position!=index).Any()))
                 return new HirCall(target, arguments, SourceLocation.At(invocation)) { Callable = callable };
@@ -295,7 +297,7 @@ internal sealed partial class Frontend
             if (explicitReference && (source is CastExpressionSyntax || !IsBorrowPlace(value)))
                 diagnostics.Report("SHP3004", "显式 in/ref/out 实参需要变量、字段或借用调用位置。", argument);
             if (mode is ParameterMode.Ref or ParameterMode.Out &&
-                (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value)))
+                (IsReadOnlyPlace(value) || IsIterationStorage(value) || IsClassReceiver(value) || IsUsingBinding(value)))
                 diagnostics.Report("SHP3006", "不能将只读借用或 class this 再借用为 ref/out。", argument);
             if (parameter is not null) RequireType(value, parameter.Type, argument);
             return mode == ParameterMode.Value ? value : new HirBorrowArgument(value, mode, SourceLocation.At(argument));

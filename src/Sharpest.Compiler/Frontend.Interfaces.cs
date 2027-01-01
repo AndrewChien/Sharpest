@@ -148,6 +148,8 @@ internal sealed partial class Frontend
             var actual = FindInterfaceImplementation(type, required);
             var valid = actual is not null;
             if (!valid) diagnostics.Report("SHP3041", $"{type} 缺少 {contract}.{required.SourceName} 的 public 实现，或静态／实例、参数、返回、接收者效果不匹配。", type.Location);
+            else if (IsResourceDisposal(actual!) && !IsDisposalContract(required))
+                diagnostics.Report("SHP3070", "消费式 Dispose 不能实现无原生 IDisposable 契约的普通同名接口方法。", type.Location);
             else if (required.HasBorrowedResult) actual!.BorrowReturnContracts.Add(required);
         }
     }

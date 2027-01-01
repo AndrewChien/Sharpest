@@ -10,7 +10,10 @@ public enum BinaryOperator
 
 public enum ParameterMode { Value, In, Ref, Out }
 public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, SourceLocation Location,
-    ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false, bool IsDiscard = false);
+    ParameterMode Mode = ParameterMode.Value, bool IsIterationVariable = false, bool IsDiscard = false)
+{
+    internal bool IsUsingVariable { get; init; }
+}
 
 public sealed record BorrowReturnSource(int ParameterIndex, IReadOnlyList<FieldSymbol> Fields, bool IsWholeSource = false)
 {
@@ -216,6 +219,7 @@ public sealed record HirTuplePropertyTarget(HirPropertyTarget Target, VariableSy
 public sealed record HirPropertyWrite(HirCall Call, TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirPropertyUpdate(HirPropertyTarget Target, VariableSymbol? Receiver, IReadOnlyList<VariableSymbol> Indices,
     HirDeclare Previous, HirExpression Update, HirCall Setter, SourceLocation Location, bool OnlyWhenNull = false) : HirExpression(Update.Type, Location);
+public sealed record HirDispose(HirExpression Value, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirDiscardAssignment(HirExpression Value, SourceLocation Location) : HirExpression(Value.Type, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)

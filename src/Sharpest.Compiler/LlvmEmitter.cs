@@ -256,11 +256,21 @@ internal sealed partial class LlvmEmitter
         {
             Line($"define internal void @sharpest_drop_type{type.Id}(ptr %object) {{");
             Line("entry:");
+            if (type.Disposer is { } hook && !hook.PassesObjectPayload(0)) Line("  %receiver = alloca ptr, align 8");
             if (!type.IsStruct)
             {
                 Line("  %empty = icmp eq ptr %object, null");
                 Line("  br i1 %empty, label %done, label %release");
                 Line("release:");
+            }
+            if (type.Disposer is { } disposer)
+            {
+                if (disposer.PassesObjectPayload(0)) Line($"  call void @s{disposer.Id}(ptr %object)");
+                else
+                {
+                    Line("  store ptr %object, ptr %receiver");
+                    Line($"  call void @s{disposer.Id}(ptr %receiver)");
+                }
             }
             foreach (var field in type.Fields.Where(f => !f.Type.IsCopy))
             {

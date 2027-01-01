@@ -10,6 +10,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 {
     private int remaining = stepLimit;
     private int depth;
+    private bool panicking;
     private readonly List<Frame> frames = [];
     private readonly Stack<List<RuntimeValue>> expressionRoots = [];
     private readonly List<string> events = [];
@@ -92,13 +93,21 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 
     private void Step()
     {
-        if (--remaining < 0) throw new SharpestPanicException("参考执行器达到步数限制。");
+        if (--remaining < 0)
+        {
+            panicking = true;
+            throw new SharpestPanicException("参考执行器达到步数限制。");
+        }
     }
 
     private RuntimeArgument Call(FunctionSymbol function, RuntimeArgument[] arguments)
     {
         Step();
-        if (++depth > 256) throw new SharpestPanicException("参考执行器达到递归深度限制。");
+        if (++depth > 256)
+        {
+            panicking = true;
+            throw new SharpestPanicException("参考执行器达到递归深度限制。");
+        }
         var frame = new Frame();
         frames.Add(frame);
         try
@@ -425,6 +434,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             install?.Invoke(result);
             return result;
         }
+        catch (SharpestPanicException) { panicking = true; throw; }
         finally
         {
             expressionRoots.Pop();
@@ -437,6 +447,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var roots = new List<RuntimeValue>();
         expressionRoots.Push(roots);
         try { return BorrowPlace(expression, frame); }
+        catch (SharpestPanicException) { panicking = true; throw; }
         finally
         {
             expressionRoots.Pop();
@@ -848,6 +859,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return increment.IsPostfix ? old : next;
             case HirObjectInitialization initialization:
                 return EvaluateObjectInitialization(initialization, frame);
+            case HirDispose dispose:
+                var disposed = Evaluate(dispose.Value, frame);
+                Adopt(disposed);
+                DropValue(disposed);
+                return new RuntimeValue(TypeSymbol.Void);
             case HirPropertyUpdate update:
                 return EvaluatePropertyUpdate(update, frame);
             case HirPropertyWrite write:
@@ -1258,6 +1274,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private void Drop(OwnedObject? resource, int? initializedCount = null, int start = 0)
     {
         if (resource is null || !resource.Alive) return;
+        if (!panicking && resource.Type is NamedTypeSymbol { Disposer: { } disposer } && resource.Fields.All(field => field.Initialized))
+        {
+            events.Add($"dispose:{resource.Type}#{resource.Id}");
+            Call(disposer, [new RuntimeArgument(null, new RuntimePlace(new Cell(new RuntimeValue(resource.Type, Object: resource)), []))]);
+        }
         resource.Alive = false;
         foreach (var field in resource.Fields.Skip(start).Take((initializedCount ?? resource.Fields.Length) - start)) DropValue(field);
         if (resource.Id == 0) return;

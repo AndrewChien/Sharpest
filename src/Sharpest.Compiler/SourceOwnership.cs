@@ -178,6 +178,16 @@ internal static class SourceOwnership
                             {
                                 if (load.Source.HasElementSource)
                                     diagnostics.Report("SHP3014", "不能按值移出数组或视图的拥有元素及其拥有字段；请通过正常返回前恢复有效值的 ref 函数替换。", load.Location);
+                                foreach (var origin in load.Source.Sources)
+                                {
+                                    var ownerType = origin.Canonical.Root.Type;
+                                    foreach (var field in origin.Canonical.Fields)
+                                    {
+                                        if (ownerType is NamedTypeSymbol { Disposer: not null })
+                                            diagnostics.Report("SHP3070", "不能移出带释放钩子对象的拥有字段；请借用或通过恢复有效值的 ref 函数替换。", load.Location);
+                                        ownerType = field.Type;
+                                    }
+                                }
                                 if (load.Source.Root.Mode == ParameterMode.In)
                                     diagnostics.Report("OWN2006", "不能从 in 参数移动拥有字段。", load.Location);
                                 operations.AddRange(Access(load.Source, new TakeField(Name(load.Source.Canonical.Root), Path(load.Source), Name(load.Target), site), site));

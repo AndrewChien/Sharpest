@@ -1195,6 +1195,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(result);
             case HirObjectInitialization initialization:
                 return LowerObjectInitialization(initialization);
+            case HirDispose dispose:
+                var disposed = CopyToTemporary(LowerExpression(dispose.Value), dispose.Location);
+                current.Instructions.Add(new LirDrop(disposed.Slot!, dispose.Location));
+                return new Operand(TypeSymbol.Void, null, 0);
             case HirPropertyUpdate update:
                 return LowerPropertyUpdate(update);
             case HirPropertyWrite write:
