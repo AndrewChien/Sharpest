@@ -45,7 +45,7 @@ internal static class ScalarPatterns
     // arithmetic, including explicit unchecked subexpressions, independently of
     // the language's unchecked runtime integer operators.
     public static HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true,
-        Func<ExpressionSyntax, HirConstant?>? resolve = null, Func<TypeSyntax, EnumTypeSymbol?>? resolveType = null)
+        Func<ExpressionSyntax, HirConstant?>? resolve = null, Func<TypeSyntax, TypeSymbol?>? resolveType = null)
     {
         HirConstant? Evaluate(ExpressionSyntax child, bool overflow) => Constant(child, overflow, resolve, resolveType);
         var location = SourceLocation.At(syntax);

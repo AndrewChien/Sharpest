@@ -16,19 +16,28 @@ internal sealed partial class Frontend
 
     private void CollectRecord(RecordDeclarationSyntax syntax, string prefix)
     {
-        if (!syntax.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) || !syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword))
+        var parts = TypeParts(syntax);
+        if (parts[0] != syntax) return;
+        // Keep the positional declaration's original imports, defaults and unsafe context.
+        syntax = parts.OfType<RecordDeclarationSyntax>().FirstOrDefault(part => part.ParameterList is not null) ?? syntax;
+        if (!syntax.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword) || !TypeHasModifier(syntax, SyntaxKind.ReadOnlyKeyword))
         {
             diagnostics.Report("SHP3028", "当前记录支持 readonly record struct；可写记录与 record class 尚未开放。", syntax);
             return;
         }
-        CheckModifiers(syntax.Modifiers, syntax, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
-        if (syntax.AttributeLists.Count != 0) Unsupported(syntax, "记录类型属性");
-        if (syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0)
-            diagnostics.Report("SHP3038", "非泛型记录不能声明类型参数约束。", syntax);
-        if (syntax.BaseList?.Types.Any(t => t is not SimpleBaseTypeSyntax) == true)
-            Unsupported(syntax.BaseList, "记录接口基表不能包含构造实参");
+        foreach (var part in parts)
+        {
+            CheckModifiers(part.Modifiers, part, SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword);
+            if (part.AttributeLists.Count != 0) Unsupported(part, "记录类型属性");
+            if (part.TypeParameterList is null && part.ConstraintClauses.Count != 0)
+                diagnostics.Report("SHP3038", "非泛型记录不能声明类型参数约束。", part);
+            if (part != syntax && part.TypeParameterList is not null)
+                _ = CollectTypeParameters(part.TypeParameterList, part.ConstraintClauses);
+            if (part.BaseList?.Types.Any(t => t is not SimpleBaseTypeSyntax) == true)
+                Unsupported(part.BaseList, "记录接口基表不能包含构造实参");
+        }
         var name = syntax.Identifier.ValueText;
-        var parameters = syntax.TypeParameterList is null ? [] : CollectTypeParameters(syntax.TypeParameterList, syntax.ConstraintClauses);
+        var parameters = syntax.TypeParameterList is null ? [] : CollectTypeParameters(syntax.TypeParameterList, TypeConstraints(syntax));
         var fullName = Join(prefix, name) + (parameters.Count == 0 ? "" : "<" + string.Join(",", parameters) + ">");
         var type = new NamedTypeSymbol(types.Count, name, fullName, true, false, SourceLocation.At(syntax))
             { IsReadOnlyRecord = true, TypeArguments = parameters };
@@ -42,10 +51,10 @@ internal sealed partial class Frontend
                 var definition = new GenericType(type, syntax, parameters);
                 genericTypes.Add(type, definition); genericTypeOwners.Add(fullName, type);
                 genericTypeInstances.Add(new(definition, parameters), type);
-                if (syntax.Members.OfType<EnumDeclarationSyntax>().Any()) Unsupported(syntax, "泛型记录内的嵌套枚举");
+                if (TypeMembers(syntax).OfType<EnumDeclarationSyntax>().Any()) Unsupported(syntax, "泛型记录内的嵌套枚举");
             }
         }
-        foreach (var nested in syntax.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, type.FullName, nested: true);
+        foreach (var nested in TypeMembers(syntax).OfType<EnumDeclarationSyntax>()) CollectEnum(nested, type.FullName, nested: true);
     }
 
     private static bool IsRecordToString(MethodDeclarationSyntax method) =>
@@ -92,7 +101,7 @@ internal sealed partial class Frontend
             fields.Add(new(fields.Count, name, fieldType, type, true, SourceLocation.At(parameter), IsInitOnlyProperty: true));
         }
         var methodNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var member in syntax.Members)
+        foreach (var member in TypeMembers(syntax))
         {
             if (IsConstantField(member)) continue;
             var name = member switch { MethodDeclarationSyntax method => method.Identifier.ValueText,

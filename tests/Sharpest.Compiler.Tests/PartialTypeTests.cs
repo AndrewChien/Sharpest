@@ -164,7 +164,7 @@ public sealed class PartialTypeTests
         Assert.False(Compile(["partial class Program{static partial void Hook();static int Main()=>0;}"]).Success);
         Assert.Contains(Compile(["partial interface I<T>{}", "partial interface I<out T>{}static class Program{static int Main()=>0;}"]).Diagnostics,
             diagnostic => diagnostic.Code == "SHP3038");
-        Assert.False(Compile(["readonly partial record struct Pair(int A);static class Program{static int Main()=>0;}"]).Success);
+        Assert.False(Compile(["partial record Pair(int A);static class Program{static int Main()=>0;}"]).Success);
     }
 
     [WindowsTheory] [InlineData(true)]

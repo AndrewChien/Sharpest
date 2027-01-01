@@ -88,13 +88,15 @@ internal sealed partial class Frontend
         ScalarPatterns.Constant(syntax, checkOverflow,
             expression => expression is SizeOfExpressionSyntax size ? SizeOfConstant(size, container)
                 : ResolveEnumConstant(expression, container, declaration) ?? ResolveMemberConstant(expression, container) as HirConstant,
-            type => ResolveEnumType(type, container));
+            type => ResolveConstantType(type, container));
 
-    private EnumTypeSymbol? ResolveEnumType(TypeSyntax syntax, string container)
+    private TypeSymbol? ResolveConstantType(TypeSyntax syntax, string container)
     {
-        var type = ResolveType(syntax.ToString(), container, syntax) as EnumTypeSymbol;
-        if (type is not null) CheckEnumAccess(type, container, syntax);
-        return type;
+        if (syntax is IdentifierNameSyntax name && activeTypeArguments?.ContainsKey(name.Identifier.ValueText) == true)
+            return null;
+        var type = ResolveType(syntax.ToString(), container, syntax);
+        if (type is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
+        return IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol ? type : null;
     }
 
     private HirConstant? ResolveEnumConstant(ExpressionSyntax syntax, string container, EnumTypeSymbol? declaration)
@@ -128,7 +130,7 @@ internal sealed partial class Frontend
     {
         private HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true) => ScalarPatterns.Constant(syntax, checkOverflow,
             ResolveConstant,
-            type => frontend.ResolveEnumType(type, function.Container));
+            type => frontend.ResolveConstantType(type, function.Container));
 
         private static TypeSymbol ScalarStorage(TypeSymbol type) => type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
         private static bool IsScalar(TypeSymbol type) => IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol;

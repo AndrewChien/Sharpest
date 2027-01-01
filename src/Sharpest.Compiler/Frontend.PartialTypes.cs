@@ -29,6 +29,8 @@ internal sealed partial class Frontend
             if (access > 1) diagnostics.Report("SHP3068", "partial 类型各部分的显式访问修饰符必须一致。", first);
             if (parts.Any(part => part.Modifiers.Any(SyntaxKind.StaticKeyword)) && parts.Any(part => part.Modifiers.Any(SyntaxKind.SealedKeyword)))
                 diagnostics.Report("SHP3068", "partial 静态类不能同时显式声明 sealed。", first);
+            if (parts.OfType<RecordDeclarationSyntax>().Count(part => part.ParameterList is not null) > 1)
+                diagnostics.Report("SHP3068", "partial 记录只能有一个部分声明位置参数列表。", first);
         }
 
         static IEnumerable<string> Names(TypeDeclarationSyntax type) =>
@@ -38,7 +40,7 @@ internal sealed partial class Frontend
         {
             foreach (var member in members)
                 if (member is BaseNamespaceDeclarationSyntax ns) Visit(ns.Members, Join(prefix, NamespaceName(ns.Name)));
-                else if (member is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax)
+                else if (member is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax or RecordDeclarationSyntax)
                 {
                     var type = (TypeDeclarationSyntax)member;
                     var key = Join(prefix, type.Identifier.ValueText) + "`" + (type.TypeParameterList?.Parameters.Count ?? 0);

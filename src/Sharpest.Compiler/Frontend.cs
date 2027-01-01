@@ -504,7 +504,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         foreach (var modifier in modifiers)
             if (!allowed.Contains(modifier.Kind()) && !(modifier.IsKind(SyntaxKind.UnsafeKeyword) &&
                 node is TypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax) &&
-                !(modifier.IsKind(SyntaxKind.PartialKeyword) && node is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax))
+                !(modifier.IsKind(SyntaxKind.PartialKeyword) && node is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax or RecordDeclarationSyntax))
                 Unsupported(node, $"修饰符 {modifier.ValueText}");
     }
 
