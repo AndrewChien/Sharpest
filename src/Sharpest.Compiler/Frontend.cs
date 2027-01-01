@@ -49,7 +49,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             // Attribute arguments are compile-time contracts, not runtime string uses.
             var usesStrings = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).Any(n =>
-                n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax));
+                n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax ||
+                n is InvocationExpressionSyntax invocation && IsNameOfSyntax(invocation)));
             var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
                 m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
             if (usesStrings) AddRuntime("Text");
@@ -259,6 +260,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     CollectRecord(record, prefix);
                     break;
                 case BaseNamespaceDeclarationSyntax ns:
+                    CollectNameOfNamespace(Join(prefix, ns.Name.ToString()));
                     CollectTypes(ns.Members, Join(prefix, ns.Name.ToString()));
                     break;
                 case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax:
@@ -1931,6 +1933,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
         private HirExpression BindCall(InvocationExpressionSyntax invocation)
         {
+            if (IsNameOfOperator(invocation)) return BindNameOf(invocation);
             var calledMember = CalledMember(invocation);
             HirExpression? instanceReceiver = invocation.Expression is MemberBindingExpressionSyntax ? conditionalReceiver : null;
             if (invocation.Expression is MemberAccessExpressionSyntax instance &&

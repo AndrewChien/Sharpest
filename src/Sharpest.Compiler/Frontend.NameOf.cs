@@ -1,0 +1,191 @@
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Sharpest.Compiler;
+
+internal sealed partial class Frontend
+{
+    private readonly HashSet<string> nameOfNamespaces = ["System", "System.Collections", "System.Collections.Generic"];
+
+    private void CollectNameOfNamespace(string name)
+    {
+        while (nameOfNamespaces.Add(name))
+        {
+            var separator = name.LastIndexOf('.');
+            if (separator < 0) break;
+            name = name[..separator];
+        }
+    }
+
+    private static bool IsNameOfSyntax(InvocationExpressionSyntax syntax) =>
+        syntax.Expression is IdentifierNameSyntax { Identifier.Text: "nameof" };
+
+    private sealed partial class BodyBinder
+    {
+        // A name can denote a value, a type, a namespace, or a method group.
+        // This descriptor deliberately contains no executable HIR.
+        private sealed record NameOfEntity(TypeSymbol? Type = null, string? Namespace = null);
+
+        private NamedTypeSymbol? NameOfOwner => frontend.genericTypeOwners.GetValueOrDefault(function.Container) ??
+            frontend.types.GetValueOrDefault(function.Container) as NamedTypeSymbol;
+
+        private bool IsNameOfOperator(InvocationExpressionSyntax syntax) => IsNameOfSyntax(syntax) &&
+            scope.Lookup("nameof") is null && scope.LookupFunction("nameof") is null &&
+            NameOfDeclaration(NameOfOwner, "nameof") is null &&
+            frontend.ResolveType("nameof", function.Container, syntax) is null && NameOfNamespace("nameof") is null;
+
+        private HirStringLiteral BindNameOf(InvocationExpressionSyntax syntax)
+        {
+            var arguments = syntax.ArgumentList.Arguments;
+            var name = "";
+            if (arguments.Count != 1 || arguments[0].NameColon is not null || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                diagnostics.Report("SHP1004", "nameof 需要一个无名称、无引用修饰符的命名实体。", syntax);
+            else
+            {
+                var operand = arguments[0].Expression;
+                if (ResolveNameOf(operand) is not null)
+                    name = operand switch
+                    {
+                        SimpleNameSyntax simple => simple.Identifier.ValueText,
+                        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+                        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+                        _ => ""
+                    };
+            }
+            return new(Encoding.UTF8.GetBytes(name), SourceLocation.At(syntax));
+        }
+
+        private NameOfEntity? ResolveNameOf(ExpressionSyntax syntax, bool receiver = false)
+        {
+            if (syntax is IdentifierNameSyntax identifier)
+            {
+                var name = identifier.Identifier.ValueText;
+                if (scope.Lookup(name) is { } variable) return new(variable.Type);
+                scope.NonlocalUses.Add(name);
+                if (scope.LookupFunction(name) is not null && !receiver) return new();
+                if (frontend.activeTypeArguments?.GetValueOrDefault(name) is { } parameter) return new(parameter);
+                if (NameOfDeclaration(NameOfOwner, name) is not null)
+                    return ResolveNameOfMember(NameOfOwner!, identifier, receiver);
+            }
+            if (syntax is ThisExpressionSyntax && receiver && Receiver is { } self) return new(self.Type);
+            if (syntax is PredefinedTypeSyntax primitive && receiver)
+                return new(frontend.BindType(primitive, false, function.Container));
+            if (syntax is SimpleNameSyntax or MemberAccessExpressionSyntax || receiver && syntax is AliasQualifiedNameSyntax)
+            {
+                if (syntax is not MemberAccessExpressionSyntax member || !HasNameOfValueRoot(member.Expression))
+                {
+                    if (NameOfType(syntax) is { } type) return new(type);
+                    if (NameOfNamespace(syntax.ToString()) is { } ns) return new(Namespace: ns);
+                }
+                if (syntax is MemberAccessExpressionSyntax access && access.IsKind(SyntaxKind.SimpleMemberAccessExpression) &&
+                    ResolveNameOf(access.Expression, receiver: true) is { } target)
+                {
+                    if (target.Type is { } memberType) return ResolveNameOfMember(memberType, access.Name, receiver);
+                    if (target.Namespace is { } prefix)
+                    {
+                        var qualified = SyntaxFactory.ParseName(Join(prefix, access.Name.ToString()));
+                        if (NameOfType(qualified) is { } imported) return new(imported);
+                    }
+                }
+            }
+            diagnostics.Report("SHP1002", "nameof 需要当前作用域内可访问的名称；不能使用调用、构造、索引、运算或未解析名称。", syntax);
+            return null;
+        }
+
+        private bool HasNameOfValueRoot(ExpressionSyntax syntax)
+        {
+            while (syntax is MemberAccessExpressionSyntax member) syntax = member.Expression;
+            return syntax is ThisExpressionSyntax || syntax is IdentifierNameSyntax name &&
+                (scope.Lookup(name.Identifier.ValueText) is not null || NameOfDeclaration(NameOfOwner, name.Identifier.ValueText) is not null);
+        }
+
+        private TypeSymbol? NameOfType(ExpressionSyntax syntax)
+        {
+            var type = frontend.ResolveType(syntax.ToString(), function.Container, syntax);
+            var generic = syntax as GenericNameSyntax ?? (syntax as MemberAccessExpressionSyntax)?.Name as GenericNameSyntax ??
+                (syntax as QualifiedNameSyntax)?.Right as GenericNameSyntax;
+            if (type is null && generic is not null && !generic.IsUnboundGenericName &&
+                (syntax == generic || syntax.ToString().StartsWith("System.", StringComparison.Ordinal)) &&
+                generic.Identifier.ValueText is "List" or "Span" or "ReadOnlySpan" or "Func" or "Action")
+                type = frontend.BindType(SyntaxFactory.ParseTypeName(syntax.ToString()), false, function.Container);
+            if (type is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax);
+            if (type is DelegateTypeSymbol { Owner: { } owner, IsAccessibleOutsideOwner: false } && function.Container != owner)
+                diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);
+            return type;
+        }
+
+        private string? NameOfNamespace(string name)
+        {
+            if (name.StartsWith("global::", StringComparison.Ordinal))
+                return frontend.nameOfNamespaces.Contains(name[8..]) ? name[8..] : null;
+            var prefix = function.Container;
+            while (true)
+            {
+                var qualified = Join(prefix, name);
+                if (frontend.nameOfNamespaces.Contains(qualified)) return qualified;
+                var separator = prefix.LastIndexOf('.');
+                if (separator < 0) break;
+                prefix = prefix[..separator];
+            }
+            return frontend.nameOfNamespaces.Contains(name) ? name : null;
+        }
+
+        private MemberDeclarationSyntax? NameOfDeclaration(NamedTypeSymbol? owner, string name)
+        {
+            if (owner is null) return null;
+            var members = frontend.typeDeclarations.FirstOrDefault(declaration => declaration.Symbol == (owner.GenericDefinition ?? owner)).Syntax?
+                .Members.Where(member => member switch
+                {
+                    BaseFieldDeclarationSyntax field => field.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
+                    PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
+                    MethodDeclarationSyntax method => method.Identifier.ValueText == name,
+                    _ => false
+                }).ToArray() ?? [];
+            // A method group remains accessible if any of its overloads is accessible.
+            return members.FirstOrDefault(member => member.Modifiers.Any(SyntaxKind.PublicKeyword) || member.Modifiers.Any(SyntaxKind.InternalKeyword)) ??
+                members.FirstOrDefault();
+        }
+
+        private NameOfEntity? ResolveNameOfMember(TypeSymbol type, SimpleNameSyntax syntax, bool receiver)
+        {
+            var name = syntax.Identifier.ValueText;
+            if (type is EnumTypeSymbol enumeration && syntax is IdentifierNameSyntax && enumeration.Members.Any(member => member.Name == name))
+                return new(enumeration);
+            if (type is NamedTypeSymbol owner)
+            {
+                var declaration = NameOfDeclaration(owner, name);
+                if (declaration is not null)
+                {
+                    var accessible = declaration.Modifiers.Any(SyntaxKind.PublicKeyword) || declaration.Modifiers.Any(SyntaxKind.InternalKeyword) ||
+                        owner.IsInterface || frontend.SameTypeDefinition(owner.FullName, function.Container);
+                    if (!accessible) diagnostics.Report("SHP1006", $"无法访问私有成员 {owner}.{name}。", syntax);
+                    if (syntax is IdentifierNameSyntax && !(receiver && declaration is MethodDeclarationSyntax))
+                    {
+                        if (!receiver) return new();
+                        var memberType = declaration switch
+                        {
+                            BaseFieldDeclarationSyntax field => field.Declaration.Type,
+                            PropertyDeclarationSyntax property => property.Type,
+                            _ => null
+                        };
+                        if (memberType is not null)
+                        {
+                            TypeSymbol? result = null;
+                            frontend.InTypeContext(owner, () => result = frontend.BindType(memberType, false, owner.FullName));
+                            return new(result);
+                        }
+                    }
+                }
+                else if (syntax is IdentifierNameSyntax && owner.Fields.FirstOrDefault(field => field.Name == name) is { } field)
+                {
+                    CheckFieldAccessibility(field, syntax);
+                    return new(field.Type);
+                }
+            }
+            diagnostics.Report("SHP1002", $"nameof 无法解析成员 {type}.{name}；带类型实参的方法组和外部元数据成员尚未开放。", syntax);
+            return null;
+        }
+    }
+}

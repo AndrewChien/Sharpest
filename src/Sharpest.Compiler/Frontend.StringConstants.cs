@@ -15,6 +15,8 @@ internal sealed partial class Frontend
             {
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression):
                     return (HirStringLiteral)BindExpression(literal);
+                case InvocationExpressionSyntax invocation when IsNameOfOperator(invocation):
+                    return BindNameOf(invocation);
                 case IdentifierNameSyntax or MemberAccessExpressionSyntax:
                     return ResolveConstantValue(syntax) as HirStringLiteral;
                 case ParenthesizedExpressionSyntax parentheses:
