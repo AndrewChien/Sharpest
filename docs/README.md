@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [自然函数类型实参](rfcs/0197-natural-function-arguments.md) | 泛型按值类型参数、直接／元组元素、自然类型缓存、目标回退与回调依赖 |
 | [自然方法组局部变量](rfcs/0196-natural-method-group-locals.md) | var直接初始化、声明签名一致性、显式类型实参、接口绑定保持与指针表示 |
 | [自然 lambda 局部变量](rfcs/0195-natural-lambda-locals.md) | var直接初始化、自然Func／Action、共同体复用、指针表示与安全边界 |
 | [引用 lambda 推断](rfcs/0194-reference-lambda-inference.md) | 返回写法过滤、共同引用模式、精确输出、位置保持与借用来源 |

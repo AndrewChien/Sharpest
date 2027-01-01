@@ -48,6 +48,6 @@ lambda 仍使用现有无捕获静态函数和 Copy 函数指针，不增加环�
 
 ## 范围与验证
 
-新增泛型推断遍历直接 lambda 与元组中的 lambda；条件／switch 分支中的 lambda 仍沿已有明确目标绑定，不扩展为分支内容的泛型反推。不同形参上下文的完整体推断、任意尚无类型内容的联合推断、一般自然函数类型联合推断、捕获、async、委托变型与多播仍未开放；局部var直接lambda的自然Func／Action见 [RFC 0195](0195-natural-lambda-locals.md)。
+新增泛型推断遍历直接 lambda 与元组中的 lambda；条件／switch 分支中的 lambda 仍沿已有明确目标绑定，不扩展为分支内容的泛型反推。不同形参上下文的完整体推断、任意尚无类型内容的联合推断、分支及整个无目标聚合的一般自然函数类型联合推断、捕获、async、委托变型与多播仍未开放；局部var直接lambda的自然Func／Action见 [RFC 0195](0195-natural-lambda-locals.md)，自然函数类型补足泛型方法直接类型参数的按值实参见 [RFC 0197](0197-natural-function-arguments.md)。
 
 共同语义用固定 Roslyn C#12 的实际编译／执行检查，配合 HIR 值、分配／释放、只建立实际 lambda、LLVM、非法推断及所有权负例，以及少量限时 Dev／Release 原生执行。例子见[泛型 lambda](../../examples/lambda-generic-inference/README.md)，实际批次和失败修正见[进度](../进度.md)。不以此代替 Rust 性能／内存、相对 GC 速度或完整语言验收。

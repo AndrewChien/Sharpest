@@ -20,8 +20,9 @@ internal sealed partial class Frontend
                 result = frontend.BindType(returnType, true, function.Container);
             else
             {
-                PrepareLambdaInput(syntax, [new FunctionSymbol(-1, "<natural-lambda>", function.Container,
-                    TypeSymbol.Void, parameters, SourceLocation.At(syntax))]);
+                if (!lambdaInputs.ContainsKey(syntax))
+                    PrepareLambdaInput(syntax, [new FunctionSymbol(-1, "<natural-lambda>", function.Container,
+                        TypeSymbol.Void, parameters, SourceLocation.At(syntax))]);
                 result = lambdaInputs.TryGetValue(syntax, out var input) ? input.Binder.InferLambdaReturnType(input) : null;
             }
             if (result is null || result.IsBorrowedValue) return null;

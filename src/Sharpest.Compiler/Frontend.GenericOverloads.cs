@@ -119,7 +119,11 @@ internal sealed partial class Frontend
                             valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
                     }
                     for (int index = 0; index < supplied.Count; index++)
+                    {
+                        if (shape.Parameter(index).Mode == ParameterMode.Value)
+                            valid &= InferNaturalFunctionArguments(supplied[index].Expression, shape.Parameter(index).Type, definition.Parameters, inferred);
                         valid &= InferLambdaSignatures(supplied[index].Expression, shape.Parameter(index).Type, definition.Parameters, inferred);
+                    }
                     if (!valid) continue;
                     inferences.Add(new(shape, definition, inferred));
                 }

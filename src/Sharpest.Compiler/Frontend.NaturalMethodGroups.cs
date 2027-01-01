@@ -6,7 +6,7 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private DelegateTypeSymbol? NaturalMethodGroupType(ExpressionSyntax syntax)
+        private DelegateTypeSymbol? NaturalMethodGroupType(ExpressionSyntax syntax, bool reportErrors = true)
         {
             if (GetMethodGroupInput(syntax) is not { Target: { } target, Value: null } input) return null;
             var group = (input.Rebound ? [target] : frontend.MethodOverloads(target) ?? [target])
@@ -39,7 +39,8 @@ internal sealed partial class Frontend
 
             DelegateTypeSymbol? CannotInfer()
             {
-                diagnostics.Report("SHP3058", "自然方法组需要一致的可访问 static 声明签名及完整类型实参；仅支持按值 Func／Action，请为其他签名显式声明委托。", syntax);
+                if (reportErrors)
+                    diagnostics.Report("SHP3058", "自然方法组需要一致的可访问 static 声明签名及完整类型实参；仅支持按值 Func／Action，请为其他签名显式声明委托。", syntax);
                 return null;
             }
         }
