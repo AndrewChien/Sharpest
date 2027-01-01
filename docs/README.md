@@ -128,6 +128,7 @@
 | [class 资源钩子与 using](rfcs/0237-class-disposal-and-using.md) | 自动 drop、消费式 Dispose、using 边界、泛型契约与字段完整性 |
 | [条件访问的消费式释放](rfcs/0238-conditional-disposal.md) | 直接 ?.Dispose()、空值跳过、整个拥有值消费与借用限制 |
 | [完整存储释放状态分析](rfcs/0239-drop-state-analysis.md) | 确定为空的 drop 消除、分支／循环合流、引用写入及 struct 后续依赖 |
+| [字段路径释放状态分析](rfcs/0240-field-drop-state-analysis.md) | 字段子树移动、class 分配、覆盖／out 空值清理与保守来源转交 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

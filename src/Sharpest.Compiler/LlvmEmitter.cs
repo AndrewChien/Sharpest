@@ -14,7 +14,7 @@ internal sealed partial class LlvmEmitter
     private readonly Dictionary<IteratorTypeSymbol, int> iterators = [];
     private HashSet<int> payloadParameters = [];
     private IReadOnlySet<LirBinary> unsignedRemainders = new HashSet<LirBinary>();
-    private IReadOnlySet<LirInstruction> emptyDrops = new HashSet<LirInstruction>();
+    private DropStateAnalysis dropStates = DropStateAnalysis.Empty;
 
     public static string Emit(LirProgram program)
     {
@@ -632,7 +632,7 @@ internal sealed partial class LlvmEmitter
         register = 0;
         guard = 0;
         unsignedRemainders = RangeAnalysis.UnsignedRemainders(function);
-        emptyDrops = DropStateAnalysis.EmptyDrops(function);
+        dropStates = DropStateAnalysis.Analyze(function);
         var symbol = function.Symbol;
         var outputIndex = ReturnedOutput(symbol);
         var returnedOutput = outputIndex < 0 ? null : function.Slots.Where(s => s.IsParameter).ElementAt(outputIndex);
@@ -725,7 +725,7 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirStorageDead dead:
                 if (dead.Slot.IsBorrowed) break;
-                if (dead.Slot.OwnsValue && !emptyDrops.Contains(dead)) Drop(dead.Slot);
+                if (dead.Slot.OwnsValue && !dropStates.CanSkipDrop(dead)) Drop(dead.Slot);
                 EmitLifetime(dead.Slot, start: false);
                 break;
             case LirCopy copy: Store(copy.Target, Read(copy.Value)); break;
@@ -735,7 +735,7 @@ internal sealed partial class LlvmEmitter
                 if (move.Target == move.Value.Slot) break;
                 var moving = Read(move.Value);
                 Clear(move.Value.Slot!);
-                if (!emptyDrops.Contains(move)) Drop(move.Target);
+                if (!dropStates.CanSkipDrop(move)) Drop(move.Target);
                 Store(move.Target, moving);
                 break;
             case LirAllocate allocation:
@@ -743,7 +743,7 @@ internal sealed partial class LlvmEmitter
                 Store(allocation.Target, objectAddress);
                 InitializeDefaults(allocation.ObjectType, objectAddress, objectPayload: true);
                 break;
-            case LirDrop drop: if (!emptyDrops.Contains(drop)) Drop(drop.Slot); break;
+            case LirDrop drop: if (!dropStates.CanSkipDrop(drop)) Drop(drop.Slot); break;
             case LirNewArray array: EmitBuffer(array.Target, array.Length, array.InitializationOverwritten); break;
             case LirStackAlloc stack: EmitStackBuffer(stack); break;
             case LirIndexOfAny search: EmitIndexOfAny(search); break;
@@ -928,13 +928,13 @@ internal sealed partial class LlvmEmitter
                 if (!load.Source.Type.IsCopy)
                 {
                     Line($"  store {Type(load.Source.Type)} {Empty(load.Source.Type)}, ptr {source}");
-                    if (!emptyDrops.Contains(load)) Drop(load.Target);
+                    if (!dropStates.CanSkipDrop(load)) Drop(load.Target);
                 }
                 Store(load.Target, loaded);
                 break;
             case LirStore store:
                 var targetAddress = Address(store.Target);
-                if (!store.IsInitialization && !store.Value.Type.IsCopy)
+                if (!store.IsInitialization && !store.Value.Type.IsCopy && !dropStates.CanSkipDrop(store))
                 {
                     DropAt(store.Value.Type, targetAddress);
                 }
@@ -993,7 +993,7 @@ internal sealed partial class LlvmEmitter
                     {
                         var output = call.Arguments[i].Reference!;
                         var address = Address(output);
-                        DropAt(output.Type, address);
+                        if (!dropStates.CanSkipOutputDrop(call, i)) DropAt(output.Type, address);
                         StoreAt(output.Type, address, Empty(output.Type));
                     }
                 // Lowering gives every value-returning call a fresh temporary, disjoint
