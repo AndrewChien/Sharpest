@@ -22,10 +22,19 @@ internal static class StaticViewData
         HirConstant or HirDefault => true,
         HirUnary { Operator: UnaryOperator.Identity } unary => Constant(unary.Operand),
         HirUnary unary => unary.Type is not NamedTypeSymbol &&
-            !FloatingMath.IsOperation(unary.Operator) && unary.Operator != UnaryOperator.FloatIsNegative && Constant(unary.Operand),
+            CanEncode(unary.Operator) && Constant(unary.Operand),
         HirNewStruct { Constructor: null } aggregate => aggregate.Initializers.All(field => Constant(field.Value)),
         _ => false
     };
+
+    // Admission must be explicit: an unhandled operation cannot reuse its operand's bits.
+    private static bool CanEncode(UnaryOperator operation) => operation is
+        UnaryOperator.Negate or UnaryOperator.Not or UnaryOperator.Complement or
+        UnaryOperator.WidenByte or UnaryOperator.NarrowByte or UnaryOperator.WidenChar or UnaryOperator.NarrowChar or
+        UnaryOperator.WidenSByte or UnaryOperator.NarrowSByte or UnaryOperator.WidenShort or UnaryOperator.NarrowShort or
+        UnaryOperator.WidenUShort or UnaryOperator.NarrowUShort or UnaryOperator.ToInt32 or UnaryOperator.ToUInt32 or
+        UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 or UnaryOperator.FloatConvert or
+        UnaryOperator.FloatIsNaN or UnaryOperator.FloatIsFinite or UnaryOperator.FloatIsInfinity;
 
     private static void Encode(HirExpression value, Span<byte> destination)
     {
@@ -56,6 +65,9 @@ internal static class StaticViewData
         HirUnary unary => unary.Operator switch
         {
             UnaryOperator.FloatConvert => NumericTypes.Convert(Scalar(unary.Operand), unary.Operand.Type, unary.Type, unary.IsChecked),
+            UnaryOperator.FloatIsNaN => double.IsNaN(NumericTypes.Decode(Scalar(unary.Operand), unary.Operand.Type)) ? 1 : 0,
+            UnaryOperator.FloatIsFinite => double.IsFinite(NumericTypes.Decode(Scalar(unary.Operand), unary.Operand.Type)) ? 1 : 0,
+            UnaryOperator.FloatIsInfinity => double.IsInfinity(NumericTypes.Decode(Scalar(unary.Operand), unary.Operand.Type)) ? 1 : 0,
             UnaryOperator.Negate when NumericTypes.IsFloating(unary.Type) => NumericTypes.Negate(Scalar(unary.Operand), unary.Type),
             UnaryOperator.Negate => IntegerTypes.Truncate(unchecked(-Scalar(unary.Operand)), IntegerTypes.Storage(unary.Type)),
             UnaryOperator.Not => Scalar(unary.Operand) == 0 ? 1 : 0,
@@ -67,7 +79,9 @@ internal static class StaticViewData
             UnaryOperator.NarrowChar => Scalar(unary.Operand) & 65535,
             UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => IntegerTypes.Truncate(IntegerTypes.Value(Scalar(unary.Operand), unary.Operand.Type), IntegerTypes.Storage(unary.Type)),
             UnaryOperator.ToInt32 or UnaryOperator.ToUInt32 => unchecked((int)Scalar(unary.Operand)),
-            _ => Scalar(unary.Operand)
+            UnaryOperator.Identity or UnaryOperator.WidenByte or UnaryOperator.WidenChar or
+                UnaryOperator.WidenSByte or UnaryOperator.WidenShort or UnaryOperator.WidenUShort => Scalar(unary.Operand),
+            _ => throw new InvalidOperationException("静态视图没有该一元操作的编码实现。")
         },
         _ => throw new InvalidOperationException("静态视图仅编码已验证的常量初始化项。")
     };
