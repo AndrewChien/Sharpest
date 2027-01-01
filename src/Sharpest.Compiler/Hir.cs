@@ -1,6 +1,6 @@
 namespace Sharpest.Compiler;
 
-public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte, WidenChar, NarrowChar, WidenSByte, NarrowSByte, WidenShort, NarrowShort, WidenUShort, NarrowUShort }
+public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte, WidenChar, NarrowChar, WidenSByte, NarrowSByte, WidenShort, NarrowShort, WidenUShort, NarrowUShort, ToUInt32, ToInt32 }
 public enum BinaryOperator
 {
     Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,
@@ -255,7 +255,7 @@ public sealed record HirConditional(HirExpression Condition, HirExpression WhenT
     SourceLocation Location) : HirExpression(WhenTrue.Type, Location);
 public sealed record HirConditionalReference(HirExpression Condition, HirExpression WhenTrue, HirExpression WhenFalse,
     SourceLocation Location, bool ReadOnly = false) : HirExpression(WhenTrue.Type, Location);
-public readonly record struct ScalarPatternRange(int Min, int Max);
+public readonly record struct ScalarPatternRange(long Min, long Max);
 public sealed record HirStringDiscriminant(HirExpression Input, IReadOnlyList<HirStringLiteral> Values,
     FunctionSymbol Equal, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirSwitchArm(IReadOnlyList<ScalarPatternRange> Matches, IReadOnlyList<VariableSymbol> Bindings,

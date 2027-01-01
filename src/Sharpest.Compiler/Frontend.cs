@@ -1035,6 +1035,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return BindNull(expectedType, literal);
                 case LiteralExpressionSyntax literal when literal.Token.Value is int number:
                     return new HirConstant(number, TypeSymbol.Int, location);
+                case LiteralExpressionSyntax literal when literal.Token.Value is uint unsigned:
+                    return new HirConstant(unchecked((int)unsigned), TypeSymbol.UInt, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is bool boolean:
                     return new HirConstant(boolean ? 1 : 0, TypeSymbol.Bool, location);
                 case LiteralExpressionSyntax literal when literal.Token.Value is char character:
@@ -1087,9 +1089,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case ImplicitArrayCreationExpressionSyntax array:
                     var elements = array.Initializer.Expressions.Select(BindExpression).ToArray();
                     if (elements.Length == 0) diagnostics.Report("SHP1004", "隐式数组需要至少一个元素。", array);
-                    var elementType = elements.Any(e => e.Type == TypeSymbol.Int) && elements.All(e => IsInteger(e.Type))
-                        ? TypeSymbol.Int : elements.FirstOrDefault()?.Type ?? TypeSymbol.Int;
+                    var elementType = elements.Any(e => e.Type == TypeSymbol.UInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.UInt
+                        : elements.Any(e => e.Type == TypeSymbol.Int) && elements.All(e => IsInteger(e.Type))
+                            ? TypeSymbol.Int : elements.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                     if (elementType == TypeSymbol.Int) elements = elements.Select(PromoteByte).ToArray();
+                    if (elementType == TypeSymbol.UInt) elements = elements.Select(value => IntegerTypes.Implicit(value.Type, elementType)
+                        ? ConvertScalar(value, elementType, value.Location) : value).ToArray();
                     var inferredArray = frontend.ArrayOf(elementType);
                     foreach (var element in elements) RequireType(element, inferredArray.ElementType, array);
                     return new HirNewArray(inferredArray, new HirConstant(elements.Length, TypeSymbol.Int, location), elements, location);
@@ -1108,7 +1113,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.DefaultLiteralExpression) && expectedType is not null:
                     return BindDefault(expectedType, literal);
                 case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.UnaryMinusExpression) &&
-                    prefix.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } && magnitude == 2147483648:
+                    prefix.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } numberLiteral && magnitude == 2147483648 && ScalarPatterns.IsIntMinimumLiteral(numberLiteral):
                     return new HirConstant(int.MinValue, TypeSymbol.Int, location);
                 case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.PreIncrementExpression) ||
                     prefix.IsKind(SyntaxKind.PreDecrementExpression):
@@ -1293,21 +1298,22 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     return domain;
                 case ConstantPatternSyntax constant:
                     if (Constant(constant.Expression) is { } value && PatternConstantFits(value, inputType))
-                        return [new(value.Value, value.Value)];
+                        return [new(IntegerTypes.Value(value.Value, inputType), IntegerTypes.Value(value.Value, inputType))];
                     diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
                     return [];
                 case RelationalPatternSyntax relation:
                     if ((IsInteger(inputType) || inputType is EnumTypeSymbol) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
                     {
                         long low = domain[0].Min, high = domain[0].Max;
+                        var boundary = IntegerTypes.Value(bound.Value, inputType);
                         switch (relation.OperatorToken.Kind())
                         {
-                            case SyntaxKind.LessThanToken: high = (long)bound.Value - 1; break;
-                            case SyntaxKind.LessThanEqualsToken: high = bound.Value; break;
-                            case SyntaxKind.GreaterThanToken: low = (long)bound.Value + 1; break;
-                            case SyntaxKind.GreaterThanEqualsToken: low = bound.Value; break;
+                            case SyntaxKind.LessThanToken: high = boundary - 1; break;
+                            case SyntaxKind.LessThanEqualsToken: high = boundary; break;
+                            case SyntaxKind.GreaterThanToken: low = boundary + 1; break;
+                            case SyntaxKind.GreaterThanEqualsToken: low = boundary; break;
                         }
-                        return low <= high ? [new((int)low, (int)high)] : [];
+                        return low <= high ? [new(low, high)] : [];
                     }
                     diagnostics.Report("SHP3020", "关系模式需要已支持的整数或枚举选择值，以及可隐式转换的有效编译期常量。", relation);
                     return [];
@@ -1421,7 +1427,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         rhs = ConvertScalar(rhs, enumeration, rhs.Location);
                     if (EnumOperations.Result(target.Type, enumOp.Value, rhs.Type) is null)
                         diagnostics.Report("SHP1004", "枚举复合赋值的右侧类型不匹配。", assignment);
-                    return new HirAssign(target, ConvertScalar(rhs, TypeSymbol.Int, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
+                    return new HirAssign(target, ConvertScalar(rhs, IntegerTypes.IsUInt(enumeration) ? TypeSymbol.UInt : TypeSymbol.Int, rhs.Location), location, enumOp) { IsChecked = IsChecked(assignment) };
                 }
                 var narrowAssignment = IntegerTypes.IsNarrow(target.Type) &&
                     op is not (SyntaxKind.LessThanLessThanToken or SyntaxKind.GreaterThanGreaterThanToken or SyntaxKind.GreaterThanGreaterThanGreaterThanToken);
@@ -1659,6 +1665,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var fromEnd = endpoint is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.IndexExpression);
                 if (fromEnd) endpoint = ((PrefixUnaryExpressionSyntax)endpoint).Operand;
                 var value = PromoteByte(BindExpression(endpoint, TypeSymbol.Int));
+                if (receiver.Type is ArrayTypeSymbol && syntax is not RangeExpressionSyntax && !fromEnd && value.Type == TypeSymbol.UInt)
+                    value = ConvertScalar(value, TypeSymbol.Int, value.Location);
                 RequireType(value, TypeSymbol.Int, endpoint);
                 return (value, fromEnd);
             }
@@ -1672,9 +1680,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (element is null)
             {
                 if (values.Length == 0) diagnostics.Report("SHP3047", "隐式 stackalloc 需要至少一个可推断类型的元素。", context);
-                element = values.Any(v => v.Type == TypeSymbol.Int) && values.All(v => IsInteger(v.Type))
-                    ? TypeSymbol.Int : values.FirstOrDefault()?.Type ?? TypeSymbol.Int;
+                element = values.Any(v => v.Type == TypeSymbol.UInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.UInt
+                    : values.Any(v => v.Type == TypeSymbol.Int) && values.All(v => IsInteger(v.Type))
+                        ? TypeSymbol.Int : values.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                 if (element == TypeSymbol.Int) values = values.Select(PromoteByte).ToArray();
+                if (element == TypeSymbol.UInt) values = values.Select(value => IntegerTypes.Implicit(value.Type, element)
+                    ? ConvertScalar(value, element, value.Location) : value).ToArray();
             }
             if (!IsUnmanaged(element)) diagnostics.Report("SHP3047", "stackalloc 元素必须满足 unmanaged；不能含拥有值、视图或可空变体。", context);
             foreach (var value in values) RequireType(value, element, context);
@@ -1696,6 +1707,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var values = initializer?.Expressions.Select(value => BindExpression(value, type.ElementType)).ToArray() ?? [];
             foreach (var value in values) RequireType(value, type.ElementType, context);
             var length = size is null ? new HirConstant(values.Length, TypeSymbol.Int, location) : BindExpression(size, TypeSymbol.Int);
+            if (length.Type == TypeSymbol.UInt)
+                length = size is not null && Constant(size) is { } count ? new HirConstant(count.Value, TypeSymbol.Int, location)
+                    : ConvertScalar(length, TypeSymbol.Int, location);
             RequireType(length, TypeSymbol.Int, context);
             if (size is null && initializer is null)
                 diagnostics.Report("SHP3012", "数组构造必须给出长度或初始化列表。", context);
@@ -1895,9 +1909,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (node is BinaryExpressionSyntax binary && (!IsScalar(left.Type) || !IsScalar(right.Type)))
             {
                 TypeSymbol[] targets = frontend.predefinedBinaryBindings.TryGetValue((node, conversionPath), out var predefined)
-                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.Bool] : [TypeSymbol.Int];
+                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Bool] : [TypeSymbol.Int, TypeSymbol.UInt];
                 var applicable = targets.Where(target => HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
                     HasConstructorArgumentConversion(right.Type, target, binary.Right)).ToArray();
+                applicable = applicable.Where(target => !applicable.Any(other => other != target &&
+                    BetterConstructorTarget(other, target) && !BetterConstructorTarget(target, other))).ToArray();
                 if (applicable.Length == 1)
                 {
                     left = ConvertExpression(left, binary.Left, applicable[0], conversionPath + "/left");
@@ -1905,11 +1921,28 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 else if (applicable.Length > 1) diagnostics.Report("SHP3066", "隐式转换后存在多个适用的内建运算符。", node);
             }
-            left = PromoteByte(left);
-            right = PromoteByte(right);
-            if (left.Type != right.Type || (left.Type != TypeSymbol.Int && left.Type != TypeSymbol.Bool) ||
-                (logical && left.Type != TypeSymbol.Bool) ||
-                (!equality && !logical && !bitwise && left.Type != TypeSymbol.Int))
+            var shift = op is BinaryOperator.ShiftLeft or BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight;
+            if (!shift && IsInteger(left.Type) && IsInteger(right.Type))
+            {
+                var leftConstant = left as HirConstant ?? (node is BinaryExpressionSyntax lcSyntax ? Constant(lcSyntax.Left) : null);
+                var rightConstant = right as HirConstant ?? (node is BinaryExpressionSyntax rcSyntax ? Constant(rcSyntax.Right) : null);
+                var numericType = IntegerTypes.BinaryType(left.Type, right.Type, leftConstant, rightConstant);
+                if (numericType is null)
+                    diagnostics.Report("SHP1004", "该整数混合运算需要尚未支持的 long；请显式选择当前支持的数值类型。", node);
+                else
+                {
+                    left = ConvertScalar(left, numericType, left.Location);
+                    right = ConvertScalar(right, numericType, right.Location);
+                }
+            }
+            else
+            {
+                left = PromoteByte(left);
+                right = PromoteByte(right);
+            }
+            if ((!shift && left.Type != right.Type) || (shift && right.Type != TypeSymbol.Int) ||
+                (!IsInteger(left.Type) && left.Type != TypeSymbol.Bool) || (logical && left.Type != TypeSymbol.Bool) ||
+                (!equality && !logical && !bitwise && !IsInteger(left.Type)))
                 diagnostics.Report("SHP1004", $"运算符 {token} 不适用于 {left.Type} 与 {right.Type}。", node);
             if (frontend.IsOpenFunction(function))
             {

@@ -952,14 +952,16 @@ internal sealed partial class LlvmEmitter
                     UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort)
                 {
                     var storage = unary.Target.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : unary.Target.Type;
-                    var minimum = IntegerTypes.Minimum(storage);
+                    var minimum = IntegerTypes.IsUInt(unary.Operand.Type) ? 0 : IntegerTypes.Minimum(storage);
                     var width = IntegerTypes.Maximum(storage) - minimum;
                     var rangeOffset = minimum == 0 ? operand : Register($"sub i32 {operand}, {minimum}");
                     EmitOverflowGuard(Register($"icmp ugt i32 {rangeOffset}, {width}"));
                 }
+                if (unary.IsChecked && unary.Operator is UnaryOperator.ToUInt32 or UnaryOperator.ToInt32)
+                    EmitOverflowGuard(Register($"icmp slt i32 {operand}, 0"));
                 var value = unary.Operator switch
                 {
-                    UnaryOperator.Identity => operand,
+                    UnaryOperator.Identity or UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => operand,
                     UnaryOperator.Negate => Register($"sub i32 0, {operand}"),
                     UnaryOperator.Not => Register($"xor i1 {operand}, true"),
                     UnaryOperator.Complement => Register($"xor i32 {operand}, -1"),
@@ -1301,6 +1303,7 @@ internal sealed partial class LlvmEmitter
 
     private void EmitBinary(LirBinary binary)
     {
+        var unsigned = IntegerTypes.IsUInt(binary.Left.Type);
         var left = Read(binary.Left);
         var right = Read(binary.Right);
         if (binary.IsChecked && binary.Operator is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
@@ -1312,7 +1315,7 @@ internal sealed partial class LlvmEmitter
         {
             var divisorIsConstant = binary.Right.Slot is null;
             var needsZeroCheck = !divisorIsConstant || binary.Right.Constant == 0;
-            var needsOverflowCheck = !divisorIsConstant || binary.Right.Constant == -1;
+            var needsOverflowCheck = !unsigned && (!divisorIsConstant || binary.Right.Constant == -1);
             if (needsZeroCheck || needsOverflowCheck)
             {
                 var invalid = needsZeroCheck
@@ -1338,14 +1341,14 @@ internal sealed partial class LlvmEmitter
         var opcode = binary.Operator switch
         {
             BinaryOperator.Add => "add", BinaryOperator.Subtract => "sub", BinaryOperator.Multiply => "mul",
-            BinaryOperator.Divide => "sdiv",
-            BinaryOperator.Remainder when unsignedRemainders.Contains(binary) => "urem",
+            BinaryOperator.Divide => unsigned ? "udiv" : "sdiv",
+            BinaryOperator.Remainder when unsigned || unsignedRemainders.Contains(binary) => "urem",
             BinaryOperator.Remainder => "srem",
-            BinaryOperator.ShiftLeft => "shl", BinaryOperator.ShiftRight => "ashr", BinaryOperator.UnsignedShiftRight => "lshr",
+            BinaryOperator.ShiftLeft => "shl", BinaryOperator.ShiftRight => unsigned ? "lshr" : "ashr", BinaryOperator.UnsignedShiftRight => "lshr",
             BinaryOperator.BitAnd => "and", BinaryOperator.BitOr => "or", BinaryOperator.BitXor => "xor",
             BinaryOperator.Equal => "icmp eq", BinaryOperator.NotEqual => "icmp ne",
-            BinaryOperator.Less => "icmp slt", BinaryOperator.LessOrEqual => "icmp sle",
-            BinaryOperator.Greater => "icmp sgt", BinaryOperator.GreaterOrEqual => "icmp sge",
+            BinaryOperator.Less => unsigned ? "icmp ult" : "icmp slt", BinaryOperator.LessOrEqual => unsigned ? "icmp ule" : "icmp sle",
+            BinaryOperator.Greater => unsigned ? "icmp ugt" : "icmp sgt", BinaryOperator.GreaterOrEqual => unsigned ? "icmp uge" : "icmp sge",
             _ => throw new InvalidOperationException("Short-circuit operator was not lowered.")
         };
         Store(binary.Target, Register($"{opcode} {Type(binary.Left.Type)} {left}, {right}"));
@@ -1431,7 +1434,7 @@ internal sealed partial class LlvmEmitter
         if (type is ListTypeSymbol) return "%sharpest.list";
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
-        if (type == TypeSymbol.Int) return "i32";
+        if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return "i32";
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return "i8";
         if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return "i16";
         if (type == TypeSymbol.String) return "%sharpest.string";

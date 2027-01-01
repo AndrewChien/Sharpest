@@ -226,7 +226,9 @@ Sharpest 源文件统一使用 **`.sp`** 后缀，由 Sharpest 项目显式纳�
 
 优先保持 C# 已有的可观察数值行为：`char` 为 2 B 的 UTF-16 码元类型，包含全部代理项位模式；对照 Rust 时使用 `u16`；整数位宽固定；`nint/nuint` 随目标位宽；普通整数运算遵守 Sharpest 明确固定的 `checked/unchecked` 上下文；浮点默认使用严格语义，不默认开启会改变结果的 fast-math。
 
-sbyte／short／ushort 分别为 1／2／2 B 的独立整数类型，支持完整底层值域、默认值与常量、既有泛型／可空／集合／模式、in/ref/out、记录与十进制插值；有符号提升使用符号扩展，ushort 使用零扩展，checked 窄化在截断前验证边界。与现有 byte／char 一样，普通算术先提升为 int。枚举可选 int／sbyte／byte／short／ushort 底层并保留开放值域，支持关系模式，契约见 [RFC 0210](docs/rfcs/0210-small-enum-underlying-types.md)。直接 C 导出仍按既有独立契约。转换表、布局及组合边界见 [RFC 0209](docs/rfcs/0209-small-integers.md)，示例见 [small-integers](examples/small-integers/README.md)。
+sbyte／short／ushort 分别为 1／2／2 B 的独立整数类型，支持完整底层值域、默认值与常量、既有泛型／可空／集合／模式、in/ref/out、记录与十进制插值；有符号提升使用符号扩展，ushort 使用零扩展，checked 窄化在截断前验证边界。与现有 byte／char 一样，普通算术先提升为 int。枚举可选 int／uint／sbyte／byte／short／ushort 底层并保留开放值域，支持关系模式，契约见 [RFC 0210](docs/rfcs/0210-small-enum-underlying-types.md)。直接 C 导出仍按既有独立契约。转换表、布局及组合边界见 [RFC 0209](docs/rfcs/0209-small-integers.md)，示例见 [small-integers](examples/small-integers/README.md)。
+
+uint 为 4 B／align 4 的独立 Copy／unmanaged 整数，覆盖 0 至 4,294,967,295；沿既有泛型、可空、集合、枚举、模式和格式化规则使用。普通算术回绕，checked 检查无符号边界，除法／余数、比较与右移按无符号语义生成；uint 与需要 long 的有符号输入混合运算、一元负号仍因 long 未支持而明确拒绝。Math.Min／Max／DivRem 提供 uint 重载，原生 C 导出范围不变；详见 [RFC 0241](docs/rfcs/0241-uint32.md)及[示例](examples/uint32/README.md)。
 
 默认运行时整数加减乘与取负使用规定的截断/回绕行为，不能直接附加 LLVM 的“不会有符号溢出”假设。现有 int、窄整数、枚举及可空形式按 [RFC 0180](docs/rfcs/0180-checked-arithmetic.md) 支持 checked／unchecked 块和表达式，以最近的词法上下文为准；checked 检查内建算术与写回／显式窄化，溢出进入退出码 70 的 panic，不做异常展开。常量加减乘与取负默认检查溢出；用户 operator checked 与 checked 显式转换按 [RFC 0181](docs/rfcs/0181-user-checked-operators.md) 选择匹配当前上下文的声明，保留泛型绑定和参数所有权模式，声明本身不改变函数体上下文。内建 int 的 <<／>>／>>> 按 [RFC 0182](docs/rfcs/0182-unsigned-right-shift.md) 屏蔽计数为低 5 位，>> 符号扩展，>>> 高位补零；窄整数先提升为 int，包含相应可空与复合赋值形式。开放泛型保留已选内建二元操作及操作数类型，具体化不重选额外用户重载。整数除零、有符号最小值除以 `-1`、位移计数、数值转换和浮点到整数转换分别建立语义测试。与 C# 中需要异常的失败条件，在原生核心中进入显式文档化的 panic/checked API，不能偷偷变成未定义行为。[R07][R08]
 

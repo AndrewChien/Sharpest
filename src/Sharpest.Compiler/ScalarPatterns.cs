@@ -6,6 +6,9 @@ namespace Sharpest.Compiler;
 
 internal static class ScalarPatterns
 {
+    public static bool IsIntMinimumLiteral(LiteralExpressionSyntax literal) =>
+        literal.Token.Text.All(character => char.IsAsciiDigit(character) || character == '_');
+
     public static IReadOnlyList<ScalarPatternRange> Union(IEnumerable<ScalarPatternRange> ranges)
     {
         var result = new List<ScalarPatternRange>();
@@ -33,10 +36,10 @@ internal static class ScalarPatterns
             {
                 if (other.Max < start) continue;
                 if (other.Min > range.Max) break;
-                if (other.Min > start) result.Add(new((int)start, other.Min - 1));
+                if (other.Min > start) result.Add(new(start, other.Min - 1));
                 start = Math.Max(start, (long)other.Max + 1);
             }
-            if (start <= range.Max) result.Add(new((int)start, range.Max));
+            if (start <= range.Max) result.Add(new(start, range.Max));
         }
         return result;
     }
@@ -65,14 +68,15 @@ internal static class ScalarPatterns
         if (syntax is LiteralExpressionSyntax literal)
         {
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);
+            if (literal.Token.Value is uint unsigned) return new(unchecked((int)unsigned), TypeSymbol.UInt, location);
             if (literal.Token.Value is bool flag) return new(flag ? 1 : 0, TypeSymbol.Bool, location);
             if (literal.Token.Value is char character) return new(character, TypeSymbol.Char, location);
         }
         if (syntax is MemberAccessExpressionSyntax { Expression: PredefinedTypeSyntax integerType } member &&
             IntegerTypes.FromKeyword(integerType.Keyword.Kind()) is { } integer)
         {
-            if (member.Name.Identifier.ValueText == "MinValue") return new(IntegerTypes.Minimum(integer), integer, location);
-            if (member.Name.Identifier.ValueText == "MaxValue") return new(IntegerTypes.Maximum(integer), integer, location);
+            if (member.Name.Identifier.ValueText == "MinValue") return new(unchecked((int)IntegerTypes.Minimum(integer)), integer, location);
+            if (member.Name.Identifier.ValueText == "MaxValue") return new(unchecked((int)IntegerTypes.Maximum(integer)), integer, location);
         }
         if (syntax is ParenthesizedExpressionSyntax parentheses) return Evaluate(parentheses.Expression, checkOverflow);
         if (syntax is CheckedExpressionSyntax context)
@@ -86,7 +90,7 @@ internal static class ScalarPatterns
                     ? IntegerTypes.FromKeyword(primitive.Keyword.Kind()) : resolveType?.Invoke(cast.Type);
                 var storage = target is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : target;
                 if (storage is not null && IntegerTypes.IsInteger(storage))
-                    return checkOverflow && !IntegerTypes.Fits(source.Value, storage) ? null
+                    return checkOverflow && !IntegerTypes.Fits(IntegerTypes.Value(source.Value, source.Type), storage) ? null
                         : new(IntegerTypes.Truncate(source.Value, storage), target!, location);
             }
             if (syntax is ConditionalExpressionSyntax conditional &&
@@ -103,8 +107,8 @@ internal static class ScalarPatterns
                     else
                     {
                         if (!IsInteger(whenTrue.Type) || !IsInteger(whenFalse.Type)) return null;
-                        if (IntegerTypes.Implicit(whenFalse.Type, whenTrue.Type)) conditionalType = whenTrue.Type;
-                        else if (IntegerTypes.Implicit(whenTrue.Type, whenFalse.Type)) conditionalType = whenFalse.Type;
+                        if (IntegerTypes.ConstantConversion(whenFalse, whenTrue.Type)) conditionalType = whenTrue.Type;
+                        else if (IntegerTypes.ConstantConversion(whenTrue, whenFalse.Type)) conditionalType = whenFalse.Type;
                         else return null;
                     }
                 }
@@ -113,12 +117,19 @@ internal static class ScalarPatterns
             if (syntax is PrefixUnaryExpressionSyntax unary)
             {
                 if (unary.IsKind(SyntaxKind.UnaryMinusExpression) &&
-                    unary.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } && magnitude == 2147483648)
+                    unary.Operand is LiteralExpressionSyntax { Token.Value: uint magnitude } numberLiteral && magnitude == 2147483648 && IsIntMinimumLiteral(numberLiteral))
                     return new(int.MinValue, TypeSymbol.Int, location);
                 if (Evaluate(unary.Operand, checkOverflow) is not { } operand) return null;
                 if (operand.Type is EnumTypeSymbol enumOperand)
                     return unary.IsKind(SyntaxKind.BitwiseNotExpression)
                         ? new(IntegerTypes.Truncate(~operand.Value, enumOperand.UnderlyingType), enumOperand, location) : null;
+                if (operand.Type == TypeSymbol.UInt)
+                    return unary.Kind() switch
+                    {
+                        SyntaxKind.UnaryPlusExpression => operand with { Location = location },
+                        SyntaxKind.BitwiseNotExpression => new(~operand.Value, TypeSymbol.UInt, location),
+                        _ => null
+                    };
                 var result = unary.Kind() switch
                 {
                     SyntaxKind.UnaryPlusExpression when IsInteger(operand.Type) => operand.Value,
@@ -135,6 +146,32 @@ internal static class ScalarPatterns
             if (left.Type is EnumTypeSymbol || right.Type is EnumTypeSymbol)
                 return EnumConstant(left, binary.Kind(), right, checkOverflow, location);
             if (left.Type != right.Type && !(IsInteger(left.Type) && IsInteger(right.Type))) return null;
+            var shift = binary.Kind() is SyntaxKind.LeftShiftExpression or SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression;
+            if (IsInteger(left.Type) && IsInteger(right.Type))
+            {
+                var numericType = shift ? right.Type == TypeSymbol.UInt ? null : left.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int
+                    : IntegerTypes.BinaryType(left.Type, right.Type, left, right);
+                if (numericType is null) return null;
+                if (numericType == TypeSymbol.UInt)
+                {
+                    var op = binary.Kind() switch
+                    {
+                        SyntaxKind.AddExpression => BinaryOperator.Add, SyntaxKind.SubtractExpression => BinaryOperator.Subtract,
+                        SyntaxKind.MultiplyExpression => BinaryOperator.Multiply, SyntaxKind.DivideExpression => BinaryOperator.Divide,
+                        SyntaxKind.ModuloExpression => BinaryOperator.Remainder, SyntaxKind.LeftShiftExpression => BinaryOperator.ShiftLeft,
+                        SyntaxKind.RightShiftExpression => BinaryOperator.ShiftRight, SyntaxKind.UnsignedRightShiftExpression => BinaryOperator.UnsignedShiftRight,
+                        SyntaxKind.BitwiseAndExpression => BinaryOperator.BitAnd, SyntaxKind.BitwiseOrExpression => BinaryOperator.BitOr,
+                        SyntaxKind.ExclusiveOrExpression => BinaryOperator.BitXor, SyntaxKind.EqualsExpression => BinaryOperator.Equal,
+                        SyntaxKind.NotEqualsExpression => BinaryOperator.NotEqual, SyntaxKind.LessThanExpression => BinaryOperator.Less,
+                        SyntaxKind.LessThanOrEqualExpression => BinaryOperator.LessOrEqual, SyntaxKind.GreaterThanExpression => BinaryOperator.Greater,
+                        SyntaxKind.GreaterThanOrEqualExpression => BinaryOperator.GreaterOrEqual, _ => (BinaryOperator?)null
+                    };
+                    if (op is null) return null;
+                    var resultType = op is BinaryOperator.Equal or BinaryOperator.NotEqual or BinaryOperator.Less or BinaryOperator.LessOrEqual or
+                        BinaryOperator.Greater or BinaryOperator.GreaterOrEqual ? TypeSymbol.Bool : TypeSymbol.UInt;
+                    return new(UnsignedArithmetic.Evaluate(left.Value, op.Value, right.Value, checkOverflow), resultType, location);
+                }
+            }
             int a = left.Value, b = right.Value;
             if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
                 return new((a == b) == binary.IsKind(SyntaxKind.EqualsExpression) ? 1 : 0, TypeSymbol.Bool, location);
@@ -202,7 +239,7 @@ internal static class ScalarPatterns
         var type = EnumOperations.Result(left.Type, op.Value, right.Type);
         if (type is null) return null;
         int x = left.Value, y = right.Value;
-        int value = op.Value switch
+        int value = IntegerTypes.IsUInt(left.Type) || IntegerTypes.IsUInt(right.Type) ? UnsignedArithmetic.Evaluate(x, op.Value, y, checkOverflow) : op.Value switch
         {
             BinaryOperator.Add => checkOverflow ? checked(x + y) : unchecked(x + y),
             BinaryOperator.Subtract => checkOverflow ? checked(x - y) : unchecked(x - y),

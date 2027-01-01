@@ -193,8 +193,19 @@ internal sealed partial class Frontend
             }
             if (operand.Type is EnumTypeSymbol && op == UnaryOperator.Complement)
                 return ConvertScalar(new HirUnary(op, ConvertScalar(operand, TypeSymbol.Int, location), TypeSymbol.Int, location), operand.Type, location);
-            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : TypeSymbol.Int;
-            if (syntax is PrefixUnaryExpressionSyntax unarySyntax) operand = ConvertExpression(operand, unarySyntax.Operand, required);
+            if (operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate)
+            {
+                diagnostics.Report("SHP1004", "uint 的一元负号需要尚未支持的 long。", syntax);
+                return operand;
+            }
+            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
+            if (syntax is PrefixUnaryExpressionSyntax unarySyntax)
+            {
+                if (!IsScalar(operand.Type) && op is UnaryOperator.Identity or UnaryOperator.Complement &&
+                    HasConstructorArgumentConversion(operand.Type, TypeSymbol.UInt, unarySyntax.Operand) &&
+                    !HasConstructorArgumentConversion(operand.Type, TypeSymbol.Int, unarySyntax.Operand)) required = TypeSymbol.UInt;
+                operand = ConvertExpression(operand, unarySyntax.Operand, required);
+            }
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);
             RequireType(operand, required, syntax);
             if (op == UnaryOperator.Negate) CheckConstantArithmetic(syntax);

@@ -1157,9 +1157,11 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             case HirIncrement increment:
                 var incrementedPlace = LowerPlace(increment.Target);
                 var old = Load(incrementedPlace, expression.Location);
-                var next = Temporary(TypeSymbol.Int, expression.Location);
-                var promoted = ConvertInteger(old, TypeSymbol.Int, expression.Location);
-                current.Instructions.Add(new LirBinary(next, promoted, BinaryOperator.Add, Operand.Int(increment.Delta), expression.Location) { IsChecked = increment.IsChecked });
+                var incrementType = IntegerTypes.IsUInt(increment.Type) ? TypeSymbol.UInt : TypeSymbol.Int;
+                var next = Temporary(incrementType, expression.Location);
+                var promoted = ConvertInteger(old, incrementType, expression.Location);
+                current.Instructions.Add(new LirBinary(next, promoted, increment.Delta > 0 ? BinaryOperator.Add : BinaryOperator.Subtract,
+                    new(incrementType, null, 1), expression.Location) { IsChecked = increment.IsChecked });
                 var incrementValue = ConvertInteger(Operand.From(next), increment.Type, expression.Location, increment.IsChecked);
                 current.Instructions.Add(new LirStore(incrementedPlace, incrementValue, expression.Location));
                 return increment.IsPostfix ? old : incrementValue;
@@ -1453,25 +1455,28 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Operand LowerScalarMembership(Operand input, IReadOnlyList<ScalarPatternRange> ranges, SourceLocation location)
     {
-        if (IntegerTypes.IsNarrow(input.Type) || input.Type is EnumTypeSymbol) input = ConvertInteger(input, TypeSymbol.Int, location);
+        if (IntegerTypes.IsNarrow(input.Type) || input.Type is EnumTypeSymbol)
+            input = ConvertInteger(input, IntegerTypes.IsUInt(input.Type) ? TypeSymbol.UInt : TypeSymbol.Int, location);
+        var minimum = IntegerTypes.Minimum(input.Type);
+        var maximum = IntegerTypes.Maximum(input.Type);
         Operand? union = null;
         foreach (var range in ranges)
         {
-            var part = range.Min == int.MinValue && range.Max == int.MaxValue ||
+            var part = range.Min == minimum && range.Max == maximum ||
                 input.Type == TypeSymbol.Bool && range.Min == 0 && range.Max == 1 ? Operand.Bool(true)
                 : range.Min == range.Max ? Compare(BinaryOperator.Equal, range.Min)
-                : range.Min == int.MinValue ? Compare(BinaryOperator.LessOrEqual, range.Max)
-                : range.Max == int.MaxValue ? Compare(BinaryOperator.GreaterOrEqual, range.Min)
+                : range.Min == minimum ? Compare(BinaryOperator.LessOrEqual, range.Max)
+                : range.Max == maximum ? Compare(BinaryOperator.GreaterOrEqual, range.Min)
                 : Combine(Compare(BinaryOperator.GreaterOrEqual, range.Min), BinaryOperator.BitAnd,
                     Compare(BinaryOperator.LessOrEqual, range.Max));
             union = union is { } prior ? Combine(prior, BinaryOperator.BitOr, part) : part;
         }
         return union ?? Operand.Bool(false);
 
-        Operand Compare(BinaryOperator op, int bound)
+        Operand Compare(BinaryOperator op, long bound)
         {
             var target = Temporary(TypeSymbol.Bool, location);
-            var constant = new Operand(input.Type, null, bound);
+            var constant = new Operand(input.Type, null, unchecked((int)bound));
             current.Instructions.Add(new LirBinary(target, input, op, constant, location));
             return Operand.From(target);
         }
@@ -1824,7 +1829,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         if (assignment.IsPostfix && !discard && !assignment.Type.IsCopy) postfix = Load(target, assignment.Location);
         if (assignment.CompoundOperator is { } op)
         {
-            var arithmeticType = IntegerTypes.IsNarrow(target.Type) || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
+            var arithmeticType = IntegerTypes.IsUInt(target.Type) ? TypeSymbol.UInt : IntegerTypes.IsNarrow(target.Type) || target.Type is EnumTypeSymbol ? TypeSymbol.Int : target.Type;
             var combined = Temporary(arithmeticType, assignment.Location);
             var promoted = ConvertInteger(previous!.Value, arithmeticType, assignment.Location);
             current.Instructions.Add(new LirBinary(combined, promoted, op, value, assignment.Location) { IsChecked = assignment.IsChecked });
@@ -1934,15 +1939,17 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             return Operand.From(nominal);
         }
         if (value.Type == type) return value;
-        if (value.Type != TypeSymbol.Int)
+        if (IntegerTypes.IsNarrow(value.Type))
         {
             var widened = Temporary(TypeSymbol.Int, location);
             current.Instructions.Add(new LirUnary(widened, IntegerTypes.Widen(value.Type), value, location));
             value = Operand.From(widened);
             if (type == TypeSymbol.Int) return value;
         }
+        var op = type == TypeSymbol.UInt ? UnaryOperator.ToUInt32
+            : type == TypeSymbol.Int ? UnaryOperator.ToInt32 : IntegerTypes.Narrow(type);
         var result = Temporary(type, location);
-        current.Instructions.Add(new LirUnary(result, IntegerTypes.Narrow(type), value, location) { IsChecked = checkOverflow });
+        current.Instructions.Add(new LirUnary(result, op, value, location) { IsChecked = checkOverflow });
         return Operand.From(result);
     }
 

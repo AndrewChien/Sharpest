@@ -2,28 +2,28 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class LlvmEmitter
 {
-    private static string CheckedIntrinsic(BinaryOperator op) => op switch
+    private static string CheckedIntrinsic(BinaryOperator op, bool unsigned = false) => (unsigned ? "u" : "s") + (op switch
     {
-        BinaryOperator.Add => "sadd", BinaryOperator.Subtract => "ssub", BinaryOperator.Multiply => "smul",
+        BinaryOperator.Add => "add", BinaryOperator.Subtract => "sub", BinaryOperator.Multiply => "mul",
         _ => throw new InvalidOperationException("非溢出算术运算。")
-    };
+    });
 
     private void EmitCheckedDeclarations(LirProgram program)
     {
         var operations = program.Functions.SelectMany(function => function.Blocks).SelectMany(block => block.Instructions)
             .Select(instruction => instruction switch
             {
-                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary => (BinaryOperator?)binary.Operator,
-                LirUnary { IsChecked: true, Operator: UnaryOperator.Negate } => BinaryOperator.Subtract,
+                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary => CheckedIntrinsic(binary.Operator, IntegerTypes.IsUInt(binary.Left.Type)),
+                LirUnary { IsChecked: true, Operator: UnaryOperator.Negate } => CheckedIntrinsic(BinaryOperator.Subtract),
                 _ => null
-            }).OfType<BinaryOperator>().Distinct();
+            }).OfType<string>().Distinct();
         foreach (var op in operations)
-            Line($"declare {{ i32, i1 }} @llvm.{CheckedIntrinsic(op)}.with.overflow.i32(i32, i32)");
+            Line($"declare {{ i32, i1 }} @llvm.{op}.with.overflow.i32(i32, i32)");
     }
 
     private void EmitCheckedArithmetic(Slot target, BinaryOperator op, string left, string right)
     {
-        var pair = Register($"call {{ i32, i1 }} @llvm.{CheckedIntrinsic(op)}.with.overflow.i32(i32 {left}, i32 {right})");
+        var pair = Register($"call {{ i32, i1 }} @llvm.{CheckedIntrinsic(op, IntegerTypes.IsUInt(target.Type))}.with.overflow.i32(i32 {left}, i32 {right})");
         EmitOverflowGuard(Register($"extractvalue {{ i32, i1 }} {pair}, 1"));
         Store(target, Register($"extractvalue {{ i32, i1 }} {pair}, 0"));
     }

@@ -229,6 +229,7 @@ internal sealed partial class Frontend
         if (value.Type is EnumTypeSymbol enumeration)
             value = new HirUnary(UnaryOperator.Identity, value, enumeration.UnderlyingType, location);
         if (value.Type == TypeSymbol.Bool) return new HirConditional(value, Number(1), Number(0), location);
+        if (value.Type == TypeSymbol.UInt) return new HirUnary(UnaryOperator.ToInt32, value, TypeSymbol.Int, location);
         if (IntegerTypes.IsNarrow(value.Type) && value.Type != TypeSymbol.Char)
             return new HirUnary(IntegerTypes.Widen(value.Type), value, TypeSymbol.Int, location);
         if (value.Type == TypeSymbol.Char)

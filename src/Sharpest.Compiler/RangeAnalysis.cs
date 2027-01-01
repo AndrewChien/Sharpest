@@ -297,6 +297,9 @@ internal static class RangeAnalysis
                             foreach (var candidate in reference.Sources) Write(candidate.Root, IntRange.Full);
                     if (call.Target is { } target) Write(target, IntRange.Full);
                     break;
+                case LirUnary unary when IntegerTypes.IsUInt(unary.Operand.Type) || IntegerTypes.IsUInt(unary.Target.Type):
+                    Write(unary.Target, IntRange.Full);
+                    break;
                 case LirUnary unary:
                     var predicate = unary.Operand.Slot is { } source && comparisons.TryGetValue(source.Id, out var known)
                         ? known : null;
@@ -308,6 +311,9 @@ internal static class RangeAnalysis
                         if (unary.Operator == UnaryOperator.Not && predicate is not null)
                             comparisons[unary.Target.Id] = predicate.Invert();
                     }
+                    break;
+                case LirBinary binary when IntegerTypes.IsUInt(binary.Left.Type):
+                    Write(binary.Target, binary.Target.Type == TypeSymbol.Bool ? new(0, 1) : IntRange.Full);
                     break;
                 case LirBinary binary:
                     var left = Capture(binary.Left);

@@ -7,12 +7,14 @@ namespace System
         public static short Min(short val1, short val2) => val1 < val2 ? val1 : val2;
         public static ushort Min(ushort val1, ushort val2) => val1 < val2 ? val1 : val2;
         public static int Min(int val1, int val2) => val1 < val2 ? val1 : val2;
+        public static uint Min(uint val1, uint val2) => val1 < val2 ? val1 : val2;
 
         public static byte Max(byte val1, byte val2) => val1 > val2 ? val1 : val2;
         public static sbyte Max(sbyte val1, sbyte val2) => val1 > val2 ? val1 : val2;
         public static short Max(short val1, short val2) => val1 > val2 ? val1 : val2;
         public static ushort Max(ushort val1, ushort val2) => val1 > val2 ? val1 : val2;
         public static int Max(int val1, int val2) => val1 > val2 ? val1 : val2;
+        public static uint Max(uint val1, uint val2) => val1 > val2 ? val1 : val2;
 
         public static (byte Quotient, byte Remainder) DivRem(byte left, byte right)
         {
@@ -41,6 +43,12 @@ namespace System
         public static (int Quotient, int Remainder) DivRem(int left, int right)
         {
             int quotient = left / right;
+            return (quotient, left - quotient * right);
+        }
+
+        public static (uint Quotient, uint Remainder) DivRem(uint left, uint right)
+        {
+            uint quotient = left / right;
             return (quotient, left - quotient * right);
         }
 

@@ -12,8 +12,9 @@ internal sealed partial class LlvmEmitter
             Line("@sharpest_format_false = private unnamed_addr constant [5 x i8] c\"False\", align 1");
         }
         if (!scalars.Any(type => IntegerTypes.IsInteger(type) && type != TypeSymbol.Char)) return;
-        Line("define internal i32 @sharpest_decimal_length(i32 %value) {");
-        Line("  %negative = icmp slt i32 %value, 0");
+        Line("define internal i32 @sharpest_decimal_length(i32 %value, i1 %signed) {");
+        Line("  %below_zero = icmp slt i32 %value, 0");
+        Line("  %negative = and i1 %below_zero, %signed");
         Line("  %negated = sub i32 0, %value");
         Line("  %magnitude = select i1 %negative, i32 %negated, i32 %value");
         Line("  %sign = zext i1 %negative to i32");
@@ -29,9 +30,10 @@ internal sealed partial class LlvmEmitter
         Line("  ret i32 %length9");
         Line("}");
         Line("""
-            define internal void @sharpest_write_decimal(ptr %target, i32 %value, i32 %length) {
+            define internal void @sharpest_write_decimal(ptr %target, i32 %value, i32 %length, i1 %signed) {
             entry:
-              %negative = icmp slt i32 %value, 0
+              %below_zero = icmp slt i32 %value, 0
+              %negative = and i1 %below_zero, %signed
               %negated = sub i32 0, %value
               %magnitude = select i1 %negative, i32 %negated, i32 %value
               br label %digits
@@ -86,7 +88,7 @@ internal sealed partial class LlvmEmitter
                 }
                 else
                 {
-                    if (type != TypeSymbol.Int) value = Register($"{(IntegerTypes.IsSigned(type) ? "sext" : "zext")} {Type(type)} {value} to i32");
+                    if (IntegerTypes.IsNarrow(type)) value = Register($"{(IntegerTypes.IsSigned(type) ? "sext" : "zext")} {Type(type)} {value} to i32");
                     if (type == TypeSymbol.Char)
                     {
                         var surrogate = Register($"sub i32 {value}, 55296");
@@ -96,7 +98,7 @@ internal sealed partial class LlvmEmitter
                         var extended = Register($"select i1 {twoBytes}, i32 2, i32 3");
                         length = Register($"select i1 {ascii}, i32 1, i32 {extended}");
                     }
-                    else length = Register($"call i32 @sharpest_decimal_length(i32 {value})");
+                    else length = Register($"call i32 @sharpest_decimal_length(i32 {value}, i1 {(type == TypeSymbol.UInt ? "false" : "true")})");
                 }
             }
             parts.Add((type, value, length));
@@ -118,7 +120,7 @@ internal sealed partial class LlvmEmitter
             if (part.Type == TypeSymbol.String)
                 Line($"  call void @llvm.memcpy.p0.p0.i64(ptr {target}, ptr {part.Value}, i64 {wide}, i1 false)");
             else if (part.Type == TypeSymbol.Char) EmitInterpolatedChar(target, part.Value);
-            else Line($"  call void @sharpest_write_decimal(ptr {target}, i32 {part.Value}, i32 {part.Length})");
+            else Line($"  call void @sharpest_write_decimal(ptr {target}, i32 {part.Value}, i32 {part.Length}, i1 {(part.Type == TypeSymbol.UInt ? "false" : "true")})");
             offset = Register($"add nuw i64 {offset}, {wide}");
         }
         var size = Register($"trunc i64 {total} to i32");

@@ -3,6 +3,7 @@ namespace Sharpest.Compiler;
 public class TypeSymbol
 {
     public static readonly TypeSymbol Int = new("int");
+    public static readonly TypeSymbol UInt = new("uint");
     public static readonly TypeSymbol Byte = new("byte");
     public static readonly TypeSymbol SByte = new("sbyte");
     public static readonly TypeSymbol Short = new("short");
@@ -213,7 +214,7 @@ public static class TargetLayout
         }
         // C# enums permit every underlying bit pattern, including unnamed values.
         if (type is EnumTypeSymbol enumeration) return Get(enumeration.UnderlyingType, active);
-        if (type == TypeSymbol.Int) return new(4, 4, []);
+        if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return new(4, 4, []);
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return new(1, 1, []);
         if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return new(2, 2, []);
         if (type == TypeSymbol.Bool) return new(1, 1, [], new(0, 1, 2, 254));

@@ -247,10 +247,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     }
                     else if (input.Variant is { } active)
                     {
-                        var scalar = active.Payload?.Scalar ?? 0;
+                        var scalar = active.Payload is { } payload ? IntegerTypes.Value(payload.Scalar, payload.Type) : 0;
                         if (!label.VariantCases.Any(item => item.Tag == active.Tag && item.Matches.Any(range => scalar >= range.Min && scalar <= range.Max))) continue;
                     }
-                    else if (!label.Matches.Any(range => input.Scalar >= range.Min && input.Scalar <= range.Max)) continue;
+                    else if (!label.Matches.Any(range => IntegerTypes.Value(input.Scalar, input.Type) >= range.Min && IntegerTypes.Value(input.Scalar, input.Type) <= range.Max)) continue;
                     foreach (var binding in label.Bindings) frame[binding.Id] = input;
                     foreach (var binding in label.VariantBindings)
                         frame[(binding.GuardVariable ?? binding.Variable).Id] = binding.Tag == -1 ? input : input.Variant!.Payload!;
@@ -492,7 +492,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     throw new SharpestPanicException("字符插值不能将 UTF-16 代理码元编码为有效 UTF-8。");
                 var formatted = part.Type == TypeSymbol.Bool ? (value != 0 ? "True" : "False")
                     : part.Type == TypeSymbol.Char ? ((char)value).ToString()
-                    : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    : IntegerTypes.Value(value, part.Type).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 added = new System.Text.UTF8Encoding(false, true).GetBytes(formatted);
             }
             if ((long)bytes.Count + added.Length > int.MaxValue)
@@ -853,7 +853,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirIncrement increment:
                 var incrementedPlace = BorrowPlace(increment.Target, frame);
                 var old = incrementedPlace.Read().RequireInitialized();
-                var nextScalar = increment.IsChecked ? CheckedScalar((long)old.Scalar + increment.Delta, increment.Type) : unchecked(old.Scalar + increment.Delta);
+                var nextScalar = increment.IsChecked ? CheckedScalar(IntegerTypes.Value(old.Scalar, increment.Type) + increment.Delta, increment.Type) : unchecked(old.Scalar + increment.Delta);
                 var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
@@ -880,7 +880,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirVariantIsPattern variantPattern:
                 var variantInput = BorrowPlace(variantPattern.Input, frame).Read().RequireInitialized();
                 var variantActive = variantInput.Variant!;
-                var variantScalar = variantActive.Payload?.Scalar ?? 0;
+                var variantScalar = variantActive.Payload is { } patternPayload ? IntegerTypes.Value(patternPayload.Scalar, patternPayload.Type) : 0;
                 var variantMatched = variantPattern.Cases.Any(item => item.Tag == variantActive.Tag &&
                     item.Matches.Any(range => variantScalar >= range.Min && variantScalar <= range.Max));
                 if (variantMatched)
@@ -891,7 +891,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return EvaluatePatternQuery(query, frame);
             case HirIsPattern pattern:
                 var patternValue = Evaluate(pattern.Input, frame).Scalar;
-                var patternMatched = pattern.Matches.Any(range => patternValue >= range.Min && patternValue <= range.Max);
+                var patternMatched = pattern.Matches.Any(range => IntegerTypes.Value(patternValue, pattern.Input.Type) >= range.Min && IntegerTypes.Value(patternValue, pattern.Input.Type) <= range.Max);
                 if (patternMatched)
                     foreach (var binding in pattern.Bindings) frame[binding.Id] = new(binding.Type, patternValue);
                 return new(TypeSymbol.Bool, patternMatched ? 1 : 0);
@@ -915,16 +915,18 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 if (unary.Operator == UnaryOperator.Identity)
                     return Evaluate(unary.Operand, frame) with { Type = unary.Type };
                 var operand = Evaluate(unary.Operand, frame).Scalar;
+                var operandNumber = IntegerTypes.Value(operand, unary.Operand.Type);
                 var unaryResult = unary.Operator switch
                 {
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => unary.IsChecked ? CheckedScalar(-(long)operand, TypeSymbol.Int) : unchecked(-operand),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
-                    UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Byte) : operand & 255,
+                    UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : operand,
+                    UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Byte) : operand & 255,
                     UnaryOperator.WidenSByte or UnaryOperator.WidenShort or UnaryOperator.WidenUShort => operand,
-                    UnaryOperator.NarrowSByte => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.SByte) : unchecked((sbyte)operand),
-                    UnaryOperator.NarrowShort => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Short) : unchecked((short)operand),
-                    UnaryOperator.NarrowUShort => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.UShort) : unchecked((ushort)operand),
-                    UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => unary.IsChecked ? CheckedScalar(operand, TypeSymbol.Char) : operand & 65535,
+                    UnaryOperator.NarrowSByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.SByte) : unchecked((sbyte)operand),
+                    UnaryOperator.NarrowShort => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Short) : unchecked((short)operand),
+                    UnaryOperator.NarrowUShort => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.UShort) : unchecked((ushort)operand),
+                    UnaryOperator.WidenChar => operand, UnaryOperator.NarrowChar => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Char) : operand & 65535,
                     _ => throw new InvalidOperationException()
                 };
                 return new(unary.Type, unaryResult);
@@ -952,7 +954,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 if (binary.Operator == BinaryOperator.LogicalAnd && left == 0) return new(TypeSymbol.Bool, 0);
                 if (binary.Operator == BinaryOperator.LogicalOr && left != 0) return new(TypeSymbol.Bool, 1);
                 var right = Evaluate(binary.Right, frame).Scalar;
-                return new(binary.Type, EvaluateBinary(left, binary.Operator, right, binary.IsChecked));
+                return new(binary.Type, EvaluateBinary(left, binary.Operator, right, binary.IsChecked, binary.Left.Type));
             default: throw new InvalidOperationException($"Unhandled HIR expression {expression.GetType().Name}.");
         }
     }
@@ -993,7 +995,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             foreach (var arm in selection.Arms)
             {
                 var active = input.Variant!;
-                var scalar = active.Payload?.Scalar ?? 0;
+                var scalar = active.Payload is { } payload ? IntegerTypes.Value(payload.Scalar, payload.Type) : 0;
                 if (!arm.Cases.Any(c => c.Tag == active.Tag && c.Matches.Any(r => scalar >= r.Min && scalar <= r.Max))) continue;
                 frame.Scopes.Add([]);
                 try
@@ -1028,7 +1030,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var input = Evaluate(selection.Input, frame);
         foreach (var arm in selection.Arms)
         {
-            if (!arm.Matches.Any(range => input.Scalar >= range.Min && input.Scalar <= range.Max)) continue;
+            if (!arm.Matches.Any(range => IntegerTypes.Value(input.Scalar, input.Type) >= range.Min && IntegerTypes.Value(input.Scalar, input.Type) <= range.Max)) continue;
             frame.Scopes.Add([]);
             try
             {
@@ -1236,8 +1238,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         }
         if (assignment.CompoundOperator is { } op)
         {
-            var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar, assignment.IsChecked);
-            if (assignment.IsChecked) scalar = CheckedScalar(scalar, assignment.Type);
+            var scalar = EvaluateBinary(previous!.Scalar, op, value.Scalar, assignment.IsChecked, assignment.Type);
+            if (assignment.IsChecked) scalar = CheckedScalar(IntegerTypes.Value(scalar, assignment.Type), assignment.Type);
             value = new RuntimeValue(assignment.Type, IntegerTypes.Truncate(scalar, assignment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : assignment.Type));
         }
         Assign(place, value);
@@ -1361,8 +1363,14 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         return (int)value;
     }
 
-    private static int EvaluateBinary(int left, BinaryOperator op, int right, bool checkOverflow = false)
+    private static int EvaluateBinary(int left, BinaryOperator op, int right, bool checkOverflow = false, TypeSymbol? type = null)
     {
+        if (type is not null && IntegerTypes.IsUInt(type))
+        {
+            try { return UnsignedArithmetic.Evaluate(left, op, right, checkOverflow); }
+            catch (OverflowException) { throw new SharpestPanicException("uint 运算溢出。"); }
+            catch (DivideByZeroException) { throw new SharpestPanicException("整数除数为零。"); }
+        }
         if (checkOverflow && op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply)
             return CheckedScalar(op switch
             {
