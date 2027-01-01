@@ -9,6 +9,7 @@
 | Min(val1, val2)／Max(val1, val2) | 两个 byte／sbyte／short／ushort／int，各类型独立重载 | 与形参相同 |
 | Abs(value) | sbyte／short／int，各类型独立重载 | 与形参相同 |
 | Sign(value) | sbyte／short／int，各类型独立重载 | int |
+| [DivRem(left, right)／DivRem(a, b, out result)](0215-integer-divrem.md) | 现有整数元组重载／int 输出重载 | 商／余数元组或 int 商与 out int 余数 |
 
 沿用普通方法的隐式转换、重载选择和结果类型。char 没有单独重载，可使用已有隐式转换；byte／ushort／char 调用 Abs／Sign 时也选择可用的较宽重载。混合类型不按接收目标强行窄化；整数常量又可隐式窄化时，候选可能互有更优实参而产生歧义，需要显式转换选定形参类型。
 
@@ -20,7 +21,7 @@ short magnitude = Math.Abs(gain);
 byte low = Math.Min((byte)3, (byte)7);
 ~~~
 
-参数名为 val1／val2 或 value，可用现有具名实参；所有实参按源码顺序各求值一次，再传递到形参位置。方法组、委托及泛型调用上下文沿用普通重载入口。调用不属于 C# 常量表达式，不能用于 const 或常量参数默认值。
+Min／Max／Abs／Sign 的参数名为 val1／val2 或 value，可用现有具名实参；所有实参按源码顺序各求值一次，再传递到形参位置。方法组、委托及泛型调用上下文沿用普通重载入口。调用不属于 C# 常量表达式，不能用于 const 或常量参数默认值。
 
 ## 数值与错误语义
 
@@ -40,6 +41,6 @@ Min／Max 比较真实符号及位宽，返回相应参数值。Sign 返回 -1�
 
 共同接口用固定 Roslyn4.14.0／C#12实际执行对照，覆盖现有整数与char的混合重载、结果类型、边界、正负及零、别名／静态导入／方法组、参数次序及名称遮蔽。独立HIR执行核对数值和零分配；原生正常与Abs最小值路径分别核对退出0／70，执行各限时10秒。命令、计数和时间见[进度](../进度.md)，可运行输入见 [integer-math](../../examples/integer-math/README.md)。
 
-uint／long／ulong、浮点和decimal仍受既有类型能力限制。Clamp、DivRem、舍入、三角函数及其他 Math API 尚未接入，未知成员明确拒绝；不会因 System.Math 名称可解析就静默转发 BCL。
+uint／long／ulong、浮点和decimal仍受既有类型能力限制。DivRem 由 [RFC 0215](0215-integer-divrem.md) 接续；Clamp、BigMul、舍入、三角函数及其他 Math API 尚未接入，未知成员明确拒绝；不会因 System.Math 名称可解析就静默转发 BCL。
 
 本RFC只声明这些接口和局部资源行为，不以功能正确性、源码条件表达式或零分配替代Rust运行性能、总体内存、编译速度或相对GC速度的验收。

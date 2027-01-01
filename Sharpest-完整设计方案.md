@@ -739,7 +739,7 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 可选择提供常用 `System.*` 名称的映射以减少 `using` 修改，但对应的是 Sharpest 自己的类型，不能被当作真实 BCL 程序集。诊断、文档和包元数据必须能识别其来源。
 
-当前原型按 [RFC 0214](docs/rfcs/0214-integer-math.md) 以嵌入的 Sharpest 源码提供 System.Math.Min／Max／Abs／Sign 的现有整数重载，沿用普通名称解析、转换、参数求值与原生代码生成。源码同名声明仍可遮蔽门面；Abs 的有符号最小值按既有溢出 panic 处理，未知 API 不转发 CLR。完整 Math／数值标准库仍待逐项接入。
+当前原型按 [RFC 0214](docs/rfcs/0214-integer-math.md) 以嵌入的 Sharpest 源码提供 System.Math.Min／Max／Abs／Sign 的现有整数重载，沿用普通名称解析、转换、参数求值与原生代码生成。源码同名声明仍可遮蔽门面；Abs 的有符号最小值按既有溢出 panic 处理，未知 API 不转发 CLR。商／余数联合计算按 [RFC 0215](docs/rfcs/0215-integer-divrem.md) 支持现有整数的具名元组和 int 的 out 形式，保留窄有符号回绕、int 溢出及内嵌结果布局。完整 Math／数值标准库仍待逐项接入。
 
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 

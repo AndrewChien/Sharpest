@@ -14,6 +14,43 @@ namespace System
         public static ushort Max(ushort val1, ushort val2) => val1 > val2 ? val1 : val2;
         public static int Max(int val1, int val2) => val1 > val2 ? val1 : val2;
 
+        public static (byte Quotient, byte Remainder) DivRem(byte left, byte right)
+        {
+            int quotient = left / right;
+            return ((byte)quotient, (byte)(left - quotient * right));
+        }
+
+        public static (sbyte Quotient, sbyte Remainder) DivRem(sbyte left, sbyte right)
+        {
+            int quotient = left / right;
+            return (unchecked((sbyte)quotient), (sbyte)(left - quotient * right));
+        }
+
+        public static (short Quotient, short Remainder) DivRem(short left, short right)
+        {
+            int quotient = left / right;
+            return (unchecked((short)quotient), (short)(left - quotient * right));
+        }
+
+        public static (ushort Quotient, ushort Remainder) DivRem(ushort left, ushort right)
+        {
+            int quotient = left / right;
+            return ((ushort)quotient, (ushort)(left - quotient * right));
+        }
+
+        public static (int Quotient, int Remainder) DivRem(int left, int right)
+        {
+            int quotient = left / right;
+            return (quotient, left - quotient * right);
+        }
+
+        public static int DivRem(int a, int b, out int result)
+        {
+            int quotient = a / b;
+            result = a - quotient * b;
+            return quotient;
+        }
+
         public static sbyte Abs(sbyte value) => value < 0 ? checked((sbyte)-value) : value;
         public static short Abs(short value) => value < 0 ? checked((short)-value) : value;
         public static int Abs(int value) => value < 0 ? checked(-value) : value;

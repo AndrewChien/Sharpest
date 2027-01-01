@@ -94,6 +94,7 @@
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
 | [窄底层枚举与关系模式](rfcs/0210-small-enum-underlying-types.md) | sbyte／short／ushort 底层、开放值域、减法结果类型及关系模式 |
 | [整数 Math API](rfcs/0214-integer-math.md) | Min／Max／Abs／Sign、普通整数重载、源码门面及溢出 panic |
+| [整数 Math.DivRem](rfcs/0215-integer-divrem.md) | 商／余数元组、out 余数、窄有符号回绕及除法 panic |
 | [sizeof 与词法 unsafe 上下文](rfcs/0211-sizeof-and-unsafe-contexts.md) | 基本／枚举常量、泛型与目标值布局查询、unsafe 范围及 CLR 表示差异 |
 | [跨文件 partial 类型](rfcs/0212-partial-types.md) | class／struct／interface、泛型约束等价、原始文件上下文与完整成员合并 |
 | [partial 只读位置记录](rfcs/0213-partial-records.md) | 唯一位置声明、readonly 合并、泛型／接口与原始默认值环境 |

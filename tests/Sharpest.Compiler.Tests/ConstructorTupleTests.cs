@@ -28,6 +28,7 @@ public sealed class ConstructorTupleTests
         yield return Case("collection_leaf", "struct S{public int Value;public S((int[] values,int tag) input){Value=input.values[0]+input.values[1];}public S((bool values,bool tag) input){Value=0;}}", "S a=new(([3,4],1));return a.Value;",1);
         yield return Case("lambda_leaf", "struct S{public int Value;public S((Func<int,int> map,int n) input){Value=input.map(input.n);}public S((int map,bool n) input){Value=0;}}", "S a=new((static n=>n+3,4));return a.Value;");
         yield return Case("lambda_arity_leaf", "struct S{public int Value;public S((Func<int> map,int n) input){Value=input.map()+input.n;}public S((Func<int,int> map,int n) input){Value=0;}}", "S a=new((static ()=>3,4));return a.Value;");
+        yield return Case("lambda_result_leaf", "struct S{public int Value;public S((Func<int> map,int n) input){Value=input.map();}public S((Func<bool> map,int n) input){Value=0;}}", "S a=new((static ()=>7,1));return a.Value;");
         yield return Case("method_group_leaf", "struct S{public int Value;public S((Func<int,int> map,int n) input){Value=input.map(input.n);}public S((int map,bool n) input){Value=0;}}", "S a=new((Seven,4));return a.Value;",methods:"static int Seven(int n)=>n+3;");
         yield return Case("conditional_new_leaf", "struct S{public Leaf Item;public S((Leaf item,int n) input){Item=input.item;}public S((int item,bool n) input){Item=new();}}", "bool take=true;S a=new((take?new(){Value=7}:new(){Value=3},1));return a.Item.Value;",1);
         yield return Case("nullable_tuple_target", "struct S{public int Value;public S((int a,int b) input){Value=7;}public S((int a,int b)? input){Value=3;}}", "S a=new((3,4));return a.Value;");
@@ -70,7 +71,7 @@ public sealed class ConstructorTupleTests
     [InlineData("struct S{public S((byte a,int b) input){}public S((int a,byte b) input){}}","S a=new((1,1));return 0;","SHP3060")]
     [InlineData("struct S{public S((byte a,bool b) input){}public S((bool a,int b) input){}}","S a=new((256,true));return 0;","SHP1004")]
     [InlineData("struct S{public S((int a,int b,int c) input){}public S(bool input){}}","S a=new((1,2));return 0;","SHP1004")]
-    [InlineData("struct S{public S((Func<int> map,int n) input){}public S((Func<bool> map,int n) input){}}","S a=new((static ()=>7,1));return 0;","SHP3060")]
+    [InlineData("struct S{public S((Func<int> map,int n) input){}public S((Func<bool> map,int n) input){}}","S a=new((static ()=>{while(true){}},1));return 0;","SHP3060")]
     [InlineData("struct S{public S((Leaf item,int tag) input){}public S((int item,bool tag) input){}}","Leaf item=new();S a=new((item,1));return item.Value;","OWN2001")]
     [InlineData("struct S{public S((Leaf a,Leaf b) input){}public S((int a,bool b) input){}}","Leaf item=new();S a=new((item,item));return 0;","OWN2001")]
     [InlineData("struct S{public S((int a,int b) input){}public S((bool a,bool b) input){}}","int n;S a=new((n,1));return 0;","SHP2001")]
