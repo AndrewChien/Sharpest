@@ -3,7 +3,8 @@ namespace Sharpest.Compiler;
 internal sealed partial class LlvmEmitter
 {
     private static string SortStorage(TypeSymbol element) => element == TypeSymbol.Bool ? "i8" : Type(element);
-    private static string SortKind(TypeSymbol element, bool custom = false) => custom
+    private static string SortKind(TypeSymbol element, bool custom = false, FunctionSymbol? compare = null) => compare is not null
+        ? "comparer_" + compare.Id : custom
         ? "comparison_" + (element == TypeSymbol.Bool ? "bool" : Type(element).TrimStart('%').Replace('.', '_')) : SortStorage(element) +
         (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
 
@@ -13,20 +14,25 @@ internal sealed partial class LlvmEmitter
         var view = Register($"load %sharpest.array, ptr {Address(sort.TargetView)}");
         var data = Register($"extractvalue %sharpest.array {view}, 0");
         var length = Register($"extractvalue %sharpest.array {view}, 1");
-        var comparison = sort.Comparison is { } callable ? $", ptr {Read(callable)}" : "";
-        Line($"  call void @sharpest_sort_{SortKind(element, sort.Comparison is not null)}(ptr {data}, i32 {length}{comparison})");
+        var comparison = sort.Comparison is { } value ? $", {(sort.Compare is null ? "ptr" : Type(value.Type))} {Read(value)}" : "";
+        Line($"  call void @sharpest_sort_{SortKind(element, sort.Comparison is not null, sort.Compare)}(ptr {data}, i32 {length}{comparison})");
     }
 
     private void EmitSortHelpers(LirProgram program)
     {
         var elements = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirSpanSort>().Select(s => (Element: ((SpanTypeSymbol)s.TargetView.Type).ElementType, Custom: s.Comparison is not null))
-            .DistinctBy(s => SortKind(s.Element, s.Custom)).OrderBy(s => SortKind(s.Element, s.Custom));
-        foreach (var (element, custom) in elements)
+            .OfType<LirSpanSort>().Select(s => (Element: ((SpanTypeSymbol)s.TargetView.Type).ElementType, Custom: s.Comparison is not null, Comparer: s.Comparison?.Type, s.Compare))
+            .DistinctBy(s => SortKind(s.Element, s.Custom, s.Compare)).OrderBy(s => SortKind(s.Element, s.Custom, s.Compare));
+        foreach (var (element, custom, comparer, compare) in elements)
         {
             var scalar = SortStorage(element);
-            var name = "sharpest_sort_" + SortKind(element, custom);
+            var name = "sharpest_sort_" + SortKind(element, custom, compare);
             var context = custom ? ", ptr %comparison" : "";
+            var rootContext = compare is null ? context : $", {Type(comparer!)} %comparer_value";
+            var rootState = compare is null ? "" : $$"""
+                  %comparison = alloca {{Type(comparer!)}}
+                  store {{Type(comparer!)}} %comparer_value, ptr %comparison
+                """;
             // A user callback can allocate, perform I/O, or panic; do not promise argmem-only effects.
             var attributes = custom ? "nounwind" : "nounwind memory(argmem: readwrite)";
             var aggregate = scalar.StartsWith('%');
@@ -63,7 +69,9 @@ internal sealed partial class LlvmEmitter
                     Line("  %right_bool = trunc i8 %right to i1");
                     left = "%left_bool"; right = "%right_bool";
                 }
-                Line($"  %order = call i32 %comparison({Type(element)} {left}, {Type(element)} {right})");
+                var target = compare is null ? "%comparison" : $"@s{compare.Id}";
+                var receiver = compare is null ? "" : "ptr %comparison, ";
+                Line($"  %order = call i32 {target}({receiver}{Type(element)} {left}, {Type(element)} {right})");
                 Line("  %less = icmp slt i32 %order, 0");
             }
             else if (NumericTypes.IsFloating(element))
@@ -274,8 +282,9 @@ internal sealed partial class LlvmEmitter
                   call void @{{name}}_heap(ptr %data, i64 %count{{context}})
                   ret void
                 }
-                define internal void @{{name}}(ptr nocapture %data, i32 %length{{context}}) {{attributes}} {
+                define internal void @{{name}}(ptr nocapture %data, i32 %length{{rootContext}}) {{attributes}} {
                 entry:
+                {{rootState}}
                   %count = zext i32 %length to i64
                   %small = icmp ule i32 %length, 16
                   br i1 %small, label %insertion, label %depth_loop

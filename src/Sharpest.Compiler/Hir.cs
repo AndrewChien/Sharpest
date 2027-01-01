@@ -168,7 +168,8 @@ public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression V
 public sealed record HirBinarySearch(HirExpression Receiver, HirExpression Value, SourceLocation Location,
     HirExpression? Comparer = null, FunctionSymbol? Compare = null, bool ComparerFirst = false)
     : HirExpression(TypeSymbol.Int, Location);
-public sealed record HirSort(HirExpression Receiver, SourceLocation Location, HirExpression? Comparison = null) : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirSort(HirExpression Receiver, SourceLocation Location, HirExpression? Comparison = null,
+    FunctionSymbol? Compare = null) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSequenceEqual(HirExpression Left, HirExpression Right, SourceLocation Location)
     : HirExpression(TypeSymbol.Bool, Location);
 public sealed record HirSpanReverse(HirExpression Receiver, SourceLocation Location)

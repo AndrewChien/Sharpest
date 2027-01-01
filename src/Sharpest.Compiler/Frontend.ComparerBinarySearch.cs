@@ -45,7 +45,16 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3057", "BinarySearch 当前需要非借用 Copy 结构体比较器，以按值保留独立状态。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
-            var interfaces = comparer.Type switch
+            var compare = ResolveSequenceCompare(comparer.Type, element);
+            if (compare is null) return Invalid("BinarySearch 需要名义实现 System.Collections.Generic.IComparer<T>.Compare(T x, T y) 的结构体比较器。");
+            var source = receiver.Type is SpanTypeSymbol { ReadOnly: true } ? receiver
+                : MakeView(frontend.SpanOf(element, true), receiver, null, null, syntax);
+            return new HirBinarySearch(source, arguments[0], location, comparer, compare, order[0] == 1);
+        }
+
+        private FunctionSymbol? ResolveSequenceCompare(TypeSymbol comparerType, TypeSymbol element)
+        {
+            var interfaces = comparerType switch
             {
                 NamedTypeSymbol { IsStruct: true } named => named.Interfaces,
                 TypeParameterSymbol parameter => parameter.Interfaces,
@@ -59,13 +68,9 @@ internal sealed partial class Frontend
                 method.Container == contract.FullName && method.SourceName == "Compare" && method.Receiver is not null &&
                 method.TypeArguments.Count == 0 && method.ReturnMode == ParameterMode.Value && method.ReturnType == TypeSymbol.Int &&
                 method.Parameters.Count == 3 && method.Parameters.Skip(1).All(parameter => parameter.Type == element && parameter.Mode == ParameterMode.Value));
-            var compare = required is null ? null : comparer.Type is NamedTypeSymbol namedComparer
+            return required is null ? null : comparerType is NamedTypeSymbol namedComparer
                 ? frontend.FindInterfaceImplementation(namedComparer, required)
-                : frontend.ConstraintMethod((TypeParameterSymbol)comparer.Type, required);
-            if (compare is null) return Invalid("BinarySearch 需要名义实现 System.Collections.Generic.IComparer<T>.Compare(T x, T y) 的结构体比较器。");
-            var source = receiver.Type is SpanTypeSymbol { ReadOnly: true } ? receiver
-                : MakeView(frontend.SpanOf(element, true), receiver, null, null, syntax);
-            return new HirBinarySearch(source, arguments[0], location, comparer, compare, order[0] == 1);
+                : frontend.ConstraintMethod((TypeParameterSymbol)comparerType, required);
         }
     }
 }

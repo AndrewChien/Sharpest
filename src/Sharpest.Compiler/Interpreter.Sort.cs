@@ -5,7 +5,9 @@ public sealed partial class Interpreter
     private RuntimeValue Sort(HirSort sort, Frame frame)
     {
         var target = BorrowPlace(sort.Receiver, frame).Read().RequireInitialized();
-        var comparison = sort.Comparison is null ? null : Evaluate(sort.Comparison, frame).Callable!;
+        var value = sort.Comparison is null ? null : Evaluate(sort.Comparison, frame);
+        var comparison = value?.Callable;
+        var state = sort.Compare is null ? null : new RuntimePlace(new Cell(value!), []);
         var storage = target.View?.Storage ?? target.List!.Buffer;
         var offset = target.View?.Offset ?? 0;
         var length = target.View?.Length ?? target.List!.Count;
@@ -15,6 +17,7 @@ public sealed partial class Interpreter
         bool Less(RuntimeValue left, RuntimeValue right)
         {
             Step();
+            if (sort.Compare is { } compare) return Call(compare, [new RuntimeArgument(null, state), new RuntimeArgument(left), new RuntimeArgument(right)]).Value!.Scalar < 0;
             if (comparison is not null) return Call(comparison, [new RuntimeArgument(left), new RuntimeArgument(right)]).Value!.Scalar < 0;
             return NumericTypes.IsFloating(element)
                 ? NumericTypes.Decode(left.Scalar, element).CompareTo(NumericTypes.Decode(right.Scalar, element)) < 0

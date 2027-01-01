@@ -16,7 +16,7 @@ list.Sort();
 
 整数按其有符号／无符号数值升序，char 按无符号 UTF-16 码元升序，false 小于 true。浮点按默认 CompareTo 顺序，NaN 小于所有非 NaN、NaN 彼此相等、正负零相等；保留每个元素的原始位模式和出现次数，包括 NaN 的符号／载荷与零符号。排序不稳定，不保证相等元素的相对次序；普通浮点运算符语义不变。
 
-本 RFC 的无参数形式仍限标量；[RFC 0263](0263-comparison-sort.md) 另开放 Comparison<T> 与非借用 Copy 元素的 Sort(comparison)。范围重载、IComparer 对象、用户 IComparable、拥有元素、Array.Sort／静态 MemoryExtensions 调用及显式方法泛型实参仍未开放。`where T : unmanaged` 模板可保留排序操作，具体化时仍检查实际元素是否属于已支持标量，不因 unmanaged 允许一般结构体排序。用户类型同名实例方法及无关接收者的源码扩展方法沿普通绑定。
+本 RFC 的无参数形式仍限标量；[RFC 0263](0263-comparison-sort.md) 另开放 Comparison<T> 与非借用 Copy 元素的 Sort(comparison)。结构体 IComparer 排序另见 [RFC 0265](0265-comparer-sort.md)。范围重载、接口对象／装箱、用户 IComparable、拥有元素、Array.Sort／静态 MemoryExtensions 调用及显式方法泛型实参仍未开放。`where T : unmanaged` 模板可保留排序操作，具体化时仍检查实际元素是否属于已支持标量，不因 unmanaged 允许一般结构体排序。用户类型同名实例方法及无关接收者的源码扩展方法沿普通绑定。
 
 不支持元素或参数形状报告 SHP3045（Span）／SHP3015（List）；只读 Span 来源报告 OWN2006，只读 List 位置报告 SHP3006。仍执行既有未初始化、移动后使用及借用冲突检查。
 
