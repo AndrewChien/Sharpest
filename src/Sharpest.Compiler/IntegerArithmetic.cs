@@ -7,6 +7,7 @@ internal static class IntegerArithmetic
     {
         type = IntegerTypes.Storage(type);
         if (type == TypeSymbol.UInt) return UnsignedArithmetic.Evaluate((int)left, op, (int)right, checkOverflow);
+        if (type == TypeSymbol.ULong) return EvaluateUnsigned64(left, op, right, checkOverflow);
         if (type != TypeSymbol.Long)
         {
             int a = (int)left, b = (int)right;
@@ -33,6 +34,26 @@ internal static class IntegerArithmetic
             BinaryOperator.UnsignedShiftRight => left >>> (int)right,
             _ => Common(left, op, right)
         };
+    }
+
+    private static long EvaluateUnsigned64(long left, BinaryOperator op, long right, bool checkOverflow)
+    {
+        ulong a = unchecked((ulong)left), b = unchecked((ulong)right);
+        var result = op switch
+        {
+            BinaryOperator.Add => checkOverflow ? checked(a + b) : unchecked(a + b),
+            BinaryOperator.Subtract => checkOverflow ? checked(a - b) : unchecked(a - b),
+            BinaryOperator.Multiply => checkOverflow ? checked(a * b) : unchecked(a * b),
+            BinaryOperator.Divide => a / b, BinaryOperator.Remainder => a % b,
+            BinaryOperator.ShiftLeft => a << (int)right,
+            BinaryOperator.ShiftRight or BinaryOperator.UnsignedShiftRight => a >> (int)right,
+            BinaryOperator.BitAnd => a & b, BinaryOperator.BitOr => a | b, BinaryOperator.BitXor => a ^ b,
+            BinaryOperator.Equal => a == b ? 1UL : 0UL, BinaryOperator.NotEqual => a != b ? 1UL : 0UL,
+            BinaryOperator.Less => a < b ? 1UL : 0UL, BinaryOperator.LessOrEqual => a <= b ? 1UL : 0UL,
+            BinaryOperator.Greater => a > b ? 1UL : 0UL, BinaryOperator.GreaterOrEqual => a >= b ? 1UL : 0UL,
+            _ => throw new InvalidOperationException("Unsupported ulong operator.")
+        };
+        return unchecked((long)result);
     }
 
     private static long Common(long left, BinaryOperator op, long right) => op switch

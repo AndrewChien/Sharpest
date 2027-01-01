@@ -13,7 +13,7 @@ internal sealed partial class LlvmEmitter
         var operations = program.Functions.SelectMany(function => function.Blocks).SelectMany(block => block.Instructions)
             .Select(instruction => instruction switch
             {
-                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary => CheckedIntrinsic(binary.Operator, IntegerTypes.IsUInt(binary.Left.Type)) + ".with.overflow." + Type(binary.Left.Type),
+                LirBinary { IsChecked: true, Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply } binary => CheckedIntrinsic(binary.Operator, IntegerTypes.IsUnsigned(binary.Left.Type)) + ".with.overflow." + Type(binary.Left.Type),
                 LirUnary { IsChecked: true, Operator: UnaryOperator.Negate } unary => CheckedIntrinsic(BinaryOperator.Subtract) + ".with.overflow." + Type(unary.Operand.Type),
                 _ => null
             }).OfType<string>().Distinct();
@@ -27,7 +27,7 @@ internal sealed partial class LlvmEmitter
     private void EmitCheckedArithmetic(Slot target, BinaryOperator op, string left, string right)
     {
         var type = Type(target.Type);
-        var pair = Register($"call {{ {type}, i1 }} @llvm.{CheckedIntrinsic(op, IntegerTypes.IsUInt(target.Type))}.with.overflow.{type}({type} {left}, {type} {right})");
+        var pair = Register($"call {{ {type}, i1 }} @llvm.{CheckedIntrinsic(op, IntegerTypes.IsUnsigned(target.Type))}.with.overflow.{type}({type} {left}, {type} {right})");
         EmitOverflowGuard(Register($"extractvalue {{ {type}, i1 }} {pair}, 1"));
         Store(target, Register($"extractvalue {{ {type}, i1 }} {pair}, 0"));
     }

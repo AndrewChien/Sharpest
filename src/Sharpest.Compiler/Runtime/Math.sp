@@ -9,6 +9,7 @@ namespace System
         public static int Min(int val1, int val2) => val1 < val2 ? val1 : val2;
         public static uint Min(uint val1, uint val2) => val1 < val2 ? val1 : val2;
         public static long Min(long val1, long val2) => val1 < val2 ? val1 : val2;
+        public static ulong Min(ulong val1, ulong val2) => val1 < val2 ? val1 : val2;
 
         public static byte Max(byte val1, byte val2) => val1 > val2 ? val1 : val2;
         public static sbyte Max(sbyte val1, sbyte val2) => val1 > val2 ? val1 : val2;
@@ -17,6 +18,7 @@ namespace System
         public static int Max(int val1, int val2) => val1 > val2 ? val1 : val2;
         public static uint Max(uint val1, uint val2) => val1 > val2 ? val1 : val2;
         public static long Max(long val1, long val2) => val1 > val2 ? val1 : val2;
+        public static ulong Max(ulong val1, ulong val2) => val1 > val2 ? val1 : val2;
 
         public static (byte Quotient, byte Remainder) DivRem(byte left, byte right)
         {
@@ -57,6 +59,12 @@ namespace System
         public static (long Quotient, long Remainder) DivRem(long left, long right)
         {
             long quotient = left / right;
+            return (quotient, unchecked(left - quotient * right));
+        }
+
+        public static (ulong Quotient, ulong Remainder) DivRem(ulong left, ulong right)
+        {
+            ulong quotient = left / right;
             return (quotient, unchecked(left - quotient * right));
         }
 

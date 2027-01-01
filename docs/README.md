@@ -131,6 +131,7 @@
 | [字段路径释放状态分析](rfcs/0240-field-drop-state-analysis.md) | 字段子树移动、class 分配、覆盖／out 空值清理与保守来源转交 |
 | [32 位无符号整数](rfcs/0241-uint32.md) | uint 值域／提升、checked 边界、无符号原生运算及现有类型组合 |
 | [64 位有符号整数](rfcs/0242-int64.md) | long 值域／混合提升、截断前检查、i64 原生运算及极值模式 |
+| [64 位无符号整数](rfcs/0243-uint64.md) | ulong 完整值域、符号互转检查、无符号 i64 与20位十进制插值 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

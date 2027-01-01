@@ -36,8 +36,8 @@ internal sealed class PatternCoverage(ScalarPatternRange[] domain)
                     var middle = (ScalarPatternRange[])box.Clone();
                     for (var i = 0; i < box.Length; i++)
                     {
-                        var low = Math.Max(middle[i].Min, cut[i].Min);
-                        var high = Math.Min(middle[i].Max, cut[i].Max);
+                        var low = Int128.Max(middle[i].Min, cut[i].Min);
+                        var high = Int128.Min(middle[i].Max, cut[i].Max);
                         if (middle[i].Min < low)
                         {
                             var piece = (ScalarPatternRange[])middle.Clone();

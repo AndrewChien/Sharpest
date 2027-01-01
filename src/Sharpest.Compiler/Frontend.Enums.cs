@@ -22,7 +22,7 @@ internal sealed partial class Frontend
             if (bases.Types.Count == 1 && bases.Types[0].Type is PredefinedTypeSyntax primitive &&
                 IntegerTypes.FromKeyword(primitive.Keyword.Kind()) is { } integer && integer != TypeSymbol.Char)
                 underlying = integer;
-            else diagnostics.Report("SHP3027", "当前枚举底层类型支持 int、uint、long、sbyte、byte、short 或 ushort。", bases);
+            else diagnostics.Report("SHP3027", "当前枚举底层类型支持 int、uint、long、ulong、sbyte、byte、short 或 ushort。", bases);
         }
         string name = syntax.Identifier.ValueText;
         var type = new EnumTypeSymbol(name, Join(prefix, name), underlying, nested ? prefix : null,
@@ -75,7 +75,7 @@ internal sealed partial class Frontend
         }
         else if (previous is not null)
         {
-            long prior = IntegerTypes.Value(EvaluateEnumMember(previous).Value, type.UnderlyingType);
+            Int128 prior = IntegerTypes.Value(EvaluateEnumMember(previous).Value, type.UnderlyingType);
             if (prior == maximum) diagnostics.Report("SHP3027", "枚举隐式递增超出底层类型范围。", syntax);
             else member.Value = IntegerTypes.Truncate(prior + 1, type.UnderlyingType);
         }
@@ -141,9 +141,9 @@ internal sealed partial class Frontend
             if (source == target) return value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location);
             if (IntegerTypes.IsNarrow(source))
                 value = new HirUnary(IntegerTypes.Widen(source), value, TypeSymbol.Int, location);
-            var op = target == TypeSymbol.Long ? UnaryOperator.ToInt64
+            var op = target == TypeSymbol.ULong ? UnaryOperator.ToUInt64 : target == TypeSymbol.Long ? UnaryOperator.ToInt64
                 : target == TypeSymbol.UInt ? UnaryOperator.ToUInt32
-                : target == TypeSymbol.Int ? source == TypeSymbol.UInt || source == TypeSymbol.Long ? UnaryOperator.ToInt32 : UnaryOperator.Identity
+                : target == TypeSymbol.Int ? source == TypeSymbol.UInt || IntegerTypes.Is64(source) ? UnaryOperator.ToInt32 : UnaryOperator.Identity
                 : IntegerTypes.Narrow(target);
             return new HirUnary(op, value, type, location) { IsChecked = checkOverflow };
         }
@@ -174,7 +174,7 @@ internal sealed partial class Frontend
                 if (Constant(constantSyntax, !IsUnchecked(constantSyntax)) is { } folded) return folded;
                 diagnostics.Report("SHP1004", "枚举常量运算超出底层范围；需要显式 unchecked。", context);
             }
-            var arithmeticType = ScalarStorage(left.Type) == TypeSymbol.Long || ScalarStorage(right.Type) == TypeSymbol.Long ? TypeSymbol.Long
+            var arithmeticType = ScalarStorage(left.Type) == TypeSymbol.ULong || ScalarStorage(right.Type) == TypeSymbol.ULong ? TypeSymbol.ULong : ScalarStorage(left.Type) == TypeSymbol.Long || ScalarStorage(right.Type) == TypeSymbol.Long ? TypeSymbol.Long
                 : IntegerTypes.IsUInt(left.Type) || IntegerTypes.IsUInt(right.Type) ? TypeSymbol.UInt : TypeSymbol.Int;
             var binary = new HirBinary(ConvertScalar(left, arithmeticType, location), op,
                 ConvertScalar(right, arithmeticType, location), result == TypeSymbol.Bool ? TypeSymbol.Bool : arithmeticType, location) { IsChecked = IsChecked(context) };

@@ -59,7 +59,7 @@ internal sealed partial class Frontend
                     if (left is null || right is null) return null;
                     return binary.IsKind(SyntaxKind.AndPattern)
                         ? Bounded(left.SelectMany(a => right.Where(b => PatternCoverage.Intersects(a, b))
-                            .Select(b => a.Select((range, i) => new ScalarPatternRange(Math.Max(range.Min, b[i].Min), Math.Min(range.Max, b[i].Max))).ToArray())))
+                            .Select(b => a.Select((range, i) => new ScalarPatternRange(Int128.Max(range.Min, b[i].Min), Int128.Min(range.Max, b[i].Max))).ToArray())))
                         : Bounded(left.Concat(right));
             }
             if (type is VariantTypeSymbol { IsNullable: true } nullable)

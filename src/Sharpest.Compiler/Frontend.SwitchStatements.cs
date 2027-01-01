@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private sealed record SwitchJumpTargets(TypeSymbol InputType, IReadOnlyDictionary<long, int> Cases,
+        private sealed record SwitchJumpTargets(TypeSymbol InputType, IReadOnlyDictionary<Int128, int> Cases,
             IReadOnlyDictionary<string, int>? Strings, int DefaultSection, int NullSection);
         private readonly Stack<SwitchJumpTargets> switchJumps = [];
 
@@ -34,7 +34,7 @@ internal sealed partial class Frontend
             if (!IsScalar(input.Type) && variant is null)
                 diagnostics.Report("SHP3020", "当前 switch 语句的选择值必须为标量、非空 string、显式可空值或 Option/Result。", syntax.Expression);
             var constantMatches = new Dictionary<SwitchLabelSyntax, IReadOnlyList<ScalarPatternRange>>();
-            var targets = new Dictionary<long, int>();
+            var targets = new Dictionary<Int128, int>();
             var defaultSection = -1;
             var nullSection = -1;
             for (var index = 0; index < syntax.Sections.Count; index++)
@@ -175,7 +175,7 @@ internal sealed partial class Frontend
             var target = context.DefaultSection;
             if (syntax.IsKind(SyntaxKind.GotoCaseStatement))
             {
-                long code;
+                Int128 code;
                 if (context.InputType is VariantTypeSymbol { IsNullable: true } && IsNull(syntax.Expression!))
                 {
                     target = context.NullSection;

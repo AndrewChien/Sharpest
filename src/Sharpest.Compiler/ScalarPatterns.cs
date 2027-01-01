@@ -17,8 +17,8 @@ internal static class ScalarPatterns
         var result = new List<ScalarPatternRange>();
         foreach (var range in ranges.Where(r => r.Min <= r.Max).OrderBy(r => r.Min))
         {
-            if (result.Count > 0 && (range.Min <= result[^1].Max || result[^1].Max != long.MaxValue && range.Min == result[^1].Max + 1))
-                result[^1] = new(result[^1].Min, Math.Max(result[^1].Max, range.Max));
+            if (result.Count > 0 && (range.Min <= result[^1].Max || result[^1].Max != Int128.MaxValue && range.Min == result[^1].Max + 1))
+                result[^1] = new(result[^1].Min, Int128.Max(result[^1].Max, range.Max));
             else result.Add(range);
         }
         return result;
@@ -26,7 +26,7 @@ internal static class ScalarPatterns
 
     public static IReadOnlyList<ScalarPatternRange> Intersect(IReadOnlyList<ScalarPatternRange> left,
         IReadOnlyList<ScalarPatternRange> right) => Union(from a in left from b in right
-            select new ScalarPatternRange(Math.Max(a.Min, b.Min), Math.Min(a.Max, b.Max)));
+            select new ScalarPatternRange(Int128.Max(a.Min, b.Min), Int128.Min(a.Max, b.Max)));
 
     public static IReadOnlyList<ScalarPatternRange> Except(IReadOnlyList<ScalarPatternRange> source,
         IReadOnlyList<ScalarPatternRange> removed)
@@ -34,7 +34,7 @@ internal static class ScalarPatterns
         var result = new List<ScalarPatternRange>();
         foreach (var range in source)
         {
-            long start = range.Min;
+            Int128 start = range.Min;
             bool exhausted = false;
             foreach (var other in Union(removed))
             {
@@ -42,7 +42,7 @@ internal static class ScalarPatterns
                 if (other.Min > range.Max) break;
                 if (other.Min > start) result.Add(new(start, other.Min - 1));
                 if (other.Max >= range.Max) { exhausted = true; break; }
-                start = Math.Max(start, other.Max + 1);
+                start = Int128.Max(start, other.Max + 1);
             }
             if (!exhausted && start <= range.Max) result.Add(new(start, range.Max));
         }
@@ -75,6 +75,7 @@ internal static class ScalarPatterns
             if (literal.Token.Value is int number) return new(number, TypeSymbol.Int, location);
             if (literal.Token.Value is uint unsigned) return new(unchecked((int)unsigned), TypeSymbol.UInt, location);
             if (literal.Token.Value is long wide) return new(wide, TypeSymbol.Long, location);
+            if (literal.Token.Value is ulong unsignedWide) return new(unchecked((long)unsignedWide), TypeSymbol.ULong, location);
             if (literal.Token.Value is bool flag) return new(flag ? 1 : 0, TypeSymbol.Bool, location);
             if (literal.Token.Value is char character) return new(character, TypeSymbol.Char, location);
         }
@@ -136,10 +137,10 @@ internal static class ScalarPatterns
                         ? new(IntegerTypes.Truncate(~operand.Value, enumOperand.UnderlyingType), enumOperand, location) : null;
                 if (operand.Type == TypeSymbol.Bool)
                     return unary.IsKind(SyntaxKind.LogicalNotExpression) ? new(operand.Value == 0 ? 1 : 0, TypeSymbol.Bool, location) : null;
-                if (!IsInteger(operand.Type)) return null;
-                var type = operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && unary.IsKind(SyntaxKind.UnaryMinusExpression)
+                if (!IsInteger(operand.Type) || operand.Type == TypeSymbol.ULong && unary.IsKind(SyntaxKind.UnaryMinusExpression)) return null;
+                var type = operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && unary.IsKind(SyntaxKind.UnaryMinusExpression)
                     ? TypeSymbol.Long : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
-                long number = type == TypeSymbol.Long ? IntegerTypes.Value(operand.Value, operand.Type) : operand.Value;
+                long number = IntegerTypes.Truncate(IntegerTypes.Value(operand.Value, operand.Type), type);
                 long? result = unary.Kind() switch
                 {
                     SyntaxKind.UnaryPlusExpression => number,
@@ -163,11 +164,11 @@ internal static class ScalarPatterns
             else if (!IsInteger(left.Type) || !IsInteger(right.Type) || op is BinaryOperator.LogicalAnd or BinaryOperator.LogicalOr)
                 return null;
             else numericType = shift ? !IntegerTypes.Implicit(right.Type, TypeSymbol.Int) ? null
-                : left.Type == TypeSymbol.Long ? TypeSymbol.Long : left.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int
+                : IntegerTypes.Is64(left.Type) ? left.Type : left.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int
                 : IntegerTypes.BinaryType(left.Type, right.Type, left, right);
             if (numericType is null) return null;
-            long a = numericType == TypeSymbol.Long ? IntegerTypes.Value(left.Value, left.Type) : left.Value;
-            long b = numericType == TypeSymbol.Long && !shift ? IntegerTypes.Value(right.Value, right.Type) : right.Value;
+            long a = IntegerTypes.Truncate(IntegerTypes.Value(left.Value, left.Type), numericType);
+            long b = shift ? right.Value : IntegerTypes.Truncate(IntegerTypes.Value(right.Value, right.Type), numericType);
             var resultType = IsComparison(op.Value) ? TypeSymbol.Bool : numericType;
             return new(IntegerArithmetic.Evaluate(a, op.Value, b, numericType, checkOverflow), resultType, location);
         }
@@ -200,10 +201,10 @@ internal static class ScalarPatterns
             left = new(IntegerTypes.Truncate(IntegerTypes.Value(left.Value, left.Type), second.UnderlyingType), second.UnderlyingType, left.Location);
         var type = EnumOperations.Result(left.Type, op.Value, right.Type);
         if (type is null) return null;
-        var arithmeticType = IntegerTypes.Storage(left.Type) == TypeSymbol.Long || IntegerTypes.Storage(right.Type) == TypeSymbol.Long ? TypeSymbol.Long
+        var arithmeticType = IntegerTypes.Storage(left.Type) == TypeSymbol.ULong || IntegerTypes.Storage(right.Type) == TypeSymbol.ULong ? TypeSymbol.ULong : IntegerTypes.Storage(left.Type) == TypeSymbol.Long || IntegerTypes.Storage(right.Type) == TypeSymbol.Long ? TypeSymbol.Long
             : IntegerTypes.IsUInt(left.Type) || IntegerTypes.IsUInt(right.Type) ? TypeSymbol.UInt : TypeSymbol.Int;
-        long x = arithmeticType == TypeSymbol.Long ? IntegerTypes.Value(left.Value, left.Type) : left.Value;
-        long y = arithmeticType == TypeSymbol.Long ? IntegerTypes.Value(right.Value, right.Type) : right.Value;
+        long x = IntegerTypes.Truncate(IntegerTypes.Value(left.Value, left.Type), arithmeticType);
+        long y = IntegerTypes.Truncate(IntegerTypes.Value(right.Value, right.Type), arithmeticType);
         long value = IntegerArithmetic.Evaluate(x, op.Value, y, arithmeticType, checkOverflow);
         var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
         if (IntegerTypes.IsNarrow(storage))

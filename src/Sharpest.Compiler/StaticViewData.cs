@@ -62,7 +62,7 @@ internal static class StaticViewData
             UnaryOperator.NarrowShort => unchecked((short)Scalar(unary.Operand)),
             UnaryOperator.NarrowUShort => unchecked((ushort)Scalar(unary.Operand)),
             UnaryOperator.NarrowChar => Scalar(unary.Operand) & 65535,
-            UnaryOperator.ToInt64 => IntegerTypes.Value(Scalar(unary.Operand), unary.Operand.Type),
+            UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => IntegerTypes.Truncate(IntegerTypes.Value(Scalar(unary.Operand), unary.Operand.Type), IntegerTypes.Storage(unary.Type)),
             UnaryOperator.ToInt32 or UnaryOperator.ToUInt32 => unchecked((int)Scalar(unary.Operand)),
             _ => Scalar(unary.Operand)
         },

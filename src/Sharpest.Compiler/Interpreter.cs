@@ -923,7 +923,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 {
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => EvaluateBinary(0, BinaryOperator.Subtract, operand, unary.IsChecked, unary.Type),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,
-                    UnaryOperator.ToInt64 => operandNumber,
+                    UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : IntegerTypes.Truncate(operandNumber, IntegerTypes.Storage(unary.Type)),
                     UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => unary.IsChecked ? CheckedScalar(operandNumber, unary.Type) : unchecked((int)operand),
                     UnaryOperator.WidenByte => operand, UnaryOperator.NarrowByte => unary.IsChecked ? CheckedScalar(operandNumber, TypeSymbol.Byte) : operand & 255,
                     UnaryOperator.WidenSByte or UnaryOperator.WidenShort or UnaryOperator.WidenUShort => operand,
@@ -1360,7 +1360,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             throw new InvalidOperationException("参考执行器检测到未初始化值读取。");
     }
 
-    private static long CheckedScalar(long value, TypeSymbol type)
+    private static long CheckedScalar(Int128 value, TypeSymbol type)
     {
         var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
         if (!IntegerTypes.Fits(value, storage)) throw new SharpestPanicException("整数运算或转换溢出。");
@@ -1370,7 +1370,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private static long EvaluateBinary(long left, BinaryOperator op, long right, bool checkOverflow = false, TypeSymbol? type = null)
     {
         type ??= TypeSymbol.Int;
-        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && !IntegerTypes.IsUInt(type) &&
+        if ((op is BinaryOperator.Divide or BinaryOperator.Remainder) && !IntegerTypes.IsUnsigned(type) &&
             left == IntegerTypes.Minimum(IntegerTypes.Storage(type)) && right == -1)
             throw new SharpestPanicException("整数除法或余数运算溢出。");
         try { return IntegerArithmetic.Evaluate(left, op, right, type, checkOverflow); }

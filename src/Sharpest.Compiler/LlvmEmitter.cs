@@ -950,14 +950,25 @@ internal sealed partial class LlvmEmitter
                 }
                 var operandType = Type(unary.Operand.Type);
                 if (unary.IsChecked && unary.Operator is UnaryOperator.NarrowByte or UnaryOperator.NarrowChar or
-                    UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort or UnaryOperator.ToUInt32 or UnaryOperator.ToInt32)
+                    UnaryOperator.NarrowSByte or UnaryOperator.NarrowShort or UnaryOperator.NarrowUShort or
+                    UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 or UnaryOperator.ToUInt64 or UnaryOperator.ToInt64)
                 {
                     var storage = IntegerTypes.Storage(unary.Target.Type);
-                    if (operandType == "i32" && storage == TypeSymbol.UInt)
+                    if (storage == TypeSymbol.ULong)
+                    {
+                        if (IntegerTypes.IsSigned(IntegerTypes.Storage(unary.Operand.Type)))
+                            EmitOverflowGuard(Register($"icmp slt {operandType} {operand}, 0"));
+                    }
+                    else if (storage == TypeSymbol.Long)
+                    {
+                        if (IntegerTypes.Storage(unary.Operand.Type) == TypeSymbol.ULong)
+                            EmitOverflowGuard(Register($"icmp slt i64 {operand}, 0"));
+                    }
+                    else if (operandType == "i32" && storage == TypeSymbol.UInt)
                         EmitOverflowGuard(Register($"icmp slt i32 {operand}, 0"));
                     else
                     {
-                        var minimum = IntegerTypes.IsUInt(unary.Operand.Type) ? 0 : IntegerTypes.Minimum(storage);
+                        var minimum = IntegerTypes.IsUnsigned(unary.Operand.Type) ? 0 : IntegerTypes.Minimum(storage);
                         var width = IntegerTypes.Maximum(storage) - minimum;
                         var rangeOffset = minimum == 0 ? operand : Register($"sub {operandType} {operand}, {minimum}");
                         EmitOverflowGuard(Register($"icmp ugt {operandType} {rangeOffset}, {width}"));
@@ -966,7 +977,8 @@ internal sealed partial class LlvmEmitter
                 var value = unary.Operator switch
                 {
                     UnaryOperator.Identity => operand,
-                    UnaryOperator.ToInt64 => Register($"{(IntegerTypes.IsUInt(unary.Operand.Type) ? "zext" : "sext")} i32 {operand} to i64"),
+                    UnaryOperator.ToInt64 or UnaryOperator.ToUInt64 => operandType == "i64" ? operand
+                        : Register($"{(IntegerTypes.IsUInt(unary.Operand.Type) ? "zext" : "sext")} i32 {operand} to i64"),
                     UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 => operandType == "i64" ? Register($"trunc i64 {operand} to i32") : operand,
                     UnaryOperator.Negate => Register($"sub {operandType} 0, {operand}"),
                     UnaryOperator.Not => Register($"xor i1 {operand}, true"),
@@ -1309,7 +1321,7 @@ internal sealed partial class LlvmEmitter
 
     private void EmitBinary(LirBinary binary)
     {
-        var unsigned = IntegerTypes.IsUInt(binary.Left.Type);
+        var unsigned = IntegerTypes.IsUnsigned(binary.Left.Type);
         var operandType = Type(binary.Left.Type);
         var left = Read(binary.Left);
         var right = Read(binary.Right);
@@ -1445,7 +1457,7 @@ internal sealed partial class LlvmEmitter
         if (type is SequenceTypeSymbol) return "%sharpest.array";
         if (type is EnumTypeSymbol enumeration) return Type(enumeration.UnderlyingType);
         if (type == TypeSymbol.Int || type == TypeSymbol.UInt) return "i32";
-        if (type == TypeSymbol.Long) return "i64";
+        if (IntegerTypes.Is64(type)) return "i64";
         if (type == TypeSymbol.Byte || type == TypeSymbol.SByte) return "i8";
         if (type == TypeSymbol.Char || type == TypeSymbol.Short || type == TypeSymbol.UShort) return "i16";
         if (type == TypeSymbol.String) return "%sharpest.string";

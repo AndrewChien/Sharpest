@@ -63,7 +63,7 @@ internal sealed partial class Frontend
                         if (nullSection >= 0) diagnostics.Report("SHP3025", "switch 不能重复声明 null case。", label);
                         nullSection = i;
                     }
-            switchJumps.Push(new(input.Type, new Dictionary<long, int>(), null, fallback, nullSection));
+            switchJumps.Push(new(input.Type, new Dictionary<Int128, int>(), null, fallback, nullSection));
             var sections = new List<HirSwitchSection>();
             var coverage = new PatternCoverage(PatternDomain(input.Type));
             scope = new(scope);

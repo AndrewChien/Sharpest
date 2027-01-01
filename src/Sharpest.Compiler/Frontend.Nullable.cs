@@ -193,11 +193,10 @@ internal sealed partial class Frontend
             }
             if (operand.Type is EnumTypeSymbol enumeration && op == UnaryOperator.Complement)
             {
-                var storage = enumeration.UnderlyingType == TypeSymbol.Long ? TypeSymbol.Long
-                    : enumeration.UnderlyingType == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
+                var storage = IntegerTypes.IsNarrow(enumeration.UnderlyingType) ? TypeSymbol.Int : enumeration.UnderlyingType;
                 return ConvertScalar(new HirUnary(op, ConvertScalar(operand, storage, location), storage, location), operand.Type, location);
             }
-            var required = op == UnaryOperator.Not ? TypeSymbol.Bool
+            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong
                 : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate ? TypeSymbol.Long
                 : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
             if (syntax is PrefixUnaryExpressionSyntax unarySyntax)
@@ -208,8 +207,14 @@ internal sealed partial class Frontend
                     if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.UInt, unarySyntax.Operand))
                         required = op == UnaryOperator.Negate ? TypeSymbol.Long : TypeSymbol.UInt;
                     else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.Long, unarySyntax.Operand)) required = TypeSymbol.Long;
+                    else if (HasConstructorArgumentConversion(operand.Type, TypeSymbol.ULong, unarySyntax.Operand)) required = TypeSymbol.ULong;
                 }
                 operand = ConvertExpression(operand, unarySyntax.Operand, required);
+            }
+            if (required == TypeSymbol.ULong && op == UnaryOperator.Negate)
+            {
+                diagnostics.Report("SHP1004", "ulong 不支持内建一元负号；请显式选择可表示的有符号值。", syntax);
+                return operand;
             }
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);
             RequireType(operand, required, syntax);
