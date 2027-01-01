@@ -9,6 +9,7 @@ internal sealed partial class LlvmEmitter
     {
         var instructions = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
         if (program.LayoutTypes.Any(NumericTypes.IsFloating)) Line("@_fltused = global i32 0");
+        EmitFloatingMathDeclarations(instructions);
         foreach (var unary in instructions.OfType<LirUnary>().Where(u => u.Operator == UnaryOperator.FloatConvert &&
             NumericTypes.IsFloating(u.Operand.Type) && !NumericTypes.IsFloating(u.Target.Type)))
         {
@@ -91,6 +92,11 @@ internal sealed partial class LlvmEmitter
             return true;
         }
         if (unary.Operator == UnaryOperator.Identity) return false;
+        if (FloatingMath.IsOperation(unary.Operator))
+        {
+            EmitFloatingMathUnary(unary, operand);
+            return true;
+        }
         var bitsType = source == TypeSymbol.Float ? "i32" : "i64";
         var magnitudeMask = source == TypeSymbol.Float ? "2147483647" : "9223372036854775807";
         var infinity = source == TypeSymbol.Float ? "2139095040" : "9218868437227405312";
@@ -100,6 +106,7 @@ internal sealed partial class LlvmEmitter
         switch (unary.Operator)
         {
             case UnaryOperator.FloatIsNaN: value = Register($"icmp ugt {bitsType} {magnitude}, {infinity}"); break;
+            case UnaryOperator.FloatIsNegative: value = Register($"icmp slt {bitsType} {bits}, 0"); break;
             case UnaryOperator.FloatIsFinite: value = Register($"icmp ult {bitsType} {magnitude}, {infinity}"); break;
             case UnaryOperator.FloatIsInfinity: value = Register($"icmp eq {bitsType} {magnitude}, {infinity}"); break;
             case UnaryOperator.FloatHash:

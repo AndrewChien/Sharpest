@@ -130,7 +130,7 @@ public sealed class MathIntegerTests
         Assert.DoesNotContain(without.Hir!.Functions, function => function.Symbol.Container == "System.Math");
         var math = FrontendTests.Compile(Source("return Math.Abs(-7);"));
         Assert.True(math.Success, string.Join("\n", math.Diagnostics));
-        Assert.Equal(34, math.Hir!.Functions.Count(function => function.Symbol.Container == "System.Math"));
+        Assert.Equal(47, math.Hir!.Functions.Count(function => function.Symbol.Container == "System.Math"));
         var source = FrontendTests.Compile("namespace System{static class Math{public static int Min(int a,int b)=>7;}}static class Program{static int Main()=>System.Math.Min(3,4);}");
         Assert.True(source.Success, string.Join("\n", source.Diagnostics));
         Assert.Single(source.Hir!.Functions, function => function.Symbol.Container == "System.Math");

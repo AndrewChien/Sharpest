@@ -32,7 +32,7 @@ C# 编译期 unchecked 浮点到整数常量转换与运行时饱和分开：目
 
 支持字段、结构体／记录、元组、受限泛型及 unmanaged、可空值及提升运算、in/ref/out、数组／List／Span、stackalloc、只读静态视图、集合表达式及数值转换展开、条件表达式和既有方法重载。静态视图编码真实浮点位模式，整数元素先作数值转换；展开和直接元素在解释器与原生路径使用相同转换。
 
-提供 float／double 的 IsNaN、IsFinite、IsInfinity、IsPositiveInfinity、IsNegativeInfinity 单参静态分类查询；不作为语言常量调用。浮点常量／关系／逻辑／捕获模式、switch、可空与递归叶查询见 [RFC 0246](0246-floating-patterns.md)，使用独立浮点模式域处理 NaN、正负零和相邻可表示值。浮点元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)，NaN／零按默认值相等处理。暂不实现完整数学／浮点 BCL、浮点格式化或插值；不能按字节相等处理 NaN 和负零。浮点可作为记录的普通字段和集合的存储元素。
+提供 float／double 的 IsNaN、IsFinite、IsInfinity、IsPositiveInfinity、IsNegativeInfinity、IsNegative 单参静态分类查询；不作为语言常量调用。浮点常量／关系／逻辑／捕获模式、switch、可空与递归叶查询见 [RFC 0246](0246-floating-patterns.md)，使用独立浮点模式域处理 NaN、正负零和相邻可表示值。浮点元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)，NaN／零按默认值相等处理。基础 Math／MathF、平方根与四种取整见 [RFC 0248](0248-floating-math.md)。暂不实现完整数学／浮点 BCL、浮点格式化或插值；不能按字节相等处理 NaN 和负零。浮点可作为记录的普通字段和集合的存储元素。
 
 Main 仍只返回 int／void，外部 C 导出继续按独立白名单，不自动开放 float／double 及其缓冲区。decimal、Half、SIMD、更广 ABI、其他平台和完整 C# 数值兼容另行推进。
 

@@ -102,7 +102,7 @@ public sealed class MathDivRemTests
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));
         var methods = compilation.Hir!.Functions.Where(function => function.Symbol.Container == "System.Math" &&
             function.Symbol.SourceName == "DivRem" && function.Symbol.Parameters.Count == 2).ToArray();
-        Assert.Equal(5, methods.Length);
+        Assert.Equal(8, methods.Length);
         foreach (var method in methods)
         {
             var tuple = Assert.IsType<NamedTypeSymbol>(method.Symbol.ReturnType);

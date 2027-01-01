@@ -25,6 +25,9 @@ public sealed class MethodOverloadTests
         yield return Case("ref_mode", "static int Pick(int n)=>0;static int Pick(ref int n){n++;return n;}", "int n=6;return Pick(ref n);");
         yield return Case("out_typed", "static int Pick(out int n){n=7;return 0;}static int Pick(out bool n){n=false;return 0;}", "Pick(out int n);return n;");
         yield return Case("out_var_shape", "static int Pick(out int n,int tag){n=7;return 0;}static int Pick(bool n)=>0;", "Pick(out var n,0);return n;");
+        yield return Case("out_var_input_ranking", "static int Pick(int x,out int n){n=7;return 0;}static int Pick(long x,out long n){n=3;return 0;}", "Pick(1,out var n);return n;");
+        yield return Case("out_discard_input_ranking", "static int Pick(int x,out int n){n=1;return 7;}static int Pick(long x,out long n){n=1;return 3;}", "return Pick(1,out _);");
+        yield return Case("named_out_input_ranking", "static int Pick(int x,out int n){n=7;return 0;}static int Pick(long x,out long n){n=3;return 0;}", "Pick(n:out var n,x:1);return n;");
         yield return Case("nullable", "static int Pick(int n)=>7;static int Pick(int? n)=>3;", "return Pick(1);");
         yield return Case("null_target", "static int Pick(byte? n)=>7;static int Pick(int? n)=>3;", "return Pick(null);");
         yield return Case("owned", "static int Pick(Leaf item)=>item.Value;static int Pick(int item)=>0;", "Leaf item=new(){Value=7};return Pick(item);", allocations: 1);
@@ -99,6 +102,8 @@ public sealed class MethodOverloadTests
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "return Pick(\"x\");", "", "SHP1004")]
     [InlineData("static int Pick(out int n){n=0;return 0;}static int Pick(out bool n){n=false;return 0;}", "Pick(out var n);return 0;", "", "SHP3063")]
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "Func<int> map=Pick;return 0;", "", "SHP3058")]
+    [InlineData("static int Pick(int x,out int n){n=1;return 0;}static int Pick(int x,out long n){n=1;return 0;}", "return Pick(1,out var n);", "", "SHP3063")]
+    [InlineData("static int Pick(int x,out int n){n=1;return 0;}static int Pick(int x,out long n){n=1;return 0;}", "return Pick(1,out _);", "", "SHP3063")]
     [InlineData("static int Pick(Leaf item)=>7;static int Pick(int item)=>0;", "Leaf item=new();int n=Pick(item);return item.Value;", "", "OWN2001")]
     [InlineData("static int Pick(int n)=>0;static int Pick(bool n)=>0;", "int n;return Pick(n);", "", "SHP2001")]
     [InlineData("", "return S.Pick(1);", "struct S{public int Pick(int n)=>7;public int Pick(bool n)=>0;}", "SHP1004")]

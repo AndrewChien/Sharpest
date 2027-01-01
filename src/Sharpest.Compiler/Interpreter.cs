@@ -931,6 +931,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     UnaryOperator.FloatIsFinite => double.IsFinite(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
                     UnaryOperator.FloatIsInfinity => double.IsInfinity(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
                     UnaryOperator.FloatHash => NumericTypes.Hash(operand, unary.Operand.Type),
+                    UnaryOperator.FloatIsNegative => (operand & (unary.Operand.Type == TypeSymbol.Float ? 0x80000000L : long.MinValue)) != 0 ? 1 : 0,
+                    var operation when FloatingMath.IsOperation(operation) => FloatingMath.Evaluate(operation, operand, unary.Operand.Type),
                     UnaryOperator.Negate when NumericTypes.IsFloating(unary.Type) => NumericTypes.Negate(operand, unary.Type),
                     UnaryOperator.Identity => operand, UnaryOperator.Negate => EvaluateBinary(0, BinaryOperator.Subtract, operand, unary.IsChecked, unary.Type),
                     UnaryOperator.Not => operand == 0 ? 1 : 0, UnaryOperator.Complement => ~operand,

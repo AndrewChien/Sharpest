@@ -21,7 +21,8 @@ internal static class StaticViewData
     {
         HirConstant or HirDefault => true,
         HirUnary { Operator: UnaryOperator.Identity } unary => Constant(unary.Operand),
-        HirUnary unary => unary.Type is not NamedTypeSymbol && Constant(unary.Operand),
+        HirUnary unary => unary.Type is not NamedTypeSymbol &&
+            !FloatingMath.IsOperation(unary.Operator) && unary.Operator != UnaryOperator.FloatIsNegative && Constant(unary.Operand),
         HirNewStruct { Constructor: null } aggregate => aggregate.Initializers.All(field => Constant(field.Value)),
         _ => false
     };

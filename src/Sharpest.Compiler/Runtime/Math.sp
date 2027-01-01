@@ -2,6 +2,24 @@ namespace System
 {
     public static class Math
     {
+        public static float Min(float val1, float val2) => val1 != val2
+            ? val1 < val2 || float.IsNaN(val1) ? val1 : val2 : float.IsNegative(val1) ? val1 : val2;
+        public static double Min(double val1, double val2) => val1 != val2
+            ? val1 < val2 || double.IsNaN(val1) ? val1 : val2 : double.IsNegative(val1) ? val1 : val2;
+        public static float Max(float val1, float val2) => val1 != val2
+            ? val1 > val2 || float.IsNaN(val1) ? val1 : val2 : float.IsNegative(val1) ? val2 : val1;
+        public static double Max(double val1, double val2) => val1 != val2
+            ? val1 > val2 || double.IsNaN(val1) ? val1 : val2 : double.IsNegative(val1) ? val2 : val1;
+        public static float Abs(float value) => float.Abs(value);
+        public static double Abs(double value) => double.Abs(value);
+        public static int Sign(float value) => float.Sign(value);
+        public static int Sign(double value) => double.Sign(value);
+        public static double Sqrt(double d) => double.Sqrt(d);
+        public static double Floor(double d) => double.Floor(d);
+        public static double Ceiling(double a) => double.Ceiling(a);
+        public static double Truncate(double d) => double.Truncate(d);
+        public static double Round(double a) => double.Round(a);
+
         public static byte Min(byte val1, byte val2) => val1 < val2 ? val1 : val2;
         public static sbyte Min(sbyte val1, sbyte val2) => val1 < val2 ? val1 : val2;
         public static short Min(short val1, short val2) => val1 < val2 ? val1 : val2;

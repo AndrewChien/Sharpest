@@ -29,9 +29,23 @@ internal sealed partial class Frontend
                 : frontend.ResolveType(access.Expression.ToString(), function.Container, access.Expression);
             if (!NumericTypes.IsFloating(type)) return null;
             var name = access.Name.Identifier.ValueText;
-            if (name is not ("IsNaN" or "IsFinite" or "IsInfinity" or "IsPositiveInfinity" or "IsNegativeInfinity")) return null;
             var args = invocation.ArgumentList.Arguments;
-            if (args.Count != 1 || args[0].NameColon is not null || !args[0].RefKindKeyword.IsKind(SyntaxKind.None))
+            if (FloatingMath.Operation(name) is { } operation)
+            {
+                var parameter = name is "Abs" or "Sign" ? "value" : "x";
+                if (access.Name is not IdentifierNameSyntax || args.Count != 1 ||
+                    args[0].NameColon is { } named && named.Name.Identifier.ValueText != parameter ||
+                    !args[0].RefKindKeyword.IsKind(SyntaxKind.None))
+                {
+                    diagnostics.Report("SHP1004", "浮点数学查询需要一个匹配名称的按值实参。", invocation);
+                    return new HirConstant(0, type!, SourceLocation.At(invocation));
+                }
+                var argument = BindExpression(args[0].Expression, type);
+                RequireType(argument, type!, args[0]);
+                return new HirUnary(operation, argument, operation == UnaryOperator.FloatSign ? TypeSymbol.Int : type!, SourceLocation.At(invocation));
+            }
+            if (name is not ("IsNaN" or "IsFinite" or "IsInfinity" or "IsPositiveInfinity" or "IsNegativeInfinity" or "IsNegative")) return null;
+            if (access.Name is not IdentifierNameSyntax || args.Count != 1 || args[0].NameColon is { } namedArgument && (name != "IsNegative" || namedArgument.Name.Identifier.ValueText != (type == TypeSymbol.Float ? "f" : "d")) || !args[0].RefKindKeyword.IsKind(SyntaxKind.None))
             {
                 diagnostics.Report("SHP1004", "浮点分类查询需要一个按值实参。", invocation);
                 return new HirConstant(0, TypeSymbol.Bool, SourceLocation.At(invocation));
@@ -42,7 +56,7 @@ internal sealed partial class Frontend
             if (name is "IsPositiveInfinity" or "IsNegativeInfinity")
                 return new HirBinary(value, BinaryOperator.Equal, new HirConstant(NumericTypes.Encode(
                     name == "IsPositiveInfinity" ? double.PositiveInfinity : double.NegativeInfinity, type!), type!, location), TypeSymbol.Bool, location);
-            return new HirUnary(name == "IsNaN" ? UnaryOperator.FloatIsNaN : name == "IsFinite"
+            return new HirUnary(name == "IsNegative" ? UnaryOperator.FloatIsNegative : name == "IsNaN" ? UnaryOperator.FloatIsNaN : name == "IsFinite"
                 ? UnaryOperator.FloatIsFinite : UnaryOperator.FloatIsInfinity, value, TypeSymbol.Bool, location);
         }
     }

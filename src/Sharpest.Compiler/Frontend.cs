@@ -71,6 +71,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Math");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.MathF") && !nameOfNamespaces.Contains("System.MathF") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "MathF")))
+            {
+                AddRuntime("MathF");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.IDisposable") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IDisposable")))
             {

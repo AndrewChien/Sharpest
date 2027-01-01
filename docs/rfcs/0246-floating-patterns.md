@@ -36,7 +36,7 @@ switch 表达式要求覆盖全部输入值。仅 <0／>=0 没有覆盖 NaN；�
 
 支持 float?／double? 的 null、浮点负载及捕获，Option／Result 已有状态与浮点负载查询，元组位置、记录／字段／属性和列表模式中的浮点叶子，以及相应 switch 表达式和语句。可空和分支值先检查活动状态再访问负载，不能因标量域变化而读取未活动负载。元组覆盖保留各坐标间的关联；复杂属性覆盖仍沿既有保守策略，无法证明时需要无守卫兜底。
 
-元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)。浮点插值／格式化、完整数学 BCL、decimal／Half／SIMD、外部浮点 C ABI、其他平台和完整 C# 类型测试继续按各自范围推进。
+元素搜索／SequenceEqual 和 List 首匹配删除见 [RFC 0247](0247-floating-collections.md)。基础 Math／MathF 见 [RFC 0248](0248-floating-math.md)。浮点插值／格式化、完整数学 BCL、decimal／Half／SIMD、外部浮点 C ABI、其他平台和完整 C# 类型测试继续按各自范围推进。
 
 ## 验证与验收边界
 

@@ -216,6 +216,9 @@ internal sealed partial class Frontend
             }
             for (int index = 0; index < supplied.Count; index++)
             {
+                // An implicitly typed output contributes no input conversion ranking.
+                if (!inferred.ContainsKey(index) && supplied[index].RefKindKeyword.IsKind(SyntaxKind.OutKeyword) &&
+                    NeedsConstructorArgumentTarget(WithoutParentheses(supplied[index].Expression), true, [])) continue;
                 var comparison = CompareConstructorConversions(supplied[index].Expression, left.Parameter(index).Type,
                     right.Parameter(index).Type, inferred.GetValueOrDefault(index), tupleElements);
                 if (comparison is -1 or 2) return false;
