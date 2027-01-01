@@ -19,7 +19,7 @@ internal static class EnumOperations
                     _ => null
                 };
         }
-        if (right is EnumTypeSymbol second && left == second.UnderlyingType && op == BinaryOperator.Add) return second;
+        if (right is EnumTypeSymbol second && left == second.UnderlyingType && op is BinaryOperator.Add or BinaryOperator.Subtract) return second;
         return null;
     }
 }

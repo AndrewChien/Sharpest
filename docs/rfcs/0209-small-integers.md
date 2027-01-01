@@ -44,6 +44,6 @@ SequenceEqual、IndexOf、IndexOfAny(value0,value1) 和 List.IndexOf／Contains 
 
 ## 边界与验收
 
-当前枚举底层仍仅支持 int／byte；新增类型可按已有整数转换规则与这些枚举显式互转。直接 C 导出契约仍仅接受既有 int、byte／char／int 视图及 out int。uint／long／ulong、浮点、完整整数 BCL API 和完整 FFI 待后续独立实现。
+枚举底层现按 [RFC 0210](0210-small-enum-underlying-types.md) 支持 int／sbyte／byte／short／ushort；整数与这些枚举沿既有规则显式互转。直接 C 导出契约仍仅接受既有 int、byte／char／int 视图及 out int。uint／long／ulong、浮点、完整整数 BCL API 和完整 FFI 待后续独立实现。
 
 验收使用固定 Roslyn 验证共同 C# 语义，以独立 HIR 执行器核对数值与资源，以少量原生执行核对符号扩展、窄存储和 checked 失败。Rust 是布局、运行性能与代码生成的主要对照；本特性不进行耗时性能校准，也不宣称 Rust 性能／内存或相对 GC 的整体速度目标已达标。具体运行范围与失败修正记录在[进度](../进度.md)，示例见 [small-integers](../../examples/small-integers/README.md)。

@@ -92,6 +92,7 @@
 | [隐式 Deconstruct 重载](rfcs/0162-deconstruct-overloads.md) | 输出数量选择、扩展接收者推断、接口位置名称和模板目标保持 |
 | [列表 Slice 重载](rfcs/0163-list-slice-overloads.md) | 精确模式形状、拥有者与接口目标保持、引用结果借用与拥有清理 |
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
+| [窄底层枚举与关系模式](rfcs/0210-small-enum-underlying-types.md) | sbyte／short／ushort 底层、开放值域、减法结果类型及关系模式 |
 | [8／16 位整数](rfcs/0209-small-integers.md) | sbyte／short／ushort、数值转换、紧凑存储及既有标量操作 |
 | [命名空间导入目标](rfcs/0208-namespace-import-targets.md) | 普通／全局目标校验、声明环境缓存、转义名称及源路径诊断 |
 | [静态导入](rfcs/0207-using-static.md) | 普通／全局静态导入、多宿主方法组、常量／枚举／属性与扩展候选 |
@@ -256,7 +257,7 @@
 | [可复用模块进程内存与优化取舍](2026-12-25-可复用模块进程内存与优化取舍.md) | 独立原生进程内存、拒绝的后端候选、准备失败与验证范围 |
 | [switch 语句与 CSV 迁移探针](2026-12-25-switch语句与CSV迁移探针.md) | 真实上游叶函数、完整语义门禁、来源与失败记录、后续模块缺口 |
 | [标量 switch 语句](rfcs/0045-scalar-switch-statements.md) | 常量标签、控制流与清理契约，以及 TinyCsvParser 叶函数迁移边界 |
-| [开放值域枚举](rfcs/0046-open-domain-enums.md) | int/byte 枚举、未命名值、运算与模式契约 |
+| [开放值域枚举](rfcs/0046-open-domain-enums.md) | 开放整数值域枚举、未命名值、运算与模式契约 |
 | [Copy 只读位置记录](rfcs/0047-readonly-positional-records.md) | 位置构造、属性快照、with、相等、哈希与显式解构 |
 | [只读记录与 CSV 原始模型](2026-12-25-只读记录与CSV原始模型.md) | 差分与完整回归、Rust 实际 DLL、迁移边界与保留失败 |
 | [枚举与 CSV 原始状态](2026-12-25-枚举与CSV原始状态.md) | 枚举差分、完整回归、Rust 实际机器码与保留失败 |

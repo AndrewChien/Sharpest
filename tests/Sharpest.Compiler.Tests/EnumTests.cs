@@ -56,7 +56,7 @@ public sealed class EnumTests
 
     [Theory]
     [InlineData("enum E : long { A }", "SHP3027")]
-    [InlineData("enum E : short { A }", "SHP3027")]
+    [InlineData("enum E : char { A }", "SHP3027")]
     [InlineData("[System.Flags] enum E { A=1 }", "SHP0002")]
     [InlineData("enum E { [System.Obsolete] A }", "SHP0002")]
     public void Unsupported_declarations_are_explicit(string declaration, string code)
@@ -100,7 +100,7 @@ public sealed class EnumTests
     [InlineData("E", "E.A=>1,E.C=>2", "SHP3021")]
     [InlineData("B", "B.Zero=>1,B.One=>2,B.Max=>3", "SHP3021")]
     [InlineData("E", "E.A=>1,E.Alias=>2,_=>3", "SHP3022")]
-    [InlineData("E", ">E.A=>1,_=>0", "SHP3020")]
+    [InlineData("E", ">Other.A=>1,_=>0", "SHP3020")]
     public void Enum_patterns_cover_underlying_values_and_reject_alias_overlap(string type, string arms, string code)
     {
         var compilation = FrontendTests.Compile(EnumCases.Source(type+" value=default; return value switch { "+arms+" };"));
@@ -217,7 +217,7 @@ public static class EnumCases
             "E value=E.A; switch(value) { case E.A: break; case E.Alias: break; } return 0;",
             "E value=E.A; switch(value) { case 1: break; } return 0;",
             "E value=E.A; ref int alias=ref value; return alias;",
-            "E value=E.A; return value switch { >E.A=>1,_=>0 };",
+            "E value=E.A; return value switch { >Other.A=>1,_=>0 };",
             "int E=1; return (int)E.A;", "return (int)E.Unknown;",
             "return (int)Private.State.A;", "return (int)((Private.State)1);",
             "E value=E.A; switch(value) { case (Private.State)1: return 1; default: return 0; }"

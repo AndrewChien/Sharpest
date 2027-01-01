@@ -113,7 +113,7 @@ internal static class ScalarPatterns
                 if (Evaluate(unary.Operand, checkOverflow) is not { } operand) return null;
                 if (operand.Type is EnumTypeSymbol enumOperand)
                     return unary.IsKind(SyntaxKind.BitwiseNotExpression)
-                        ? new(enumOperand.UnderlyingType == TypeSymbol.Byte ? ~operand.Value & 255 : ~operand.Value, enumOperand, location) : null;
+                        ? new(IntegerTypes.Truncate(~operand.Value, enumOperand.UnderlyingType), enumOperand, location) : null;
                 var result = unary.Kind() switch
                 {
                     SyntaxKind.UnaryPlusExpression when IsInteger(operand.Type) => operand.Value,
@@ -183,20 +183,18 @@ internal static class ScalarPatterns
             SyntaxKind.GreaterThanOrEqualExpression => BinaryOperator.GreaterOrEqual, _ => (BinaryOperator?)null
         };
         if (op is null) return null;
-        if (op is not (BinaryOperator.Add or BinaryOperator.Subtract))
+        if (op != BinaryOperator.Add)
         {
-            if (left.Type is EnumTypeSymbol && EnumOperations.IsZero(right)) right = new(right.Value, left.Type, right.Location);
+            if (left.Type is EnumTypeSymbol leftEnum && EnumOperations.IsZero(right) &&
+                (op != BinaryOperator.Subtract || right.Type != leftEnum.UnderlyingType))
+                right = new(right.Value, left.Type, right.Location);
             if (right.Type is EnumTypeSymbol && EnumOperations.IsZero(left)) left = new(left.Value, right.Type, left.Location);
         }
-        if (left.Type is EnumTypeSymbol first && first.UnderlyingType == TypeSymbol.Int && IntegerTypes.IsNarrow(right.Type))
-            right = new(right.Value, TypeSymbol.Int, right.Location);
-        if (right.Type is EnumTypeSymbol second && second.UnderlyingType == TypeSymbol.Int && IntegerTypes.IsNarrow(left.Type))
-            left = new(left.Value, TypeSymbol.Int, left.Location);
+        if (left.Type is EnumTypeSymbol first && IntegerTypes.ConstantConversion(right, first.UnderlyingType))
+            right = new(right.Value, first.UnderlyingType, right.Location);
+        if (right.Type is EnumTypeSymbol second && IntegerTypes.ConstantConversion(left, second.UnderlyingType))
+            left = new(left.Value, second.UnderlyingType, left.Location);
         var type = EnumOperations.Result(left.Type, op.Value, right.Type);
-        if (type is null && left.Type is EnumTypeSymbol a && a.UnderlyingType == TypeSymbol.Byte && right.Type == TypeSymbol.Int && right.Value is >= 0 and <= 255)
-            type = EnumOperations.Result(left.Type, op.Value, TypeSymbol.Byte);
-        if (type is null && right.Type is EnumTypeSymbol b && b.UnderlyingType == TypeSymbol.Byte && left.Type == TypeSymbol.Int && left.Value is >= 0 and <= 255)
-            type = EnumOperations.Result(TypeSymbol.Byte, op.Value, right.Type);
         if (type is null) return null;
         int x = left.Value, y = right.Value;
         int value = op.Value switch
@@ -208,8 +206,12 @@ internal static class ScalarPatterns
             BinaryOperator.Less => x < y ? 1 : 0, BinaryOperator.LessOrEqual => x <= y ? 1 : 0,
             BinaryOperator.Greater => x > y ? 1 : 0, BinaryOperator.GreaterOrEqual => x >= y ? 1 : 0, _ => throw new InvalidOperationException()
         };
-        if (type == TypeSymbol.Byte || type is EnumTypeSymbol { UnderlyingType: var backing } && backing == TypeSymbol.Byte)
-            value = checkOverflow ? checked((byte)value) : unchecked((byte)value);
+        var storage = type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
+        if (IntegerTypes.IsNarrow(storage))
+        {
+            if (checkOverflow && !IntegerTypes.Fits(value, storage)) return null;
+            value = IntegerTypes.Truncate(value, storage);
+        }
         return new(value, type, location);
     }
 

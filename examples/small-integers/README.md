@@ -12,4 +12,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/small-integers/
 
 sbyte 元素存储为 1 B，short／ushort 为 2 B；字段仍按目标对齐规则布局。sbyte／short 转成 int 时符号扩展，ushort 零扩展。普通算术先提升为 int，赋回较窄类型遵守转换与 checked／unchecked 规则。
 
-这些内部类型尚未加入直接 C 导出 ABI，也尚未开放为枚举底层类型。完整范围见 [RFC 0209](../../docs/rfcs/0209-small-integers.md)。
+这些内部类型尚未加入直接 C 导出 ABI；作为枚举底层类型的范围见 [RFC 0210](../../docs/rfcs/0210-small-enum-underlying-types.md)。完整范围见 [RFC 0209](../../docs/rfcs/0209-small-integers.md)。

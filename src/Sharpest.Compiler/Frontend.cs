@@ -1249,7 +1249,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP3020", "模式需要与选择值类型相同的有效编译期常量；常量运算默认检查溢出。", constant);
                     return [];
                 case RelationalPatternSyntax relation:
-                    if (IsInteger(inputType) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
+                    if ((IsInteger(inputType) || inputType is EnumTypeSymbol) && Constant(relation.Expression) is { } bound && PatternConstantFits(bound, inputType))
                     {
                         long low = domain[0].Min, high = domain[0].Max;
                         switch (relation.OperatorToken.Kind())
@@ -1261,7 +1261,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         }
                         return low <= high ? [new((int)low, (int)high)] : [];
                     }
-                    diagnostics.Report("SHP3020", "关系模式需要 int/byte/char 选择值与可转换的有效整数编译期常量。", relation);
+                    diagnostics.Report("SHP3020", "关系模式需要已支持的整数或枚举选择值，以及可隐式转换的有效编译期常量。", relation);
                     return [];
                 default:
                     frontend.Unsupported(pattern, "尚未支持的 switch 模式");
@@ -1346,7 +1346,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var rhs = BindExpression(assignment.Right);
                     if (BindUserCompound(target, op, rhs, assignment) is { } enumUserCompound) return enumUserCompound;
                     if (Constant(assignment.Right) is { } constant) rhs = constant;
-                    if (enumeration.UnderlyingType == TypeSymbol.Int) rhs = PromoteByte(rhs);
+                    rhs = ConvertEnumOffset(rhs, enumeration.UnderlyingType);
                     var enumOp = op switch { SyntaxKind.PlusToken => BinaryOperator.Add, SyntaxKind.MinusToken => BinaryOperator.Subtract,
                         SyntaxKind.AmpersandToken => BinaryOperator.BitAnd, SyntaxKind.BarToken => BinaryOperator.BitOr,
                         SyntaxKind.CaretToken => BinaryOperator.BitXor, _ => (BinaryOperator?)null };
@@ -1355,9 +1355,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         diagnostics.Report("SHP1004", "该复合赋值运算不适用于枚举。", assignment);
                         return new HirAssign(target, rhs, location);
                     }
-                    if (enumOp is BinaryOperator.Add or BinaryOperator.Subtract && rhs.Type == TypeSymbol.Int &&
-                        enumeration.UnderlyingType == TypeSymbol.Byte && rhs is HirConstant { Value: >= 0 and <= 255 })
-                        rhs = ConvertScalar(rhs, TypeSymbol.Byte, rhs.Location);
                     if (enumOp is BinaryOperator.BitAnd or BinaryOperator.BitOr or BinaryOperator.BitXor && EnumOperations.IsZero(Constant(assignment.Right)))
                         rhs = ConvertScalar(rhs, enumeration, rhs.Location);
                     if (EnumOperations.Result(target.Type, enumOp.Value, rhs.Type) is null)

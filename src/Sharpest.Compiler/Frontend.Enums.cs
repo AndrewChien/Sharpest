@@ -19,10 +19,10 @@ internal sealed partial class Frontend
         var underlying = TypeSymbol.Int;
         if (syntax.BaseList is { } bases)
         {
-            if (bases.Types.Count == 1 && bases.Types[0].Type is PredefinedTypeSyntax primitive && primitive.Keyword.IsKind(SyntaxKind.ByteKeyword))
-                underlying = TypeSymbol.Byte;
-            else if (bases.Types.Count != 1 || bases.Types[0].Type is not PredefinedTypeSyntax integer || !integer.Keyword.IsKind(SyntaxKind.IntKeyword))
-                diagnostics.Report("SHP3027", "当前枚举底层类型支持 int 或 byte。", bases);
+            if (bases.Types.Count == 1 && bases.Types[0].Type is PredefinedTypeSyntax primitive &&
+                IntegerTypes.FromKeyword(primitive.Keyword.Kind()) is { } integer && integer != TypeSymbol.Char)
+                underlying = integer;
+            else diagnostics.Report("SHP3027", "当前枚举底层类型支持 int、sbyte、byte、short 或 ushort。", bases);
         }
         string name = syntax.Identifier.ValueText;
         var type = new EnumTypeSymbol(name, Join(prefix, name), underlying, nested ? prefix : null,
@@ -64,12 +64,12 @@ internal sealed partial class Frontend
         enumDepth++;
         var (syntax, previous) = enumMembers[member];
         var type = member.DeclaringType;
-        var maximum = type.UnderlyingType == TypeSymbol.Byte ? 255 : int.MaxValue;
-        var minimum = type.UnderlyingType == TypeSymbol.Byte ? 0 : int.MinValue;
+        var maximum = IntegerTypes.Maximum(type.UnderlyingType);
         if (syntax.EqualsValue is { } initializer)
         {
             var value = EnumConstant(initializer.Value, type.FullName, type);
-            bool fits = value is not null && (IntegerTypes.ConstantConversion(value, type.UnderlyingType)) && value.Value >= minimum && value.Value <= maximum;
+            bool fits = value is not null && IntegerTypes.ConstantConversion(value, type.UnderlyingType) &&
+                IntegerTypes.Fits(value.Value, type.UnderlyingType);
             if (!fits) diagnostics.Report("SHP3027", "枚举初始值需要可转换到该底层类型的有效常量。", initializer);
             else member.Value = value!.Value;
         }
@@ -142,27 +142,22 @@ internal sealed partial class Frontend
                 : new HirUnary(IntegerTypes.Narrow(target), value, type, location) { IsChecked = checkOverflow };
         }
 
+        private static HirExpression ConvertEnumOffset(HirExpression value, TypeSymbol underlying) =>
+            IntegerTypes.Implicit(value.Type, underlying) || value is HirConstant constant && IntegerTypes.ConstantConversion(constant, underlying)
+                ? ConvertScalar(value, underlying, value.Location) : value;
+
         private HirExpression BindEnumBinary(HirExpression left, BinaryOperator op, HirExpression right, SyntaxNode context, SourceLocation location)
         {
-            // Apply the supported integer constant-zero conversion, excluding char.
-            if (op is not (BinaryOperator.Add or BinaryOperator.Subtract) && left.Type is EnumTypeSymbol && EnumOperations.IsZero(right as HirConstant))
+            // Keep an exact underlying RHS as an offset; other zero constants
+            // select enum difference. Reversed subtraction prefers enum difference for zero.
+            if (op != BinaryOperator.Add && left.Type is EnumTypeSymbol leftEnum && EnumOperations.IsZero(right as HirConstant) &&
+                (op != BinaryOperator.Subtract || right.Type != leftEnum.UnderlyingType))
                 right = ConvertScalar(right, left.Type, right.Location);
-            if (op is not (BinaryOperator.Add or BinaryOperator.Subtract) && right.Type is EnumTypeSymbol && EnumOperations.IsZero(left as HirConstant))
+            if (op != BinaryOperator.Add && right.Type is EnumTypeSymbol && EnumOperations.IsZero(left as HirConstant))
                 left = ConvertScalar(left, right.Type, left.Location);
-            if (left.Type is EnumTypeSymbol intLeft && intLeft.UnderlyingType == TypeSymbol.Int) right = PromoteByte(right);
-            if (right.Type is EnumTypeSymbol intRight && intRight.UnderlyingType == TypeSymbol.Int) left = PromoteByte(left);
+            if (left.Type is EnumTypeSymbol first) right = ConvertEnumOffset(right, first.UnderlyingType);
+            if (right.Type is EnumTypeSymbol second) left = ConvertEnumOffset(left, second.UnderlyingType);
             TypeSymbol? result = EnumOperations.Result(left.Type, op, right.Type);
-            // Underlying byte arithmetic accepts an int constant in range.
-            if (result is null && left.Type is EnumTypeSymbol a && a.UnderlyingType == TypeSymbol.Byte && right is HirConstant { Type: var rt, Value: >= 0 and <= 255 } && rt == TypeSymbol.Int)
-            {
-                right = ConvertScalar(right, TypeSymbol.Byte, right.Location);
-                result = EnumOperations.Result(left.Type, op, right.Type);
-            }
-            if (result is null && right.Type is EnumTypeSymbol b && b.UnderlyingType == TypeSymbol.Byte && left is HirConstant { Type: var lt, Value: >= 0 and <= 255 } && lt == TypeSymbol.Int)
-            {
-                left = ConvertScalar(left, TypeSymbol.Byte, left.Location);
-                result = EnumOperations.Result(left.Type, op, right.Type);
-            }
             if (result is null)
             {
                 diagnostics.Report("SHP1004", $"枚举运算 {op} 不适用于 {left.Type} 与 {right.Type}。", context);
