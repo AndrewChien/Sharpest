@@ -18,7 +18,7 @@ internal sealed partial class Frontend
             }
             var comparable = ResolveComparable(element);
             var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
-            if (!IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null)
+            if (!IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && !openScalar && comparable is null)
             {
                 diagnostics.Report("SHP3045", "Array.BinarySearch 默认顺序需要标量或 IComparable<T> 元素。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);

@@ -19,7 +19,7 @@ internal sealed partial class Frontend
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
-            if (!custom && !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null)
+            if (!custom && !IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && !openScalar && comparable is null)
             {
                 diagnostics.Report("SHP3045", "Array.Sort 默认顺序需要标量或 IComparable<T> 元素。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);

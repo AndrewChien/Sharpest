@@ -20,7 +20,7 @@ int missing = Array.BinarySearch(value: 5, array: values, index: 1, length: 3); 
 
 ## 元素与比较
 
-元素当前须为非借用 Copy，默认顺序支持已有整数、char、bool、float／double，或名义实现 System.IComparable<T> 的用户结构体。不因查询只读而隐式复制拥有 class／struct／string／数组；缺失默认顺序沿SHP3045，非Copy／借用元素沿SHP3057。
+元素当前须为非借用 Copy，默认顺序支持已有整数、char、bool、float／double、[按底层整数比较的枚举](0277-enum-default-order.md)，或名义实现 System.IComparable<T> 的用户结构体。不因查询只读而隐式复制拥有 class／struct／string／数组；缺失默认顺序沿SHP3045，非Copy／借用元素沿SHP3057。
 
 标量顺序与 Array.Sort 一致：整数按有符号／无符号数值，char 按UTF-16码元，false 小于 true；浮点NaN小于非NaN，NaN彼此相等，正负零相等。查询不修改元素或其浮点位模式。
 

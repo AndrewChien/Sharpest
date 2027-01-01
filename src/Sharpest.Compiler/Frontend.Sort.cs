@@ -23,7 +23,7 @@ internal sealed partial class Frontend
             var openScalar = arrayTemplate || frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
             if (member is not IdentifierNameSyntax || arguments.Count > 1 ||
                 custom && (arguments[0].NameColon is { Name.Identifier.ValueText: not ("comparison" or "comparer") } || !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None)) ||
-                !custom && !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null)
+                !custom && !IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && !openScalar && comparable is null)
             {
                 diagnostics.Report(list ? "SHP3015" : "SHP3045", "Sort 需要标量或 IComparable<T> 默认顺序，或单个按值 comparison／comparer 参数。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));

@@ -12,7 +12,7 @@ List<int> list = new(8) { 1, 3, 7 };
 int index = list.BinarySearch(item: 7);     // 2
 ```
 
-支持 `Span<T>.BinarySearch(comparable)`、`ReadOnlySpan<T>.BinarySearch(comparable)` 和 `List<T>.BinarySearch(item)`，元素为现有整数、char、bool、float／double。标量实参使用现有目标类型转换；默认比较器不构造对象或装箱。Span 的参数名沿 C# API 使用 comparable，List 使用 item。
+支持 `Span<T>.BinarySearch(comparable)`、`ReadOnlySpan<T>.BinarySearch(comparable)` 和 `List<T>.BinarySearch(item)`，元素为现有整数、char、bool、float／double，以及按 [RFC 0277](0277-enum-default-order.md) 开放的枚举；枚举使用底层整数数值顺序，直接 Span 枚举查询是相对 C# 12 接口约束的显式扩展。标量实参使用现有目标类型转换；默认比较器不构造对象或装箱。Span 的参数名沿 C# API 使用 comparable，List 使用 item。
 
 输入必须按该元素的默认比较顺序升序排列；查询不扫描或修复顺序，对未排序输入不保证搜索结果。命中返回视图内相对下标；重复值允许返回任意相等项，不保证第一项。未命中返回插入点的按位取反 `~insertionIndex`，空输入为 `~0` 即 -1；调用者以 `result < 0` 判断未命中，再用 `~result` 恢复插入点。
 

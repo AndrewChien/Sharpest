@@ -24,7 +24,7 @@ internal sealed partial class Frontend
             if (member is not IdentifierNameSyntax || arguments.Count != 1 ||
                 arguments[0].NameColon is { } name && name.Name.Identifier.ValueText != parameter ||
                 !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None) ||
-                !IsNumeric(element) && element != TypeSymbol.Bool && !arrayTemplate && comparable is null)
+                !IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && !arrayTemplate && comparable is null)
             {
                 diagnostics.Report(receiver.Type is ListTypeSymbol ? "SHP3015" : "SHP3045",
                     $"BinarySearch 需要标量或 IComparable<T> 默认顺序和一个按值 {parameter} 参数。", invocation);

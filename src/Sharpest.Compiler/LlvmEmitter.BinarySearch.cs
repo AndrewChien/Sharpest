@@ -6,7 +6,7 @@ internal sealed partial class LlvmEmitter
     private static string BinarySearchKind(TypeSymbol element, FunctionSymbol? compare = null, FunctionSymbol? comparable = null,
         bool needleReceiver = false) => comparable is not null ? $"comparable_{(needleReceiver ? "needle" : "item")}_{comparable.Id}" : compare is not null
         ? "comparer_" + compare.Id : BinarySearchStorage(element) +
-        (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
+        (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(IntegerTypes.Storage(element)) ? "_s" : "_u");
 
     private void EmitBinarySearch(LirBinarySearch search)
     {
@@ -93,7 +93,7 @@ internal sealed partial class LlvmEmitter
             }
             else
             {
-                var sign = IntegerTypes.IsSigned(element) ? "s" : "u";
+                var sign = IntegerTypes.IsSigned(IntegerTypes.Storage(element)) ? "s" : "u";
                 Line($"  %less = icmp {sign}lt {scalar} %item, %value");
                 Line($"  %greater = icmp {sign}gt {scalar} %item, %value");
             }

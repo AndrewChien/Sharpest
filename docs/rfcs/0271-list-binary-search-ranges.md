@@ -20,7 +20,7 @@ comparer 为名义实现 System.Collections.Generic.IComparer<T> 的非借用 Co
 
 List 的双参数和四参数形式均允许 null 字面量或无类型 default 字面量（包括括号）选择默认顺序。这是编译时选择，不产生接口值、可空比较器或运行时默认比较器对象。default(ConcreteComparer) 仍按该具体结构体比较器处理；不开放一般接口值、条件比较器或 Comparer<T>.Default／Create。Span 的比较器重载保持原有具体类型要求，不能用 null／无类型 default 选择默认顺序。
 
-默认顺序支持现有整数、char、bool、float／double，以及名义实现 IComparable<T> 的非借用 Copy 用户结构体。浮点 NaN 排在所有非 NaN 前面、NaN 彼此相等、正负零相等。用户结构体沿 List 的“中点元素新快照.CompareTo(针值新快照)”规则，每次比较重新建立完整接收者，不回写来源或调用者针值；具体可变状态迁移差异见 RFC 0266。可空元素本身的默认顺序、class／拥有／借用元素仍未开放。
+默认顺序支持现有整数、char、bool、float／double、[按底层整数比较的枚举](0277-enum-default-order.md)，以及名义实现 IComparable<T> 的非借用 Copy 用户结构体。浮点 NaN 排在所有非 NaN 前面、NaN 彼此相等、正负零相等。用户结构体沿 List 的“中点元素新快照.CompareTo(针值新快照)”规则，每次比较重新建立完整接收者，不回写来源或调用者针值；具体可变状态迁移差异见 RFC 0266。可空元素本身的默认顺序、class／拥有／借用元素仍未开放。
 
 仅要求指定窗口按所选顺序排列，窗口外元素及备用容量不参与查询。算法不扫描或修复有序性，不保证不一致比较器的结果。自定义比较只看返回值的负／零／正，接受 int.MinValue／int.MaxValue。用户方法的分配、调用和 panic 效果保留，不承诺与 .NET 相同的比较轨迹。
 

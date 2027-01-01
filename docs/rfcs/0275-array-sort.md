@@ -21,7 +21,7 @@ Array.Sort(values, comparison: static (x, y) => x < y ? 1 : x > y ? -1 : 0);
 
 支持类型参数推断、显式 T、具名实参重排、普通／全局导入、类型／命名空间别名、静态导入及源码遮蔽。范围名称为 index／length，与 List.Sort 的 index／count 区分。
 
-默认顺序支持既有整数、char、bool、float／double，以及名义实现 System.IComparable<T> 的非借用 Copy 用户结构体。整数按有符号／无符号数值升序，false 小于 true，浮点沿 CompareTo 顺序：NaN 小于非NaN，正负零相等。排序保留完整元素与浮点位模式，不保证相等项的稳定次序。枚举、可空值或普通 Copy 结构体若没有当前默认顺序，可在元素合法时提供 Comparison<T>。
+默认顺序支持既有整数、char、bool、float／double、[按底层整数比较的枚举](0277-enum-default-order.md)，以及名义实现 System.IComparable<T> 的非借用 Copy 用户结构体。整数按有符号／无符号数值升序，false 小于 true，浮点沿 CompareTo 顺序：NaN 小于非NaN，正负零相等。排序保留完整元素与浮点位模式，不保证相等项的稳定次序。可空值或普通 Copy 结构体若没有当前默认顺序，可在元素合法时提供 Comparison<T>。
 
 Comparison<T> 必须是现有非空、无捕获的函数地址，按值取得两个 Copy 元素快照，以负／零／正数表示顺序。支持 lambda、方法组、已有 Comparison 及返回比较函数的工厂；Func<T,T,int> 不隐式转换。所有排序元素当前均须非借用 Copy，拥有 class／struct／string／数组不能通过比较回调隐式复制。
 

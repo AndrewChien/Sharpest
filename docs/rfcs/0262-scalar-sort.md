@@ -12,7 +12,7 @@ List<byte> list = new(8) { 255, 0, 128 };
 list.Sort();
 ```
 
-支持无参数 `Span<T>.Sort()` 和 `List<T>.Sort()`，返回 void，元素限已有整数、char、bool、float／double。排序修改原存储，不消费容器或创建结果数组；空及单元素有效，接收者仍只求值一次。List 只排序 Count 前缀，Count／Capacity 不变，备用容量和清除／删除后的旧值不参与排序；Span 切片只修改自身范围。
+支持无参数 `Span<T>.Sort()` 和 `List<T>.Sort()`，返回 void，元素为已有整数、char、bool、float／double，以及按 [RFC 0277](0277-enum-default-order.md) 开放底层整数数值顺序的枚举。排序修改原存储，不消费容器或创建结果数组；空及单元素有效，接收者仍只求值一次。List 只排序 Count 前缀，Count／Capacity 不变，备用容量和清除／删除后的旧值不参与排序；Span 切片只修改自身范围。
 
 整数按其有符号／无符号数值升序，char 按无符号 UTF-16 码元升序，false 小于 true。浮点按默认 CompareTo 顺序，NaN 小于所有非 NaN、NaN 彼此相等、正负零相等；保留每个元素的原始位模式和出现次数，包括 NaN 的符号／载荷与零符号。排序不稳定，不保证相等元素的相对次序；普通浮点运算符语义不变。
 

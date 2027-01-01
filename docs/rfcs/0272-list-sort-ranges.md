@@ -20,7 +20,7 @@ list.Sort(1, 3, default);
 
 comparer 为名义实现 System.Collections.Generic.IComparer<T> 的非借用 Copy 结构体，元素须为非借用 Copy 值。泛型、继承接口、聚合／可空和零大小值沿 RFC 0265；比较器每次排序只保存一份私有状态，在插入、分区、递归和堆排序回退中共享，不写回调用者。元素按完整快照传入，比较实参的修改不回写来源。
 
-三参数范围形式的 null 或无类型 default 字面量（含括号）选择默认顺序；default(ConcreteComparer) 仍使用该具体结构体。默认顺序支持现有整数、char、bool、float／double 和名义 IComparable<T> 的非借用 Copy 用户结构体。unmanaged 开放模板沿已有 Sort() 规则保存操作，具体化时重新检查实际默认顺序；unmanaged 本身不使任意结构体自动可比较。
+三参数范围形式的 null 或无类型 default 字面量（含括号）选择默认顺序；default(ConcreteComparer) 仍使用该具体结构体。默认顺序支持现有整数、char、bool、float／double、[按底层整数比较的枚举](0277-enum-default-order.md) 和名义 IComparable<T> 的非借用 Copy 用户结构体。unmanaged 开放模板沿已有 Sort() 规则保存操作，具体化时重新检查实际默认顺序；unmanaged 本身不使任意结构体自动可比较。
 
 浮点 NaN 排在所有非 NaN 前面、NaN 彼此相等、正负零相等；搬移保留原始 NaN／零位模式。用户 CompareTo 使用左元素的新快照调用，保留完整负载、不回写容器；可变状态的迁移差异沿 RFC 0266。比较方法的分配、调用和 panic 效果保留；不承诺与 .NET 相同的比较轨迹。负／零／正判断覆盖整个 int 值域，不通过取负处理顺序。
 

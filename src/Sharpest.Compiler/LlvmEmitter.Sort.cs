@@ -7,7 +7,7 @@ internal sealed partial class LlvmEmitter
         ? "comparable_" + comparable.Id : compare is not null
         ? "comparer_" + compare.Id : custom
         ? "comparison_" + (element == TypeSymbol.Bool ? "bool" : Type(element).TrimStart('%').Replace('.', '_')) : SortStorage(element) +
-        (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
+        (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(IntegerTypes.Storage(element)) ? "_s" : "_u");
 
     private void EmitSort(LirSpanSort sort)
     {
@@ -91,7 +91,7 @@ internal sealed partial class LlvmEmitter
                 Line("  %nan_first = and i1 %left_nan, %right_number");
                 Line("  %less = or i1 %ordered, %nan_first");
             }
-            else Line($"  %less = icmp {(IntegerTypes.IsSigned(element) ? "s" : "u")}lt {scalar} %left, %right");
+            else Line($"  %less = icmp {(IntegerTypes.IsSigned(IntegerTypes.Storage(element)) ? "s" : "u")}lt {scalar} %left, %right");
             Line("  ret i1 %less");
             Line("}");
             Line($$"""

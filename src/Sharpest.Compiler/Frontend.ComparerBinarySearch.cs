@@ -57,7 +57,7 @@ internal sealed partial class Frontend
             }
             var compare = comparer is null ? null : ResolveSequenceCompare(comparer.Type, element);
             var comparable = useDefault ? ResolveComparable(element) : null;
-            if (useDefault ? !IsNumeric(element) && element != TypeSymbol.Bool && comparable is null : compare is null)
+            if (useDefault ? !IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && comparable is null : compare is null)
                 return Invalid("BinarySearch 需要元素默认顺序或名义实现 System.Collections.Generic.IComparer<T>.Compare(T x, T y) 的结构体比较器。");
             var source = receiver.Type is SpanTypeSymbol { ReadOnly: true } ? receiver
                 : MakeView(frontend.SpanOf(element, true), receiver, null, null, syntax);

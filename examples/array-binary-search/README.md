@@ -10,4 +10,4 @@ dotnet run --project src/Sharpest.Cli -- interpret examples/array-binary-search/
 
 成功输出0。查询只共享借用来源，不消费或修改数组；调用后仍可继续使用。指定窗口须已按默认顺序排列，算法不扫描或修复有序性。范围名称为index／length，针值为value，允许末端零窗口。
 
-当前元素须为Copy标量或IComparable<T>结构体；方法组转换、IComparer参数及拥有元素查询尚未开放。详见 [RFC 0276](../../docs/rfcs/0276-array-binary-search.md)。
+当前元素须为Copy标量、[按底层整数比较的枚举](../../docs/rfcs/0277-enum-default-order.md)或IComparable<T>结构体；方法组转换、IComparer参数及拥有元素查询尚未开放。详见 [RFC 0276](../../docs/rfcs/0276-array-binary-search.md)。

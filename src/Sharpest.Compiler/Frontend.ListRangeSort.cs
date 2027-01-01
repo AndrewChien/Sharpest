@@ -51,7 +51,7 @@ internal sealed partial class Frontend
             var compare = comparer is null ? null : ResolveSequenceCompare(comparer.Type, element);
             var comparable = useDefault ? ResolveComparable(element) : null;
             var openScalar = frontend.bindingOpenTemplate && element is TypeParameterSymbol { Constraint: TypeParameterConstraint.Unmanaged };
-            if (useDefault ? !IsNumeric(element) && element != TypeSymbol.Bool && !openScalar && comparable is null : compare is null)
+            if (useDefault ? !IsNumeric(ScalarStorage(element)) && element != TypeSymbol.Bool && !openScalar && comparable is null : compare is null)
                 return Invalid("List.Sort 需要元素默认顺序或名义实现 IComparer<T>.Compare(T x, T y) 的结构体比较器。");
             return new HirSort(receiver, location, comparer, compare, comparable, arguments[0], arguments[1], order);
         }
