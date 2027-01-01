@@ -107,6 +107,7 @@ public sealed class DelegateTypeSymbol(string name, string fullName) : TypeSymbo
     internal bool IsBuiltin { get; init; }
     internal bool IsPredicate { get; init; }
     internal bool IsConverter { get; init; }
+    internal bool IsComparison { get; init; }
     internal bool IsSynthesized { get; init; }
     internal IReadOnlyList<HirExpression?> ParameterDefaults { get; init; } = [];
     internal DelegateTypeSymbol? GenericDefinition { get; init; }

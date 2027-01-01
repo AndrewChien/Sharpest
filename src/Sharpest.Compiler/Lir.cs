@@ -148,10 +148,10 @@ public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, Sour
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
-public sealed record LirSpanSort(Place TargetView, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirSpanSort(Place TargetView, SourceLocation Location, Operand? Comparison = null) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
-    public override IEnumerable<Operand> Inputs => [];
+    public override IEnumerable<Operand> Inputs => Comparison is { } comparison ? [comparison] : [];
 }
 public sealed record LirSpanReverse(Place TargetView, SourceLocation Location) : LirInstruction(Location)
 {

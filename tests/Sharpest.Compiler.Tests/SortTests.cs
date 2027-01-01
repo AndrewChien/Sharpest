@@ -110,7 +110,7 @@ public sealed class SortTests
     }
 
     [Theory]
-    [InlineData("Span<int>.Empty.Sort(1);", "SHP3045")]
+    [InlineData("Span<int>.Empty.Sort(1);", "SHP1004")]
     [InlineData("Span<int>.Empty.Sort<int>();", "SHP3045")]
     [InlineData("ReadOnlySpan<int> input=[3,1];input.Sort();", "OWN2006")]
     [InlineData("List<int> list=new();list.Sort(0,0,null);", "SHP3015")]

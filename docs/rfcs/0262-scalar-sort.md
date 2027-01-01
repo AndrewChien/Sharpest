@@ -16,7 +16,7 @@ list.Sort();
 
 整数按其有符号／无符号数值升序，char 按无符号 UTF-16 码元升序，false 小于 true。浮点按默认 CompareTo 顺序，NaN 小于所有非 NaN、NaN 彼此相等、正负零相等；保留每个元素的原始位模式和出现次数，包括 NaN 的符号／载荷与零符号。排序不稳定，不保证相等元素的相对次序；普通浮点运算符语义不变。
 
-当前不开放范围重载、自定义 comparer／Comparison、用户 IComparable、一般结构体／枚举／可空／拥有元素、Array.Sort 或静态 MemoryExtensions 调用、显式方法泛型实参。`where T : unmanaged` 模板可保留排序操作，具体化时仍检查实际元素是否属于已支持标量，不因 unmanaged 允许一般结构体排序。用户类型同名实例方法及无关接收者的源码扩展方法沿普通绑定。
+本 RFC 的无参数形式仍限标量；[RFC 0263](0263-comparison-sort.md) 另开放 Comparison<T> 与非借用 Copy 元素的 Sort(comparison)。范围重载、IComparer 对象、用户 IComparable、拥有元素、Array.Sort／静态 MemoryExtensions 调用及显式方法泛型实参仍未开放。`where T : unmanaged` 模板可保留排序操作，具体化时仍检查实际元素是否属于已支持标量，不因 unmanaged 允许一般结构体排序。用户类型同名实例方法及无关接收者的源码扩展方法沿普通绑定。
 
 不支持元素或参数形状报告 SHP3045（Span）／SHP3015（List）；只读 Span 来源报告 OWN2006，只读 List 位置报告 SHP3006。仍执行既有未初始化、移动后使用及借用冲突检查。
 
@@ -24,7 +24,7 @@ list.Sort();
 
 新增 HirSort／LirSpanSort。Span 沿已有可写视图位置执行原地操作；List 先取得独占来源 loan，再建立只覆盖 Count 的内部可写视图，排序后结束 loan，不让内部视图逃逸。LirSpanSort 的真实目标 Place 进入确定赋值、所有权写访问及候选字段路径收集；BorrowReturns 遍历接收者，范围分析使目标候选失效。
 
-排序不允许与仍活跃的共享／独占元素借用或来源视图冲突，嵌套拥有字段同样受保护；先前借用最后使用后可恢复修改权限。查询结果、后续移动或清空不延长排序 loan。无比较器回调，因此排序过程中不执行用户代码，也不增加重入或来源失效路径。
+排序不允许与仍活跃的共享／独占元素借用或来源视图冲突，嵌套拥有字段同样受保护；先前借用最后使用后可恢复修改权限。查询结果、后续移动或清空不延长排序 loan。本 RFC 无参数形式不执行用户比较代码；Comparison 回调的来源保护与效果另见 RFC 0263。
 
 ## 算法与原生生成
 

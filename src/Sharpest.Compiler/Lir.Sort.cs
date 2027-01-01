@@ -6,16 +6,21 @@ internal sealed partial class Lowering
     {
         var target = LowerBorrowPlace(sort.Receiver);
         if (target.Type is SpanTypeSymbol)
-            current.Instructions.Add(new LirSpanSort(target, sort.Location));
+        {
+            var comparison = sort.Comparison is null ? (Operand?)null : LowerExpression(sort.Comparison);
+            current.Instructions.Add(new LirSpanSort(target, sort.Location, comparison));
+        }
         else
         {
             var reservation = $"sort{loan++}";
-            current.Instructions.Add(new LirBorrowStart(reservation, target, sort.Location, ParameterMode.Ref));
+            current.Instructions.Add(new LirBorrowStart(reservation, target, sort.Location, ParameterMode.Ref, TwoPhase: true));
+            var comparison = sort.Comparison is null ? (Operand?)null : LowerExpression(sort.Comparison);
+            current.Instructions.Add(new LirBorrowActivate(reservation, sort.Location));
             target = target with { ThroughLoan = reservation };
             var element = ((ListTypeSymbol)target.Type).ElementType;
             var view = Temporary(new SpanTypeSymbol(element, false), sort.Location);
             current.Instructions.Add(new LirNewView(view, target, Operand.Int(0), null, sort.Location));
-            current.Instructions.Add(new LirSpanSort(new(view, [], reservation, Provenance: target.Canonical), sort.Location));
+            current.Instructions.Add(new LirSpanSort(new(view, [], reservation, Provenance: target.Canonical), sort.Location, comparison));
             current.Instructions.Add(new LirBorrowEnd(reservation, sort.Location));
         }
         return new(TypeSymbol.Void, null, 0);

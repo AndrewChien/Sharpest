@@ -393,6 +393,7 @@
 | [三值及值集合搜索](rfcs/0260-index-of-any-overloads.md) | IndexOfAny 重载、首匹配与求值顺序、双视图借用及有界 SIMD |
 | [默认顺序二分搜索](rfcs/0261-binary-search.md) | BinarySearch 下标与取反插入点、标量默认排序、借用及有界只读查询 |
 | [标量原地排序](rfcs/0262-scalar-sort.md) | Span／List 默认顺序 Sort、独占访问、有界 introsort 及堆排序回退 |
+| [Comparison 与 Copy 元素排序](rfcs/0263-comparison-sort.md) | 名义比较委托、Copy 聚合 Sort、回调求值／效果与来源保护 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

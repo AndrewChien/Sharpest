@@ -577,6 +577,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return BuiltinDelegate(false, [BindType(generic.TypeArgumentList.Arguments[0], false, container)], SourceLocation.At(syntax), predicate: true);
         if (generic is { Identifier.ValueText: "Converter", TypeArgumentList.Arguments.Count: 2 })
             return BuiltinDelegate(false, generic.TypeArgumentList.Arguments.Select(a => BindType(a, false, container)).ToArray(), SourceLocation.At(syntax), converter: true);
+        if (generic is { Identifier.ValueText: "Comparison", TypeArgumentList.Arguments.Count: 1 })
+            return BuiltinDelegate(false, [BindType(generic.TypeArgumentList.Arguments[0], false, container)], SourceLocation.At(syntax), comparison: true);
         if (BuiltinTypeName(syntax, "System") is IdentifierNameSyntax { Identifier.ValueText: "Action" }) return BuiltinDelegate(true, [], SourceLocation.At(syntax));
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
             return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
