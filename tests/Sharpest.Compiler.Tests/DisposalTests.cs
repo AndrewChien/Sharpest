@@ -73,7 +73,6 @@ public sealed class DisposalTests
     [InlineData("using int number=7;return 0;", "SHP3070")]
     [InlineData("using R r;return 0;", "SHP3070")]
     [InlineData("R[] data={new R()};data[0].Dispose();return 0;", "SHP3014")]
-    [InlineData("R? value=new R();value?.Dispose();return 0;", "SHP3014")]
     public void Consumption_and_using_bindings_preserve_ownership(string body, string code)
     {
         var compilation = FrontendTests.Compile(Source(body));

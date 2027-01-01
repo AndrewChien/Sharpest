@@ -46,6 +46,11 @@ static class Program
         Scratch early = new(1);
         Release(early);
 
+        Scratch? optional = new Scratch(0);
+        optional?.Dispose();
+        Scratch? empty = null;
+        empty?.Dispose();
+
         return first.Data[0] + first.Data[1] == 7 ? 0 : 2;
     }
 }

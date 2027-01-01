@@ -53,6 +53,9 @@ internal sealed partial class Frontend
             conditionalReceiver = new HirVariable(receiver, location);
             try { access = BindExpression(syntax.WhenNotNull); }
             finally { conditionalReceiver = previous; }
+            // Direct resource disposal consumes the whole optional owner, including its empty state.
+            if (access is HirDispose { Value: HirVariable disposed } && disposed.Variable == receiver)
+                return BindDispose(input, syntax);
             if (access.Type.IsBorrowedValue)
             {
                 diagnostics.Report("SHP3029", "条件访问结果不能存储借用视图；请在非空分支中完成观察或调用。", syntax.WhenNotNull);

@@ -26,7 +26,7 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 自定义属性和用户索引器支持[用户 setter 函数体](docs/rfcs/0226-property-setter-bodies.md)与简单赋值，包含 set-only、静态属性和泛型类型；也可作为[属性／索引器解构目标](docs/rfcs/0236-property-deconstruction-targets.md)，保持全部目标先选定、全部转换先完成再顺序写入。可读的 Copy 属性另支持[复合赋值与前后置增减](docs/rfcs/0227-copy-property-updates.md)，保持单次目标求值与结果快照。显式 T? 属性还支持[空值合并赋值](docs/rfcs/0229-property-coalescing-assignment.md)，getter 只调用一次，仅空分支执行右侧和 setter；拥有结果只能整体丢弃。拥有值移交后只允许丢弃普通赋值结果；[对象初始化器](docs/rfcs/0228-property-object-initializers.md)支持字段、自动属性与用户 setter 的顺序混合及索引初始化，调用 setter 前须补齐必需拥有字段。用户属性和索引器另支持[init 函数体](docs/rfcs/0230-init-accessor-bodies.md)，可在初始化阶段调用并写本类型的 readonly 字段，拥有覆盖沿用资源清理规则；初始化写权限不传给别名或普通方法。索引器还支持[多参数、具名实参与现有按值类型](docs/rfcs/0231-indexer-arguments.md)，保持源码求值顺序；读取后更新要求 Copy 下标。同一类型可按下标类型或数量声明[重载索引器](docs/rfcs/0232-indexer-overloads.md)，先选声明再检查访问器，泛型与接口调用保持已选契约。接口属性与索引器另支持[实例 setter](docs/rfcs/0233-interface-setters.md)，泛型写入可映射自动属性或自定义访问器，保持所有权及结果快照。[接口 init 与泛型对象初始化](docs/rfcs/0234-interface-init-initializers.md)允许受构造约束的 new T 初始化接口 set/init 属性与索引器，保留初始化阶段权限及原有构造／清理规则。[静态抽象接口 setter](docs/rfcs/0235-static-abstract-interface-setters.md)允许经类型参数写入 public static 用户属性，并沿原有规则处理 Copy 更新、??= 与拥有参数转交。拥有类型的其他复合更新等边界见 RFC。
 
-原生 class 资源可实现 [System.IDisposable](docs/rfcs/0237-class-disposal-and-using.md)，在自动 drop 时先运行用户钩子，再清理拥有字段；显式 Dispose 消费资源，using 声明／语句复用同一释放机制。支持泛型约束与可空 class，struct 钩子和 await using 尚未开放，见[资源示例](examples/class-disposal/README.md)。
+原生 class 资源可实现 [System.IDisposable](docs/rfcs/0237-class-disposal-and-using.md)，在自动 drop 时先运行用户钩子，再清理拥有字段；显式 Dispose 消费资源，using 声明／语句复用同一释放机制。支持泛型约束、可空 class 及[直接条件释放](docs/rfcs/0238-conditional-disposal.md) resource?.Dispose()；调用后原位置视为已消费。struct 钩子和 await using 尚未开放，见[资源示例](examples/class-disposal/README.md)。
 
 ## 设计目标
 

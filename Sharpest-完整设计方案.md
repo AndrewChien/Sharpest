@@ -542,7 +542,7 @@ Ownership IR 跟踪每个位置的 `Uninitialized / Initialized / Moved / MaybeI
 
 现有 `IDisposable` 实现不能仅因接口同名就认定完全兼容；迁移器必须检查重复调用、字段手工释放和异常路径。
 
-当前原型按 [RFC 0237](docs/rfcs/0237-class-disposal-and-using.md) 接通原生 System.IDisposable 的唯一拥有 class 钩子、自动 drop、消费式 Dispose、using 声明／语句及泛型约束。钩子先于拥有字段清理；已移动或空句柄跳过，不增加对象状态或接口表。带钩子对象的拥有字段禁止直接移出，using 绑定禁止重新赋值及可写 ref 替换；移动和显式消费沿所有权契约。struct 释放钩子、条件访问消费、异步释放与可恢复失败构造仍未开放，不能把 class 的空句柄状态直接套用于 struct。
+当前原型按 [RFC 0237](docs/rfcs/0237-class-disposal-and-using.md) 接通原生 System.IDisposable 的唯一拥有 class 钩子、自动 drop、消费式 Dispose、using 声明／语句及泛型约束。钩子先于拥有字段清理；已移动或空句柄跳过，不增加对象状态或接口表。带钩子对象的拥有字段禁止直接移出，using 绑定禁止重新赋值及可写 ref 替换；移动和显式消费沿所有权契约。直接 resource?.Dispose() 按 [RFC 0238](docs/rfcs/0238-conditional-disposal.md) 消费整个原始拥有值，空值跳过钩子；普通条件访问保留借用语义。struct 释放钩子、异步释放与可恢复失败构造仍未开放，不能把 class 的空句柄状态直接套用于 struct。
 
 ### 6.8 引用计数和图结构
 
