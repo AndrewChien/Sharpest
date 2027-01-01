@@ -14,6 +14,7 @@ internal sealed partial class Frontend
     private bool IsCompilerServicesName(MethodDeclarationSyntax method, string name, string expected)
     {
         const string ns = "System.Runtime.CompilerServices";
+        name = ExpandUsingNamespaceAlias(name, method);
         var global = name.StartsWith("global::", StringComparison.Ordinal);
         if (global) name = name[8..];
         var current = string.Join(".", method.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()

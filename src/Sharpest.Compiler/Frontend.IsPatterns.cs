@@ -94,7 +94,7 @@ internal sealed partial class Frontend
             var location = SourceLocation.At(syntax);
             // An unparenthesized name may denote a type or a constant. C# gives
             // a resolvable type precedence, even over a same-named local constant.
-            var target = VariantName(syntax.Right) is { } variantName ? frontend.BindVariant(variantName, function.Container)
+            var target = frontend.VariantName(syntax.Right) is { } variantName ? frontend.BindVariant(variantName, function.Container)
                 : syntax.Right is PredefinedTypeSyntax primitive ? frontend.BindType(primitive, false, function.Container)
                 : frontend.ResolveType(syntax.Right.ToString(), function.Container, syntax.Right);
             if (input.Type is VariantTypeSymbol { IsNullable: true } nullable)

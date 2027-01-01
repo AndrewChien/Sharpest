@@ -61,18 +61,8 @@ internal sealed partial class Frontend
         };
         foreach (var directive in directives)
         {
-            if (!directive.GlobalKeyword.IsKind(SyntaxKind.None) || directive.Name is null) continue;
-            var name = directive.Name.ToString();
-            if (name.StartsWith("global::", StringComparison.Ordinal)) { yield return name[8..]; continue; }
-            var scope = prefix;
-            while (true)
-            {
-                var qualified = Join(scope, name);
-                if (nameOfNamespaces.Contains(qualified)) { yield return qualified; break; }
-                var separator = scope.LastIndexOf('.');
-                if (scope.Length == 0) { yield return name; break; }
-                scope = separator < 0 ? "" : scope[..separator];
-            }
+            if (directive.Alias is not null || !directive.GlobalKeyword.IsKind(SyntaxKind.None) || directive.Name is null) continue;
+            yield return ResolveNamespaceName(directive.Name.ToString(), directive) ?? WithoutGlobal(directive.Name.ToString());
         }
     }
 

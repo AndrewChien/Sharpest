@@ -99,7 +99,7 @@ public sealed class GlobalUsingTests
     [InlineData("global using Models.Item;namespace Models{public struct Item{}}", "SHP1004")]
     [InlineData("namespace Models{global using System;}", "SHP1004")]
     [InlineData("using System;global using Models;namespace Models{}", "SHP1004")]
-    [InlineData("global using Alias=System;", "SHP0002")]
+    [InlineData("global using unsafe Alias=int*;", "SHP0002")]
     [InlineData("global using static System.Math;", "SHP0002")]
     public void Directive_diagnostics_keep_the_source_path(string imports, string code)
     {

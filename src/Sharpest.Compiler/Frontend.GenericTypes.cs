@@ -163,10 +163,10 @@ internal sealed partial class Frontend
     {
         if(!name.Contains('<')) return null;
         var syntax=site is NameSyntax original && original.ToString()==name ? original : SyntaxFactory.ParseName(name);
-        var generic=syntax as GenericNameSyntax??(syntax as QualifiedNameSyntax)?.Right as GenericNameSyntax;
+        var generic=syntax as GenericNameSyntax??(syntax as QualifiedNameSyntax)?.Right as GenericNameSyntax??(syntax as AliasQualifiedNameSyntax)?.Name as GenericNameSyntax;
         if(site is MemberAccessExpressionSyntax {Name:GenericNameSyntax member} && site.ToString()==name) generic=member;
         if(generic is null) return null;
-        var prefix=syntax is QualifiedNameSyntax qualified?qualified.Left+".":"";
+        var prefix=syntax is QualifiedNameSyntax qualified?qualified.Left+".":syntax is AliasQualifiedNameSyntax alias?alias.Alias+"::":"";
         var key=prefix+generic.Identifier.ValueText+"`"+generic.TypeArgumentList.Arguments.Count;
         var template=ResolveType(key,container,site);
         if(template is DelegateTypeSymbol callable && genericDelegates.TryGetValue(callable,out var delegateDefinition))

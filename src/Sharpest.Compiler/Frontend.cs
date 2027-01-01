@@ -32,8 +32,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var root = tree.GetCompilationUnitRoot();
                 roots.Add(root);
                 foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
-                    if (directive.Alias is not null || !directive.StaticKeyword.IsKind(SyntaxKind.None))
-                        Unsupported(directive, "using 别名与 using static");
+                    if (!directive.StaticKeyword.IsKind(SyntaxKind.None) || !directive.UnsafeKeyword.IsKind(SyntaxKind.None))
+                        Unsupported(directive, "using static 与 using unsafe");
                     else if (!directive.GlobalKeyword.IsKind(SyntaxKind.None) && directive.Parent is not CompilationUnitSyntax)
                         diagnostics.Report("SHP1004", "global using 必须位于编译单元，不能声明在命名空间内。", directive);
                 foreach (var attribute in root.AttributeLists)
@@ -45,6 +45,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         }
 
         CollectGlobalImports(roots);
+        CollectUsingAliases(roots);
         if (diagnostics.HasErrors) return null;
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
@@ -53,12 +54,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var usesStrings = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).Any(n =>
                 n is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) || n.IsKind(SyntaxKind.StringLiteralExpression) || n is InterpolatedStringExpressionSyntax ||
                 n is InvocationExpressionSyntax invocation && IsNameOfSyntax(invocation)));
+            var aliasesString = roots.Any(root => root.DescendantNodes().OfType<UsingDirectiveSyntax>()
+                .Any(directive => directive.Alias is not null && directive.NamespaceOrType is PredefinedTypeSyntax target && target.Keyword.IsKind(SyntaxKind.StringKeyword)));
             var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
-                m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword) && m.Name.Identifier.ValueText == "FromUtf8"));
+                m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             foreach (var root in roots) CollectTypes(root.Members, "");
             ValidateGlobalImports();
+            ValidateUsingAliases(roots);
             if (diagnostics.HasErrors) return null;
             BindDelegateSignatures();
             for (var index = 0; index < typeDeclarations.Count; index++)
@@ -495,23 +499,35 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         if (syntax is IdentifierNameSyntax parameter && activeTypeArguments?.GetValueOrDefault(parameter.Identifier.ValueText) is { } argument)
             return argument;
+        if (syntax is NameSyntax && ResolveType(syntax.ToString(), container, syntax) is { } named)
+        {
+            if (named is NamedTypeSymbol { IsInterface: true } && !bindingInterfaceType)
+                diagnostics.Report("SHP3040", "当前接口用于实现和泛型约束；动态接口值、借用与装箱尚未开放。", syntax);
+            if (named is NamedTypeSymbol { IsStatic: true }) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
+            if (named is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
+            if (named is DelegateTypeSymbol { Owner: { } owner, IsAccessibleOutsideOwner: false } && container != owner)
+                diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);
+            return named;
+        }
+        if (syntax is IdentifierNameSyntax && ResolveNamespaceName(syntax.ToString(), syntax) is not null)
+        {
+            diagnostics.Report("SHP1004", "命名空间不能用作值类型。", syntax);
+            return TypeSymbol.Int;
+        }
         if (syntax is NullableTypeSyntax nullable) return BindNullableType(nullable, container);
         if (syntax is TupleTypeSyntax tuple) return BindTupleType(tuple, container);
         if (VariantName(syntax) is { } variant) return BindVariant(variant, container);
-        var generic = syntax is QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "System" }, Right: GenericNameSyntax qualified }
-            ? qualified : syntax as GenericNameSyntax;
+        var generic = BuiltinGenericName(syntax, "System");
         if (generic is not null && (generic.Identifier.ValueText == "Func" && generic.TypeArgumentList.Arguments.Count >= 1 ||
             generic.Identifier.ValueText == "Action"))
             return BuiltinDelegate(generic.Identifier.ValueText == "Action", generic.TypeArgumentList.Arguments.Select(a => BindType(a, false, container)).ToArray(), SourceLocation.At(syntax));
-        if (syntax.ToString() is "Action" or "System.Action") return BuiltinDelegate(true, [], SourceLocation.At(syntax));
+        if (BuiltinTypeName(syntax, "System") is IdentifierNameSyntax { Identifier.ValueText: "Action" }) return BuiltinDelegate(true, [], SourceLocation.At(syntax));
         if (generic is { TypeArgumentList.Arguments.Count: 1 } && generic.Identifier.ValueText is "Span" or "ReadOnlySpan")
             return SpanOf(BindType(generic.TypeArgumentList.Arguments[0], false, container), generic.Identifier.ValueText == "ReadOnlySpan");
-        var listGeneric = syntax is QualifiedNameSyntax { Right: GenericNameSyntax listName } listQualified &&
-            listQualified.Left.ToString() == "System.Collections.Generic" ? listName : syntax as GenericNameSyntax;
+        var listGeneric = BuiltinGenericName(syntax, "System.Collections.Generic");
         if (listGeneric is { Identifier.ValueText: "List", TypeArgumentList.Arguments.Count: 1 })
             return ListOf(BindType(listGeneric.TypeArgumentList.Arguments[0], false, container));
-        var iteratorGeneric = syntax is QualifiedNameSyntax { Right: GenericNameSyntax iteratorName } iteratorQualified &&
-            iteratorQualified.Left.ToString() == "Sharpest.Collections" ? iteratorName : syntax as GenericNameSyntax;
+        var iteratorGeneric = BuiltinGenericName(syntax, "Sharpest.Collections");
         if (iteratorGeneric is { Identifier.ValueText: "OwnedIterator", TypeArgumentList.Arguments.Count: 1 })
             return IteratorOf(BindType(iteratorGeneric.TypeArgumentList.Arguments[0], false, container));
         if (syntax is ArrayTypeSyntax array)
@@ -531,29 +547,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (predefined.Keyword.IsKind(SyntaxKind.StringKeyword)) return TypeSymbol.String;
             if (allowVoid && predefined.Keyword.IsKind(SyntaxKind.VoidKeyword)) return TypeSymbol.Void;
         }
-        if (ResolveType(syntax.ToString(), container, syntax) is { } named)
-        {
-            if (named is NamedTypeSymbol { IsInterface: true } && !bindingInterfaceType)
-                diagnostics.Report("SHP3040", "当前接口用于实现和泛型约束；动态接口值、借用与装箱尚未开放。", syntax);
-            if (named is NamedTypeSymbol { IsStatic: true }) diagnostics.Report("SHP1004", $"静态类型 {named} 不能用作值。", syntax);
-            if (named is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
-            if (named is DelegateTypeSymbol { Owner: { } owner, IsAccessibleOutsideOwner: false } && container != owner)
-                diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);
-            return named;
-        }
         Unsupported(syntax, $"类型 {syntax}");
         return TypeSymbol.Int;
     }
 
-    private static GenericNameSyntax? VariantName(SyntaxNode syntax) => syntax switch
-    {
-        GenericNameSyntax generic when generic.Identifier.ValueText is "Option" or "Result" => generic,
-        QualifiedNameSyntax { Left: IdentifierNameSyntax { Identifier.ValueText: "Sharpest" }, Right: GenericNameSyntax generic }
-            when generic.Identifier.ValueText is "Option" or "Result" => generic,
-        MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "Sharpest" }, Name: GenericNameSyntax generic }
-            when generic.Identifier.ValueText is "Option" or "Result" => generic,
-        _ => null
-    };
+    private GenericNameSyntax? VariantName(SyntaxNode syntax) => syntax is ExpressionSyntax expression &&
+        BuiltinGenericName(expression, "Sharpest") is { Identifier.ValueText: "Option" or "Result" } generic ? generic : null;
 
     private TypeSymbol BindVariant(GenericNameSyntax syntax, string container)
     {
@@ -606,10 +605,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         if (activeTypeArguments?.GetValueOrDefault(name) is { } argument) return argument;
         if (ResolveGenericType(name, container, context) is { } constructed) return constructed;
         if (name.StartsWith("global::", StringComparison.Ordinal)) return types.GetValueOrDefault(name[8..]);
-        if (types.TryGetValue(Join(container, name), out var nested)) return nested;
+        var (first, rest, qualified) = AliasNameParts(name);
+        if (!qualified && types.TryGetValue(Join(container, name), out var nested)) return nested;
         foreach (var (prefix, declaration) in NamespaceScopes(context))
         {
+            var alias = CanUseImports(context, declaration) ? UsingAliasAt(first, declaration, prefix) : null;
+            var declared = types.ContainsKey(Join(prefix, first)) || nameOfNamespaces.Contains(Join(prefix, first));
+            if (alias is not null)
+            {
+                if (!qualified && declared)
+                {
+                    diagnostics.Report("SHP1007", "using 别名与同层类型或命名空间声明冲突。", context);
+                    return null;
+                }
+                return AliasType(alias, rest, qualified, context);
+            }
+            if (qualified) continue;
             if (types.TryGetValue(Join(prefix, name), out var direct)) return direct;
+            if (declared) return null;
+            if (!CanUseImports(context, declaration)) continue;
             var imported = new HashSet<TypeSymbol>();
             foreach (var import in NamespaceImports(declaration, prefix))
             {
@@ -1439,9 +1453,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.ResolveType(syntax.Expression.ToString(), function.Container, syntax.Expression) is NamedTypeSymbol owner &&
                 frontend.staticProperties.TryGetValue(Join(owner.FullName, syntax.Name.Identifier.ValueText), out var getter))
                 return ReadStaticProperty(getter, syntax);
-            if (VariantName(syntax.Expression) is { } generic)
+            if (StaticVariantType(syntax.Expression) is { } type)
             {
-                var type = frontend.BindVariant(generic, function.Container);
                 if (type is VariantTypeSymbol { IsOption: true } option && syntax.Name.Identifier.ValueText == "None")
                     return new HirVariant(option, 0, null, SourceLocation.At(syntax));
                 diagnostics.Report("SHP3019", "只有 Option<T>.None 是失败值的静态属性。", syntax);
@@ -1491,12 +1504,19 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
         }
 
+        private TypeSymbol? StaticVariantType(ExpressionSyntax syntax)
+        {
+            if (frontend.VariantName(syntax) is { } generic) return frontend.BindVariant(generic, function.Container);
+            return !IsValueReceiver(syntax) && frontend.ResolveType(syntax.ToString(), function.Container, syntax) is VariantTypeSymbol { IsNullable: false } variant
+                ? variant : null;
+        }
+
         private SpanTypeSymbol? EmptyViewType(ExpressionSyntax syntax)
         {
-            var generic = syntax as GenericNameSyntax ?? (syntax is MemberAccessExpressionSyntax {
-                Expression: IdentifierNameSyntax { Identifier.ValueText: "System" }, Name: GenericNameSyntax qualified } ? qualified : null);
-            return generic is { Identifier.ValueText: "Span" or "ReadOnlySpan", TypeArgumentList.Arguments.Count: 1 }
-                ? (SpanTypeSymbol)frontend.BindType(generic, false, function.Container) : null;
+            var generic = frontend.BuiltinGenericName(syntax, "System");
+            if (generic is { Identifier.ValueText: "Span" or "ReadOnlySpan", TypeArgumentList.Arguments.Count: 1 })
+                return (SpanTypeSymbol)frontend.BindType(generic, false, function.Container);
+            return !IsValueReceiver(syntax) ? frontend.ResolveType(syntax.ToString(), function.Container, syntax) as SpanTypeSymbol : null;
         }
 
         private HirExpression BindIndex(HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode element)
@@ -1846,7 +1866,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression? BindTextCall(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
             if (invocation.Expression is MemberAccessExpressionSyntax textFactory &&
-                textFactory.Expression is PredefinedTypeSyntax keyword && keyword.Keyword.IsKind(SyntaxKind.StringKeyword))
+                (textFactory.Expression is PredefinedTypeSyntax keyword && keyword.Keyword.IsKind(SyntaxKind.StringKeyword) ||
+                    !IsValueReceiver(textFactory.Expression) && frontend.ResolveType(textFactory.Expression.ToString(), function.Container, textFactory.Expression) == TypeSymbol.String))
             {
                 var args = invocation.ArgumentList.Arguments;
                 if (textFactory.Name is not IdentifierNameSyntax || textFactory.Name.Identifier.ValueText != "FromUtf8" || args.Count != 1 ||
@@ -1945,7 +1966,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var calledMember = CalledMember(invocation);
             HirExpression? instanceReceiver = invocation.Expression is MemberBindingExpressionSyntax ? conditionalReceiver : null;
             if (invocation.Expression is MemberAccessExpressionSyntax instance &&
-                instance.Expression is not PredefinedTypeSyntax && VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
+                instance.Expression is not PredefinedTypeSyntax && frontend.VariantName(instance.Expression) is null && IsValueReceiver(instance.Expression))
                 instanceReceiver = BindExpression(instance.Expression);
             if (BindDelegateCall(invocation, instanceReceiver) is { } delegateCall) return delegateCall;
             if (instanceReceiver is not null)
@@ -1974,9 +1995,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;
             if (BindListSearch(invocation, instanceReceiver) is { } listSearch) return listSearch;
-            if (invocation.Expression is MemberAccessExpressionSyntax factory && VariantName(factory.Expression) is { } generic)
+            if (invocation.Expression is MemberAccessExpressionSyntax factory && StaticVariantType(factory.Expression) is { } bound)
             {
-                var bound = frontend.BindVariant(generic, function.Container);
                 var args = invocation.ArgumentList.Arguments;
                 var branchName = factory.Name.Identifier.ValueText;
                 if (bound is not VariantTypeSymbol type || factory.Name is not IdentifierNameSyntax ||
@@ -2260,7 +2280,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)),
             GenericNameSyntax generic => frontend.ResolveGenericType(generic.ToString(), function.Container, generic) is null,
-            AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } => false,
+            AliasQualifiedNameSyntax => false,
             MemberAccessExpressionSyntax member => IsValueReceiver(member.Expression) ||
                 member.Expression is IdentifierNameSyntax parameter && frontend.activeTypeArguments?.ContainsKey(parameter.Identifier.ValueText) == true ||
                 frontend.ResolveMemberConstant(member, function.Container) is not null ||
@@ -2304,7 +2324,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private static string? QualifiedName(ExpressionSyntax expression) => expression switch
         {
             IdentifierNameSyntax name => name.Identifier.ValueText,
-            AliasQualifiedNameSyntax { Alias.Identifier.ValueText: "global" } alias => "global::" + alias.Name.Identifier.ValueText,
+            AliasQualifiedNameSyntax alias => alias.Alias.Identifier.ValueText + "::" + alias.Name.Identifier.ValueText,
             MemberAccessExpressionSyntax { Name: IdentifierNameSyntax name } member when QualifiedName(member.Expression) is { } prefix =>
                 Join(prefix, name.Identifier.ValueText),
             _ => null

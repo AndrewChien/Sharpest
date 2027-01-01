@@ -36,7 +36,7 @@ internal sealed partial class Frontend
         private bool IsNameOfOperator(InvocationExpressionSyntax syntax) => IsNameOfSyntax(syntax) &&
             scope.Lookup("nameof") is null && scope.LookupFunction("nameof") is null &&
             NameOfDeclaration(NameOfOwner, "nameof") is null &&
-            frontend.ResolveType("nameof", function.Container, syntax) is null && NameOfNamespace("nameof") is null;
+            frontend.ResolveType("nameof", function.Container, syntax) is null && NameOfNamespace("nameof", syntax) is null;
 
         private HirStringLiteral BindNameOf(InvocationExpressionSyntax syntax)
         {
@@ -89,7 +89,7 @@ internal sealed partial class Frontend
                 if (syntax is not MemberAccessExpressionSyntax member || !HasNameOfValueRoot(member.Expression))
                 {
                     if (NameOfType(syntax) is { } type) return new(type);
-                    if (NameOfNamespace(syntax.ToString()) is { } ns) return new(Namespace: ns);
+                    if (NameOfNamespace(syntax.ToString(), syntax) is { } ns) return new(Namespace: ns);
                 }
                 if (syntax is MemberAccessExpressionSyntax access && access.IsKind(SyntaxKind.SimpleMemberAccessExpression) &&
                     ResolveNameOf(access.Expression, receiver: true) is { } target)
@@ -120,8 +120,7 @@ internal sealed partial class Frontend
                 (syntax as QualifiedNameSyntax)?.Right as GenericNameSyntax;
             if (type is null && generic is not null && !generic.IsUnboundGenericName &&
                 generic.Identifier.ValueText is "List" or "Span" or "ReadOnlySpan" or "Func" or "Action" &&
-                (syntax == generic || syntax.ToString() ==
-                    (generic.Identifier.ValueText == "List" ? "System.Collections.Generic." : "System.") + generic))
+                frontend.BuiltinGenericName(syntax, generic.Identifier.ValueText == "List" ? "System.Collections.Generic" : "System") is not null)
                 // Keep the original argument nodes and their lexical namespace/import context.
                 type = frontend.BindType(generic, false, function.Container);
             if (type is EnumTypeSymbol enumeration) frontend.CheckEnumAccess(enumeration, function.Container, syntax);
@@ -130,21 +129,7 @@ internal sealed partial class Frontend
             return type;
         }
 
-        private string? NameOfNamespace(string name)
-        {
-            if (name.StartsWith("global::", StringComparison.Ordinal))
-                return frontend.nameOfNamespaces.Contains(name[8..]) ? name[8..] : null;
-            var prefix = function.Container;
-            while (true)
-            {
-                var qualified = Join(prefix, name);
-                if (frontend.nameOfNamespaces.Contains(qualified)) return qualified;
-                var separator = prefix.LastIndexOf('.');
-                if (separator < 0) break;
-                prefix = prefix[..separator];
-            }
-            return frontend.nameOfNamespaces.Contains(name) ? name : null;
-        }
+        private string? NameOfNamespace(string name, SyntaxNode context) => frontend.ResolveNamespaceName(name, context);
 
         private MemberDeclarationSyntax? NameOfDeclaration(NamedTypeSymbol? owner, string name)
         {

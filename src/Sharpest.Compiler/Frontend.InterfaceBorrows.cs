@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     private bool IsBorrowedFromAttribute(MemberDeclarationSyntax member, AttributeSyntax attribute)
     {
-        var name = attribute.Name.ToString();
+        var name = ExpandUsingNamespaceAlias(attribute.Name.ToString(), member);
         if (name.StartsWith("global::", StringComparison.Ordinal)) name = name[8..];
         if (name is "Sharpest.CompilerServices.BorrowedFrom" or "Sharpest.CompilerServices.BorrowedFromAttribute") return true;
         if (name is not ("BorrowedFrom" or "BorrowedFromAttribute")) return false;
