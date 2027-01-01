@@ -61,6 +61,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
             if (usesStrings) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
+            CollectTypeParts(roots);
+            if (diagnostics.HasErrors) return null;
             foreach (var root in roots) CollectTypes(root.Members, "");
             ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
@@ -87,19 +89,19 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 var (symbol, syntax) = typeDeclarations[index];
                 if (collectedMethods.Add(symbol)) InTypeContext(symbol, () =>
-                { foreach (var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol); });
+                { foreach (var method in TypeMembers(syntax).OfType<MethodDeclarationSyntax>()) CollectMethod(method, symbol); });
             }
             for (var index = 0; index < typeDeclarations.Count; index++)
             {
                 var (symbol, syntax) = typeDeclarations[index];
                 if (collectedGetters.Add(symbol)) InTypeContext(symbol, () =>
-                { foreach (var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol); });
+                { foreach (var property in TypeMembers(syntax).OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property, symbol); });
             }
             for (var index = 0; index < typeDeclarations.Count; index++)
             {
                 var (symbol, syntax) = typeDeclarations[index];
                 if (collectedConstructors.Add(symbol)) InTypeContext(symbol, () =>
-                { foreach (var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol); });
+                { foreach (var constructor in TypeMembers(syntax).OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor, symbol); });
             }
             for (var index = 0; index < typeDeclarations.Count; index++)
                 CollectOperators(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
@@ -274,20 +276,26 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     CollectTypes(ns.Members, Join(prefix, NamespaceName(ns.Name)));
                     break;
                 case TypeDeclarationSyntax type when type is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax:
-                    if (type.AttributeLists.Count != 0 || type.ParameterList is not null)
-                        Unsupported(type, "基类、类型属性或主构造函数");
-                    if (type.TypeParameterList is null && type.ConstraintClauses.Count != 0)
-                        diagnostics.Report("SHP3038", "非泛型类型不能声明类型参数约束。", type);
+                    if (TypeParts(type)[0] != type) break;
                     var isStruct = type is StructDeclarationSyntax;
-                    CheckModifiers(type.Modifiers, type, type is InterfaceDeclarationSyntax ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword] : isStruct
-                        ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword, SyntaxKind.RefKeyword]
-                        : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
-                    var typeParameters = type.TypeParameterList is null ? [] : CollectTypeParameters(type.TypeParameterList, type.ConstraintClauses);
+                    foreach (var part in TypeParts(type))
+                    {
+                        if (part.AttributeLists.Count != 0 || part.ParameterList is not null)
+                            Unsupported(part, "类型属性或主构造函数");
+                        if (part.TypeParameterList is null && part.ConstraintClauses.Count != 0)
+                            diagnostics.Report("SHP3038", "非泛型类型不能声明类型参数约束。", part);
+                        if (part != type && part.TypeParameterList is not null)
+                            _ = CollectTypeParameters(part.TypeParameterList, part.ConstraintClauses);
+                        CheckModifiers(part.Modifiers, part, part is InterfaceDeclarationSyntax ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword] : isStruct
+                            ? [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ReadOnlyKeyword, SyntaxKind.RefKeyword]
+                            : [SyntaxKind.PublicKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.SealedKeyword]);
+                    }
+                    var typeParameters = type.TypeParameterList is null ? [] : CollectTypeParameters(type.TypeParameterList, TypeConstraints(type));
                     var fullName = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "<" + string.Join(",", typeParameters) + ">");
                     var symbol = new NamedTypeSymbol(types.Count, type.Identifier.ValueText, fullName,
-                        isStruct, type.Modifiers.Any(SyntaxKind.StaticKeyword), SourceLocation.At(type))
-                        { IsInterface = type is InterfaceDeclarationSyntax, TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && type.Modifiers.Any(SyntaxKind.ReadOnlyKeyword),
-                          IsRefLike = isStruct && type.Modifiers.Any(SyntaxKind.RefKeyword) };
+                        isStruct, TypeHasModifier(type, SyntaxKind.StaticKeyword), SourceLocation.At(type))
+                        { IsInterface = type is InterfaceDeclarationSyntax, TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && TypeHasModifier(type, SyntaxKind.ReadOnlyKeyword),
+                          IsRefLike = isStruct && TypeHasModifier(type, SyntaxKind.RefKeyword) };
                     if (symbol.IsRefLike && !symbol.IsReadOnly)
                         diagnostics.Report("SHP3034", "当前借用聚合要求 readonly ref struct。", type);
                     var typeKey = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "`" + typeParameters.Count);
@@ -300,11 +308,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                             var definition = new GenericType(symbol, type, typeParameters);
                             genericTypes.Add(symbol, definition); genericTypeOwners.Add(fullName, symbol);
                             genericTypeInstances.Add(new(definition, typeParameters), symbol);
-                            if (type.Members.OfType<EnumDeclarationSyntax>().Any()) Unsupported(type, "泛型类型内的嵌套枚举");
+                            if (TypeMembers(type).OfType<EnumDeclarationSyntax>().Any()) Unsupported(type, "泛型类型内的嵌套枚举");
                         }
                     }
-                    foreach (var nested in type.Members.OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
-                    foreach (var nested in type.Members.OfType<DelegateDeclarationSyntax>()) CollectDelegate(nested, fullName);
+                    foreach (var nested in TypeMembers(type).OfType<EnumDeclarationSyntax>()) CollectEnum(nested, fullName, nested: true);
+                    foreach (var nested in TypeMembers(type).OfType<DelegateDeclarationSyntax>()) CollectDelegate(nested, fullName);
                     break;
                 case EnumDeclarationSyntax enumeration:
                     CollectEnum(enumeration, prefix, nested: false);
@@ -320,7 +328,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         if (symbol.IsInterface)
         {
-            foreach (var member in syntax.Members.Where(m => m is not (MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax)))
+            foreach (var member in TypeMembers(syntax).Where(m => m is not (MethodDeclarationSyntax or PropertyDeclarationSyntax or IndexerDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax)))
                 Unsupported(member, "接口当前需要无函数体的方法、getter 或 static abstract 运算符；嵌套类型等成员尚未开放");
             return;
         }
@@ -330,12 +338,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return;
         }
         var fields = new List<FieldSymbol>();
-        var names = syntax.Members.Select(m => m switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
+        var names = TypeMembers(syntax).Select(m => m switch { MethodDeclarationSyntax method => method.Identifier.ValueText,
             PropertyDeclarationSyntax property => property.Identifier.ValueText, _ => null }).Where(n => n is not null).ToHashSet(StringComparer.Ordinal);
         names.UnionWith(memberConstants[symbol].Keys);
-        foreach (var enumeration in syntax.Members.OfType<EnumDeclarationSyntax>())
+        foreach (var enumeration in TypeMembers(syntax).OfType<EnumDeclarationSyntax>())
             if (!names.Add(enumeration.Identifier.ValueText)) diagnostics.Report("SHP1003", "枚举名称与其他成员冲突。", enumeration);
-        foreach (var member in syntax.Members)
+        foreach (var member in TypeMembers(syntax))
         {
             if (IsConstantField(member)) continue;
             if (member is PropertyDeclarationSyntax property && IsAutoPropertySyntax(property))
@@ -495,7 +503,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
     {
         foreach (var modifier in modifiers)
             if (!allowed.Contains(modifier.Kind()) && !(modifier.IsKind(SyntaxKind.UnsafeKeyword) &&
-                node is TypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax))
+                node is TypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax) &&
+                !(modifier.IsKind(SyntaxKind.PartialKeyword) && node is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax))
                 Unsupported(node, $"修饰符 {modifier.ValueText}");
     }
 

@@ -149,14 +149,13 @@ internal sealed partial class Frontend
         private MemberDeclarationSyntax? NameOfDeclaration(NamedTypeSymbol? owner, string name)
         {
             if (owner is null) return null;
-            var members = frontend.typeDeclarations.FirstOrDefault(declaration => declaration.Symbol == (owner.GenericDefinition ?? owner)).Syntax?
-                .Members.Where(member => member switch
+            var members = frontend.TypeMembers(owner).Where(member => member switch
                 {
                     BaseFieldDeclarationSyntax field => field.Declaration.Variables.Any(variable => variable.Identifier.ValueText == name),
                     PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
                     MethodDeclarationSyntax method => method.Identifier.ValueText == name,
                     _ => false
-                }).ToArray() ?? [];
+                }).ToArray();
             // A method group remains accessible if any of its overloads is accessible.
             return members.FirstOrDefault(member => member.Modifiers.Any(SyntaxKind.PublicKeyword) || member.Modifiers.Any(SyntaxKind.InternalKeyword)) ??
                 members.FirstOrDefault();

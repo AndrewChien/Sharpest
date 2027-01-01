@@ -30,8 +30,8 @@ internal sealed partial class Frontend
         if (!collectedOperators.Add(owner)) return;
         InTypeContext(owner, () =>
         {
-            foreach (var syntax in declaration.Members.OfType<OperatorDeclarationSyntax>()) CollectOperator(owner, syntax);
-            foreach (var syntax in declaration.Members.OfType<ConversionOperatorDeclarationSyntax>()) CollectConversion(owner, syntax);
+            foreach (var syntax in TypeMembers(declaration).OfType<OperatorDeclarationSyntax>()) CollectOperator(owner, syntax);
+            foreach (var syntax in TypeMembers(declaration).OfType<ConversionOperatorDeclarationSyntax>()) CollectConversion(owner, syntax);
         });
         CheckCheckedPairs(owner);
         foreach (var ((type, token, arity), group) in operators.Where(entry => entry.Key.Owner == owner))

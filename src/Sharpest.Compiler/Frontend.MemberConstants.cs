@@ -29,7 +29,7 @@ internal sealed partial class Frontend
         memberConstants.Add(owner, constants);
         // Interfaces keep their existing instance-member-only contract.
         if (owner.IsInterface) return;
-        var names = syntax.Members.Select(member => member switch
+        var names = TypeMembers(syntax).Select(member => member switch
         {
             MethodDeclarationSyntax method => method.Identifier.ValueText,
             PropertyDeclarationSyntax property => property.Identifier.ValueText,
@@ -37,7 +37,7 @@ internal sealed partial class Frontend
             _ => null
         }).Where(name => name is not null).ToHashSet(StringComparer.Ordinal);
         if (owner.IsReadOnlyRecord) names.UnionWith(RecordReservedNames);
-        foreach (var field in syntax.Members.OfType<FieldDeclarationSyntax>().Where(IsConstantField))
+        foreach (var field in TypeMembers(syntax).OfType<FieldDeclarationSyntax>().Where(IsConstantField))
         {
             CheckModifiers(field.Modifiers, field, SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.ConstKeyword);
             if (field.AttributeLists.Count != 0) Unsupported(field, "const 成员属性");

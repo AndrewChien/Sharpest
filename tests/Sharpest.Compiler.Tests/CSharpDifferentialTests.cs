@@ -90,11 +90,12 @@ public sealed class CSharpDifferentialTests
     }
 
     internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false)
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
-        var trees = referenceSupport is null ? new[] { tree } : new[] { tree, CSharpSyntaxTree.ParseText(referenceSupport, options) };
+        var trees = (referenceSupport is null ? new[] { tree } : new[] { tree, CSharpSyntaxTree.ParseText(referenceSupport, options) })
+            .Concat((additionalSources ?? []).Select(text => CSharpSyntaxTree.ParseText(text, options)));
         var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), trees,
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,

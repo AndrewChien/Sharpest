@@ -94,6 +94,7 @@
 | [只读记录方法重载](rfcs/0164-record-method-overloads.md) | 用户与合成入口共存、泛型原始签名、接口匹配和只读所有权 |
 | [窄底层枚举与关系模式](rfcs/0210-small-enum-underlying-types.md) | sbyte／short／ushort 底层、开放值域、减法结果类型及关系模式 |
 | [sizeof 与词法 unsafe 上下文](rfcs/0211-sizeof-and-unsafe-contexts.md) | 基本／枚举常量、泛型与目标值布局查询、unsafe 范围及 CLR 表示差异 |
+| [跨文件 partial 类型](rfcs/0212-partial-types.md) | class／struct／interface、泛型约束等价、原始文件上下文与完整成员合并 |
 | [8／16 位整数](rfcs/0209-small-integers.md) | sbyte／short／ushort、数值转换、紧凑存储及既有标量操作 |
 | [命名空间导入目标](rfcs/0208-namespace-import-targets.md) | 普通／全局目标校验、声明环境缓存、转义名称及源路径诊断 |
 | [静态导入](rfcs/0207-using-static.md) | 普通／全局静态导入、多宿主方法组、常量／枚举／属性与扩展候选 |

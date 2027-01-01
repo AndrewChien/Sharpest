@@ -33,7 +33,7 @@ internal sealed partial class Frontend
                     setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))
             Unsupported(syntax, "自动属性需要按值实例 get、get/set 或 get/init；setter 可省略访问修饰符，或以 private/internal 收窄访问范围");
         var name = syntax.Identifier.ValueText;
-        var members = ((TypeDeclarationSyntax)syntax.Parent!).Members;
+        var members = TypeMembers((TypeDeclarationSyntax)syntax.Parent!);
         if (name == owner.Name || members.Count(m => m switch
             {
                 PropertyDeclarationSyntax p => p.Identifier.ValueText == name,

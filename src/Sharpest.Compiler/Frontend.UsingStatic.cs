@@ -71,7 +71,7 @@ internal sealed partial class Frontend
         while (container.Length != 0)
         {
             var owner = genericTypeOwners.GetValueOrDefault(container) ?? types.GetValueOrDefault(container) as NamedTypeSymbol;
-            if (owner is not null && typeDeclarations.FirstOrDefault(d => d.Symbol == (owner.GenericDefinition ?? owner)).Syntax?.Members.Any(member => member switch
+            if (owner is not null && TypeMembers(owner).Any(member => member switch
             {
                 BaseFieldDeclarationSyntax field => field.Declaration.Variables.Any(v => v.Identifier.ValueText == name),
                 PropertyDeclarationSyntax property => property.Identifier.ValueText == name,
@@ -109,11 +109,11 @@ internal sealed partial class Frontend
                 if (!invocable && memberConstants.TryGetValue(named, out var constants) &&
                     constants.GetValueOrDefault(name) is { IsAccessibleOutsideType: true } constant) values.Add(new(Constant: constant));
                 var syntax = typeDeclarations.First(d => d.Symbol == (named.GenericDefinition ?? named)).Syntax;
-                foreach (var property in syntax.Members.OfType<PropertyDeclarationSyntax>().Where(p => p.Identifier.ValueText == name &&
+                foreach (var property in TypeMembers(syntax).OfType<PropertyDeclarationSyntax>().Where(p => p.Identifier.ValueText == name &&
                     p.Modifiers.Any(SyntaxKind.StaticKeyword) && (named.IsInterface || p.Modifiers.Any(SyntaxKind.PublicKeyword) || p.Modifiers.Any(SyntaxKind.InternalKeyword))))
                     if (!invocable || staticProperties.GetValueOrDefault(Join(named.FullName, name))?.ReturnType is DelegateTypeSymbol)
                         values.Add(new(Owner: named, Property: property));
-                if (!syntax.Members.OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == name &&
+                if (!TypeMembers(syntax).OfType<MethodDeclarationSyntax>().Any(m => m.Identifier.ValueText == name &&
                     m.Modifiers.Any(SyntaxKind.StaticKeyword) && (named.IsInterface || m.Modifiers.Any(SyntaxKind.PublicKeyword) || m.Modifiers.Any(SyntaxKind.InternalKeyword)) &&
                     !m.ParameterList.Parameters.Any(p => p.Modifiers.Any(SyntaxKind.ThisKeyword)))) continue;
                 hasMethods = true;

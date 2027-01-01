@@ -31,7 +31,7 @@ internal sealed partial class Frontend
     }
 
     private void BindInterfaceConstraints(IReadOnlyList<TypeParameterSymbol> parameters,
-        SyntaxList<TypeParameterConstraintClauseSyntax> clauses, string container)
+        IEnumerable<TypeParameterConstraintClauseSyntax> clauses, string container)
     {
         var previous = bindingConstraintShape;
         bindingConstraintShape = true;
@@ -54,7 +54,7 @@ internal sealed partial class Frontend
         finally { bindingConstraintShape = previous; }
         if (typeFieldsReady && !bindingConstraintShape)
             foreach (var contract in parameters.SelectMany(p => p.Interfaces).Where(c => c.TypeArguments.Count != 0))
-                CheckGenericArguments(genericTypes[contract.GenericDefinition ?? contract].Parameters, contract.TypeArguments, contract.FullName, clauses[0]);
+                CheckGenericArguments(genericTypes[contract.GenericDefinition ?? contract].Parameters, contract.TypeArguments, contract.FullName, clauses.First());
     }
 
     private NamedTypeSymbol SubstituteInterface(NamedTypeSymbol contract,
@@ -70,25 +70,32 @@ internal sealed partial class Frontend
 
     private void EnsureTypeInterfaces(NamedTypeSymbol owner, TypeDeclarationSyntax syntax)
     {
-        if (syntax.BaseList is null && syntax.ConstraintClauses.Count == 0 || !boundTypeInterfaces.Add(owner)) return;
+        if (!TypeParts(syntax).Any(part => part.BaseList is not null || part.ConstraintClauses.Count != 0) || !boundTypeInterfaces.Add(owner)) return;
         if (owner.GenericDefinition is { } template) EnsureTypeInterfaces(template, syntax);
         InTypeContext(owner, () =>
         {
             if (owner.GenericDefinition is null && owner.TypeArguments.Count != 0)
-                BindInterfaceConstraints(owner.TypeArguments.Cast<TypeParameterSymbol>().ToArray(), syntax.ConstraintClauses, owner.FullName);
-            var contracts = new List<NamedTypeSymbol>();
-            foreach (var entry in syntax.BaseList?.Types ?? default)
             {
-                // Publish the nominal base list before checking recursive self constraints.
-                var previous = bindingConstraintShape;
-                bindingConstraintShape = true;
-                NamedTypeSymbol? contract;
-                try { contract = BindInterfaceType(entry.Type, owner.FullName, "SHP0002"); }
-                finally { bindingConstraintShape = previous; }
-                if (contract is null) continue;
-                if (owner.IsStatic) diagnostics.Report("SHP3040", "静态类不能实现接口。", entry);
-                if (contracts.Contains(contract)) diagnostics.Report("SHP3040", "重复的接口实现或继承。", entry);
-                else contracts.Add(contract);
+                BindInterfaceConstraints(owner.TypeArguments.Cast<TypeParameterSymbol>().ToArray(), TypeConstraints(syntax), owner.FullName);
+                CheckPartialConstraints(owner, syntax);
+            }
+            var contracts = new List<NamedTypeSymbol>();
+            foreach (var part in TypeParts(syntax))
+            {
+                var local = new HashSet<NamedTypeSymbol>();
+                foreach (var entry in part.BaseList?.Types ?? default)
+                {
+                    // Publish the nominal base list before checking recursive self constraints.
+                    var previous = bindingConstraintShape;
+                    bindingConstraintShape = true;
+                    NamedTypeSymbol? contract;
+                    try { contract = BindInterfaceType(entry.Type, owner.FullName, "SHP0002"); }
+                    finally { bindingConstraintShape = previous; }
+                    if (contract is null) continue;
+                    if (owner.IsStatic) diagnostics.Report("SHP3040", "静态类不能实现接口。", entry);
+                    if (!local.Add(contract)) diagnostics.Report("SHP3040", "重复的接口实现或继承。", entry);
+                    if (!contracts.Contains(contract)) contracts.Add(contract);
+                }
             }
             owner.Interfaces = contracts;
         });
@@ -136,7 +143,7 @@ internal sealed partial class Frontend
                 type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsAutoProperty: true } field &&
                 field.Type == required.ReturnType && field.Type.IsCopy &&
                 (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&
-                    d.Syntax.Members.OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))
+                    TypeMembers(d.Syntax).OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))
             {
                 if (required.HasBorrowedResult && !required.MayReturnFrom(0))
                     diagnostics.Report("SHP3044", $"{type} 的自动属性借用来自 this，超出接口 {required.FullName} 声明的来源。", type.Location);

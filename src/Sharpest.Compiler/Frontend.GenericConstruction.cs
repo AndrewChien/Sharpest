@@ -27,7 +27,7 @@ internal sealed partial class Frontend
         // Internal/private or optional-argument constructors do not satisfy new().
         var syntax = typeDeclarations.FirstOrDefault(declaration => declaration.Symbol == (type.GenericDefinition ?? type)).Syntax;
         if (syntax is null) return false;
-        var declared = syntax.Members.OfType<ConstructorDeclarationSyntax>().ToArray();
+        var declared = TypeMembers(syntax).OfType<ConstructorDeclarationSyntax>().ToArray();
         return declared.Length == 0 || declared.Any(constructor => constructor.ParameterList.Parameters.Count == 0 &&
             constructor.Modifiers.Any(SyntaxKind.PublicKeyword));
     }

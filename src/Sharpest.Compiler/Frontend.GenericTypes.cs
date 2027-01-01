@@ -32,7 +32,7 @@ internal sealed partial class Frontend
     private int genericTypeDepth;
 
     private IReadOnlyList<TypeParameterSymbol> CollectTypeParameters(TypeParameterListSyntax list,
-        SyntaxList<TypeParameterConstraintClauseSyntax> constraints)
+        IEnumerable<TypeParameterConstraintClauseSyntax> constraints)
     {
         var parameters = new List<TypeParameterSymbol>();
         foreach (var parameter in list.Parameters)
@@ -111,12 +111,12 @@ internal sealed partial class Frontend
         InTypeContext(owner,()=>
         {
             if(collectedMethods.Add(owner))
-                foreach(var method in syntax.Members.OfType<MethodDeclarationSyntax>()) CollectMethod(method,owner);
+                foreach(var method in TypeMembers(syntax).OfType<MethodDeclarationSyntax>()) CollectMethod(method,owner);
             CollectOperators(owner,syntax);
             if(collectedGetters.Add(owner))
-                foreach(var property in syntax.Members.OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property,owner);
+                foreach(var property in TypeMembers(syntax).OfType<BasePropertyDeclarationSyntax>()) CollectGetter(property,owner);
             if(collectedConstructors.Add(owner))
-                foreach(var constructor in syntax.Members.OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor,owner);
+                foreach(var constructor in TypeMembers(syntax).OfType<ConstructorDeclarationSyntax>()) CollectConstructor(constructor,owner);
         });
         CollectMemberInitializers(owner);
         if(genericMembersReady) CheckInterfaceImplementation(owner);
