@@ -150,6 +150,9 @@ public sealed record HirListPredicateQuery(HirExpression Receiver, ListPredicate
     : HirExpression(Kind == ListPredicateQueryKind.FindAll ? Receiver.Type : Kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast
         ? ((ListTypeSymbol)Receiver.Type).ElementType
         : Kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex ? TypeSymbol.Int : TypeSymbol.Bool, Location);
+public sealed record HirListLastIndexOf(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
+    IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location, FunctionSymbol? Equality = null)
+    : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListRemoveAll(HirExpression Receiver, HirExpression Match, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirListRemove(HirExpression Receiver, HirExpression Item, SourceLocation Location, FunctionSymbol? Equality = null)
@@ -161,7 +164,7 @@ public sealed record HirListCapacity(HirExpression Receiver, SourceLocation Loca
 public sealed record HirListEnsureCapacity(HirExpression Receiver, HirExpression Capacity, SourceLocation Location)
     : HirExpression(TypeSymbol.Int, Location);
 // A null second needle represents single-value search; ReturnsFound selects a bool result.
-public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location, bool ReturnsFound = false, HirExpression? Third = null, FunctionSymbol? Equality = null)
+public sealed record HirIndexOfAny(HirExpression Receiver, HirExpression First, HirExpression? Second, SourceLocation Location, bool ReturnsFound = false, HirExpression? Third = null, FunctionSymbol? Equality = null, bool Reverse = false)
     : HirExpression(ReturnsFound ? TypeSymbol.Bool : TypeSymbol.Int, Location);
 public sealed record HirIndexOfAnyValues(HirExpression Receiver, HirExpression Values, SourceLocation Location, FunctionSymbol? Equality = null)
     : HirExpression(TypeSymbol.Int, Location);

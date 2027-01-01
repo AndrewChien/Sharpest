@@ -835,7 +835,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var expr = BindExpression(expression);
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirIndexOfAnyValues and not HirBinarySearch and not HirSort and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirIndexOfAnyValues and not HirBinarySearch and not HirSort and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListLastIndexOf and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                 diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
             return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
@@ -2064,14 +2064,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression? BindSpanSearch(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
         {
             if (CalledMember(invocation) is not { } member ||
-                member.Identifier.ValueText is not ("IndexOfAny" or "IndexOf") ||
+                member.Identifier.ValueText is not ("IndexOfAny" or "IndexOf" or "Contains" or "LastIndexOf") ||
                 instanceReceiver is null) return null;
             var receiver = instanceReceiver;
             if (receiver.Type is not SpanTypeSymbol span) return null;
             var args = invocation.ArgumentList.Arguments;
             var element = span.ElementType;
             var equality = ResolveEquality(element);
-            var single = member.Identifier.ValueText == "IndexOf";
+            var single = member.Identifier.ValueText != "IndexOfAny";
             var values = !single && args.Count == 1;
             var count = single || values ? 1 : args.Count == 3 ? 3 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
@@ -2090,7 +2090,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (!valid)
             {
-                diagnostics.Report("SHP3045", single ? "IndexOf 需要标量或 IEquatable<T> 视图和一个按值 value 元素。" :
+                diagnostics.Report("SHP3045", single ? "IndexOf／Contains／LastIndexOf 需要标量或 IEquatable<T> 视图和一个按值 value 元素。" :
                     "IndexOfAny 需要标量或 IEquatable<T> 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
@@ -2114,7 +2114,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (second is not null) RequireType(second, element, args[1]);
             var third = count == 3 ? BindExpression(args[2].Expression, element) : null;
             if (third is not null) RequireType(third, element, args[2]);
-            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation), Third: third, Equality: equality);
+            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation),
+                ReturnsFound: member.Identifier.ValueText == "Contains", Third: third, Equality: equality, Reverse: member.Identifier.ValueText == "LastIndexOf");
         }
 
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
@@ -2179,6 +2180,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "IntoArray" or "Add" => instanceReceiver.Type is not ListTypeSymbol,
                     "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
+                    "Contains" or "LastIndexOf" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "BinarySearch" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "Sort" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     _ => false
@@ -2192,6 +2194,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindBinarySearch(invocation, instanceReceiver) is { } binarySearch) return binarySearch;
             if (BindSort(invocation, instanceReceiver) is { } sorted) return sorted;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;
+            if (BindListLastIndexOf(invocation, instanceReceiver) is { } lastSearch) return lastSearch;
             if (BindListSearch(invocation, instanceReceiver) is { } listSearch) return listSearch;
             if (BindListRemoveAll(invocation, instanceReceiver) is { } removeAll) return removeAll;
             if (BindListPredicateQuery(invocation, instanceReceiver) is { } query) return query;

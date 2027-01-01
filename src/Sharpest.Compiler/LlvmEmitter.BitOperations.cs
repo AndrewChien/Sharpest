@@ -7,7 +7,11 @@ internal sealed partial class LlvmEmitter
         var instructions = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
         foreach (var (name, type) in instructions.OfType<LirUnary>()
             .Select(i => (Name: IntegerBitOperations.CountIntrinsic(i.Operator), Type: Type(i.Operand.Type)))
-            .Where(i => i.Name is not null).Distinct())
+            .Where(i => i.Name is not null)
+            .Concat(instructions.OfType<LirIndexOfAny>().Where(search => search.Equality is null)
+                .Select(search => (Name: (string?)(search.Reverse ? "ctlz" : "cttz"), Type: "i32")))
+            .Concat(instructions.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is null)
+                .Select(_ => (Name: (string?)"cttz", Type: "i32"))).Distinct())
             Line($"declare {type} @llvm.{name}.{type}({type}{(name == "ctpop" ? "" : ", i1 immarg")})");
         foreach (var (name, type) in instructions.OfType<LirBinary>()
             .Select(i => (Name: IntegerBitOperations.RotateIntrinsic(i.Operator), Type: Type(i.Left.Type)))

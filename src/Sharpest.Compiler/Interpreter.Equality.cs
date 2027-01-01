@@ -16,8 +16,9 @@ public sealed partial class Interpreter
         var second = search.Second is null ? null : Evaluate(search.Second, frame);
         var third = search.Third is null ? null : Evaluate(search.Third, frame);
         var element = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
-        for (var index = 0; index < view.Length; index++)
+        for (var offset = 0; offset < view.Length; offset++)
         {
+            var index = search.Reverse ? view.Length - 1 - offset : offset;
             var item = view.Storage.ReadField(view.Offset + index);
             if (SequenceValuesEqual(item, first, element, search.Equality) ||
                 second is not null && SequenceValuesEqual(item, second, element, search.Equality) ||

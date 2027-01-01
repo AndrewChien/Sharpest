@@ -11,7 +11,7 @@ internal sealed partial class LlvmEmitter
         var needles = search.Single ? new[] { search.First } : search.Third is { } third
             ? [search.First, search.Second, third] : [search.First, search.Second];
         var arguments = string.Concat(needles.Select(needle => $", {scalar} {Read(needle)}"));
-        Store(search.Target, Register($"call i32 @sharpest_equatable_search_{search.Equality!.Id}_{needles.Length}(ptr {pointer}, i32 {length}{arguments})"));
+        Store(search.Target, Register($"call i32 @sharpest_equatable_search_{search.Equality!.Id}_{needles.Length}{(search.Reverse ? "_reverse" : "")}(ptr {pointer}, i32 {length}{arguments})"));
     }
 
     private void EmitEquatableHelpers(LirProgram program)
@@ -37,8 +37,8 @@ internal sealed partial class LlvmEmitter
                 """);
         }
         foreach (var search in operations.OfType<LirIndexOfAny>().Where(search => search.Equality is not null)
-            .DistinctBy(search => (search.Equality!.Id, Count: search.Single ? 1 : search.Third is null ? 2 : 3)))
-            EmitEquatableSearchHelper(search.Equality!, search.Single ? 1 : search.Third is null ? 2 : 3);
+            .DistinctBy(search => (search.Equality!.Id, Count: search.Single ? 1 : search.Third is null ? 2 : 3, search.Reverse)))
+            EmitEquatableSearchHelper(search.Equality!, search.Single ? 1 : search.Third is null ? 2 : 3, search.Reverse);
         foreach (var search in operations.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is not null)
             .DistinctBy(search => search.Equality!.Id))
             EmitEquatableSearchHelper(search.Equality!, 0);
@@ -76,12 +76,12 @@ internal sealed partial class LlvmEmitter
     }
 
     // Count zero denotes a candidate view; other counts are evaluated value arguments.
-    private void EmitEquatableSearchHelper(FunctionSymbol method, int count)
+    private void EmitEquatableSearchHelper(FunctionSymbol method, int count, bool reverse = false)
     {
         var scalar = Type(method.Parameters[1].Type);
         var arguments = count == 0 ? ", ptr nocapture readonly %values, i32 %length_values"
             : string.Concat(Enumerable.Range(0, count).Select(index => $", {scalar} %needle{index}"));
-        Line($"define internal i32 @sharpest_equatable_search_{method.Id}_{count}(ptr nocapture readonly %data, i32 %length{arguments}) nounwind {{");
+        Line($"define internal i32 @sharpest_equatable_search_{method.Id}_{count}{(reverse ? "_reverse" : "")}(ptr nocapture readonly %data, i32 %length{arguments}) nounwind {{");
         Line("entry:");
         Line("  %size = zext i32 %length to i64");
         if (count == 0)
@@ -92,10 +92,11 @@ internal sealed partial class LlvmEmitter
         }
         else Line("  br label %search");
         Line("search:");
-        Line("  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
-        Line("  %more = icmp ult i64 %index, %size");
+        Line(reverse ? "  %cursor = phi i64 [ %size, %entry ], [ %next, %advance ]" : "  %index = phi i64 [ 0, %entry ], [ %next, %advance ]");
+        Line(reverse ? "  %more = icmp ne i64 %cursor, 0" : "  %more = icmp ult i64 %index, %size");
         Line("  br i1 %more, label %read, label %missing");
         Line("read:");
+        if (reverse) Line("  %index = sub i64 %cursor, 1");
         Line($"  %address = getelementptr {scalar}, ptr %data, i64 %index");
         Line($"  %item = load {scalar}, ptr %address, align 1");
         if (count == 0)
@@ -125,7 +126,7 @@ internal sealed partial class LlvmEmitter
             }
         }
         Line("advance:");
-        Line("  %next = add i64 %index, 1");
+        Line(reverse ? "  %next = sub i64 %cursor, 1" : "  %next = add i64 %index, 1");
         Line("  br label %search");
         Line("found:");
         Line("  %result = trunc i64 %index to i32");

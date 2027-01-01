@@ -128,7 +128,7 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
-public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location, Operand? Third = null, FunctionSymbol? Equality = null, bool Single = false) : LirInstruction(Location)
+public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location, Operand? Third = null, FunctionSymbol? Equality = null, bool Single = false, bool Reverse = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
@@ -997,7 +997,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var secondNeedle = search.Second is null ? firstNeedle : LowerExpression(search.Second);
                 var thirdNeedle = search.Third is null ? (Operand?)null : LowerExpression(search.Third);
                 var searchResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location, thirdNeedle, search.Equality, search.Second is null));
+                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location, thirdNeedle, search.Equality, search.Second is null, search.Reverse));
                 if (!search.ReturnsFound) return Operand.From(searchResult);
                 var found = Temporary(TypeSymbol.Bool, search.Location);
                 current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
@@ -1078,6 +1078,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             case HirListReverse reverse: return LowerListReverse(reverse);
             case HirListConvertAll conversion: return LowerListConvertAll(conversion);
             case HirListPredicateQuery query: return LowerListPredicateQuery(query);
+            case HirListLastIndexOf search: return LowerListLastIndexOf(search);
             case HirListRemoveAll remove: return LowerListRemoveAll(remove);
             case HirListRemove remove: return LowerListRemove(remove);
             case HirListRemoveAt remove:
