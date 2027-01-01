@@ -797,8 +797,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (inferred && (declaration.Variables.Count != 1 || item.Initializer is null))
                     diagnostics.Report("SHP1004", "var 需要单个带初始值的变量。", item);
                 TypeSymbol? target = inferred ? null : type;
-                if (inferred && item.Initializer is { Value: var expression } && WithoutParentheses(expression) is LambdaExpressionSyntax lambda)
-                    target = NaturalLambdaType(lambda);
+                if (inferred && item.Initializer is { Value: var expression })
+                    target = WithoutParentheses(expression) switch
+                    {
+                        LambdaExpressionSyntax lambda => NaturalLambdaType(lambda),
+                        SimpleNameSyntax or MemberAccessExpressionSyntax when NeedsDelegateTarget(expression) => NaturalMethodGroupType(WithoutParentheses(expression)),
+                        _ => null
+                    };
                 var initializer = BindOutputLocals(() => item.Initializer is null ? null : BindExpression(item.Initializer.Value, target), out var outputs);
                 statements.AddRange(outputs.Select(OutputDeclaration));
                 if (inferred && initializer is not null) type = initializer.Type;

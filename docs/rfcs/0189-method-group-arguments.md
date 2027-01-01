@@ -36,6 +36,6 @@ Seven 只接受无参数、返回 int 的精确委托签名，因此选择 Func<
 
 ## 边界与验证
 
-不实现实例方法组捕获、多播、委托变体、自然方法组类型或从返回位置补足方法组自身缺失类型参数。已有输入下的方法组输出补足外层泛型见 [RFC 0193](0193-method-group-output-inference.md)，该阶段先选声明再使用返回类型，最终完整转换仍沿本RFC。显式返回 lambda 的签名筛选见 [RFC 0190](0190-explicit-lambda-arguments.md)；共同形参上下文的 lambda 自然结果见 [RFC 0191](0191-lambda-result-arguments.md)。完整 lambda 跨目标返回体绑定、上下文 new／集合的多目标内容推断及多个尚无类型的嵌套表达式联合推断仍可能需要显式目标或其他实参。本 RFC 只扩大已有精确静态签名的候选筛选，不承诺完整 C# 上下文推断。
+局部var直接方法组初始化的自然Func／Action见 [RFC 0196](0196-natural-method-group-locals.md)。不实现实例方法组捕获、多播、委托变体或从返回位置补足方法组自身缺失类型参数。已有输入下的方法组输出补足外层泛型见 [RFC 0193](0193-method-group-output-inference.md)，该阶段先选声明再使用返回类型，最终完整转换仍沿本RFC。显式返回 lambda 的签名筛选见 [RFC 0190](0190-explicit-lambda-arguments.md)；共同形参上下文的 lambda 自然结果见 [RFC 0191](0191-lambda-result-arguments.md)。完整 lambda 跨目标返回体绑定、上下文 new／集合的多目标内容推断及多个尚无类型的嵌套表达式联合推断仍可能需要显式目标或其他实参。本 RFC 只扩大已有精确静态签名的候选筛选，不承诺完整 C# 上下文推断。
 
 共同语义用固定 Roslyn C#12 的实际编译／执行检查；另检查 HIR 返回值、分配／释放、LLVM、非法／所有权／借用来源，以及少量 Dev／Release 原生执行。例子见[方法组实参](../../examples/method-group-arguments/README.md)，实际批次和失败修正见[进度](../进度.md)。不以此替代 Rust 性能／内存、相对 GC 速度、编译速度或完整语言验收。
