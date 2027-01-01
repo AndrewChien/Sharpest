@@ -136,9 +136,15 @@ internal sealed partial class Frontend
             }
         }
 
-        private static bool IsDiscarded(ExpressionSyntax expression)
+        private bool IsDiscarded(ExpressionSyntax expression)
         {
-            while (expression.Parent is ParenthesizedExpressionSyntax parent) expression = parent;
+            while (true)
+            {
+                if (expression.Parent is ParenthesizedExpressionSyntax parent) expression = parent;
+                else if (expression.Parent is AssignmentExpressionSyntax assignment && assignment.Right == expression && IsDiscardAssignment(assignment))
+                    expression = assignment;
+                else break;
+            }
             return expression.Parent is ExpressionStatementSyntax || expression.Parent is ForStatementSyntax loop &&
                 (loop.Initializers.Contains(expression) || loop.Incrementors.Contains(expression));
         }

@@ -120,6 +120,8 @@ internal static class BorrowReturns
                     return ArmOrigins(selection.Arms.Select(arm => arm.Value), function, requireAll);
                 case HirVariantSwitch selection when selection.Type.IsBorrowedValue:
                     return ArmOrigins(selection.Arms.Select(arm => arm.Value), function, requireAll);
+                case HirDiscardAssignment discarded when discarded.Type.IsBorrowedValue:
+                    return Origins(discarded.Value, function, requireAll);
                 case HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue:
                     return Origins(snapshot.Operand, function, requireAll);
                 case HirEmptyView or HirStaticView: return [new(-1, [])];
@@ -165,6 +167,7 @@ internal static class BorrowReturns
         bool Stable(HirExpression expression) => expression switch
         {
             HirVariable variable => !aliases.TryGetValue(variable.Variable.Id, out var source) || Stable(source),
+            HirDiscardAssignment discarded when discarded.Type.IsBorrowedValue => Stable(discarded.Value),
             HirUnary { Operator: UnaryOperator.Identity } snapshot when snapshot.Type.IsBorrowedValue => Stable(snapshot.Operand),
             HirLiftedOperation operation when operation.Type.IsBorrowedValue => Stable(operation.Result),
             HirEmptyView or HirStaticView or HirStackAlloc or HirCollection { Type: SpanTypeSymbol } => true,
@@ -322,6 +325,7 @@ internal static class BorrowReturns
                     Expression(query.Test);
                     foreach (var binding in query.Bindings) Expression(binding.Value);
                     break;
+                case HirDiscardAssignment discarded: Expression(discarded.Value); break;
                 case HirAssign assign:
                     if (assign.Previous is { } previous) aliases.TryAdd(previous.Id, assign.Target);
                     if (assign.Target is HirField { IsConstructorTarget: true, Field.DeclaringType.IsRefLike: true } && assign.Type.IsBorrowedValue)

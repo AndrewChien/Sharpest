@@ -48,6 +48,7 @@ public sealed class TupleArrayIdentityTests
         yield return Case("owning_temporary", "return Take(Make());", 2, "static (Leaf,int)[] Make()=>new (Leaf,int)[]{(new Leaf{Value=7},0)};static int Take((Leaf child,int tag)[] data)=>data[0].child.Value;");
         yield return Case("owning_reverse_replace", "(Leaf child,int tag)[] data=new (Leaf,int)[]{(new Leaf{Value=1},0),(new Leaf{Value=2},0)};Span<(Leaf item,int code)> view=data;view.Reverse();(Leaf value,int key)[] result=data;result[0]=(new Leaf{Value=7},0);return result[1].value.Value==1?result[0].value.Value:0;", 4);
         yield return Case("owning_early_return", "(Leaf child,int tag)[] data=new (Leaf,int)[]{(new Leaf{Value=7},0)};if(data[0].child.Value==7)return 7;return 0;", 2);
+        yield return Case("discard_temporary", "_=((Leaf child,int tag)[])Make();return 7;", 2, "static (Leaf,int)[] Make()=>new (Leaf,int)[]{(new Leaf{Value=7},0)};");
         yield return Case("unused_temporary", "{(Leaf child,int tag)[] unused=((Leaf child,int tag)[])Make();}return 7;", 2, "static (Leaf,int)[] Make()=>new (Leaf,int)[]{(new Leaf{Value=7},0)};");
         yield return Case("generic_owning", "(Leaf,bool)[] data={(new Leaf{Value=7},true)};var renamed=Rename(data);return renamed[0].valid?renamed[0].value.Value:0;", 2, "static (T value,bool valid)[] Rename<T>((T,bool)[] data)=>data;");
         yield return Case("owning_text", "int number=7;(string,int)[] data={($\"{number}\",0)};(string text,int tag)[] renamed=data;return renamed[0].text==\"7\"?7:0;", 2);

@@ -22,7 +22,7 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 **完整性能、内存和编译速度目标尚未验收。** Rust 始终是运行性能、内存占用和生成代码质量的主对照，.NET JIT / NativeAOT 仅作补充比较。当前主线使用所有权与确定性释放，GC 或混合策略可经设计评审和实测后引入。
 
-元组数组支持[仅元素名称不同的转换](docs/rfcs/0224-tuple-array-identity.md)，涵盖移动、in／ref／out、数组视图及 CopyTo 目标，保留原缓冲区和借用规则。
+元组数组支持[仅元素名称不同的转换](docs/rfcs/0224-tuple-array-identity.md)，涵盖移动、in／ref／out、数组视图及 CopyTo 目标，保留原缓冲区和借用规则。支持[丢弃赋值](docs/rfcs/0225-discard-assignments.md) `_ = expression`，保留右侧效果、拥有值移动与表达式结束时清理。
 
 ## 设计目标
 

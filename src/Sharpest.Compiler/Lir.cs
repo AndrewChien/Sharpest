@@ -478,6 +478,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
 
     private Operand FullExpression(HirExpression expression, bool discard = false)
     {
+        while (discard && expression is HirDiscardAssignment discarded) expression = discarded.Value;
         Operand value;
         if (discard && expression is HirTupleAssignment tuple)
         {
@@ -908,6 +909,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         if (expression.Type.IsBorrowedValue) return Operand.From(LowerView(expression).Value);
         switch (expression)
         {
+            case HirDiscardAssignment discarded: return LowerExpression(discarded.Value);
             case HirConstant constant: return new(constant.Type, null, constant.Value);
             case HirSizeOf size:
                 var sizeResult = Temporary(TypeSymbol.Int, size.Location);
@@ -1547,6 +1549,8 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var collectionSource = new Place(buffer, []);
                 current.Instructions.Add(new LirNewView(collectionView, collectionSource, Operand.Int(0), null, collection.Location));
                 return BorrowView(collectionView, collectionSource, collection.Type, collection.Location);
+            case HirDiscardAssignment discarded:
+                return LowerView(discarded.Value);
             case HirUnary { Operator: UnaryOperator.Identity } snapshot:
                 return LowerView(snapshot.Operand);
             case HirNewStruct { Constructor: { } constructor }:

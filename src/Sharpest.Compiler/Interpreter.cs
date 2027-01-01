@@ -409,6 +409,12 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private RuntimeValue FullExpression(HirExpression expression, Frame frame, bool consume = true,
         bool escape = false, Action<RuntimeValue>? install = null)
     {
+        // Discarded assignments keep their targets; an owned place used directly still moves.
+        while (!consume && expression is HirDiscardAssignment discarded)
+        {
+            expression = discarded.Value;
+            if (expression is HirVariable or HirField or HirIndex) consume = true;
+        }
         var roots = new List<RuntimeValue>();
         expressionRoots.Push(roots);
         RuntimeValue? result = null;
@@ -499,6 +505,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         Step();
         switch (expression)
         {
+            case HirDiscardAssignment discarded: return Evaluate(discarded.Value, frame);
             case HirConstant constant: return new(constant.Type, constant.Value);
             case HirSizeOf size: return new(TypeSymbol.Int, TargetLayout.Get(size.OperandType).Size);
             case HirFunctionAddress address: return new(address.Type, Callable: address.Function);
