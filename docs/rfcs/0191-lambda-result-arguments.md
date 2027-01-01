@@ -33,6 +33,6 @@ void 表达式体必须是已有合法语句表达式；返回 void 的调用不
 
 ## 范围与验证
 
-这不实现自然 lambda 类型、完整 C# 跨目标体推断、捕获、async、委托变体或多播；lambda 补足外层泛型限于 RFC 0192 的共同输入及无环依赖子集。显式返回签名继续见 [RFC 0190](0190-explicit-lambda-arguments.md)，方法组见 [RFC 0189](0189-method-group-arguments.md)。
+局部var直接lambda的自然Func／Action见 [RFC 0195](0195-natural-lambda-locals.md)；这不实现一般自然函数类型联合推断、完整 C# 跨目标体推断、捕获、async、委托变体或多播；lambda 补足外层泛型限于 RFC 0192 的共同输入及无环依赖子集。显式返回签名继续见 [RFC 0190](0190-explicit-lambda-arguments.md)，方法组见 [RFC 0189](0189-method-group-arguments.md)。
 
 共同语义用固定 Roslyn C#12 的实际编译／执行检查，覆盖自然结果、块体控制流、泛型保持、资源计数、LLVM、非法／借用／作用域与少量限时 Dev／Release 原生执行。例子见[自然结果 lambda 实参](../../examples/lambda-result-arguments/README.md)，失败修正与实际批次见[进度](../进度.md)。不以此代替 Rust 性能／内存、相对 GC 速度、编译速度或完整语言验收。
