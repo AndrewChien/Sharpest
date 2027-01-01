@@ -65,6 +65,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (diagnostics.HasErrors) return null;
             foreach (var root in roots) CollectTypes(root.Members, "");
             // Source declarations shadow the built-in facade just as they shadow metadata types.
+            if (!types.ContainsKey("System.Array") && !nameOfNamespaces.Contains("System.Array") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Array")))
+            {
+                AddRuntime("Array");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.Math") && !nameOfNamespaces.Contains("System.Math") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Math")))
             {
