@@ -36,7 +36,14 @@ internal sealed partial class Frontend
                 else
                 {
                     var receiver = BindExpression(access.Expression);
-                    if (receiver.Type is NamedTypeSymbol owner &&
+                    if (RebindConstraintSetter(receiver, syntax) is { } rebound) return rebound;
+                    if (receiver.Type is TypeParameterSymbol parameter &&
+                        frontend.ResolveConstraintSetter(parameter, member.Identifier.ValueText, syntax) is { } constrained)
+                    {
+                        RecordConstraintSetter(constrained, syntax);
+                        return PropertyTarget(constrained, receiver, null, syntax);
+                    }
+                    if (receiver.Type is NamedTypeSymbol owner && !frontend.constraintCallBindings.ContainsKey(syntax) &&
                         frontend.propertySetters.GetValueOrDefault(Join(owner.FullName, member.Identifier.ValueText)) is { Receiver: not null, Parameters.Count: 2 } setter)
                         return PropertyTarget(setter, receiver, null, syntax);
                     return BindMember(receiver, access.Name, syntax);
@@ -45,6 +52,20 @@ internal sealed partial class Frontend
             if (syntax is ElementAccessExpressionSyntax element)
             {
                 var receiver = BindExpression(element.Expression);
+                if (RebindConstraintSetter(receiver, element.ArgumentList, element.ArgumentList) is { } rebound) return rebound;
+                if (receiver.Type is TypeParameterSymbol parameter)
+                {
+                    var overloads = frontend.ConstraintIndexers(parameter, element.ArgumentList);
+                    if (BindIndexer(overloads, element.ArgumentList, constrained: true) is not { } selected)
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+                    if (selected.Symbol.Setter is { } constrained)
+                    {
+                        RecordConstraintSetter(constrained, element.ArgumentList);
+                        return PropertyTarget(constrained, receiver, selected.Values, syntax, indexEvaluationOrder: selected.Order);
+                    }
+                    if (selected.Symbol.Getter is { } getter) RecordConstraintBinding(getter, element.ArgumentList);
+                    return ReadIndexer(selected.Symbol.Getter, receiver, (selected.Values, selected.Order), syntax);
+                }
                 if (receiver.Type is NamedTypeSymbol owner && frontend.indexers.ContainsKey(owner) &&
                     !(frontend.IsConcreteGenericFunction(function) && frontend.constraintCallBindings.ContainsKey(element.ArgumentList)))
                 {

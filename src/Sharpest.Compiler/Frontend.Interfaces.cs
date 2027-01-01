@@ -139,11 +139,7 @@ internal sealed partial class Frontend
         foreach (var required in functions.Values.Where(f => f.Container == contract.FullName &&
             (!genericBindings.TryGetValue(f, out var binding) || binding.Definition is null)))
         {
-            if (required.ReturnMode == ParameterMode.Value && required.Name.StartsWith("<get_", StringComparison.Ordinal) && required.Parameters.Count == 1 &&
-                type.Fields.FirstOrDefault(f => f.Name == required.Name[5..^1]) is { IsAutoProperty: true } field &&
-                field.Type == required.ReturnType && field.Type.IsCopy &&
-                (type.IsReadOnlyRecord || typeDeclarations.Any(d => ReferenceEquals(d.Symbol, type) &&
-                    TypeMembers(d.Syntax).OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == field.Name && p.Modifiers.Any(SyntaxKind.PublicKeyword)))))
+            if (FindInterfaceAutoProperty(type, required) is not null)
             {
                 if (required.HasBorrowedResult && !required.MayReturnFrom(0))
                     diagnostics.Report("SHP3044", $"{type} 的自动属性借用来自 this，超出接口 {required.FullName} 声明的来源。", type.Location);
@@ -161,7 +157,7 @@ internal sealed partial class Frontend
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
         if (type.GenericDefinition is { } template && (required.SourceName.StartsWith("<operator:", StringComparison.Ordinal) ||
-            required.SourceName.StartsWith("<conversion:", StringComparison.Ordinal) || required.SourceName == "<get_Item>"))
+            required.SourceName.StartsWith("<conversion:", StringComparison.Ordinal) || required.SourceName is "<get_Item>" or "<set_Item>"))
         {
             // A concrete signature may collide with another overload after substitution.
             // Match on the owner's open declaration before selecting its concrete instance.
@@ -175,12 +171,27 @@ internal sealed partial class Frontend
             (required.Receiver?.Mode != ParameterMode.In || actual.Receiver?.Mode == ParameterMode.In) &&
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
-             propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
+             propertyDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword) &&
+                (!required.SourceName.StartsWith("<set_", StringComparison.Ordinal) || !initSetters.Contains(actual) &&
+                    d.Syntax.AccessorList!.Accessors.Any(accessor => accessor.IsKind(SyntaxKind.SetAccessorDeclaration) && accessor.Modifiers.Count == 0))) ||
              operatorDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
              conversionDeclarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))));
     }
 
     private FunctionSymbol? ResolveConstraintImplementation(NamedTypeSymbol type, ConstraintCallBinding binding,
+        IReadOnlyDictionary<string, TypeSymbol> context, SyntaxNode site)
+    {
+        var (required, map) = ConstraintSignature(binding, context, site);
+        var implementation = FindInterfaceImplementation(type, required);
+        if (implementation is null)
+            diagnostics.Report("SHP3041", $"{type} 缺少接口方法 {binding.Contract.SourceName} 的匹配实现。", site);
+        return implementation is not null && binding.MethodArguments is { } arguments &&
+            genericMethods.TryGetValue(implementation, out var definition)
+                ? Instantiate(definition, arguments.Select(argument => SubstituteType(argument, map, site)).ToArray(), site)
+                : implementation;
+    }
+
+    private (FunctionSymbol Symbol, Dictionary<TypeParameterSymbol, TypeSymbol> Map) ConstraintSignature(ConstraintCallBinding binding,
         IReadOnlyDictionary<string, TypeSymbol> context, SyntaxNode site)
     {
         var map = new Dictionary<TypeParameterSymbol, TypeSymbol>();
@@ -197,19 +208,12 @@ internal sealed partial class Frontend
         for (int index = 0; index < methodParameters.Length; index++)
             methodParameters[index].Interfaces = ((TypeParameterSymbol)binding.Contract.TypeArguments[index]).Interfaces
                 .Select(contract => SubstituteInterface(contract, map, site)).ToArray();
-        var required = binding.Contract with
+        return (binding.Contract with
         {
             TypeArguments = methodParameters,
             ReturnType = SubstituteType(binding.Contract.ReturnType, map, site),
             Parameters = binding.Contract.Parameters.Select(p => p with { Type = SubstituteType(p.Type, map, site) }).ToArray()
-        };
-        var implementation = FindInterfaceImplementation(type, required);
-        if (implementation is null)
-            diagnostics.Report("SHP3041", $"{type} 缺少接口方法 {binding.Contract.SourceName} 的匹配实现。", site);
-        return implementation is not null && binding.MethodArguments is { } arguments &&
-            genericMethods.TryGetValue(implementation, out var definition)
-                ? Instantiate(definition, arguments.Select(argument => SubstituteType(argument, map, site)).ToArray(), site)
-                : implementation;
+        }, map);
     }
 
     private FunctionSymbol? ResolveConstraintMethod(TypeParameterSymbol parameter, string name, SyntaxNode site, bool? getter = false,
@@ -220,6 +224,8 @@ internal sealed partial class Frontend
                 .Concat(checkedOperators ? methodGroups.GetValueOrDefault(Join(contract.FullName, name[..^1] + ":checked>")) ?? [] : []), checkedOperators)
                 .Concat(methodGroups.GetValueOrDefault(Join(contract.FullName, "<get_"+name+">")) ??
                     (functions.TryGetValue(Join(contract.FullName, "<get_"+name+">"), out var property) ? [property] : []))
+                .Concat(methodGroups.GetValueOrDefault(Join(contract.FullName, "<set_"+name+">")) ??
+                    (functions.TryGetValue(Join(contract.FullName, "<set_"+name+">"), out var setter) ? [setter] : []))
                 .Select(method => (Contract: contract, Method: method))).ToArray();
         var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
             InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method).ToArray();
@@ -229,7 +235,9 @@ internal sealed partial class Frontend
             diagnostics.Report("SHP3042", $"{parameter} 的接口约束中存在多个 {name} 成员；当前调用有歧义。", site);
             return null;
         }
-        if (getter is { } isGetter && isGetter != candidates[0].Name.StartsWith("<get_", StringComparison.Ordinal)) return null;
+        if (getter is { } isGetter) candidates = candidates.Where(method => isGetter
+            ? method.SourceName.StartsWith("<get_", StringComparison.Ordinal)
+            : !method.SourceName.StartsWith("<get_", StringComparison.Ordinal) && !method.SourceName.StartsWith("<set_", StringComparison.Ordinal)).ToArray();
         candidates = candidates.Where(method => (method.Receiver is null) == staticMember).ToArray();
         if (candidates.Length == 0) return null;
         var signatures = new List<FunctionSymbol>();
@@ -259,6 +267,8 @@ internal sealed partial class Frontend
                     TypeArguments = method.TypeArguments, IsCheckedOperator = method.IsCheckedOperator };
             constraintMethods.Add(key, symbol);
             constraintDeclarations.Add(symbol, method);
+            if (setterGetters.TryGetValue(method, out var getter))
+                setterGetters.Add(symbol, getter is null ? null : ConstraintMethod(parameter, getter));
             if (genericMethods.TryGetValue(method, out var definition))
             {
                 genericMethods.Add(symbol, definition with { Symbol = symbol });

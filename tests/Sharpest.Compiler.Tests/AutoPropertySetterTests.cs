@@ -96,7 +96,7 @@ public sealed class AutoPropertySetterTests
             "class C<T>{public T Value{get;set;}public C(){}}",
             "interface I{Leaf Value{get;}}class C:I{public Leaf Value{get;set;}}",
             "interface I<T>{T Value{get;}}class C<T>:I<T>{public T Value{get;set;}}",
-            "interface I{int Value{get;set;}}", "class C{public int Value{get;set;}public int Value;}"
+            "interface I{int Value{get;set;init;}}", "class C{public int Value{get;set;}public int Value;}"
         ];
         for(int i=0;i<declarations.Length;i++)yield return ["declaration-"+i,Source(declarations[i],"return 0;")];
         const string types="class C{public int Value{get;set;}public Leaf Item{get;set;}public int[] Items{get;set;}public List<int> Values{get;set;}public C(){Item=new();Items=new int[]{7};Values=new(1);}}struct S{public int Value{get;set;}}";

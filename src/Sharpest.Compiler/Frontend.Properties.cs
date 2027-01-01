@@ -11,7 +11,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
     private sealed record IndexerSymbol(FunctionSymbol Signature, FunctionSymbol? Getter, FunctionSymbol? Setter);
     private readonly Dictionary<NamedTypeSymbol, List<IndexerSymbol>> indexers = [];
-    private readonly Dictionary<FunctionSymbol, FunctionSymbol?> indexerGetters = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FunctionSymbol, FunctionSymbol?> setterGetters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, FunctionSymbol> propertySetters = new(StringComparer.Ordinal);
     private readonly HashSet<FunctionSymbol> initSetters = new(ReferenceEqualityComparer.Instance);
     private readonly List<(FunctionSymbol Symbol, BasePropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
@@ -43,7 +43,7 @@ internal sealed partial class Frontend
             accessors.Value.All(a => a.AttributeLists.Count == 0 && (owner.IsInterface
                 ? a.Body is null && a.ExpressionBody is null : a.Body is not null ^ a.ExpressionBody is not null)) &&
             (getter is null || getter.Modifiers.Count == 0) &&
-            (setter is null || setter.Modifiers.Count == 0 || getter is not null && setter.Modifiers.Count == 1 &&
+            (setter is null || setter.Modifiers.Count == 0 || !owner.IsInterface && getter is not null && setter.Modifiers.Count == 1 &&
                 (setter.Modifiers[0].IsKind(SyntaxKind.PrivateKeyword) &&
                     syntax.Modifiers.Any(m => m.IsKind(SyntaxKind.PublicKeyword) || m.IsKind(SyntaxKind.InternalKeyword)) ||
                  setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
@@ -56,10 +56,10 @@ internal sealed partial class Frontend
         if (syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !validAccessors ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
-            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null) ||
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null && (initOnly || isStatic)) ||
             setter is not null && (readOnly || owner.IsReadOnly && !isStatic && !initOnly || syntax.Type is RefTypeSyntax || initOnly && isStatic))
         {
-            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口 init／静态 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count == 0 ||
@@ -101,7 +101,7 @@ internal sealed partial class Frontend
             }
         }
         bool accessible = owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword);
-        FunctionSymbol? indexerGetter = null, indexerSetter = null;
+        FunctionSymbol? declaredGetter = null, declaredSetter = null;
         if (expression || getter is not null)
         {
             var symbol = CreateAccessor("get", result, returnMode, readOnly || owner.IsReadOnly, accessible);
@@ -110,34 +110,29 @@ internal sealed partial class Frontend
                 interfaceMethods.Add(symbol);
                 BindBorrowContract(symbol, syntax);
             }
-            if (indexer is not null)
-            {
-                indexerGetter = symbol;
-                var groupKey = Join(owner.FullName, symbol.SourceName);
-                if (!methodGroups.TryGetValue(groupKey, out var group)) methodGroups.Add(groupKey, group = []);
-                group.Add(symbol);
-            }
-            else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
+            declaredGetter = symbol;
+            if (indexer is null) (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
         }
         if (setter is not null)
         {
             bool setterAccessible = accessible && !setter.Modifiers.Any(SyntaxKind.PrivateKeyword);
             var symbol = CreateAccessor("set", TypeSymbol.Void, ParameterMode.Value, false, setterAccessible);
-            if (indexer is not null) indexerSetter = symbol;
-            else propertySetters.Add(key, symbol);
+            declaredSetter = symbol;
+            if (owner.IsInterface) interfaceMethods.Add(symbol);
+            if (indexer is null) propertySetters.Add(key, symbol);
             if (initOnly) initSetters.Add(symbol);
         }
         if (overloads is not null)
         {
-            var accessor = (indexerGetter ?? indexerSetter)!;
+            var accessor = (declaredGetter ?? declaredSetter)!;
             var signature = accessor with
             {
                 Name = $"<indexer:{overloads.Count}>", SourceName = "Item", IsAccessibleOutsideContainer = accessible,
                 Parameters = accessor.Parameters.Take(indexer!.ParameterList.Parameters.Count + 1).ToArray()
             };
-            overloads.Add(new(signature, indexerGetter, indexerSetter));
-            if (indexerSetter is not null) indexerGetters.Add(indexerSetter, indexerGetter);
+            overloads.Add(new(signature, declaredGetter, declaredSetter));
         }
+        if (declaredSetter is not null) setterGetters.Add(declaredSetter, declaredGetter);
 
         FunctionSymbol CreateAccessor(string kind, TypeSymbol returnType, ParameterMode mode, bool readOnlyReceiver, bool isAccessible)
         {
@@ -155,6 +150,12 @@ internal sealed partial class Frontend
             var symbol = new FunctionSymbol(functions.Count, internalName, owner.FullName, returnType, parameters,
                 SourceLocation.At(syntax), isAccessible, mode) { Receiver = receiver, SourceName = sourceName };
             functions.Add(symbol.FullName, symbol);
+            if (indexer is not null)
+            {
+                var groupKey = Join(owner.FullName, symbol.SourceName);
+                if (!methodGroups.TryGetValue(groupKey, out var group)) methodGroups.Add(groupKey, group = []);
+                group.Add(symbol);
+            }
             LinkTypeMember(symbol, owner);
             if (!owner.IsInterface) propertyDeclarations.Add((symbol, syntax));
             return symbol;

@@ -8,4 +8,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- interpret examples/indexer-o
 dotnet run --project src/Sharpest.Cli -c Release -- run examples/indexer-overloads/Program.sp --profile release -o artifacts/indexer-overloads.exe
 ~~~
 
-先按下标选中声明，再检查对应访问器；最佳匹配缺少 getter／setter 或没有访问权限时，不回退到其他重载。开放泛型保存已检查的选择，具体化不会因参数类型合流而改选。参数默认值、params、引用形参、静态索引器及接口 setter／init 尚未开放。完整契约见 [RFC 0232](../../docs/rfcs/0232-indexer-overloads.md)。
+先按下标选中声明，再检查对应访问器；最佳匹配缺少 getter／setter 或没有访问权限时，不回退到其他重载。开放泛型保存已检查的选择，具体化不会因参数类型合流而改选。参数默认值、params、引用形参、静态索引器及接口 init／静态 setter 尚未开放；接口实例写入见 [RFC 0233](../../docs/rfcs/0233-interface-setters.md)。完整契约见 [RFC 0232](../../docs/rfcs/0232-indexer-overloads.md)。

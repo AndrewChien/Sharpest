@@ -121,6 +121,7 @@
 | [用户 init 函数体](rfcs/0230-init-accessor-bodies.md) | 初始化阶段调用、readonly 字段写入、拥有覆盖与别名权限限制 |
 | [多参数与具名索引器](rfcs/0231-indexer-arguments.md) | 按值类型、源码顺序、Copy 下标更新、接口名称与借用来源保持 |
 | [用户索引器重载](rfcs/0232-indexer-overloads.md) | 参数类型／数量选择、同声明访问器配对、泛型与接口契约保持 |
+| [接口实例 setter](rfcs/0233-interface-setters.md) | 泛型属性／索引器写入、自动属性映射、访问器配对与拥有参数转交 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

@@ -1551,7 +1551,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (receiver.Type is TypeParameterSymbol propertyParameter && memberName is IdentifierNameSyntax constrainedName &&
                 frontend.ResolveConstraintMethod(propertyParameter, constrainedName.Identifier.ValueText, syntax, getter: true) is { Parameters.Count: 1 } constrainedGetter)
+            {
+                RecordConstraintBinding(constrainedGetter, syntax);
                 return ReadInstanceProperty(constrainedGetter, receiver, [], syntax);
+            }
+            if (receiver.Type is NamedTypeSymbol implementation && frontend.IsConcreteGenericFunction(function) &&
+                frontend.constraintCallBindings.TryGetValue(syntax, out var binding))
+            {
+                var getter = frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), syntax);
+                if (getter is not null) return ReadInstanceProperty(getter, receiver, [], syntax);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             if (receiver.Type is NamedTypeSymbol propertyOwner && memberName is IdentifierNameSyntax propertyName &&
                 frontend.instanceProperties.TryGetValue(Join(propertyOwner.FullName, propertyName.Identifier.ValueText), out var instanceGetter))
                 return ReadInstanceProperty(instanceGetter, receiver, [], syntax);
@@ -1584,16 +1594,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return getter is not null && BindIndexerArguments(getter, arguments) is { } inputs
                     ? ReadIndexer(getter, receiver, inputs, element) : new HirConstant(0, TypeSymbol.Int, location);
             }
-            if (receiver.Type is TypeParameterSymbol indexedParameter &&
-                frontend.ResolveConstraintMethod(indexedParameter, "Item", arguments, getter: true) is { Receiver: not null } constrainedIndexer)
+            if (receiver.Type is TypeParameterSymbol indexedParameter)
             {
-                var inferred = new Dictionary<int, HirExpression>();
-                var tuples = new Dictionary<ExpressionSyntax, HirExpression>();
-                var getter = SelectOverload("this[]", frontend.MethodOverloads(constrainedIndexer) ?? [constrainedIndexer],
-                    arguments.Arguments, arguments, inferred, tuples, constructor: false);
-                if (getter is not null) RecordConstraintBinding(getter, arguments);
-                return getter is not null && BindIndexerArguments(getter, arguments, inferred, tuples) is { } inputs
-                    ? ReadIndexer(getter, receiver, inputs, element) : new HirConstant(0, TypeSymbol.Int, location);
+                var overloads = frontend.ConstraintIndexers(indexedParameter, arguments);
+                if (BindIndexer(overloads, arguments, constrained: true) is not { } selected)
+                    return new HirConstant(0, TypeSymbol.Int, location);
+                if (selected.Symbol.Getter is { } getter) RecordConstraintBinding(getter, arguments);
+                return ReadIndexer(selected.Symbol.Getter, receiver, (selected.Values, selected.Order), element);
             }
             if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.ContainsKey(indexed))
                 return BindIndexer(indexed, arguments) is { } selected

@@ -27,6 +27,6 @@
 
 ## 仍未开放
 
-拥有类型的用户属性其他复合更新、借用类型 setter、解构写入、接口 setter、访问器属性及静态索引器继续沿既有边界拒绝。索引器重载的同声明访问器配对见 [RFC 0232](0232-indexer-overloads.md)。显式 T? 用户属性的 `??=` 见 [RFC 0229](0229-property-coalescing-assignment.md)，拥有结果只能整体丢弃。对象初始化器中的简单 setter 赋值见 [RFC 0228](0228-property-object-initializers.md)，初始化项仍不支持复合更新。用户 init 函数体及其构造阶段更新范围见 [RFC 0230](0230-init-accessor-bodies.md)。拥有类型的普通 `=` 仍按 RFC 0226 允许结果整体丢弃；本 RFC 不把任意用户 setter 当成实际存储位置。
+拥有类型的用户属性其他复合更新、借用类型 setter、解构写入、接口 init／静态 setter、访问器属性及静态索引器继续沿既有边界拒绝。接口实例 setter 的既有 Copy 更新见 [RFC 0233](0233-interface-setters.md)。索引器重载的同声明访问器配对见 [RFC 0232](0232-indexer-overloads.md)。显式 T? 用户属性的 `??=` 见 [RFC 0229](0229-property-coalescing-assignment.md)，拥有结果只能整体丢弃。对象初始化器中的简单 setter 赋值见 [RFC 0228](0228-property-object-initializers.md)，初始化项仍不支持复合更新。用户 init 函数体及其构造阶段更新范围见 [RFC 0230](0230-init-accessor-bodies.md)。拥有类型的普通 `=` 仍按 RFC 0226 允许结果整体丢弃；本 RFC 不把任意用户 setter 当成实际存储位置。
 
 示例见 [属性复合更新](../../examples/property-updates/README.md)。本功能不构成总体运行性能、内存或编译速度验收结论。

@@ -10,14 +10,18 @@ internal sealed partial class Frontend
     {
         private (IndexerSymbol Symbol, HirExpression[] Values, int[] Order)? BindIndexer(NamedTypeSymbol owner,
             BracketedArgumentListSyntax syntax)
+            => BindIndexer(frontend.indexers[owner], syntax);
+
+        private (IndexerSymbol Symbol, HirExpression[] Values, int[] Order)? BindIndexer(List<IndexerSymbol> overloads,
+            BracketedArgumentListSyntax syntax, bool constrained = false)
         {
-            var overloads = frontend.indexers[owner];
+            if (overloads.Count == 0) return null;
             var inferred = new Dictionary<int, HirExpression>();
             var tuples = new Dictionary<ExpressionSyntax, HirExpression>();
             var signature = SelectOverload("this[]", overloads.Select(indexer => indexer.Signature).ToList(),
                 syntax.Arguments, syntax, inferred, tuples, constructor: false);
             if (signature is null) return null;
-            if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(syntax, signature.Name);
+            if (!constrained && frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(syntax, signature.Name);
             if (BindIndexerArguments(signature, syntax, inferred, tuples) is not { } arguments) return null;
             return (overloads.Single(indexer => ReferenceEquals(indexer.Signature, signature)), arguments.Values, arguments.Order);
         }

@@ -49,7 +49,7 @@ static class Reader
 
 ## 明确限制
 
-动态接口值／借用、接口装箱、异构接口容器、接口变型、set／init、默认实现、静态索引器、static abstract 运算符及显式接口实现尚未开放。接口借用返回由 [RFC 0075](0075-interface-borrow-contracts.md) 的显式来源契约接续；没有来源声明仍拒绝，不把实现方法推断出的某一来源直接冒充所有实现的共同承诺。ref 属性／索引器仍待实现。class 继承、类型参数依赖约束、new()／notnull、跨包泛型 IR 与完整增量编译继续待实现。
+动态接口值／借用、接口装箱、异构接口容器、接口变型、接口 init／静态 setter、默认实现、静态索引器、static abstract 运算符及显式接口实现尚未开放。接口实例 setter 由 [RFC 0233](0233-interface-setters.md) 接续。接口借用返回由 [RFC 0075](0075-interface-borrow-contracts.md) 的显式来源契约接续；没有来源声明仍拒绝，不把实现方法推断出的某一来源直接冒充所有实现的共同承诺。ref 属性／索引器仍待实现。class 继承、类型参数依赖约束、new()／notnull、跨包泛型 IR 与完整增量编译继续待实现。
 
 ## 实际模块与验证
 

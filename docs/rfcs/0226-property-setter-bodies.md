@@ -8,7 +8,7 @@
 
 属性可以是 public、internal 或 private；配对的 setter 可以省略访问修饰符，或使用现有 private/internal 缩窄规则。同一泛型定义的不同实例保留本类型的私有访问权限。静态属性可经类型名、类型别名、当前容器或 `using static` 写入。set-only 属性没有隐含 getter，不能读取；`nameof` 仍能识别声明。索引器不能通过普通成员名 `Item` 写入。
 
-已有自动属性继续使用字段布局与原有写入规则；用户 setter 降低为直接函数调用，不创建隐含 backing field、委托或包装堆对象。配对的 public getter 仍可匹配现有只读接口契约；本 RFC 不开放接口 setter。
+已有自动属性继续使用字段布局与原有写入规则；用户 setter 降低为直接函数调用，不创建隐含 backing field、委托或包装堆对象。配对的 public getter 仍可匹配现有只读接口契约；接口实例 setter 由 [RFC 0233](0233-interface-setters.md) 接续。
 
 ## 求值与赋值结果
 
@@ -23,7 +23,7 @@ Copy 类型的赋值表达式具有属性类型，并在进入 setter 前保存�
 ## 当前边界
 
 - 用户 setter 支持简单 `=`；可读的 Copy 属性另按 [RFC 0227](0227-copy-property-updates.md) 支持复合赋值与前后置增减。显式 T? 属性另按 [RFC 0229](0229-property-coalescing-assignment.md) 支持 `??=`，拥有结果只能整体丢弃。拥有类型的其他复合更新和解构写入目标仍拒绝。
-- 用户 setter 可按 [RFC 0228](0228-property-object-initializers.md) 用于对象初始化器，第一次调用前须补齐必需拥有字段。用户 init 函数体见 [RFC 0230](0230-init-accessor-bodies.md)，仅在初始化阶段调用并可直接写本类型 readonly 字段。成员声明初值、访问器属性、readonly setter、ref 返回属性的 setter，以及接口 setter 尚未开放。
+- 用户 setter 可按 [RFC 0228](0228-property-object-initializers.md) 用于对象初始化器，第一次调用前须补齐必需拥有字段。用户 init 函数体见 [RFC 0230](0230-init-accessor-bodies.md)，仅在初始化阶段调用并可直接写本类型 readonly 字段。成员声明初值、访问器属性、readonly setter、ref 返回属性的 setter，以及接口 init／静态 setter 尚未开放。
 - 索引器按 [RFC 0231](0231-indexer-arguments.md) 支持一个或多个按值参数及具名实参；读取后更新要求 Copy 下标，重载及同声明访问器配对见 [RFC 0232](0232-indexer-overloads.md)；不支持静态或引用形参索引器。
 - getter-only 与 ref 返回 getter 的原有规则保持；属性本身不因拥有 setter 而成为可供 ref/in/out 使用的位置。
 - 本功能不增加生成程序的运行库机制；不据此推断整体性能、内存或相对 GC 的速度结论。
