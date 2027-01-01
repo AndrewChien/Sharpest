@@ -1,11 +1,11 @@
 namespace Sharpest.Compiler;
 
-public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte, WidenChar, NarrowChar, WidenSByte, NarrowSByte, WidenShort, NarrowShort, WidenUShort, NarrowUShort, ToUInt32, ToInt32, ToInt64, ToUInt64, FloatConvert, FloatIsNaN, FloatIsFinite, FloatIsInfinity, FloatHash, FloatIsNegative, FloatAbs, FloatSign, FloatSqrt, FloatFloor, FloatCeiling, FloatTruncate, FloatRound, FloatBitIncrement, FloatBitDecrement, BitCast, PanicIfTrue }
+public enum UnaryOperator { Identity, Negate, Not, Complement, WidenByte, NarrowByte, WidenChar, NarrowChar, WidenSByte, NarrowSByte, WidenShort, NarrowShort, WidenUShort, NarrowUShort, ToUInt32, ToInt32, ToInt64, ToUInt64, FloatConvert, FloatIsNaN, FloatIsFinite, FloatIsInfinity, FloatHash, FloatIsNegative, FloatAbs, FloatSign, FloatSqrt, FloatFloor, FloatCeiling, FloatTruncate, FloatRound, FloatBitIncrement, FloatBitDecrement, BitCast, PopCount, LeadingZeroCount, TrailingZeroCount, PanicIfTrue }
 public enum BinaryOperator
 {
     Add, Subtract, Multiply, Divide, Remainder, ShiftLeft, ShiftRight,
     BitAnd, BitOr, BitXor, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual,
-    LogicalAnd, LogicalOr, UnsignedShiftRight
+    LogicalAnd, LogicalOr, UnsignedShiftRight, RotateLeft, RotateRight
 }
 
 public enum ParameterMode { Value, In, Ref, Out }

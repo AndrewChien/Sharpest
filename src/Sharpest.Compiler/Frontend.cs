@@ -83,6 +83,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("BitConverter");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.Numerics.BitOperations") && !nameOfNamespaces.Contains("System.Numerics.BitOperations") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "BitOperations")))
+            {
+                AddRuntime("BitOperations");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.IDisposable") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IDisposable")))
             {
@@ -286,6 +292,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+            if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }
     }
 

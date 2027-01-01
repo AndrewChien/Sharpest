@@ -133,6 +133,7 @@
 | [64 位有符号整数](rfcs/0242-int64.md) | long 值域／混合提升、截断前检查、i64 原生运算及极值模式 |
 | [64 位无符号整数](rfcs/0243-uint64.md) | ulong 完整值域、符号互转检查、无符号 i64 与20位十进制插值 |
 | [目标位宽整数](rfcs/0244-native-integers.md) | nint／nuint 类型身份、可移植常量、x64 运算与转换 |
+| [整数位统计、旋转与二次幂](rfcs/0256-integer-bit-operations.md) | BitOperations 三十个重载、零边界、目标位宽与直接 LLVM intrinsic |
 | [float／double 浮点基础](rfcs/0245-floating-point.md) | IEEE 运算、NaN／负零、常量与运行时转换、精确余数及原生生成 |
 | [浮点模式匹配](rfcs/0246-floating-patterns.md) | NaN／正负零、关系与逻辑、捕获、switch 覆盖及可空／递归叶查询 |
 | [浮点集合搜索与序列相等](rfcs/0247-floating-collections.md) | Span 查询、NaN／正负零值相等、有界向量与 List 首匹配删除 |

@@ -6,6 +6,7 @@ internal static class IntegerArithmetic
     public static long Evaluate(long left, BinaryOperator op, long right, TypeSymbol type, bool checkOverflow)
     {
         type = IntegerTypes.Storage(type);
+        if (op is BinaryOperator.RotateLeft or BinaryOperator.RotateRight) return IntegerBitOperations.Rotate(op, left, right, type);
         if (type == TypeSymbol.UInt) return UnsignedArithmetic.Evaluate((int)left, op, (int)right, checkOverflow);
         if (type == TypeSymbol.ULong || type == TypeSymbol.NUInt) return EvaluateUnsigned64(left, op, right, checkOverflow);
         if (type != TypeSymbol.Long && type != TypeSymbol.NInt)

@@ -8,7 +8,7 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     private readonly HashSet<string> nameOfNamespaces = ["System", "System.Collections", "System.Collections.Generic",
-        "System.Runtime", "System.Runtime.CompilerServices", "System.Runtime.InteropServices",
+        "System.Numerics", "System.Runtime", "System.Runtime.CompilerServices", "System.Runtime.InteropServices",
         "Sharpest", "Sharpest.Collections", "Sharpest.CompilerServices"];
 
     private void CollectNameOfNamespace(string name)

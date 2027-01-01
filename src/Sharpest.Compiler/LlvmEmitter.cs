@@ -168,6 +168,7 @@ internal sealed partial class LlvmEmitter
             emitter.Line("declare i32 @memcmp(ptr nocapture readonly, ptr nocapture readonly, i64) nounwind willreturn memory(argmem: read)");
         emitter.EmitCheckedDeclarations(program);
         emitter.EmitFloatingDeclarations(program);
+        emitter.EmitBitOperationDeclarations(program);
         emitter.Line("%sharpest.array = type { ptr, i32 }");
         emitter.Line("%sharpest.list = type { ptr, i32, i32 }");
         emitter.Line("%sharpest.iterator = type { ptr, i32, i32 }");
@@ -952,6 +953,7 @@ internal sealed partial class LlvmEmitter
                     break;
                 }
                 if (EmitFloatingUnary(unary, operand)) break;
+                if (EmitBitCount(unary, operand)) break;
                 if (unary.IsChecked && unary.Operator == UnaryOperator.Negate)
                 {
                     EmitCheckedArithmetic(unary.Target, BinaryOperator.Subtract, "0", operand);
@@ -1341,6 +1343,7 @@ internal sealed partial class LlvmEmitter
         var operandType = Type(binary.Left.Type);
         var left = Read(binary.Left);
         var right = Read(binary.Right);
+        if (EmitBitRotation(binary, left, right)) return;
         if (NumericTypes.IsFloating(binary.Left.Type))
         {
             EmitFloatingBinary(binary, left, right);

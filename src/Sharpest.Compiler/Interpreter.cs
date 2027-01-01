@@ -931,6 +931,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var operandNumber = IntegerTypes.Value(operand, unary.Operand.Type);
                 var unaryResult = unary.Operator switch
                 {
+                    var operation when IntegerBitOperations.CountIntrinsic(operation) is not null => IntegerBitOperations.Count(operation, operand, unary.Operand.Type),
                     UnaryOperator.FloatIsNaN => double.IsNaN(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
                     UnaryOperator.FloatIsFinite => double.IsFinite(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
                     UnaryOperator.FloatIsInfinity => double.IsInfinity(NumericTypes.Decode(operand, unary.Operand.Type)) ? 1 : 0,
