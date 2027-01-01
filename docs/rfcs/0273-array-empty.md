@@ -43,7 +43,7 @@ namespace System
 
 零长度不放宽来源寿命和借用规则。直接将临时拥有数组作为局部 Span／ReadOnlySpan 的可逃逸来源仍拒绝，需先保存数组所有者；不因没有数据缓冲区而伪装成静态来源。索引任意元素仍越界 panic，不能把零长度当作跳过边界检查的理由。
 
-现有数组元素限制继续适用：Span／ReadOnlySpan、List、消费迭代器、ref struct 和静态类型等不能作为该工厂的元素。矩形多维数组、其他 Array 静态方法、完整 CLR 基类接口和一般 BCL 元数据加载不属于本功能。
+现有数组元素限制继续适用：Span／ReadOnlySpan、List、消费迭代器、ref struct 和静态类型等不能作为该工厂的元素。矩形多维数组、完整 CLR 基类接口和一般 BCL 元数据加载不属于本功能。Array.Reverse 另见 [RFC 0274](0274-array-reverse.md)，其余 Array 静态方法仍未开放。
 
 ## 验证范围
 

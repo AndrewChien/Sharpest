@@ -178,6 +178,8 @@ public sealed record HirSort(HirExpression Receiver, SourceLocation Location, Hi
     IReadOnlyList<int>? ArgumentEvaluationOrder = null) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSequenceEqual(HirExpression Left, HirExpression Right, SourceLocation Location, FunctionSymbol? Equality = null)
     : HirExpression(TypeSymbol.Bool, Location);
+public sealed record HirArrayReverse(IReadOnlyList<HirExpression> Arguments,
+    IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSpanReverse(HirExpression Receiver, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSpanFill(HirExpression Receiver, HirExpression Value, SourceLocation Location)

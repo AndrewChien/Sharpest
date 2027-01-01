@@ -624,6 +624,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 rangeList.Count = rangeRemaining;
                 return new(TypeSymbol.Void);
             case HirListCopyTo copy: return CopyListToArray(copy, frame);
+            case HirArrayReverse reverse: return ReverseArray(reverse, frame);
             case HirListReverse reverse: return ReverseList(reverse, frame);
             case HirListConvertAll conversion: return ConvertAllInList(conversion, frame);
             case HirListPredicateQuery query: return QueryList(query, frame);
