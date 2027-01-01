@@ -7,8 +7,8 @@ internal static class IntegerArithmetic
     {
         type = IntegerTypes.Storage(type);
         if (type == TypeSymbol.UInt) return UnsignedArithmetic.Evaluate((int)left, op, (int)right, checkOverflow);
-        if (type == TypeSymbol.ULong) return EvaluateUnsigned64(left, op, right, checkOverflow);
-        if (type != TypeSymbol.Long)
+        if (type == TypeSymbol.ULong || type == TypeSymbol.NUInt) return EvaluateUnsigned64(left, op, right, checkOverflow);
+        if (type != TypeSymbol.Long && type != TypeSymbol.NInt)
         {
             int a = (int)left, b = (int)right;
             return op switch

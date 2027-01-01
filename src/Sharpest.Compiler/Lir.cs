@@ -1946,7 +1946,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             value = Operand.From(widened);
             if (type == TypeSymbol.Int) return value;
         }
-        var op = type == TypeSymbol.ULong ? UnaryOperator.ToUInt64 : type == TypeSymbol.Long ? UnaryOperator.ToInt64 : type == TypeSymbol.UInt ? UnaryOperator.ToUInt32
+        var op = IntegerTypes.Is64(type) ? IntegerTypes.IsUnsigned(type) ? UnaryOperator.ToUInt64 : UnaryOperator.ToInt64 : type == TypeSymbol.UInt ? UnaryOperator.ToUInt32
             : type == TypeSymbol.Int ? UnaryOperator.ToInt32 : IntegerTypes.Narrow(type);
         var result = Temporary(type, location);
         current.Instructions.Add(new LirUnary(result, op, value, location) { IsChecked = checkOverflow });

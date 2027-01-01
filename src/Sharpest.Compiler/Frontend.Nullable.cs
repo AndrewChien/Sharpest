@@ -196,7 +196,7 @@ internal sealed partial class Frontend
                 var storage = IntegerTypes.IsNarrow(enumeration.UnderlyingType) ? TypeSymbol.Int : enumeration.UnderlyingType;
                 return ConvertScalar(new HirUnary(op, ConvertScalar(operand, storage, location), storage, location), operand.Type, location);
             }
-            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong
+            var required = op == UnaryOperator.Not ? TypeSymbol.Bool : IntegerTypes.IsNative(operand.Type) ? operand.Type : operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong
                 : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && op == UnaryOperator.Negate ? TypeSymbol.Long
                 : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
             if (syntax is PrefixUnaryExpressionSyntax unarySyntax)
@@ -211,9 +211,9 @@ internal sealed partial class Frontend
                 }
                 operand = ConvertExpression(operand, unarySyntax.Operand, required);
             }
-            if (required == TypeSymbol.ULong && op == UnaryOperator.Negate)
+            if ((required == TypeSymbol.ULong || required == TypeSymbol.NUInt) && op == UnaryOperator.Negate)
             {
-                diagnostics.Report("SHP1004", "ulong 不支持内建一元负号；请显式选择可表示的有符号值。", syntax);
+                diagnostics.Report("SHP1004", $"{required} 不支持内建一元负号；请显式选择可表示的有符号值。", syntax);
                 return operand;
             }
             if (required == TypeSymbol.Int) operand = PromoteByte(operand);

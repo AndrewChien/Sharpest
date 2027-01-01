@@ -31,7 +31,14 @@ internal sealed partial class Frontend
                 PrefixUnaryExpressionSyntax unary => Constant(unary.Operand) is not null,
                 _ => false
             };
-            if (constantInputs && Constant(expression) is null)
+            var nativeInputs = syntax switch
+            {
+                BinaryExpressionSyntax binary => Constant(binary.Left) is { } left && IntegerTypes.IsNative(left.Type) ||
+                    Constant(binary.Right) is { } right && IntegerTypes.IsNative(right.Type),
+                PrefixUnaryExpressionSyntax unary => Constant(unary.Operand) is { } operand && IntegerTypes.IsNative(operand.Type),
+                _ => false
+            };
+            if (constantInputs && !nativeInputs && Constant(expression) is null)
                 diagnostics.Report("SHP1004", "整数常量运算溢出；需要有效的值或显式 unchecked。", syntax);
         }
     }

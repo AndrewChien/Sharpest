@@ -954,14 +954,14 @@ internal sealed partial class LlvmEmitter
                     UnaryOperator.ToUInt32 or UnaryOperator.ToInt32 or UnaryOperator.ToUInt64 or UnaryOperator.ToInt64)
                 {
                     var storage = IntegerTypes.Storage(unary.Target.Type);
-                    if (storage == TypeSymbol.ULong)
+                    if (IntegerTypes.Is64(storage) && IntegerTypes.IsUnsigned(storage))
                     {
                         if (IntegerTypes.IsSigned(IntegerTypes.Storage(unary.Operand.Type)))
                             EmitOverflowGuard(Register($"icmp slt {operandType} {operand}, 0"));
                     }
-                    else if (storage == TypeSymbol.Long)
+                    else if (IntegerTypes.Is64(storage))
                     {
-                        if (IntegerTypes.Storage(unary.Operand.Type) == TypeSymbol.ULong)
+                        if (IntegerTypes.Is64(unary.Operand.Type) && IntegerTypes.IsUnsigned(unary.Operand.Type))
                             EmitOverflowGuard(Register($"icmp slt i64 {operand}, 0"));
                     }
                     else if (operandType == "i32" && storage == TypeSymbol.UInt)

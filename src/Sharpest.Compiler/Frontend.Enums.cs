@@ -94,7 +94,7 @@ internal sealed partial class Frontend
     {
         if (syntax is IdentifierNameSyntax name && activeTypeArguments?.ContainsKey(name.Identifier.ValueText) == true)
             return null;
-        var type = ResolveType(syntax.ToString(), container, syntax);
+        var type = ResolveType(syntax.ToString(), container, syntax) ?? NativeIntegerType(syntax);
         if (type is EnumTypeSymbol enumeration) CheckEnumAccess(enumeration, container, syntax);
         return IntegerTypes.IsInteger(type) || type == TypeSymbol.Bool || type is EnumTypeSymbol ? type : null;
     }
@@ -141,7 +141,7 @@ internal sealed partial class Frontend
             if (source == target) return value.Type == type ? value : new HirUnary(UnaryOperator.Identity, value, type, location);
             if (IntegerTypes.IsNarrow(source))
                 value = new HirUnary(IntegerTypes.Widen(source), value, TypeSymbol.Int, location);
-            var op = target == TypeSymbol.ULong ? UnaryOperator.ToUInt64 : target == TypeSymbol.Long ? UnaryOperator.ToInt64
+            var op = IntegerTypes.Is64(target) ? IntegerTypes.IsUnsigned(target) ? UnaryOperator.ToUInt64 : UnaryOperator.ToInt64
                 : target == TypeSymbol.UInt ? UnaryOperator.ToUInt32
                 : target == TypeSymbol.Int ? source == TypeSymbol.UInt || IntegerTypes.Is64(source) ? UnaryOperator.ToInt32 : UnaryOperator.Identity
                 : IntegerTypes.Narrow(target);

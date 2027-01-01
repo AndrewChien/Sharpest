@@ -538,6 +538,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP1006", "不能访问私有委托类型。", syntax);
             return named;
         }
+        if (NativeIntegerType(syntax) is { } native) return native;
         if (syntax is IdentifierNameSyntax && ResolveNamespaceName(syntax.ToString(), syntax) is not null)
         {
             diagnostics.Report("SHP1004", "命名空间不能用作值类型。", syntax);
@@ -1093,7 +1094,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case ImplicitArrayCreationExpressionSyntax array:
                     var elements = array.Initializer.Expressions.Select(BindExpression).ToArray();
                     if (elements.Length == 0) diagnostics.Report("SHP1004", "隐式数组需要至少一个元素。", array);
-                    var elementType = elements.Any(e => e.Type == TypeSymbol.ULong) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.ULong : elements.Any(e => e.Type == TypeSymbol.Long) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.Long : elements.Any(e => e.Type == TypeSymbol.UInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.UInt
+                    var elementType = elements.Any(e => e.Type == TypeSymbol.ULong) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.ULong : elements.Any(e => e.Type == TypeSymbol.Long) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.Long : elements.Any(e => e.Type == TypeSymbol.NUInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NUInt : elements.Any(e => e.Type == TypeSymbol.NInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.NInt : elements.Any(e => e.Type == TypeSymbol.UInt) && elements.All(e => IsInteger(e.Type)) ? TypeSymbol.UInt
                         : elements.Any(e => e.Type == TypeSymbol.Int) && elements.All(e => IsInteger(e.Type))
                             ? TypeSymbol.Int : elements.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                     if (elementType == TypeSymbol.Int) elements = elements.Select(PromoteByte).ToArray();
@@ -1524,6 +1525,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return constrainedGetter is not null ? ReadStaticProperty(constrainedGetter, syntax) :
                     new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             if ((ResolveConstantValue(syntax) ?? Constant(syntax)) is { } constant) return constant;
+            if (NativeIntegerMember(syntax) is { } nativeMember) return nativeMember;
             if (syntax.Name is IdentifierNameSyntax { Identifier.ValueText: "Empty" } && EmptyViewType(syntax.Expression) is { } emptyType)
                 return new HirEmptyView(emptyType, SourceLocation.At(syntax));
             if (!IsValueReceiver(syntax.Expression) && syntax.Name is IdentifierNameSyntax &&
@@ -1687,7 +1689,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (element is null)
             {
                 if (values.Length == 0) diagnostics.Report("SHP3047", "隐式 stackalloc 需要至少一个可推断类型的元素。", context);
-                element = values.Any(v => v.Type == TypeSymbol.ULong) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.ULong : values.Any(v => v.Type == TypeSymbol.Long) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.Long : values.Any(v => v.Type == TypeSymbol.UInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.UInt
+                element = values.Any(v => v.Type == TypeSymbol.ULong) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.ULong : values.Any(v => v.Type == TypeSymbol.Long) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.Long : values.Any(v => v.Type == TypeSymbol.NUInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NUInt : values.Any(v => v.Type == TypeSymbol.NInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.NInt : values.Any(v => v.Type == TypeSymbol.UInt) && values.All(v => IsInteger(v.Type)) ? TypeSymbol.UInt
                     : values.Any(v => v.Type == TypeSymbol.Int) && values.All(v => IsInteger(v.Type))
                         ? TypeSymbol.Int : values.FirstOrDefault()?.Type ?? TypeSymbol.Int;
                 if (element == TypeSymbol.Int) values = values.Select(PromoteByte).ToArray();
@@ -1916,8 +1918,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (node is BinaryExpressionSyntax binary && (!IsScalar(left.Type) || !IsScalar(right.Type)))
             {
                 TypeSymbol[] targets = frontend.predefinedBinaryBindings.TryGetValue((node, conversionPath), out var predefined)
-                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.Bool] : [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong];
-                var applicable = targets.Where(target => HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
+                    ? [predefined] : logical ? [TypeSymbol.Bool] : equality || bitwise ? [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt, TypeSymbol.Bool] : [TypeSymbol.Int, TypeSymbol.UInt, TypeSymbol.Long, TypeSymbol.ULong, TypeSymbol.NInt, TypeSymbol.NUInt];
+                var applicable = targets.Where(target => (!IntegerTypes.IsNative(target) || left.Type == target || right.Type == target) &&
+                    HasConstructorArgumentConversion(left.Type, target, binary.Left) &&
                     HasConstructorArgumentConversion(right.Type, target, binary.Right)).ToArray();
                 applicable = applicable.Where(target => !applicable.Any(other => other != target &&
                     BetterConstructorTarget(other, target) && !BetterConstructorTarget(target, other))).ToArray();
@@ -1958,6 +1961,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 if (logical && left.Type == TypeSymbol.Bool && right.Type == TypeSymbol.Bool) frontend.booleanLogicalBindings.Add(node);
             }
             if (op is BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply) CheckConstantArithmetic(node);
+            if (IntegerTypes.IsNative(left.Type) && node is ExpressionSyntax nativeSyntax && Constant(nativeSyntax, !IsUnchecked(nativeSyntax)) is { } nativeConstant)
+                return nativeConstant;
             return new HirBinary(left, op.Value, right,
                 equality || comparison || logical ? TypeSymbol.Bool : left.Type, location ?? SourceLocation.At(node)) { IsChecked = IsChecked(node) };
         }

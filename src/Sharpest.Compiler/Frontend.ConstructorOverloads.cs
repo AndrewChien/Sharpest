@@ -190,9 +190,11 @@ internal sealed partial class Frontend
             if (target is VariantTypeSymbol { IsNullable: true } nullable)
                 return BetterConstructorTarget(source is VariantTypeSymbol { IsNullable: true } value ? value.ValueType : source, nullable.ValueType);
             if (IntegerTypes.Implicit(source, target) ||
-                source == TypeSymbol.SByte && (target == TypeSymbol.Byte || target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong) ||
-                source == TypeSymbol.Short && (target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong) ||
-                source == TypeSymbol.Int && (target == TypeSymbol.UInt || target == TypeSymbol.ULong) || source == TypeSymbol.Long && target == TypeSymbol.ULong) return true;
+                source == TypeSymbol.SByte && (target == TypeSymbol.Byte || target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||
+                source == TypeSymbol.Short && (target == TypeSymbol.UShort || target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||
+                source == TypeSymbol.Int && (target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) ||
+                source == TypeSymbol.NInt && (target == TypeSymbol.NUInt || target == TypeSymbol.ULong) ||
+                source == TypeSymbol.Long && (target == TypeSymbol.ULong || target == TypeSymbol.NUInt)) return true;
             if (target is SpanTypeSymbol view && source is SequenceTypeSymbol sequence && TupleArrayIdentity.SameElement(sequence.ElementType, view.ElementType))
                 return source is ArrayTypeSymbol || view.ReadOnly && source is SpanTypeSymbol { ReadOnly: false };
             if (source is NamedTypeSymbol { IsTuple: true } tuple && target is NamedTypeSymbol { IsTuple: true } result)

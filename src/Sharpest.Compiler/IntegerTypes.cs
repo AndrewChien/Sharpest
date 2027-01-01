@@ -12,20 +12,24 @@ internal static class IntegerTypes
         _ => null
     };
 
-    public static bool IsInteger(TypeSymbol? type) => type == TypeSymbol.ULong || type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.UInt || IsNarrow(type);
+    public static bool IsNative(TypeSymbol? type) => type == TypeSymbol.NInt || type == TypeSymbol.NUInt;
+    public static TypeSymbol ConstantType(TypeSymbol type) => type == TypeSymbol.NInt ? TypeSymbol.Int : type == TypeSymbol.NUInt ? TypeSymbol.UInt : type;
+    public static bool IsInteger(TypeSymbol? type) => IsNative(type) || type == TypeSymbol.ULong || type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.UInt || IsNarrow(type);
     public static bool IsNarrow(TypeSymbol? type) => type == TypeSymbol.Byte || type == TypeSymbol.SByte ||
         type == TypeSymbol.Short || type == TypeSymbol.UShort || type == TypeSymbol.Char;
-    public static bool IsSigned(TypeSymbol type) => type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.SByte || type == TypeSymbol.Short;
-    public static Int128 Minimum(TypeSymbol type) => type == TypeSymbol.ULong ? 0 : type == TypeSymbol.Long ? long.MinValue : type == TypeSymbol.SByte ? sbyte.MinValue
+    public static bool IsSigned(TypeSymbol type) => type == TypeSymbol.NInt || type == TypeSymbol.Long || type == TypeSymbol.Int || type == TypeSymbol.SByte || type == TypeSymbol.Short;
+    public static Int128 Minimum(TypeSymbol type) => (type == TypeSymbol.ULong || type == TypeSymbol.NUInt) ? 0 : (type == TypeSymbol.Long || type == TypeSymbol.NInt) ? long.MinValue : type == TypeSymbol.SByte ? sbyte.MinValue
         : type == TypeSymbol.Short ? short.MinValue : type == TypeSymbol.UInt || type == TypeSymbol.Byte || type == TypeSymbol.UShort || type == TypeSymbol.Char ? 0 : int.MinValue;
-    public static Int128 Maximum(TypeSymbol type) => type == TypeSymbol.ULong ? ulong.MaxValue : type == TypeSymbol.Long ? long.MaxValue : type == TypeSymbol.SByte ? sbyte.MaxValue
+    public static Int128 Maximum(TypeSymbol type) => (type == TypeSymbol.ULong || type == TypeSymbol.NUInt) ? ulong.MaxValue : (type == TypeSymbol.Long || type == TypeSymbol.NInt) ? long.MaxValue : type == TypeSymbol.SByte ? sbyte.MaxValue
         : type == TypeSymbol.Short ? short.MaxValue : type == TypeSymbol.Byte ? byte.MaxValue
         : type == TypeSymbol.Char || type == TypeSymbol.UShort ? ushort.MaxValue : type == TypeSymbol.UInt ? uint.MaxValue : int.MaxValue;
     public static bool Fits(Int128 value, TypeSymbol type) => value >= Minimum(type) && value <= Maximum(type);
 
     public static bool Implicit(TypeSymbol source, TypeSymbol target) => source == target && IsInteger(source) ||
-        target == TypeSymbol.Long && IsInteger(source) && source != TypeSymbol.ULong ||
-        target == TypeSymbol.ULong && (source == TypeSymbol.UInt || source == TypeSymbol.Byte || source == TypeSymbol.UShort || source == TypeSymbol.Char) ||
+        target == TypeSymbol.Long && IsInteger(source) && source != TypeSymbol.ULong && source != TypeSymbol.NUInt ||
+        target == TypeSymbol.ULong && (source == TypeSymbol.NUInt || source == TypeSymbol.UInt || source == TypeSymbol.Byte || source == TypeSymbol.UShort || source == TypeSymbol.Char) ||
+        target == TypeSymbol.NInt && (source == TypeSymbol.Int || IsNarrow(source)) ||
+        target == TypeSymbol.NUInt && (source == TypeSymbol.UInt || source == TypeSymbol.Byte || source == TypeSymbol.UShort || source == TypeSymbol.Char) ||
         IsNarrow(source) && target == TypeSymbol.Int ||
         target == TypeSymbol.UInt && (source == TypeSymbol.Byte || source == TypeSymbol.UShort || source == TypeSymbol.Char) ||
         source == TypeSymbol.SByte && target == TypeSymbol.Short ||
@@ -34,14 +38,14 @@ internal static class IntegerTypes
 
     public static bool ConstantConversion(HirConstant constant, TypeSymbol target) =>
         Implicit(constant.Type, target) || constant.Type == TypeSymbol.Int &&
-        (IsNarrow(target) && target != TypeSymbol.Char || target == TypeSymbol.UInt || target == TypeSymbol.ULong) && Fits(constant.Value, target) ||
+        (IsNarrow(target) && target != TypeSymbol.Char || target == TypeSymbol.UInt || target == TypeSymbol.ULong || target == TypeSymbol.NUInt) && Fits(constant.Value, target) ||
         constant.Type == TypeSymbol.Long && target == TypeSymbol.ULong && constant.Value >= 0;
 
     public static TypeSymbol Storage(TypeSymbol type) => type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : type;
     public static bool IsUInt(TypeSymbol type) => Storage(type) == TypeSymbol.UInt;
-    public static bool IsUnsigned(TypeSymbol type) => IsUInt(type) || Storage(type) == TypeSymbol.ULong;
-    public static bool Is64(TypeSymbol type) => Storage(type) == TypeSymbol.Long || Storage(type) == TypeSymbol.ULong;
-    public static Int128 Value(long bits, TypeSymbol type) => Storage(type) == TypeSymbol.ULong ? unchecked((ulong)bits)
+    public static bool IsUnsigned(TypeSymbol type) => IsUInt(type) || Storage(type) == TypeSymbol.ULong || Storage(type) == TypeSymbol.NUInt;
+    public static bool Is64(TypeSymbol type) => IsNative(type) || Storage(type) == TypeSymbol.Long || Storage(type) == TypeSymbol.ULong;
+    public static Int128 Value(long bits, TypeSymbol type) => Is64(type) && IsUnsigned(type) ? unchecked((ulong)bits)
         : IsUInt(type) ? unchecked((uint)bits) : bits;
 
     public static TypeSymbol? BinaryType(TypeSymbol left, TypeSymbol right, HirConstant? leftConstant = null, HirConstant? rightConstant = null)
@@ -53,7 +57,20 @@ internal static class IntegerTypes
                 constant is not null && ConstantConversion(constant, TypeSymbol.ULong);
             return FitsULong(left, leftConstant) && FitsULong(right, rightConstant) ? TypeSymbol.ULong : null;
         }
-        if (left == TypeSymbol.Long || right == TypeSymbol.Long) return TypeSymbol.Long;
+        if (left == TypeSymbol.Long || right == TypeSymbol.Long)
+        {
+            if (left != TypeSymbol.NUInt && right != TypeSymbol.NUInt) return TypeSymbol.Long;
+            var constant = left == TypeSymbol.Long ? leftConstant : rightConstant;
+            return constant is not null && ConstantConversion(constant, TypeSymbol.ULong) ? TypeSymbol.ULong : null;
+        }
+        if (left == TypeSymbol.NUInt || right == TypeSymbol.NUInt)
+        {
+            bool FitsNativeUnsigned(TypeSymbol type, HirConstant? constant) => Implicit(type, TypeSymbol.NUInt) ||
+                constant is not null && ConstantConversion(constant, TypeSymbol.NUInt);
+            return FitsNativeUnsigned(left, leftConstant) && FitsNativeUnsigned(right, rightConstant) ? TypeSymbol.NUInt : null;
+        }
+        if (left == TypeSymbol.NInt || right == TypeSymbol.NInt)
+            return left == TypeSymbol.UInt || right == TypeSymbol.UInt ? TypeSymbol.Long : TypeSymbol.NInt;
         if (left != TypeSymbol.UInt && right != TypeSymbol.UInt) return TypeSymbol.Int;
         bool FitsUInt(TypeSymbol type, HirConstant? constant) => type == TypeSymbol.UInt || Implicit(type, TypeSymbol.UInt) ||
             constant is not null && ConstantConversion(constant, TypeSymbol.UInt);

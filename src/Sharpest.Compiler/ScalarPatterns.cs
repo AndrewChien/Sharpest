@@ -97,8 +97,13 @@ internal static class ScalarPatterns
                     ? IntegerTypes.FromKeyword(primitive.Keyword.Kind()) : resolveType?.Invoke(cast.Type);
                 var storage = target is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : target;
                 if (storage is not null && IntegerTypes.IsInteger(storage))
-                    return checkOverflow && !IntegerTypes.Fits(IntegerTypes.Value(source.Value, source.Type), storage) ? null
-                        : new(IntegerTypes.Truncate(IntegerTypes.Value(source.Value, source.Type), storage), target!, location);
+                {
+                    var number = IntegerTypes.Value(source.Value, source.Type);
+                    if (IntegerTypes.IsNative(storage))
+                        return IntegerTypes.Fits(number, IntegerTypes.ConstantType(storage)) ? new((long)number, target!, location) : null;
+                    return checkOverflow && !IntegerTypes.Fits(number, storage) ? null
+                        : new(IntegerTypes.Truncate(number, storage), target!, location);
+                }
             }
             if (syntax is ConditionalExpressionSyntax conditional &&
                 Evaluate(conditional.Condition, checkOverflow) is { Type: var conditionType } condition && conditionType == TypeSymbol.Bool &&
@@ -137,8 +142,9 @@ internal static class ScalarPatterns
                         ? new(IntegerTypes.Truncate(~operand.Value, enumOperand.UnderlyingType), enumOperand, location) : null;
                 if (operand.Type == TypeSymbol.Bool)
                     return unary.IsKind(SyntaxKind.LogicalNotExpression) ? new(operand.Value == 0 ? 1 : 0, TypeSymbol.Bool, location) : null;
-                if (!IsInteger(operand.Type) || operand.Type == TypeSymbol.ULong && unary.IsKind(SyntaxKind.UnaryMinusExpression)) return null;
-                var type = operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && unary.IsKind(SyntaxKind.UnaryMinusExpression)
+                if (!IsInteger(operand.Type) || (operand.Type == TypeSymbol.ULong || operand.Type == TypeSymbol.NUInt) && unary.IsKind(SyntaxKind.UnaryMinusExpression)) return null;
+                if (IntegerTypes.IsNative(operand.Type) && unary.IsKind(SyntaxKind.BitwiseNotExpression)) return null;
+                var type = IntegerTypes.IsNative(operand.Type) ? operand.Type : operand.Type == TypeSymbol.ULong ? TypeSymbol.ULong : operand.Type == TypeSymbol.Long || operand.Type == TypeSymbol.UInt && unary.IsKind(SyntaxKind.UnaryMinusExpression)
                     ? TypeSymbol.Long : operand.Type == TypeSymbol.UInt ? TypeSymbol.UInt : TypeSymbol.Int;
                 long number = IntegerTypes.Truncate(IntegerTypes.Value(operand.Value, operand.Type), type);
                 long? result = unary.Kind() switch
@@ -148,7 +154,7 @@ internal static class ScalarPatterns
                     SyntaxKind.BitwiseNotExpression => IntegerTypes.Truncate(~number, type),
                     _ => null
                 };
-                return result is { } value ? new(value, type, location) : null;
+                return result is { } value && (!IntegerTypes.IsNative(type) || IntegerTypes.Fits(IntegerTypes.Value(value, type), IntegerTypes.ConstantType(type))) ? new(value, type, location) : null;
             }
             if (syntax is not BinaryExpressionSyntax binary || Evaluate(binary.Left, checkOverflow) is not { } left ||
                 Evaluate(binary.Right, checkOverflow) is not { } right) return null;
@@ -170,6 +176,20 @@ internal static class ScalarPatterns
             long a = IntegerTypes.Truncate(IntegerTypes.Value(left.Value, left.Type), numericType);
             long b = shift ? right.Value : IntegerTypes.Truncate(IntegerTypes.Value(right.Value, right.Type), numericType);
             var resultType = IsComparison(op.Value) ? TypeSymbol.Bool : numericType;
+            if (IntegerTypes.IsNative(numericType))
+            {
+                // Native constants use the portable 32-bit domain. Left shifts
+                // must also fit without truncation; complement is never constant.
+                var portable = IntegerTypes.ConstantType(numericType);
+                if (op == BinaryOperator.ShiftLeft)
+                {
+                    var shifted = IntegerTypes.Value(a, numericType) << ((int)b & 63);
+                    return IntegerTypes.Fits(shifted, portable) ? new((long)shifted, resultType, location) : null;
+                }
+                if (op == BinaryOperator.UnsignedShiftRight && a < 0) return null;
+                var value = IntegerArithmetic.Evaluate(a, op.Value, b, portable, true);
+                return new((long)IntegerTypes.Value(value, portable), resultType, location);
+            }
             return new(IntegerArithmetic.Evaluate(a, op.Value, b, numericType, checkOverflow), resultType, location);
         }
         catch (OverflowException) { return null; }
