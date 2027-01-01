@@ -12,7 +12,7 @@ bool found = values.Contains(7);    // true
 
 支持现有整数、bool和float／double元素的List.IndexOf(item)及Contains(item)，允许单个按值位置参数或item:具名参数。IndexOf返回等值元素的最小下标；空集合或无匹配返回-1。Contains返回是否存在匹配。参数可沿已有规则进行隐式转换，接收者和item按源码顺序各求值一次；即使Count为零也求值item。调用结果可以忽略。
 
-整数／bool使用值相等，浮点默认值相等及原生helper见 [RFC 0247](0247-floating-collections.md)：NaN与NaN相等、正负零相等。char按完整UTF-16码元比较，包括NUL和未配对代理项；bool沿已有规范0／1存储。当前不接受范围IndexOf重载、自定义比较器、用户相等实现、显式方法类型实参，以及枚举、可空值、string、拥有元素或用户struct搜索；不能以位相等冒充这些类型的C#默认相等。非法内建形状报告SHP3015，元素实参转换沿既有类型诊断。用户类型同名方法和其他接收者上的扩展方法仍沿普通绑定。
+整数／bool使用值相等，浮点默认值相等及原生helper见 [RFC 0247](0247-floating-collections.md)：NaN与NaN相等、正负零相等。char按完整UTF-16码元比较，包括NUL和未配对代理项；bool沿已有规范0／1存储。名义IEquatable<T>的非借用Copy用户结构体搜索另见 [RFC 0267](0267-equatable-sequences.md)。当前不接受范围IndexOf重载、外置自定义比较器、显式方法类型实参，以及枚举、可空值本身、string或拥有元素搜索；不能以位相等冒充这些类型的C#默认相等。非法内建形状报告SHP3015，元素实参转换沿既有类型诊断。用户类型同名方法和其他接收者上的扩展方法仍沿普通绑定。
 
 ## 有效前缀与借用
 

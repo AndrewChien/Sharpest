@@ -213,6 +213,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitVariantDropHelpers(valueTypes.OfType<VariantTypeSymbol>().Where(v => !v.IsCopy));
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
+        emitter.EmitEquatableHelpers(program);
         emitter.EmitIndexOfAnyHelpers(program);
         emitter.EmitBinarySearchHelpers(program);
         emitter.EmitSortHelpers(program);
@@ -1208,7 +1209,9 @@ internal sealed partial class LlvmEmitter
         var other = Register($"extractvalue %sharpest.array {right}, 0");
         var element = ((SpanTypeSymbol)equal.Left.Type).ElementType;
         string same;
-        if (NumericTypes.IsFloating(element))
+        if (equal.Equality is { } equality)
+            same = Register($"call i1 @sharpest_equatable_sequence_{equality.Id}(ptr {pointer}, ptr {other}, i32 {length})");
+        else if (NumericTypes.IsFloating(element))
             same = Register($"call i1 @sharpest_sequence_equal_{Type(element)}(ptr {pointer}, ptr {other}, i32 {length})");
         else
         {

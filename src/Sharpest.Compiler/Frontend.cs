@@ -108,6 +108,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Comparable");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.IEquatable`1") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IEquatable")))
+            {
+                AddRuntime("Equality");
+                CollectTypes(roots[^1].Members, "");
+            }
             ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
             ValidateStaticImports(roots);
@@ -2064,11 +2070,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (receiver.Type is not SpanTypeSymbol span) return null;
             var args = invocation.ArgumentList.Arguments;
             var element = span.ElementType;
+            var equality = ResolveEquality(element);
             var single = member.Identifier.ValueText == "IndexOf";
             var values = !single && args.Count == 1;
             var count = single || values ? 1 : args.Count == 3 ? 3 : 2;
             var valid = member is IdentifierNameSyntax && args.Count == count &&
-                (IsNumeric(element) || element == TypeSymbol.Bool);
+                (IsNumeric(element) || element == TypeSymbol.Bool || equality is not null);
             var used = 0;
             var outOfPosition = false;
             for (var i = 0; i < args.Count; i++)
@@ -2083,8 +2090,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (!valid)
             {
-                diagnostics.Report("SHP3045", single ? "IndexOf 当前需要已支持的数值或 bool 视图和一个按值 value 元素。" :
-                    "IndexOfAny 需要数值或 bool 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
+                diagnostics.Report("SHP3045", single ? "IndexOf 需要标量或 IEquatable<T> 视图和一个按值 value 元素。" :
+                    "IndexOfAny 需要标量或 IEquatable<T> 视图，以及两个／三个按值元素或一个 values 只读视图。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            if (equality is not null && (!element.IsCopy || element.IsBorrowedValue))
+            {
+                diagnostics.Report("SHP3057", "视图默认相等比较需要非借用 Copy 元素。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var source = span.ReadOnly ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, member);
@@ -2093,7 +2105,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 var type = frontend.SpanOf(element, true);
                 var needles = BindExpression(args[0].Expression, type);
                 RequireType(needles, type, args[0]);
-                return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation));
+                return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation), equality);
             }
             // Equality with either needle is symmetric; retain textual evaluation order even for reversed names.
             var first = BindExpression(args[0].Expression, element);
@@ -2102,7 +2114,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (second is not null) RequireType(second, element, args[1]);
             var third = count == 3 ? BindExpression(args[2].Expression, element) : null;
             if (third is not null) RequireType(third, element, args[2]);
-            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation), Third: third);
+            return new HirIndexOfAny(source, first, second, SourceLocation.At(invocation), Third: third, Equality: equality);
         }
 
         private HirExpression? BindSequenceEqual(InvocationExpressionSyntax invocation, HirExpression? instanceReceiver)
@@ -2114,19 +2126,25 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 {
                     var args = invocation.ArgumentList.Arguments;
                     var element = span.ElementType;
+                    var equality = ResolveEquality(element);
                     if (equalMember is not IdentifierNameSyntax ||
-                        !IsNumeric(element) && element != TypeSymbol.Bool ||
+                        !IsNumeric(element) && element != TypeSymbol.Bool && equality is null ||
                         args.Count != 1 || args.Any(a => a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "other" ||
                             !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     {
-                        diagnostics.Report("SHP3037", "SequenceEqual 当前需要已支持的数值或 bool 视图和一个按值 other 视图。", invocation);
+                        diagnostics.Report("SHP3037", "SequenceEqual 需要标量或 IEquatable<T> 视图和一个按值 other 视图。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
+                    if (equality is not null && (!element.IsCopy || element.IsBorrowedValue))
+                    {
+                        diagnostics.Report("SHP3057", "SequenceEqual 需要非借用 Copy 元素。", invocation);
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
                     }
                     var type = frontend.SpanOf(element, true);
                     var left = span.ReadOnly ? receiver : MakeView(type, receiver, null, null, equalMember);
                     var right = BindExpression(args[0].Expression, type);
                     RequireType(right, type, args[0]);
-                    return new HirSequenceEqual(left, right, SourceLocation.At(invocation));
+                    return new HirSequenceEqual(left, right, SourceLocation.At(invocation), equality);
                 }
             }
             return null;

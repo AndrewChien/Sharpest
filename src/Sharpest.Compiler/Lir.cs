@@ -128,7 +128,7 @@ public sealed record LirNewList(Slot Target, Operand Capacity, SourceLocation Lo
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Capacity];
 }
-public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location, Operand? Third = null) : LirInstruction(Location)
+public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Operand Second, SourceLocation Location, Operand? Third = null, FunctionSymbol? Equality = null, bool Single = false) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
@@ -140,12 +140,12 @@ public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, S
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Comparer is { } comparer ? [Value, comparer] : [Value];
 }
-public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location, FunctionSymbol? Equality = null) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
-public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirSequenceEqual(Slot Target, Place Left, Place Right, SourceLocation Location, FunctionSymbol? Equality = null) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
@@ -997,7 +997,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var secondNeedle = search.Second is null ? firstNeedle : LowerExpression(search.Second);
                 var thirdNeedle = search.Third is null ? (Operand?)null : LowerExpression(search.Third);
                 var searchResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location, thirdNeedle));
+                current.Instructions.Add(new LirIndexOfAny(searchResult, searchSource, firstNeedle, secondNeedle, search.Location, thirdNeedle, search.Equality, search.Second is null));
                 if (!search.ReturnsFound) return Operand.From(searchResult);
                 var found = Temporary(TypeSymbol.Bool, search.Location);
                 current.Instructions.Add(new LirBinary(found, Operand.From(searchResult), BinaryOperator.GreaterOrEqual, Operand.Int(0), search.Location));
@@ -1014,14 +1014,14 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var valuesSource = LowerBorrowPlace(search.Receiver);
                 var valuesNeedles = LowerBorrowPlace(search.Values);
                 var valuesResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirIndexOfAnyValues(valuesResult, valuesSource, valuesNeedles, search.Location));
+                current.Instructions.Add(new LirIndexOfAnyValues(valuesResult, valuesSource, valuesNeedles, search.Location, search.Equality));
                 return Operand.From(valuesResult);
             case HirSequenceEqual equal:
                 var equalLeft = LowerBorrowPlace(equal.Left);
                 // Both sources remain live through right evaluation and the comparison.
                 var equalRight = LowerBorrowPlace(equal.Right);
                 var equalResult = Temporary(TypeSymbol.Bool, equal.Location);
-                current.Instructions.Add(new LirSequenceEqual(equalResult, equalLeft, equalRight, equal.Location));
+                current.Instructions.Add(new LirSequenceEqual(equalResult, equalLeft, equalRight, equal.Location, equal.Equality));
                 return Operand.From(equalResult);
             case HirSort sort: return LowerSort(sort);
             case HirSpanReverse reverse:

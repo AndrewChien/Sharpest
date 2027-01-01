@@ -681,38 +681,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
             case HirBinarySearch search: return BinarySearch(search, frame);
-            case HirIndexOfAny search:
-                var searchView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
-                var firstNeedle = Evaluate(search.First, frame).Scalar;
-                var secondNeedle = search.Second is null ? firstNeedle : Evaluate(search.Second, frame).Scalar;
-                var thirdNeedle = search.Third is null ? (long?)null : Evaluate(search.Third, frame).Scalar;
-                for (var i = 0; i < searchView.Length; i++)
-                {
-                    var item = searchView.Storage.ReadField(searchView.Offset + i).Scalar;
-                    if (NumericTypes.ValueEquals(item, firstNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType) ||
-                        NumericTypes.ValueEquals(item, secondNeedle, ((SpanTypeSymbol)search.Receiver.Type).ElementType) ||
-                        thirdNeedle is { } third && NumericTypes.ValueEquals(item, third, ((SpanTypeSymbol)search.Receiver.Type).ElementType))
-                        return new(search.Type, search.ReturnsFound ? 1 : i);
-                }
-                return new(search.Type, search.ReturnsFound ? 0 : -1);
-            case HirIndexOfAnyValues search:
-                var valuesSource = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
-                var valuesNeedles = BorrowPlace(search.Values, frame).Read().RequireInitialized().View!;
-                var valuesElement = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
-                for (var i = 0; i < valuesSource.Length; i++)
-                    for (var j = 0; j < valuesNeedles.Length; j++)
-                        if (NumericTypes.ValueEquals(valuesSource.Storage.ReadField(valuesSource.Offset + i).Scalar,
-                            valuesNeedles.Storage.ReadField(valuesNeedles.Offset + j).Scalar, valuesElement))
-                            return new(TypeSymbol.Int, i);
-                return new(TypeSymbol.Int, -1);
-            case HirSequenceEqual equal:
-                var equalLeft = BorrowPlace(equal.Left, frame).Read().RequireInitialized().View!;
-                var equalRight = BorrowPlace(equal.Right, frame).Read().RequireInitialized().View!;
-                var same = equalLeft.Length == equalRight.Length;
-                for (var i = 0; same && i < equalLeft.Length; i++)
-                    same = NumericTypes.ValueEquals(equalLeft.Storage.ReadField(equalLeft.Offset + i).Scalar,
-                        equalRight.Storage.ReadField(equalRight.Offset + i).Scalar, ((SpanTypeSymbol)equal.Left.Type).ElementType);
-                return new(TypeSymbol.Bool, same ? 1 : 0);
+            case HirIndexOfAny search: return IndexOfAny(search, frame);
+            case HirIndexOfAnyValues search: return IndexOfAnyValues(search, frame);
+            case HirSequenceEqual equal: return SequenceEqual(equal, frame);
             case HirSort sort: return Sort(sort, frame);
             case HirSpanReverse reverse:
                 var reverseView = BorrowPlace(reverse.Receiver, frame).Read().RequireInitialized().View!;

@@ -4,6 +4,11 @@ internal sealed partial class LlvmEmitter
 {
     private void EmitIndexOfAny(LirIndexOfAny search)
     {
+        if (search.Equality is not null)
+        {
+            EmitEquatableSearch(search);
+            return;
+        }
         var element = ((SpanTypeSymbol)search.Source.Type).ElementType;
         var storage = element == TypeSymbol.Bool ? "i8" : Type(element);
         var handle = Register($"load %sharpest.array, ptr {Address(search.Source)}");
@@ -25,9 +30,9 @@ internal sealed partial class LlvmEmitter
     private void EmitIndexOfAnyHelpers(LirProgram program)
     {
         var searches = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
-        var types = searches.OfType<LirIndexOfAny>()
+        var types = searches.OfType<LirIndexOfAny>().Where(search => search.Equality is null)
             .Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: s.Third is null ? 2 : 3))
-            .Concat(searches.OfType<LirIndexOfAnyValues>().Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: 0)))
+            .Concat(searches.OfType<LirIndexOfAnyValues>().Where(search => search.Equality is null).Select(s => (Type: ((SpanTypeSymbol)s.Source.Type).ElementType, Count: 0)))
             .Select(s => (Scalar: s.Type == TypeSymbol.Bool ? "i8" : Type(s.Type), Width: checked((int)TargetLayout.Get(s.Type).Size * 8), s.Count))
             .Distinct().OrderBy(type => type.Width).ThenBy(type => type.Scalar).ThenBy(type => type.Count).ToArray();
         if (types.Length == 0) return;

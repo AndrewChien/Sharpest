@@ -18,7 +18,7 @@ internal sealed partial class Lowering
         current.Instructions.Add(new LirNewView(view, target, Operand.Int(0), null, location));
         var index = Temporary(TypeSymbol.Int, location);
         var source = new Place(view, [], reservation, Provenance: target.Canonical);
-        current.Instructions.Add(new LirIndexOfAny(index, source, item, item, location));
+        current.Instructions.Add(new LirIndexOfAny(index, source, item, item, location, Equality: remove.Equality, Single: true));
         var found = Temporary(TypeSymbol.Bool, location);
         current.Instructions.Add(new LirBinary(found, Operand.From(index), BinaryOperator.GreaterOrEqual, Operand.Int(0), location));
 

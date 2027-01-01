@@ -14,12 +14,18 @@ internal sealed partial class Frontend
                 member.Identifier.ValueText is not ("IndexOf" or "Contains" or "Remove")) return null;
             var arguments = invocation.ArgumentList.Arguments;
             var element = list.ElementType;
+            var equality = ResolveEquality(element);
             if (member is not IdentifierNameSyntax || arguments.Count != 1 ||
                 arguments[0].NameColon is { Name.Identifier.ValueText: not "item" } ||
                 !arguments[0].RefKindKeyword.IsKind(SyntaxKind.None) ||
-                !IsNumeric(element) && element != TypeSymbol.Bool)
+                !IsNumeric(element) && element != TypeSymbol.Bool && equality is null)
             {
-                diagnostics.Report("SHP3015", "List.IndexOf/Contains/Remove 当前需要已支持的数值或 bool 元素和单个按值 item 参数。", invocation);
+                diagnostics.Report("SHP3015", "List.IndexOf/Contains/Remove 需要标量或 IEquatable<T> 元素和单个按值 item 参数。", invocation);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+            }
+            if (equality is not null && (!element.IsCopy || element.IsBorrowedValue))
+            {
+                diagnostics.Report("SHP3057", "List 默认相等比较需要非借用 Copy 元素。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             var remove = member.Identifier.ValueText == "Remove";
@@ -28,8 +34,8 @@ internal sealed partial class Frontend
             var source = remove ? receiver : MakeView(frontend.SpanOf(element, true), receiver, null, null, invocation);
             var item = BindExpression(arguments[0].Expression, element);
             RequireType(item, element, arguments[0]);
-            return remove ? new HirListRemove(receiver, item, SourceLocation.At(invocation))
-                : new HirIndexOfAny(source, item, null, SourceLocation.At(invocation), ReturnsFound: member.Identifier.ValueText == "Contains");
+            return remove ? new HirListRemove(receiver, item, SourceLocation.At(invocation), equality)
+                : new HirIndexOfAny(source, item, null, SourceLocation.At(invocation), ReturnsFound: member.Identifier.ValueText == "Contains", Equality: equality);
         }
     }
 }

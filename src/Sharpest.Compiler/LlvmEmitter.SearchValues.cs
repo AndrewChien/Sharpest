@@ -12,7 +12,8 @@ internal sealed partial class LlvmEmitter
         var values = Register($"load %sharpest.array, ptr {Address(search.Values)}");
         var needles = Register($"extractvalue %sharpest.array {values}, 0");
         var count = Register($"extractvalue %sharpest.array {values}, 1");
-        Store(search.Target, Register($"call i32 @sharpest_index_of_any_values_{scalar}(ptr {data}, i32 {length}, ptr {needles}, i32 {count})"));
+        var name = search.Equality is { } equality ? $"sharpest_equatable_search_{equality.Id}_0" : $"sharpest_index_of_any_values_{scalar}";
+        Store(search.Target, Register($"call i32 @{name}(ptr {data}, i32 {length}, ptr {needles}, i32 {count})"));
     }
 
     private void EmitIndexOfAnyValuesHelper(string scalar, int width)

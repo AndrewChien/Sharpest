@@ -53,13 +53,16 @@ internal sealed partial class Frontend
         }
 
         private FunctionSymbol? ResolveSequenceCompare(TypeSymbol comparerType, TypeSymbol element) =>
-            ResolveComparisonMethod(comparerType, element, "System.Collections.Generic.IComparer`1", "Compare", 2);
+            ResolveSequenceMethod(comparerType, element, "System.Collections.Generic.IComparer`1", "Compare", 2);
+
+        private FunctionSymbol? ResolveEquality(TypeSymbol element) =>
+            ResolveSequenceMethod(element, element, "System.IEquatable`1", "Equals", 1, TypeSymbol.Bool);
 
         private FunctionSymbol? ResolveComparable(TypeSymbol element) =>
-            ResolveComparisonMethod(element, element, "System.IComparable`1", "CompareTo", 1);
+            ResolveSequenceMethod(element, element, "System.IComparable`1", "CompareTo", 1);
 
-        private FunctionSymbol? ResolveComparisonMethod(TypeSymbol comparerType, TypeSymbol element,
-            string interfaceName, string methodName, int arity)
+        private FunctionSymbol? ResolveSequenceMethod(TypeSymbol comparerType, TypeSymbol element,
+            string interfaceName, string methodName, int arity, TypeSymbol? resultType = null)
         {
             var interfaces = comparerType switch
             {
@@ -73,7 +76,7 @@ internal sealed partial class Frontend
                 candidate.TypeArguments.Count == 1 && candidate.TypeArguments[0] == element);
             var required = contract is null ? null : frontend.functions.Values.FirstOrDefault(method =>
                 method.Container == contract.FullName && method.SourceName == methodName && method.Receiver is not null &&
-                method.TypeArguments.Count == 0 && method.ReturnMode == ParameterMode.Value && method.ReturnType == TypeSymbol.Int &&
+                method.TypeArguments.Count == 0 && method.ReturnMode == ParameterMode.Value && method.ReturnType == (resultType ?? TypeSymbol.Int) &&
                 method.Parameters.Count == arity + 1 && method.Parameters.Skip(1).All(parameter => parameter.Type == element && parameter.Mode == ParameterMode.Value));
             return required is null ? null : comparerType is NamedTypeSymbol namedComparer
                 ? frontend.FindInterfaceImplementation(namedComparer, required)
