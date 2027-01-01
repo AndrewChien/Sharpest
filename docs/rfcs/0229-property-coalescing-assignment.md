@@ -40,6 +40,6 @@ int saved = cache.Value ??= Compute();
 
 ## 仍未开放
 
-非 T? 用户属性、set-only 读取、用户属性的拥有结果继续使用、解构写入、拥有类型的其他复合更新、接口 setter、访问器属性及静态／重载索引器仍沿既有边界拒绝。用户 init 函数体及构造阶段的 `??=` 见 [RFC 0230](0230-init-accessor-bodies.md)。对象初始化项仍只支持简单 `=`，不会因本 RFC 支持 `??=`。
+非 T? 用户属性、set-only 读取、用户属性的拥有结果继续使用、解构写入、拥有类型的其他复合更新、接口 setter、访问器属性及静态索引器仍沿既有边界拒绝。重载选择及 getter／setter 配对见 [RFC 0232](0232-indexer-overloads.md)。用户 init 函数体及构造阶段的 `??=` 见 [RFC 0230](0230-init-accessor-bodies.md)。对象初始化项仍只支持简单 `=`，不会因本 RFC 支持 `??=`。
 
 示例见 [用户属性空值合并赋值](../../examples/property-coalescing/README.md)。本功能不构成总体性能、内存或编译速度验收。

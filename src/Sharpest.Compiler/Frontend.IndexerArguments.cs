@@ -8,10 +8,24 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private (HirExpression[] Values, int[] Order)? BindIndexerArguments(FunctionSymbol accessor,
-            BracketedArgumentListSyntax syntax, bool setter = false)
+        private (IndexerSymbol Symbol, HirExpression[] Values, int[] Order)? BindIndexer(NamedTypeSymbol owner,
+            BracketedArgumentListSyntax syntax)
         {
-            var signature = setter ? accessor with { Parameters = accessor.Parameters.SkipLast(1).ToArray() } : accessor;
+            var overloads = frontend.indexers[owner];
+            var inferred = new Dictionary<int, HirExpression>();
+            var tuples = new Dictionary<ExpressionSyntax, HirExpression>();
+            var signature = SelectOverload("this[]", overloads.Select(indexer => indexer.Signature).ToList(),
+                syntax.Arguments, syntax, inferred, tuples, constructor: false);
+            if (signature is null) return null;
+            if (frontend.IsOpenFunction(function)) frontend.overloadBindings.TryAdd(syntax, signature.Name);
+            if (BindIndexerArguments(signature, syntax, inferred, tuples) is not { } arguments) return null;
+            return (overloads.Single(indexer => ReferenceEquals(indexer.Signature, signature)), arguments.Values, arguments.Order);
+        }
+
+        private (HirExpression[] Values, int[] Order)? BindIndexerArguments(FunctionSymbol signature,
+            BracketedArgumentListSyntax syntax, Dictionary<int, HirExpression>? inferred = null,
+            Dictionary<ExpressionSyntax, HirExpression>? tuples = null)
+        {
             int[]? order;
             if (frontend.IsConcreteGenericFunction(function) && frontend.indexerArgumentOrders.TryGetValue(syntax, out var original))
                 order = original;
@@ -22,7 +36,12 @@ internal sealed partial class Frontend
             for (var index = 0; index < syntax.Arguments.Count; index++)
             {
                 var position = order[index];
-                values[position] = BindCallArgument(syntax.Arguments[index], accessor.Parameters[position + 1]);
+                var argument = syntax.Arguments[index];
+                var parameter = signature.Parameters[position + 1];
+                var input = inferred?.GetValueOrDefault(index);
+                if (input is null && tuples is not null && WithoutParentheses(argument.Expression) is TupleExpressionSyntax)
+                    input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tuples);
+                values[position] = BindCallArgument(argument, parameter, input);
             }
             return (values, order);
         }

@@ -9,7 +9,9 @@ internal sealed partial class Frontend
     private readonly HashSet<NamedTypeSymbol> boundRecordDefaults = [];
     private readonly Dictionary<string, FunctionSymbol> staticProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
-    private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> indexers = [];
+    private sealed record IndexerSymbol(FunctionSymbol Signature, FunctionSymbol? Getter, FunctionSymbol? Setter);
+    private readonly Dictionary<NamedTypeSymbol, List<IndexerSymbol>> indexers = [];
+    private readonly Dictionary<FunctionSymbol, FunctionSymbol?> indexerGetters = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, FunctionSymbol> propertySetters = new(StringComparer.Ordinal);
     private readonly HashSet<FunctionSymbol> initSetters = new(ReferenceEqualityComparer.Instance);
     private readonly List<(FunctionSymbol Symbol, BasePropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
@@ -81,12 +83,25 @@ internal sealed partial class Frontend
         if (setter is not null && result.IsBorrowedValue)
             diagnostics.Report("SHP3013", "用户 setter 的借用值参数尚未开放。", syntax);
         if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
-            propertySetters.ContainsKey(key) || name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
+            propertySetters.ContainsKey(key) || indexer is null && name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
-            diagnostics.Report("SHP1003", "属性/索引器与类型或已有成员同名；索引器当前不能重载。", syntax);
+            diagnostics.Report("SHP1003", "属性/索引器与类型或已有成员同名。", syntax);
             return;
         }
+        List<IndexerSymbol>? overloads = null;
+        if (indexer is not null)
+        {
+            if (!indexers.TryGetValue(owner, out overloads)) indexers.Add(owner, overloads = []);
+            var inputs = indexer.ParameterList.Parameters.Select(parameter => BindType(parameter.Type!, false, owner.FullName)).ToArray();
+            if (owner.GenericDefinition is null && overloads.Any(existing => existing.Signature.Parameters.Count == inputs.Length + 1 &&
+                existing.Signature.Parameters.Skip(1).Zip(inputs).All(pair => SameConstructorParameterType(pair.First.Type, pair.Second))))
+            {
+                diagnostics.Report("SHP1003", "索引器签名重复；参数名称、返回类型和访问器不能区分签名。", syntax);
+                return;
+            }
+        }
         bool accessible = owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword);
+        FunctionSymbol? indexerGetter = null, indexerSetter = null;
         if (expression || getter is not null)
         {
             var symbol = CreateAccessor("get", result, returnMode, readOnly || owner.IsReadOnly, accessible);
@@ -95,15 +110,33 @@ internal sealed partial class Frontend
                 interfaceMethods.Add(symbol);
                 BindBorrowContract(symbol, syntax);
             }
-            if (indexer is not null) indexers.Add(owner, symbol);
+            if (indexer is not null)
+            {
+                indexerGetter = symbol;
+                var groupKey = Join(owner.FullName, symbol.SourceName);
+                if (!methodGroups.TryGetValue(groupKey, out var group)) methodGroups.Add(groupKey, group = []);
+                group.Add(symbol);
+            }
             else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
         }
         if (setter is not null)
         {
             bool setterAccessible = accessible && !setter.Modifiers.Any(SyntaxKind.PrivateKeyword);
             var symbol = CreateAccessor("set", TypeSymbol.Void, ParameterMode.Value, false, setterAccessible);
-            propertySetters.Add(key, symbol);
+            if (indexer is not null) indexerSetter = symbol;
+            else propertySetters.Add(key, symbol);
             if (initOnly) initSetters.Add(symbol);
+        }
+        if (overloads is not null)
+        {
+            var accessor = (indexerGetter ?? indexerSetter)!;
+            var signature = accessor with
+            {
+                Name = $"<indexer:{overloads.Count}>", SourceName = "Item", IsAccessibleOutsideContainer = accessible,
+                Parameters = accessor.Parameters.Take(indexer!.ParameterList.Parameters.Count + 1).ToArray()
+            };
+            overloads.Add(new(signature, indexerGetter, indexerSetter));
+            if (indexerSetter is not null) indexerGetters.Add(indexerSetter, indexerGetter);
         }
 
         FunctionSymbol CreateAccessor(string kind, TypeSymbol returnType, ParameterMode mode, bool readOnlyReceiver, bool isAccessible)
@@ -117,8 +150,10 @@ internal sealed partial class Frontend
                     parameters.Add(new(nextVariable++, parameter.Identifier.ValueText,
                         BindType(parameter.Type!, false, owner.FullName), SourceLocation.At(parameter)));
             if (kind == "set") parameters.Add(new(nextVariable++, "value", result, SourceLocation.At(setter!)));
-            var symbol = new FunctionSymbol(functions.Count, "<"+kind+"_"+name+">", owner.FullName, returnType, parameters,
-                SourceLocation.At(syntax), isAccessible, mode) { Receiver = receiver };
+            var sourceName = "<"+kind+"_"+name+">";
+            var internalName = overloads is { Count: > 0 } ? $"<{kind}_{name}:{overloads.Count}>" : sourceName;
+            var symbol = new FunctionSymbol(functions.Count, internalName, owner.FullName, returnType, parameters,
+                SourceLocation.At(syntax), isAccessible, mode) { Receiver = receiver, SourceName = sourceName };
             functions.Add(symbol.FullName, symbol);
             LinkTypeMember(symbol, owner);
             if (!owner.IsInterface) propertyDeclarations.Add((symbol, syntax));
@@ -191,10 +226,14 @@ internal sealed partial class Frontend
             return new HirCall(getter, [new HirBorrowArgument(receiver, mode, receiver.Location), .. arguments], SourceLocation.At(syntax));
         }
 
-        private HirExpression ReadIndexer(FunctionSymbol getter, HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode syntax)
+        private HirExpression ReadIndexer(FunctionSymbol? getter, HirExpression receiver,
+            (HirExpression[] Values, int[] Order) indices, SyntaxNode syntax)
         {
-            if (BindIndexerArguments(getter, arguments) is not { } indices)
+            if (getter is null)
+            {
+                diagnostics.Report("SHP3003", "选中的索引器没有可读取的 getter。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             var call = (HirCall)ReadInstanceProperty(getter, receiver, indices.Values, syntax);
             return call with { ArgumentEvaluationOrder = new[] { 0 }.Concat(indices.Order.Select(index => index + 1)).ToArray() };
         }

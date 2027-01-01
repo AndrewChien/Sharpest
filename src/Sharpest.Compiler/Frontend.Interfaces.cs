@@ -160,7 +160,8 @@ internal sealed partial class Frontend
     {
         var candidates = methodGroups.GetValueOrDefault(Join(type.FullName, required.SourceName)) ??
             (functions.TryGetValue(Join(type.FullName, required.SourceName), out var member) ? [member] : []);
-        if (type.GenericDefinition is { } template && (required.SourceName.StartsWith("<operator:", StringComparison.Ordinal) || required.SourceName.StartsWith("<conversion:", StringComparison.Ordinal)))
+        if (type.GenericDefinition is { } template && (required.SourceName.StartsWith("<operator:", StringComparison.Ordinal) ||
+            required.SourceName.StartsWith("<conversion:", StringComparison.Ordinal) || required.SourceName == "<get_Item>"))
         {
             // A concrete signature may collide with another overload after substitution.
             // Match on the owner's open declaration before selecting its concrete instance.
@@ -217,7 +218,8 @@ internal sealed partial class Frontend
         var members = InterfaceClosure(parameter.Interfaces).SelectMany(contract =>
             CheckedCandidates((methodGroups.GetValueOrDefault(Join(contract.FullName, name)) ?? [])
                 .Concat(checkedOperators ? methodGroups.GetValueOrDefault(Join(contract.FullName, name[..^1] + ":checked>")) ?? [] : []), checkedOperators)
-                .Concat(functions.TryGetValue(Join(contract.FullName, "<get_"+name+">"), out var property) ? [property] : [])
+                .Concat(methodGroups.GetValueOrDefault(Join(contract.FullName, "<get_"+name+">")) ??
+                    (functions.TryGetValue(Join(contract.FullName, "<get_"+name+">"), out var property) ? [property] : []))
                 .Select(method => (Contract: contract, Method: method))).ToArray();
         var candidates = members.Where(entry => !members.Any(other => other.Contract != entry.Contract &&
             InterfaceClosure(other.Contract.Interfaces).Contains(entry.Contract))).Select(entry => entry.Method).ToArray();

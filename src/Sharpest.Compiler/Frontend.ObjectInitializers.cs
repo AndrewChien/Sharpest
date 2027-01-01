@@ -27,14 +27,19 @@ internal sealed partial class Frontend
                     }
                     if (assignment.Left is ImplicitElementAccessSyntax element)
                     {
-                        var setter = frontend.propertySetters.GetValueOrDefault(Join(type.FullName, "Item"));
-                        if (setter is not { Receiver: not null })
+                        if (!frontend.indexers.ContainsKey(type))
                         {
                             frontend.Unsupported(item, "索引初始化需要已有实例索引器的用户 setter 或 init");
                             continue;
                         }
-                        if (BindIndexerArguments(setter, element.ArgumentList, setter: true) is not { } indices) continue;
-                        AddSetter(setter, indices.Values, assignment, indices.Order);
+                        var selected = BindIndexer(type, element.ArgumentList);
+                        if (selected is null) continue;
+                        if (selected.Value.Symbol.Setter is not { Receiver: not null } setter)
+                        {
+                            frontend.Unsupported(item, "索引初始化需要已有实例索引器的用户 setter 或 init");
+                            continue;
+                        }
+                        AddSetter(setter, selected.Value.Values, assignment, selected.Value.Order);
                         continue;
                     }
                     if (assignment.Left is not IdentifierNameSyntax name)

@@ -45,12 +45,14 @@ internal sealed partial class Frontend
             if (syntax is ElementAccessExpressionSyntax element)
             {
                 var receiver = BindExpression(element.Expression);
-                if (receiver.Type is NamedTypeSymbol owner &&
-                    frontend.propertySetters.GetValueOrDefault(Join(owner.FullName, "Item")) is { Receiver: not null } setter)
+                if (receiver.Type is NamedTypeSymbol owner && frontend.indexers.ContainsKey(owner) &&
+                    !(frontend.IsConcreteGenericFunction(function) && frontend.constraintCallBindings.ContainsKey(element.ArgumentList)))
                 {
-                    if (BindIndexerArguments(setter, element.ArgumentList, setter: true) is not { } indices)
+                    if (BindIndexer(owner, element.ArgumentList) is not { } selected)
                         return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
-                    return PropertyTarget(setter, receiver, indices.Values, syntax, indexEvaluationOrder: indices.Order);
+                    return selected.Symbol.Setter is { } setter
+                        ? PropertyTarget(setter, receiver, selected.Values, syntax, indexEvaluationOrder: selected.Order)
+                        : ReadIndexer(selected.Symbol.Getter, receiver, (selected.Values, selected.Order), syntax);
                 }
                 return BindIndex(receiver, element.ArgumentList, syntax);
             }

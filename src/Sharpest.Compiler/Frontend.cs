@@ -1577,11 +1577,28 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpression BindIndex(HirExpression receiver, BracketedArgumentListSyntax arguments, SyntaxNode element)
         {
             var location = SourceLocation.At(element);
+            if (receiver.Type is NamedTypeSymbol implementation && frontend.IsConcreteGenericFunction(function) &&
+                frontend.constraintCallBindings.TryGetValue(arguments, out var binding))
+            {
+                var getter = frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), arguments);
+                return getter is not null && BindIndexerArguments(getter, arguments) is { } inputs
+                    ? ReadIndexer(getter, receiver, inputs, element) : new HirConstant(0, TypeSymbol.Int, location);
+            }
             if (receiver.Type is TypeParameterSymbol indexedParameter &&
-                frontend.ResolveConstraintMethod(indexedParameter, "Item", element, getter: true) is { Receiver: not null } constrainedIndexer)
-                return ReadIndexer(constrainedIndexer, receiver, arguments, element);
-            if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.TryGetValue(indexed, out var indexer))
-                return ReadIndexer(indexer, receiver, arguments, element);
+                frontend.ResolveConstraintMethod(indexedParameter, "Item", arguments, getter: true) is { Receiver: not null } constrainedIndexer)
+            {
+                var inferred = new Dictionary<int, HirExpression>();
+                var tuples = new Dictionary<ExpressionSyntax, HirExpression>();
+                var getter = SelectOverload("this[]", frontend.MethodOverloads(constrainedIndexer) ?? [constrainedIndexer],
+                    arguments.Arguments, arguments, inferred, tuples, constructor: false);
+                if (getter is not null) RecordConstraintBinding(getter, arguments);
+                return getter is not null && BindIndexerArguments(getter, arguments, inferred, tuples) is { } inputs
+                    ? ReadIndexer(getter, receiver, inputs, element) : new HirConstant(0, TypeSymbol.Int, location);
+            }
+            if (receiver.Type is NamedTypeSymbol indexed && frontend.indexers.ContainsKey(indexed))
+                return BindIndexer(indexed, arguments) is { } selected
+                    ? ReadIndexer(selected.Symbol.Getter, receiver, (selected.Values, selected.Order), element)
+                    : new HirConstant(0, TypeSymbol.Int, location);
             if (receiver.Type == TypeSymbol.String)
                 diagnostics.Report("SHP3024", "string 整数索引的 UTF-16 语义需要迁移；请选择 AsBytes 或 Unicode 标量解码。", element);
             var indices = arguments.Arguments;

@@ -31,7 +31,7 @@ static int Read<T>(ref T value) where T : ISelect => value.Select(second: 4);
 
 实现类型可以增加同名重载，接口也可以使用与实现不同的参数名和默认值。额外重载不能改变约束调用已经选定的契约。缺少任一实现、实现为私有或静态／实例形式不符、模式或返回类型不匹配报 SHP3041；未使用的实现也检查。
 
-已有 getter／索引器匹配、Copy 自动属性及记录合成成员映射保持原规则，属性／索引器重载仍未开放；记录方法及合成入口的重载共存见 [RFC 0164](0164-record-method-overloads.md)。
+已有 getter／索引器匹配、Copy 自动属性及记录合成成员映射保持原规则，普通属性不重载，索引器重载由 [RFC 0232](0232-indexer-overloads.md) 接续；记录方法及合成入口的重载共存见 [RFC 0164](0164-record-method-overloads.md)。
 
 ## 约束调用选择
 
@@ -64,7 +64,7 @@ static int Read<T>(ref T value) where T : IByte => value.Select(1);
 
 每个借用返回声明独立遵循 [RFC 0075](0075-interface-borrow-contracts.md) 的 BorrowedFrom 来源约束。按签名把契约附加到对应实现，即使其重载顺序相反也必须逐项检查。开放调用保守保护接口承诺的完整来源集合，具体实现可以收窄来源，不能返回契约之外的来源。普通值、拥有返回、ref／ref readonly、视图及既有借用聚合继续使用各自规则。
 
-静态抽象 get 属性见 [RFC 0171](0171-static-abstract-interface-properties.md)。仍不支持默认实现、static abstract 运算符、显式接口实现、动态接口值／装箱、无关接口同名组的合并选择、属性／索引器重载或局部函数重载。隐式 Deconstruct 重载选择由 [RFC 0162](0162-deconstruct-overloads.md) 接续，沿选中接口签名静态分派，并保留具名位置模式的接口输出名称。隐式 Slice 重载及其接口匹配见 [RFC 0163](0163-list-slice-overloads.md)。完整跨目标上下文推断继续待实现，不把本子集写成完整 C# 成员查找。
+静态抽象 get 属性见 [RFC 0171](0171-static-abstract-interface-properties.md)。仍不支持默认实现、static abstract 运算符、显式接口实现、动态接口值／装箱、无关接口同名组的合并选择、普通属性或局部函数重载。隐式 Deconstruct 重载选择由 [RFC 0162](0162-deconstruct-overloads.md) 接续，沿选中接口签名静态分派，并保留具名位置模式的接口输出名称。隐式 Slice 重载及其接口匹配见 [RFC 0163](0163-list-slice-overloads.md)。完整跨目标上下文推断继续待实现，不把本子集写成完整 C# 成员查找。
 
 ## 验证和示例
 

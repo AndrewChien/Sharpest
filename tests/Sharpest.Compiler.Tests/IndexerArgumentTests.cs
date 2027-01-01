@@ -96,7 +96,7 @@ public sealed class IndexerArgumentTests
     [InlineData("struct C{public int this[int a,int value]{set{}}}", "SHP0002")]
     [InlineData("struct C{public int this[int a,int b=0]=>0;}", "SHP0002")]
     [InlineData("struct C{public int this[params int[] indices]=>0;}", "SHP0002")]
-    [InlineData("struct C{public int this[int a,int b]=>0;public int this[bool a]=>0;}", "SHP1003")]
+    [InlineData("struct C{public int this[int a,int b]=>0;public int this[int x,int y]=>0;}", "SHP1003")]
     public void Invalid_declarations_are_diagnosed_when_unused(string types, string code)
     {
         var compilation = FrontendTests.Compile(Source(types, "return 0;"));

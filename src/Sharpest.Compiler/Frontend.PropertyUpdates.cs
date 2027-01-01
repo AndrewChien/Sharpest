@@ -19,9 +19,9 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3014", "索引器的读取后更新需要 Copy 下标，不能将拥有或借用下标隐式重复传给 getter 和 setter。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
             }
-            var name = target.Setter.Name[5..^1];
-            var getter = target.Indices.Count != 0 && target.Receiver?.Type is NamedTypeSymbol indexed
-                ? frontend.indexers.GetValueOrDefault(indexed)
+            var name = target.Setter.SourceName[5..^1];
+            var getter = target.Indices.Count != 0
+                ? frontend.indexerGetters.GetValueOrDefault(target.Setter)
                 : (target.Setter.Receiver is null ? frontend.staticProperties : frontend.instanceProperties)
                     .GetValueOrDefault(Join(target.Setter.Container, name));
             if (getter is null)

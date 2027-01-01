@@ -24,7 +24,7 @@ Copy 类型的赋值表达式具有属性类型，并在进入 setter 前保存�
 
 - 用户 setter 支持简单 `=`；可读的 Copy 属性另按 [RFC 0227](0227-copy-property-updates.md) 支持复合赋值与前后置增减。显式 T? 属性另按 [RFC 0229](0229-property-coalescing-assignment.md) 支持 `??=`，拥有结果只能整体丢弃。拥有类型的其他复合更新和解构写入目标仍拒绝。
 - 用户 setter 可按 [RFC 0228](0228-property-object-initializers.md) 用于对象初始化器，第一次调用前须补齐必需拥有字段。用户 init 函数体见 [RFC 0230](0230-init-accessor-bodies.md)，仅在初始化阶段调用并可直接写本类型 readonly 字段。成员声明初值、访问器属性、readonly setter、ref 返回属性的 setter，以及接口 setter 尚未开放。
-- 索引器按 [RFC 0231](0231-indexer-arguments.md) 支持一个或多个按值参数及具名实参；读取后更新要求 Copy 下标，不支持静态、重载或引用形参索引器。
+- 索引器按 [RFC 0231](0231-indexer-arguments.md) 支持一个或多个按值参数及具名实参；读取后更新要求 Copy 下标，重载及同声明访问器配对见 [RFC 0232](0232-indexer-overloads.md)；不支持静态或引用形参索引器。
 - getter-only 与 ref 返回 getter 的原有规则保持；属性本身不因拥有 setter 而成为可供 ref/in/out 使用的位置。
 - 本功能不增加生成程序的运行库机制；不据此推断整体性能、内存或相对 GC 的速度结论。
 

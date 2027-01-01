@@ -43,13 +43,31 @@ internal sealed partial class Frontend
 
         private FunctionSymbol? ListPatternIndexer(TypeSymbol type, SyntaxNode site)
         {
-            var getter = type switch
+            if (frontend.IsConcreteGenericFunction(function) && type is NamedTypeSymbol implementation &&
+                frontend.constraintCallBindings.TryGetValue(site, out var binding))
+                return frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), site);
+            var candidates = type switch
             {
-                NamedTypeSymbol named => frontend.indexers.GetValueOrDefault(named),
-                TypeParameterSymbol parameter => frontend.ResolveConstraintMethod(parameter, "Item", site, getter: true),
-                _ => null
+                NamedTypeSymbol named => (frontend.indexers.GetValueOrDefault(named) ?? [])
+                    .Select(indexer => indexer.Getter).OfType<FunctionSymbol>().ToList(),
+                TypeParameterSymbol parameter => frontend.ResolveConstraintMethod(parameter, "Item", site, getter: true) is { } member
+                    ? frontend.MethodOverloads(member) ?? [member] : [],
+                _ => new List<FunctionSymbol>()
             };
-            return getter is { Parameters.Count: 2 } && getter.Parameters[1].Type == TypeSymbol.Int ? getter : null;
+            if (!(frontend.IsConcreteGenericFunction(function) && frontend.overloadBindings.ContainsKey(site)))
+                candidates = candidates.Where(candidate => candidate.Parameters.Count == 2 &&
+                    candidate.Parameters[1].Type == TypeSymbol.Int).ToList();
+            if (candidates.Count == 0) return null;
+            var supplied = SyntaxFactory.SingletonSeparatedList(SyntaxFactory.Argument(SyntaxFactory.LiteralExpression(
+                SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))));
+            var getter = SelectOverload("this[int]", candidates, supplied, site,
+                new() { [0] = new HirConstant(0, TypeSymbol.Int, SourceLocation.At(site)) }, [], constructor: false);
+            if (getter is not null && frontend.IsOpenFunction(function))
+            {
+                RecordConstraintBinding(getter, site);
+                if (!frontend.constraintDeclarations.ContainsKey(getter)) frontend.overloadBindings.TryAdd(site, getter.Name);
+            }
+            return getter;
         }
 
         private HirExpression BindListPatternElement(HirExpression source, HirExpression index, SyntaxNode site)
