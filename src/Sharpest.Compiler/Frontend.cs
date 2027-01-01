@@ -188,9 +188,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     InFunctionContext(symbol, () =>
                     {
                         var binder = new BodyBinder(this, diagnostics, symbol);
-                        var getter = syntax.AccessorList?.Accessors.Single();
-                        var body = getter?.Body is { } block ? binder.BindBlock(block, newScope: false)
-                            : binder.BindExpressionBody((GetterExpression(syntax) ?? getter!.ExpressionBody)!.Expression);
+                        bool setter = symbol.Name.StartsWith("<set_", StringComparison.Ordinal);
+                        var accessor = syntax.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(setter
+                            ? SyntaxKind.SetAccessorDeclaration : SyntaxKind.GetAccessorDeclaration));
+                        var body = accessor?.Body is { } block ? binder.BindBlock(block, newScope: false)
+                            : binder.BindExpressionBody((GetterExpression(syntax) ?? accessor!.ExpressionBody)!.Expression);
                         bodies.Add(new(symbol, body));
                     });
                 }
@@ -716,11 +718,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             if (function.ReturnMode != ParameterMode.Value)
                 return new([BindReturn(expression, expression)], SourceLocation.At(expression));
+            if (function.ReturnType == TypeSymbol.Void)
+                return new([BindStatementExpression(expression)], SourceLocation.At(expression));
             var value = BindExpression(expression, function.ReturnType);
             RequireType(value, function.ReturnType, expression);
-            HirStatement statement = function.ReturnType == TypeSymbol.Void
-                ? new HirExpressionStatement(value, value.Location) : new HirReturn(value, value.Location);
-            return new([statement], value.Location);
+            return new([new HirReturn(value, value.Location)], value.Location);
         }
 
         private HirStatement BindStatement(StatementSyntax statement) =>
@@ -745,12 +747,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 case ExpressionStatementSyntax expression:
                     if (expression.Expression is AssignmentExpressionSyntax deconstruction && HasTupleDeclarations(deconstruction.Left))
                         return IsTupleDeclaration(deconstruction.Left) ? BindTupleDeclaration(deconstruction) : BindMixedTupleDeclaration(deconstruction);
-                    var expr = BindExpression(expression.Expression);
-                    if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
-                        diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
-                        diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
-                    return new HirExpressionStatement(expr, location);
+                    return BindStatementExpression(expression.Expression);
                 case ReturnStatementSyntax ret:
                     return BindReturn(ret.Expression, ret);
                 case IfStatementSyntax branch:
@@ -779,6 +776,16 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     frontend.Unsupported(statement, statement.Kind().ToString());
                     return new HirEmpty(location);
             }
+        }
+
+        private HirExpressionStatement BindStatementExpression(ExpressionSyntax expression)
+        {
+            var expr = BindExpression(expression);
+            if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
+                diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
+            if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+                diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
+            return new HirExpressionStatement(expr, SourceLocation.At(expression));
         }
 
         private HirStatement BindEmbedded(StatementSyntax syntax)
@@ -1344,7 +1351,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3052", "声明式解构需要独立语句；已有目标和新声明混用尚未开放。", assignment);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(assignment));
             }
-            var target = BindPlace(assignment.Left);
+            var target = BindPlace(assignment.Left, allowSetter: true);
+            if (target is HirPropertyTarget property) return BindPropertyWrite(property, assignment);
             if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
                 diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；借用字段仅可在构造函数的独立赋值语句中初始化。", assignment);
@@ -1409,9 +1417,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 ? new HirAssign(target, binary.Right, location, binary.Operator) { IsChecked = IsChecked(assignment) } : new HirAssign(target, value, location);
         }
 
-        private HirExpression BindPlace(ExpressionSyntax syntax)
+        private HirExpression BindPlace(ExpressionSyntax syntax, bool allowSetter = false)
         {
-            var expression = BindConstructorTarget(syntax) ?? BindExpression(syntax, null);
+            var expression = BindConstructorTarget(syntax) ?? BindMutationExpression(syntax);
+            if (expression is HirPropertyTarget)
+            {
+                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 当前仅支持简单赋值；增减、??= 和解构目标尚未开放");
+                return expression;
+            }
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };
             if (!constructorTarget) expression = BindAutoPropertyTarget(expression, syntax);
             bool setterTarget = expression is HirField { IsPropertySetTarget: true };
@@ -2313,6 +2326,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 ImplicitField(identifier.Identifier.ValueText) is not null ||
                 frontend.instanceProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.staticProperties.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
+                frontend.propertySetters.ContainsKey(Join(function.Container, identifier.Identifier.ValueText)) ||
                 frontend.ImportedStaticValue(identifier.Identifier.ValueText, function.Container, identifier) is { Type: null },
             GenericNameSyntax generic => frontend.ResolveGenericType(generic.ToString(), function.Container, generic) is null,
             AliasQualifiedNameSyntax => false,

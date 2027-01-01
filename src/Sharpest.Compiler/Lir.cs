@@ -1193,6 +1193,13 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var result = Temporary(binary.Type, expression.Location);
                 current.Instructions.Add(new LirBinary(result, left, binary.Operator, right, expression.Location) { IsChecked = binary.IsChecked });
                 return Operand.From(result);
+            case HirPropertyWrite write:
+                var setterArguments = LowerArguments(write.Call);
+                var assigned = write.Type.IsCopy ? Temporary(write.Type, write.Location) : null;
+                if (assigned is not null) Transfer(assigned, setterArguments[^1].Value!.Value, write.Location);
+                current.Instructions.Add(new LirCall(null, write.Call.Function, setterArguments, write.Location));
+                EndArguments(setterArguments, write.Location);
+                return assigned is null ? new(TypeSymbol.Void, null, 0) : Operand.From(assigned);
             case HirCall call:
                 if (call.Function.ReturnMode != ParameterMode.Value) return Load(LowerReferenceCall(call), call.Location);
                 Operand? callable = call.Callable is null ? null : LowerExpression(call.Callable);

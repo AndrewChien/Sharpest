@@ -114,6 +114,7 @@
 | [List复制到已有数组](rfcs/0223-list-copy-to.md) | CopyTo三个重载、具名求值顺序、双方范围与借用保护 |
 | [元组数组名称身份](rfcs/0224-tuple-array-identity.md) | 仅名称转换、原缓冲区移动、引用与视图来源保持 |
 | [丢弃赋值](rfcs/0225-discard-assignments.md) | 名称识别、右侧快照、拥有移动与完整表达式清理 |
+| [用户 setter 函数体](rfcs/0226-property-setter-bodies.md) | 简单属性／索引器赋值、顺序求值、Copy 快照与拥有参数转交 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

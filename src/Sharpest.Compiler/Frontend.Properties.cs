@@ -10,6 +10,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<string, FunctionSymbol> staticProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> indexers = [];
+    private readonly Dictionary<string, FunctionSymbol> propertySetters = new(StringComparer.Ordinal);
     private readonly List<(FunctionSymbol Symbol, BasePropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
 
     private static ArrowExpressionClauseSyntax? GetterExpression(BasePropertyDeclarationSyntax syntax) => syntax switch
@@ -29,13 +30,19 @@ internal sealed partial class Frontend
         CheckModifiers(syntax.Modifiers, syntax, owner.IsInterface
             ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.StaticKeyword, SyntaxKind.NewKeyword]
             : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
-        var accessor = syntax.AccessorList?.Accessors;
-        bool expression = GetterExpression(syntax) is not null && accessor is null;
-        bool getter = GetterExpression(syntax) is null && accessor is { Count: 1 } &&
-            accessor.Value[0].IsKind(SyntaxKind.GetAccessorDeclaration) &&
-            accessor.Value[0].AttributeLists.Count == 0 && accessor.Value[0].Modifiers.Count == 0 &&
-            (owner.IsInterface ? accessor.Value[0].Body is null && accessor.Value[0].ExpressionBody is null
-                : accessor.Value[0].Body is not null ^ accessor.Value[0].ExpressionBody is not null);
+        var accessors = syntax.AccessorList?.Accessors;
+        bool expression = GetterExpression(syntax) is not null && accessors is null;
+        var getter = accessors?.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
+        var setter = accessors?.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration));
+        bool validAccessors = GetterExpression(syntax) is null && accessors is { Count: 1 or 2 } &&
+            accessors.Value.Count == (getter is null ? 0 : 1) + (setter is null ? 0 : 1) &&
+            accessors.Value.All(a => a.AttributeLists.Count == 0 && (owner.IsInterface
+                ? a.Body is null && a.ExpressionBody is null : a.Body is not null ^ a.ExpressionBody is not null)) &&
+            (getter is null || getter.Modifiers.Count == 0) &&
+            (setter is null || setter.Modifiers.Count == 0 || getter is not null && setter.Modifiers.Count == 1 &&
+                (setter.Modifiers[0].IsKind(SyntaxKind.PrivateKeyword) &&
+                    syntax.Modifiers.Any(m => m.IsKind(SyntaxKind.PublicKeyword) || m.IsKind(SyntaxKind.InternalKeyword)) ||
+                 setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
         bool isStatic = syntax.Modifiers.Any(SyntaxKind.StaticKeyword);
         if (owner.IsInterface && isStatic && !syntax.Modifiers.Any(SyntaxKind.AbstractKeyword))
             diagnostics.Report("SHP3040", "静态接口属性须声明为无函数体的 static abstract getter。", syntax);
@@ -43,18 +50,20 @@ internal sealed partial class Frontend
         bool readOnly = receiverReadOnly || syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var indexer = syntax as IndexerDeclarationSyntax;
         if (syntax.ExplicitInterfaceSpecifier is not null ||
-            syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !getter ||
+            syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !validAccessors ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
-            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && expression)
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null) ||
+            setter is not null && (readOnly || owner.IsReadOnly && !isStatic || syntax.Type is RefTypeSyntax))
         {
-            Unsupported(syntax, "用户属性/索引器需要单个 getter；readonly 仅用于 struct 实例，set/init、属性初始化和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性需要 get/set 函数体或单个表达式 getter；接口 setter、init 体、readonly setter、ref 属性 setter 和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count != 1 ||
             indexer.ParameterList.Parameters[0] is not { Type: PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.IntKeyword },
-                Modifiers.Count: 0, AttributeLists.Count: 0, Default: null }))
+                Modifiers.Count: 0, AttributeLists.Count: 0, Default: null } ||
+            setter is not null && indexer.ParameterList.Parameters[0].Identifier.ValueText == "value"))
         {
-            Unsupported(indexer.ParameterList, "索引器当前需要单个按值 int 参数");
+            Unsupported(indexer.ParameterList, "索引器当前需要单个按值 int 参数；setter 下标参数不能命名为 value");
             return;
         }
         string name = syntax is PropertyDeclarationSyntax property ? property.Identifier.ValueText : "Item";
@@ -65,33 +74,51 @@ internal sealed partial class Frontend
         var result = BindType(reference?.Type ?? syntax.Type, false, owner.FullName);
         if (result.IsBorrowedValue && returnMode != ParameterMode.Value)
             diagnostics.Report("SHP3013", "视图按值返回；ref 视图句柄返回尚未开放。", syntax);
+        if (setter is not null && result.IsBorrowedValue)
+            diagnostics.Report("SHP3013", "用户 setter 的借用值参数尚未开放。", syntax);
         if (indexer is null && name == owner.Name || functions.ContainsKey(key) || staticProperties.ContainsKey(key) || instanceProperties.ContainsKey(key) ||
-            name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
+            propertySetters.ContainsKey(key) || name == "Item" && indexers.ContainsKey(owner) || indexer is not null && owner.Fields.Any(f => f.Name == "Item"))
         {
             diagnostics.Report("SHP1003", "属性/索引器与类型或已有成员同名；索引器当前不能重载。", syntax);
             return;
         }
-        var parameters = new List<VariableSymbol>();
-        var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", owner, SourceLocation.At(syntax),
-            readOnly || owner.IsReadOnly ? ParameterMode.In : ParameterMode.Ref);
-        if (receiver is not null) parameters.Add(receiver);
-        if (indexer is not null)
+        bool accessible = owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword);
+        if (expression || getter is not null)
         {
-            var parameter = indexer.ParameterList.Parameters[0];
-            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
+            var symbol = CreateAccessor("get", result, returnMode, readOnly || owner.IsReadOnly, accessible);
+            if (owner.IsInterface)
+            {
+                interfaceMethods.Add(symbol);
+                BindBorrowContract(symbol, syntax);
+            }
+            if (indexer is not null) indexers.Add(owner, symbol);
+            else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
         }
-        var symbol = new FunctionSymbol(functions.Count, "<get_"+name+">", owner.FullName, result, parameters, SourceLocation.At(syntax),
-            owner.IsInterface || syntax.Modifiers.Any(SyntaxKind.PublicKeyword) || syntax.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode) { Receiver = receiver };
-        if (owner.IsInterface)
+        if (setter is not null)
         {
-            interfaceMethods.Add(symbol);
-            BindBorrowContract(symbol, syntax);
+            bool setterAccessible = accessible && !setter.Modifiers.Any(SyntaxKind.PrivateKeyword);
+            propertySetters.Add(key, CreateAccessor("set", TypeSymbol.Void, ParameterMode.Value, false, setterAccessible));
         }
-        functions.Add(symbol.FullName, symbol);
-        LinkTypeMember(symbol, owner);
-        if (indexer is not null) indexers.Add(owner, symbol);
-        else (isStatic ? staticProperties : instanceProperties).Add(key, symbol);
-        if (!owner.IsInterface) propertyDeclarations.Add((symbol, syntax));
+
+        FunctionSymbol CreateAccessor(string kind, TypeSymbol returnType, ParameterMode mode, bool readOnlyReceiver, bool isAccessible)
+        {
+            var parameters = new List<VariableSymbol>();
+            var receiver = isStatic ? null : new VariableSymbol(nextVariable++, "this", owner, SourceLocation.At(syntax),
+                readOnlyReceiver ? ParameterMode.In : ParameterMode.Ref);
+            if (receiver is not null) parameters.Add(receiver);
+            if (indexer is not null)
+            {
+                var parameter = indexer.ParameterList.Parameters[0];
+                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, TypeSymbol.Int, SourceLocation.At(parameter)));
+            }
+            if (kind == "set") parameters.Add(new(nextVariable++, "value", result, SourceLocation.At(setter!)));
+            var symbol = new FunctionSymbol(functions.Count, "<"+kind+"_"+name+">", owner.FullName, returnType, parameters,
+                SourceLocation.At(syntax), isAccessible, mode) { Receiver = receiver };
+            functions.Add(symbol.FullName, symbol);
+            LinkTypeMember(symbol, owner);
+            if (!owner.IsInterface) propertyDeclarations.Add((symbol, syntax));
+            return symbol;
+        }
     }
 
     private void BindRecordDefaults()

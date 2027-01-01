@@ -146,7 +146,8 @@ internal sealed partial class Frontend
                 else break;
             }
             return expression.Parent is ExpressionStatementSyntax || expression.Parent is ForStatementSyntax loop &&
-                (loop.Initializers.Contains(expression) || loop.Incrementors.Contains(expression));
+                (loop.Initializers.Contains(expression) || loop.Incrementors.Contains(expression)) ||
+                function.ReturnType == TypeSymbol.Void && expression.Parent is ArrowExpressionClauseSyntax or AnonymousFunctionExpressionSyntax;
         }
     }
 }

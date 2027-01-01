@@ -204,6 +204,9 @@ public sealed record HirTupleAssignment(IReadOnlyList<HirExpression?> Targets, H
     IReadOnlyList<HirDeclare> Values, HirNewStruct Result, SourceLocation Location) : HirExpression(Result.Type, Location);
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
+public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Receiver, HirExpression? Index, SourceLocation Location)
+    : HirExpression(Setter.Parameters[^1].Type, Location);
+public sealed record HirPropertyWrite(HirCall Call, TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirDiscardAssignment(HirExpression Value, SourceLocation Location) : HirExpression(Value.Type, Location);
 public sealed record HirAssign(HirExpression Target, HirExpression Value, SourceLocation Location,
     BinaryOperator? CompoundOperator = null)

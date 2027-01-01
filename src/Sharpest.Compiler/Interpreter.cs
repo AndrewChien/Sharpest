@@ -846,6 +846,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var next = new RuntimeValue(increment.Type, IntegerTypes.Truncate(nextScalar, increment.Type is EnumTypeSymbol enumeration ? enumeration.UnderlyingType : increment.Type));
                 Assign(incrementedPlace, next);
                 return increment.IsPostfix ? old : next;
+            case HirPropertyWrite write:
+                Invoke(write.Call, frame, out var setterValue);
+                return write.Type.IsCopy ? setterValue! : RuntimeValue.Default(TypeSymbol.Void);
             case HirCall call:
                 var called = Invoke(call, frame);
                 if (called.Reference is not { } returnedPlace) return called.Value!;
@@ -1023,7 +1026,9 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         throw new InvalidOperationException("Exhaustive switch had no matching arm.");
     }
 
-    private RuntimeArgument Invoke(HirCall call, Frame frame)
+    private RuntimeArgument Invoke(HirCall call, Frame frame) => Invoke(call, frame, out _);
+
+    private RuntimeArgument Invoke(HirCall call, Frame frame, out RuntimeValue? lastArgument)
     {
         var target = call.Callable is null ? call.Function : Evaluate(call.Callable, frame).Callable!;
         var arguments = new RuntimeArgument[call.Arguments.Count];
@@ -1038,6 +1043,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         for (var i = 0; i < arguments.Length; i++)
             if (call.Function.Parameters[i].Mode == ParameterMode.Out)
                 Assign(arguments[i].Reference!, RuntimeValue.Uninitialized(call.Function.Parameters[i].Type));
+        lastArgument = arguments.LastOrDefault()?.Value;
         var result = Call(target, arguments);
         for (var i = 0; i < arguments.Length; i++)
             if (call.Arguments[i] is HirBorrowArgument { Value: HirVariable { Variable.IsDiscard: true } } && !call.Arguments[i].Type.IsCopy)

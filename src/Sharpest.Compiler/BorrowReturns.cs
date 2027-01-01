@@ -325,6 +325,7 @@ internal static class BorrowReturns
                     Expression(query.Test);
                     foreach (var binding in query.Bindings) Expression(binding.Value);
                     break;
+                case HirPropertyWrite write: Expression(write.Call); break;
                 case HirDiscardAssignment discarded: Expression(discarded.Value); break;
                 case HirAssign assign:
                     if (assign.Previous is { } previous) aliases.TryAdd(previous.Id, assign.Target);
