@@ -15,7 +15,7 @@ int inRange = list.IndexOf(item, index, count);
 
 形参名依次为 item、index、count，均按值传递。允许沿既有规则重排具名参数；缺失或重复名称、错误位置组合、额外实参、ref／in／out和显式方法泛型实参使用原形状诊断 SHP3015。实参使用各自目标类型转换；index／count 目标为 int，不新增数值转换规则。未匹配默认相等契约、非 Copy 或借用元素沿既有诊断，不因空范围而放宽静态要求。
 
-不新增 Array.IndexOf、静态 MemoryExtensions 搜索、外置 IEqualityComparer、接口对象／装箱、可空元素本身默认相等或 class／拥有／借用元素搜索。普通用户类型上的同名重载保持原方法绑定。
+Array.IndexOf／LastIndexOf 的泛型静态入口另见 [RFC 0278](0278-array-index-search.md)。不新增静态 MemoryExtensions 搜索、外置 IEqualityComparer、接口对象／装箱、可空元素本身默认相等或 class／拥有／借用元素搜索。普通用户类型上的同名重载保持原方法绑定。
 
 ## 范围与求值
 

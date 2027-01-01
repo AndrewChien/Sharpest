@@ -295,8 +295,9 @@ internal static class BorrowReturns
                     foreach (var index in query.ArgumentEvaluationOrder) Expression(query.Arguments[index]);
                     break;
                 case HirListIndexSearch search:
-                    Expression(search.Receiver);
-                    foreach (var index in search.ArgumentEvaluationOrder) Expression(search.Arguments[index]);
+                    if (search.Receiver.Type is not ArrayTypeSymbol) Expression(search.Receiver);
+                    foreach (var index in search.ArgumentEvaluationOrder)
+                        Expression(index == -1 ? search.Receiver : search.Arguments[index]);
                     break;
                 case HirListRemoveAll remove: Expression(remove.Receiver); Expression(remove.Match); break;
                 case HirListRemove remove: Expression(remove.Receiver); Expression(remove.Item); break;

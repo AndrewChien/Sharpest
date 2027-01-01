@@ -316,7 +316,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch"));
+                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf"));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }
@@ -2083,8 +2083,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var reverse = member.Identifier.ValueText is "LastIndexOf" or "LastIndexOfAny";
             var values = !single && args.Count == 1;
             var count = single || values ? 1 : args.Count == 3 ? 3 : 2;
+            var arrayFacade = single && frontend.IsArrayAlgorithm(function) &&
+                frontend.ArrayAlgorithmDeclaration(function)!.Identifier.ValueText is "IndexOf" or "LastIndexOf";
+            var arrayElement = arrayFacade && (element is EnumTypeSymbol || frontend.bindingOpenTemplate && element is TypeParameterSymbol);
             var valid = member is IdentifierNameSyntax && args.Count == count &&
-                (IsNumeric(element) || element == TypeSymbol.Bool || equality is not null);
+                (IsNumeric(element) || element == TypeSymbol.Bool || arrayElement || equality is not null);
             var used = 0;
             var outOfPosition = false;
             for (var i = 0; i < args.Count; i++)

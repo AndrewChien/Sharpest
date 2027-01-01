@@ -408,6 +408,7 @@
 | [Array.Sort 单数组排序](rfcs/0275-array-sort.md) | 默认／范围／Comparison 重载、Copy 元素与原地排序 |
 | [Array.BinarySearch 默认查询](rfcs/0276-array-binary-search.md) | 完整／范围、绝对插入点、只读来源与中点快照 |
 | [枚举默认排序与查询](rfcs/0277-enum-default-order.md) | 底层整数数值顺序、开放枚举值域、helper 共享与 Span 迁移边界 |
+| [Array 首末匹配查询](rfcs/0278-array-index-search.md) | IndexOf／LastIndexOf 三种泛型重载、绝对下标及空反向范围 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

@@ -4,6 +4,58 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static int IndexOf<T>(T[] array, T value)
+        {
+            ReadOnlySpan<T> view = array;
+            return view.IndexOf(value);
+        }
+
+        public static int IndexOf<T>(T[] array, T value, int startIndex)
+        {
+            ReadOnlySpan<T> view = array;
+            int result = view.Slice(startIndex).IndexOf(value);
+            return result < 0 ? -1 : result + startIndex;
+        }
+
+        public static int IndexOf<T>(T[] array, T value, int startIndex, int count)
+        {
+            ReadOnlySpan<T> view = array;
+            int result = view.Slice(startIndex, count).IndexOf(value);
+            return result < 0 ? -1 : result + startIndex;
+        }
+
+        public static int LastIndexOf<T>(T[] array, T value)
+        {
+            ReadOnlySpan<T> view = array;
+            return view.LastIndexOf(value);
+        }
+
+        public static int LastIndexOf<T>(T[] array, T value, int startIndex)
+        {
+            ReadOnlySpan<T> view = array;
+            if (array.Length == 0)
+            {
+                if (startIndex >= -1 && startIndex <= 0) return -1;
+                return view.Slice(startIndex).LastIndexOf(value);
+            }
+            int end = startIndex + view.Slice(startIndex, 1).Length;
+            return view.Slice(0, end).LastIndexOf(value);
+        }
+
+        public static int LastIndexOf<T>(T[] array, T value, int startIndex, int count)
+        {
+            ReadOnlySpan<T> view = array;
+            if (array.Length == 0)
+            {
+                if (startIndex >= -1 && startIndex <= 0 && count == 0) return -1;
+                return view.Slice(-1, count).LastIndexOf(value);
+            }
+            int end = startIndex + view.Slice(startIndex, 1).Length;
+            int start = end - count;
+            int result = view.Slice(start, count).LastIndexOf(value);
+            return result < 0 ? -1 : result + start;
+        }
+
         public static int BinarySearch<T>(T[] array, T value)
         {
             ReadOnlySpan<T> view = array;

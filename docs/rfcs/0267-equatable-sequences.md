@@ -40,7 +40,7 @@ bool removed = list.Remove(new Row { Key = 7 });
 | List.IndexOf(item)／Contains(item) | 仅查询 Count 前缀，返回首下标／是否匹配 |
 | List.Remove(item) | 删除首个匹配项并返回 true；否则 false；有序搬移完整后缀，容量不变 |
 
-具名参数沿已有名称及形状规则，可重排 IndexOfAny 的具名值实参。Span.Contains 与 Span／List.LastIndexOf 的后续契约见 [RFC 0268](0268-reverse-sequence-search.md)。反向多候选 LastIndexOfAny 另见 [RFC 0269](0269-last-index-of-any.md)。List.IndexOf 范围重载另见 [RFC 0270](0270-list-index-ranges.md)。Array.IndexOf／静态 MemoryExtensions 调用、显式方法泛型实参、接口值／装箱／动态分派、外置 IEqualityComparer、可空元素本身的默认相等及 class／拥有／借用元素尚未开放。内建标量仍用原有默认相等与向量路径，包括 NaN 相等、正负零相等。
+具名参数沿已有名称及形状规则，可重排 IndexOfAny 的具名值实参。Span.Contains 与 Span／List.LastIndexOf 的后续契约见 [RFC 0268](0268-reverse-sequence-search.md)。反向多候选 LastIndexOfAny 另见 [RFC 0269](0269-last-index-of-any.md)。List.IndexOf 范围重载另见 [RFC 0270](0270-list-index-ranges.md)。Array.IndexOf／LastIndexOf 的泛型静态入口另见 [RFC 0278](0278-array-index-search.md)。静态 MemoryExtensions 调用、本 RFC 实例形式的显式方法泛型实参、接口值／装箱／动态分派、外置 IEqualityComparer、可空元素本身的默认相等及 class／拥有／借用元素尚未开放。内建标量仍用原有默认相等与向量路径，包括 NaN 相等、正负零相等。
 
 ## 求值、短路与快照
 

@@ -35,7 +35,7 @@ internal sealed partial class Frontend
                     WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tupleElements);
                 var value = BindCallArgument(argument, parameter, input);
-                if (position == 0 && name != "BinarySearch" && IsReadOnlyPlace(value))
+                if (position == 0 && name is not ("BinarySearch" or "IndexOf" or "LastIndexOf") && IsReadOnlyPlace(value))
                     diagnostics.Report("SHP3006", $"Array.{name} 的目标数组必须可写。", supplied[index]);
                 arguments[position] = value;
             }
@@ -43,6 +43,7 @@ internal sealed partial class Frontend
             {
                 "Sort" => BindArraySort(arguments, order, syntax),
                 "BinarySearch" => BindArrayBinarySearch(arguments, order, syntax),
+                "IndexOf" or "LastIndexOf" => BindArrayIndexSearch(arguments, order, syntax, name == "LastIndexOf"),
                 _ => new HirArrayReverse(arguments, order, SourceLocation.At(syntax))
             };
         }
