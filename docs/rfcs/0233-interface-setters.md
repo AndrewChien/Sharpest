@@ -22,7 +22,7 @@ static int Add<T>(ref T counter) where T : IValue => counter.Value += 4;
 
 实现必须为真正的 public 实例属性／索引器，值类型、下标类型、数量及模式精确匹配。自定义 setter 和自动 get/set 属性均可实现写契约；不能由普通字段、同名方法、static 成员、只读属性、init、private/internal setter 代替。声明了 get/set 时，两个访问器分别满足契约；自动属性的按值 getter 仍要求 Copy，拥有值的 setter 可以独立实现 set-only 接口。
 
-接口访问器不能含函数体、属性标注或收窄访问修饰符。接口 init 及受构造约束的泛型对象初始化由 [RFC 0234](0234-interface-init-initializers.md) 接续；static abstract setter、静态索引器、默认实现及显式接口实现继续未开放。ReadOnlyReceiver 不能用于带 setter 的声明；写访问器始终需要独占接收者。
+接口访问器不能含函数体、属性标注或收窄访问修饰符。接口 init 及受构造约束的泛型对象初始化由 [RFC 0234](0234-interface-init-initializers.md) 接续；static abstract setter 由 [RFC 0235](0235-static-abstract-interface-setters.md) 接续，静态索引器、默认实现及显式接口实现继续未开放。ReadOnlyReceiver 不能用于带 setter 的声明；写访问器始终需要独占接收者。
 
 ## 开放体与调用
 
@@ -42,7 +42,7 @@ static int Add<T>(ref T counter) where T : IValue => counter.Value += 4;
 
 ## 边界与验收
 
-接口静态 setter、动态接口值／借用、默认实现和显式接口实现尚未开放。拥有自动属性的按值 getter 仍不能隐式复制资源，拥有类型的其他复合更新、解构 setter 目标和借用类型 setter 保持原边界。
+动态接口值／借用、默认实现和显式接口实现尚未开放。拥有自动属性的按值 getter 仍不能隐式复制资源，拥有类型的其他复合更新、解构 setter 目标和借用类型 setter 保持原边界。
 
 验证应覆盖属性及重载索引器的读写配对、具名求值顺序、结果快照、自动属性与自定义 setter、拥有参数及覆盖释放、泛型与接口继承、签名合流、未使用非法实现、接收者权限和借用冲突。原生检查限定为与改动直接相关的短用例，完整性能、内存和编译速度仍以 Rust 为主对照独立验收。
 

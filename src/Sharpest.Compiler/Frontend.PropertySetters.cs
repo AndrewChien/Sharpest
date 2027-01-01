@@ -29,6 +29,12 @@ internal sealed partial class Frontend
             {
                 if (!IsValueReceiver(access.Expression))
                 {
+                    if (ResolveStaticConstraintMember(access, syntax, out var constrained, out _, setter: true))
+                    {
+                        if (constrained is null) return BindExpression(syntax);
+                        RecordConstraintSetter(constrained, syntax);
+                        return PropertyTarget(constrained, null, null, syntax);
+                    }
                     if (frontend.ResolveType(access.Expression.ToString(), function.Container, access.Expression) is NamedTypeSymbol owner &&
                         frontend.propertySetters.GetValueOrDefault(Join(owner.FullName, member.Identifier.ValueText)) is { Receiver: null } setter)
                         return PropertyTarget(setter, null, null, syntax);
@@ -83,6 +89,8 @@ internal sealed partial class Frontend
         private HirPropertyTarget PropertyTarget(FunctionSymbol setter, HirExpression? receiver, IReadOnlyList<HirExpression>? indices,
             SyntaxNode syntax, bool initializing = false, IReadOnlyList<int>? indexEvaluationOrder = null)
         {
+            if (frontend.interfaceMethods.Contains(setter))
+                diagnostics.Report("SHP3040", "静态抽象接口属性只能通过受接口约束的类型参数写入。", syntax);
             if (!setter.IsAccessibleOutsideContainer && !frontend.SameTypeDefinition(setter.Container, function.Container))
                 diagnostics.Report("SHP1006", $"无法访问私有 setter {setter.FullName}。", syntax);
             if (frontend.initSetters.Contains(setter) && !initializing &&

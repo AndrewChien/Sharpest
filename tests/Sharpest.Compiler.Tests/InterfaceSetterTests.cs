@@ -80,7 +80,7 @@ public sealed class InterfaceSetterTests
     [InlineData("interface I{int this[int key]{set;}}struct C:I{public int this[int key]=>0;}", "SHP3041")]
     [InlineData("interface I{int this[int key]{set;}}struct C:I{public int this[int key]{init{}}}", "SHP3041")]
     [InlineData("interface I{static abstract int Value{get;init;}}", "SHP0002")]
-    [InlineData("interface I{static abstract int Value{get;set;}}", "SHP0002")]
+    [InlineData("interface I{static abstract int Value{set{}}}", "SHP0002")]
     [InlineData("interface I{int Value{get;private set;}}", "SHP0002")]
     [InlineData("interface I{int Value{set{}}}", "SHP0002")]
     [InlineData("interface I{ref int Value{get;set;}}", "SHP0002")]

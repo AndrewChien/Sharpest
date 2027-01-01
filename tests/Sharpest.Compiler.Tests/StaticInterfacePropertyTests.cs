@@ -74,7 +74,7 @@ public sealed class StaticInterfacePropertyTests
     [InlineData("interface I{static virtual int Value=>7;}", "SHP0002")]
     [InlineData("interface I{static abstract int Value=>7;}", "SHP0002")]
     [InlineData("interface I{static abstract int Value{get=>7;}}", "SHP0002")]
-    [InlineData("interface I{static abstract int Value{get;set;}}", "SHP0002")]
+    [InlineData("interface I{static abstract int Value{get;private set;}}", "SHP0002")]
     [InlineData("interface I{static abstract int Value{get;init;}}", "SHP0002")]
     [InlineData("interface I{static abstract int this[int index]{get;}}", "SHP0002")]
     [InlineData("interface I{[ReadOnlyReceiver]static abstract int Value{get;}}", "SHP0002")]

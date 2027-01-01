@@ -49,17 +49,17 @@ internal sealed partial class Frontend
                  setter.Modifiers[0].IsKind(SyntaxKind.InternalKeyword) && syntax.Modifiers.Any(SyntaxKind.PublicKeyword)));
         bool isStatic = syntax.Modifiers.Any(SyntaxKind.StaticKeyword);
         if (owner.IsInterface && isStatic && !syntax.Modifiers.Any(SyntaxKind.AbstractKeyword))
-            diagnostics.Report("SHP3040", "静态接口属性须声明为无函数体的 static abstract getter。", syntax);
+            diagnostics.Report("SHP3040", "静态接口属性须声明为无函数体的 static abstract 属性。", syntax);
         var (receiverReadOnly, _) = BindMemberAttributes(syntax, isStatic);
         bool readOnly = receiverReadOnly || syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var indexer = syntax as IndexerDeclarationSyntax;
         if (syntax.ExplicitInterfaceSpecifier is not null ||
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !validAccessors ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
-            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null && isStatic) ||
+            !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && expression ||
             setter is not null && (readOnly || owner.IsReadOnly && !isStatic && !initOnly || syntax.Type is RefTypeSyntax || initOnly && isStatic))
         {
-            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口静态 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count == 0 ||

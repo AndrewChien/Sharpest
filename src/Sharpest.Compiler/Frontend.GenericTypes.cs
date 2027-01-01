@@ -140,7 +140,9 @@ internal sealed partial class Frontend
         var template=definition.Symbol;
         var prefix=template.FullName[..template.FullName.IndexOf('<')];
         var fullName=prefix+"<"+string.Join(",",arguments)+">";
-        if(arguments.Any(ContainsTypeParameter)) fullName+="#"+types.Count;
+        // A concrete type can have the same display name as a template parameter.
+        // The instance cache uses symbol identity; owner/member keys must stay distinct too.
+        if(arguments.Any(ContainsTypeParameter) || genericTypeOwners.ContainsKey(fullName)) fullName+="#"+types.Count;
         var symbol=new NamedTypeSymbol(types.Count,template.Name,fullName,template.IsStruct,template.IsStatic,template.Location)
         {
             IsInterface=template.IsInterface,IsReadOnlyStruct=template.IsReadOnlyStruct,IsRefLike=template.IsRefLike,

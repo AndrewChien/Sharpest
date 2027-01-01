@@ -16,6 +16,8 @@ public sealed class GenericTypeTests
     public static IEnumerable<object[]> Values()
     {
         yield return ["field", "Box<int> value=new(){Value=7};return value.Value;", "struct Box<T>{public T Value;}", "", 7, 0];
+        yield return ["parameter-type-name-collision", "Box<T> value=new(){Value=new(){Number=7}};return value.Value.Number;", "struct T{public int Number;}struct Box<T>{public T Value;}", "", 7, 0];
+        yield return ["record-parameter-name-collision", "Box<T> value=new(new T{Number=7});return value.Value.Number;", "struct T{public int Number;}readonly record struct Box<T>(T Value);", "", 7, 0];
         yield return ["class", "Box<int> value=new(){Value=7};return value.Value;", "class Box<T>{public T Value;}", "", 7, 1];
         yield return ["owned", "Box<Leaf> value=new(){Value=new(){Value=7}};return value.Value.Value;", "struct Box<T>{public T Value;}", "", 7, 1];
         yield return ["two", "Pair<byte,int> value=new(){First=(byte)3,Second=7};return value.Second;", "struct Pair<A,B>{public A First;public B Second;}", "", 7, 0];

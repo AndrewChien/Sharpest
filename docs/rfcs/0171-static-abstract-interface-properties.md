@@ -21,9 +21,9 @@ class Item : IDefault<Item>
 static T Create<T>() where T : IDefault<T> => T.Default;
 ```
 
-static 必须显式同时声明 abstract；缺少 abstract 报 SHP3040。只允许一个没有函数体、表达式体、属性或可见性修饰符的 get 访问器。接口 set/init、默认实现、静态索引器、static virtual、可变静态字段／自动属性存储及显式接口实现保持未开放。
+static 必须显式同时声明 abstract；缺少 abstract 报 SHP3040。本 RFC 的 get 访问器没有函数体、表达式体、属性或可见性修饰符。静态抽象 set／get-set 由 [RFC 0235](0235-static-abstract-interface-setters.md) 接续；静态 init、默认实现、静态索引器、static virtual、可变静态字段／自动属性存储及显式接口实现保持未开放。
 
-实现必须是 public static 计算 getter，允许属性表达式体、get 表达式体或 get 块体。返回类型／模式与所选接口契约精确匹配；实例 getter、实例自动属性、普通字段、常量、方法、私有 getter及不同返回类型不能充当实现，报 SHP3041。泛型拥有者按实际类型参数匹配。只读指没有 setter；ref／ref readonly 结果的可写性继续由返回模式决定。
+实现必须是 public static 计算 getter，允许属性表达式体、get 表达式体或 get 块体。返回类型／模式与所选接口契约精确匹配；实例 getter、实例自动属性、普通字段、常量、方法、私有 getter及不同返回类型不能充当实现，报 SHP3041。泛型拥有者按实际类型参数匹配。本 RFC 的只读指接口契约不要求 setter；ref／ref readonly 结果的可写性继续由返回模式决定。
 
 静态属性没有 this，也不接受 ReadOnlyReceiver。接口声明只参与检查，不能进入程序入口、函数体或值布局图。声明及全部实现继续接受未使用模板检查。
 

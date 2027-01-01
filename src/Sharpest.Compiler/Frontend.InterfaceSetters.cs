@@ -25,11 +25,11 @@ internal sealed partial class Frontend
         return accessible ? field : null;
     }
 
-    private FunctionSymbol? ResolveConstraintSetter(TypeParameterSymbol parameter, string name, SyntaxNode site)
+    private FunctionSymbol? ResolveConstraintSetter(TypeParameterSymbol parameter, string name, SyntaxNode site, bool staticMember = false)
     {
-        var member = ResolveConstraintMethod(parameter, name, site, getter: null);
+        var member = ResolveConstraintMethod(parameter, name, site, getter: null, staticMember: staticMember);
         return member is null ? null : (MethodOverloads(member) ?? [member]).FirstOrDefault(candidate =>
-            candidate.SourceName == "<set_"+name+">" && candidate.Parameters.Count == 2);
+            candidate.SourceName == "<set_"+name+">" && candidate.Parameters.Count == (staticMember ? 1 : 2));
     }
 
     private List<IndexerSymbol> ConstraintIndexers(TypeParameterSymbol parameter, SyntaxNode site)

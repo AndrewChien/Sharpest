@@ -23,7 +23,7 @@ static T Create<T>(int value) where T : IValue, new()
 
 接口 init 必须由 public 实例 init 自动属性或用户访问器实现；实例性、类型、下标及访问权限精确匹配。set 与 init 不能互相替代，普通字段、同名方法、收窄访问器和 static 成员不能实现 init。get/init 的两个访问器分别满足契约；按值自动 getter 仍要求 Copy，拥有值可以实现 init-only 接口。
 
-接口访问器保持无函数体、无属性标注、无收窄修饰符的边界。static abstract 写访问器、静态 init／索引器、默认及显式接口实现继续未开放。readonly struct 可以按既有规则实现 init；不授予普通 setter 或普通方法额外写权限。
+接口访问器保持无函数体、无属性标注、无收窄修饰符的边界。static abstract setter 由 [RFC 0235](0235-static-abstract-interface-setters.md) 接续；静态 init／索引器、默认及显式接口实现继续未开放。readonly struct 可以按既有规则实现 init；不授予普通 setter 或普通方法额外写权限。
 
 ## 泛型初始化器
 
