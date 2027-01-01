@@ -3,7 +3,8 @@ namespace Sharpest.Compiler;
 internal sealed partial class LlvmEmitter
 {
     private static string BinarySearchStorage(TypeSymbol element) => element == TypeSymbol.Bool ? "i8" : Type(element);
-    private static string BinarySearchKind(TypeSymbol element) => BinarySearchStorage(element) +
+    private static string BinarySearchKind(TypeSymbol element, FunctionSymbol? compare = null) => compare is not null
+        ? "comparer_" + compare.Id : BinarySearchStorage(element) +
         (NumericTypes.IsFloating(element) ? "" : IntegerTypes.IsSigned(element) ? "_s" : "_u");
 
     private void EmitBinarySearch(LirBinarySearch search)
@@ -14,19 +15,29 @@ internal sealed partial class LlvmEmitter
         var length = Register($"extractvalue %sharpest.array {handle}, 1");
         var value = Read(search.Value);
         if (element == TypeSymbol.Bool) value = Register($"zext i1 {value} to i8");
-        Store(search.Target, Register($"call i32 @sharpest_binary_search_{BinarySearchKind(element)}(ptr {pointer}, i32 {length}, {BinarySearchStorage(element)} {value})"));
+        var comparer = search.Comparer is { } state ? $", {Type(state.Type)} {Read(state)}" : "";
+        Store(search.Target, Register($"call i32 @sharpest_binary_search_{BinarySearchKind(element, search.Compare)}(ptr {pointer}, i32 {length}, {BinarySearchStorage(element)} {value}{comparer})"));
     }
 
     private void EmitBinarySearchHelpers(LirProgram program)
     {
         var elements = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirBinarySearch>().Select(s => ((SpanTypeSymbol)s.Source.Type).ElementType)
-            .DistinctBy(BinarySearchKind).OrderBy(BinarySearchKind);
-        foreach (var element in elements)
+            .OfType<LirBinarySearch>().Select(s => (Element: ((SpanTypeSymbol)s.Source.Type).ElementType, Comparer: s.Comparer?.Type, s.Compare))
+            .DistinctBy(s => BinarySearchKind(s.Element, s.Compare)).OrderBy(s => BinarySearchKind(s.Element, s.Compare));
+        foreach (var (element, comparer, compare) in elements)
         {
             var scalar = BinarySearchStorage(element);
-            Line($"define internal i32 @sharpest_binary_search_{BinarySearchKind(element)}(ptr nocapture readonly %data, i32 %length, {scalar} %value) alwaysinline nounwind willreturn memory(argmem: read) {{");
+            var context = comparer is null ? "" : $", {Type(comparer)} %comparer_value";
+            // User comparison can allocate, mutate its private state, or panic.
+            var attributes = compare is null ? "alwaysinline nounwind willreturn memory(argmem: read)" : "alwaysinline nounwind";
+            Line($"define internal i32 @sharpest_binary_search_{BinarySearchKind(element, compare)}(ptr nocapture readonly %data, i32 %length, {scalar} %value{context}) {attributes} {{");
             Line("entry:");
+            if (comparer is not null)
+            {
+                Line($"  %comparer = alloca {Type(comparer)}");
+                Line($"  store {Type(comparer)} %comparer_value, ptr %comparer");
+                if (element == TypeSymbol.Bool) Line("  %value_bool = trunc i8 %value to i1");
+            }
             Line("  %size = zext i32 %length to i64");
             Line("  %last = sub i64 %size, 1");
             Line("  br label %search");
@@ -41,7 +52,20 @@ internal sealed partial class LlvmEmitter
             Line("  %middle = add i64 %low, %half");
             Line($"  %address = getelementptr {scalar}, ptr %data, i64 %middle");
             Line($"  %item = load {scalar}, ptr %address, align 1");
-            if (NumericTypes.IsFloating(element))
+            if (compare is not null)
+            {
+                var item = "%item";
+                var value = "%value";
+                if (element == TypeSymbol.Bool)
+                {
+                    Line("  %item_bool = trunc i8 %item to i1");
+                    item = "%item_bool"; value = "%value_bool";
+                }
+                Line($"  %order = call i32 @s{compare.Id}(ptr %comparer, {Type(element)} {item}, {Type(element)} {value})");
+                Line("  %less = icmp slt i32 %order, 0");
+                Line("  %greater = icmp sgt i32 %order, 0");
+            }
+            else if (NumericTypes.IsFloating(element))
             {
                 Line($"  %ordered_less = fcmp olt {scalar} %item, %value");
                 Line($"  %ordered_greater = fcmp ogt {scalar} %item, %value");

@@ -680,24 +680,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 var iterated = Evaluate(iteration.Receiver, frame);
                 Adopt(iterated);
                 return new(iteration.Type, Iterator: new(iterated.List?.Buffer ?? iterated, SequenceLength(iterated)));
-            case HirBinarySearch search:
-                var binaryView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
-                var binaryNeedle = Evaluate(search.Value, frame).Scalar;
-                var binaryElement = ((SpanTypeSymbol)search.Receiver.Type).ElementType;
-                var low = 0;
-                var high = binaryView.Length - 1;
-                while (low <= high)
-                {
-                    var middle = low + ((high - low) >> 1);
-                    var item = binaryView.Storage.ReadField(binaryView.Offset + middle).Scalar;
-                    var order = NumericTypes.IsFloating(binaryElement)
-                        ? NumericTypes.Decode(item, binaryElement).CompareTo(NumericTypes.Decode(binaryNeedle, binaryElement))
-                        : IntegerTypes.Value(item, binaryElement).CompareTo(IntegerTypes.Value(binaryNeedle, binaryElement));
-                    if (order == 0) return new(TypeSymbol.Int, middle);
-                    if (order < 0) low = middle + 1;
-                    else high = middle - 1;
-                }
-                return new(TypeSymbol.Int, ~low);
+            case HirBinarySearch search: return BinarySearch(search, frame);
             case HirIndexOfAny search:
                 var searchView = BorrowPlace(search.Receiver, frame).Read().RequireInitialized().View!;
                 var firstNeedle = Evaluate(search.First, frame).Scalar;

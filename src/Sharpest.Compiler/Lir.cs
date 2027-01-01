@@ -133,10 +133,11 @@ public sealed record LirIndexOfAny(Slot Target, Place Source, Operand First, Ope
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => Third is { } third ? [First, Second, third] : [First, Second];
 }
-public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, SourceLocation Location) : LirInstruction(Location)
+public sealed record LirBinarySearch(Slot Target, Place Source, Operand Value, SourceLocation Location,
+    Operand? Comparer = null, FunctionSymbol? Compare = null) : LirInstruction(Location)
 {
     public override Slot Destination => Target;
-    public override IEnumerable<Operand> Inputs => [Value];
+    public override IEnumerable<Operand> Inputs => Comparer is { } comparer ? [Value, comparer] : [Value];
 }
 public sealed record LirIndexOfAnyValues(Slot Target, Place Source, Place Values, SourceLocation Location) : LirInstruction(Location)
 {
@@ -1001,9 +1002,11 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(found);
             case HirBinarySearch search:
                 var binarySource = LowerBorrowPlace(search.Receiver);
+                Operand? binaryComparer = search.ComparerFirst ? LowerExpression(search.Comparer!) : null;
                 var binaryValue = LowerExpression(search.Value);
+                if (search.Comparer is not null && !search.ComparerFirst) binaryComparer = LowerExpression(search.Comparer);
                 var binaryResult = Temporary(TypeSymbol.Int, search.Location);
-                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location));
+                current.Instructions.Add(new LirBinarySearch(binaryResult, binarySource, binaryValue, search.Location, binaryComparer, search.Compare));
                 return Operand.From(binaryResult);
             case HirIndexOfAnyValues search:
                 var valuesSource = LowerBorrowPlace(search.Receiver);

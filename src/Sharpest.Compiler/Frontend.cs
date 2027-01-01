@@ -96,6 +96,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectTypes(roots[^1].Members, "");
                 disposableInterface = (NamedTypeSymbol)types["System.IDisposable"];
             }
+            if (!types.ContainsKey("System.Collections.Generic.IComparer`1") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IComparer")))
+            {
+                AddRuntime("Comparison");
+                CollectTypes(roots[^1].Members, "");
+            }
             ValidateNamespaceImports(roots);
             ValidateUsingAliases(roots);
             ValidateStaticImports(roots);

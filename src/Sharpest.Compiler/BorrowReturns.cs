@@ -309,7 +309,10 @@ internal static class BorrowReturns
                     if (search.Third is not null) Expression(search.Third);
                     break;
                 case HirIndexOfAnyValues search: Expression(search.Receiver); Expression(search.Values); break;
-                case HirBinarySearch search: Expression(search.Receiver); Expression(search.Value); break;
+                case HirBinarySearch search:
+                    Expression(search.Receiver); Expression(search.Value);
+                    if (search.Comparer is not null) Expression(search.Comparer);
+                    break;
                 case HirSort sort:
                     Expression(sort.Receiver);
                     if (sort.Comparison is not null) Expression(sort.Comparison);

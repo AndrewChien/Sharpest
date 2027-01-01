@@ -20,7 +20,7 @@ int index = list.BinarySearch(item: 7);     // 2
 
 List 仅查询 Count 前缀，备用容量、删除尾部及 Clear 后的旧值不参与比较；结果不改变 Count／Capacity。Span 切片返回相对当前切片的下标或插入点。
 
-当前不开放范围重载、自定义 comparer、用户 IComparable 实现、一般结构体／可空／拥有元素、静态 MemoryExtensions 调用及显式方法泛型实参。用户类型同名实例方法和无关接收者上的源码扩展方法沿普通绑定。错误参数形状和不支持元素报告 SHP3015（List）或 SHP3045（Span），实参类型转换错误沿用 SHP1004 等现有诊断。
+本 RFC 的默认单参数形式不开放范围重载、用户 IComparable 实现、一般结构体／可空／拥有元素、静态 MemoryExtensions 调用及显式方法泛型实参。自定义 IComparer 与 Copy 聚合查询由 [RFC 0264](0264-comparer-binary-search.md) 的双参数形式另行支持。用户类型同名实例方法和无关接收者上的源码扩展方法沿普通绑定。错误参数形状和不支持元素报告 SHP3015（List）或 SHP3045（Span），实参类型转换错误沿用 SHP1004 等现有诊断。
 
 ## 求值、借用与资源
 
