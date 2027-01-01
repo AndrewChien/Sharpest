@@ -105,8 +105,8 @@ internal sealed partial class Frontend
                 do
                 {
                     before = possible.Count;
-                    foreach (var (syntax, type) in callbacks[candidate])
-                        if ((syntax is not LambdaExpressionSyntax || type.Invoke.ReturnMode == ParameterMode.Value) && type.Invoke.Parameters.All(parameter =>
+                    foreach (var (_, type) in callbacks[candidate])
+                        if (type.Invoke.Parameters.All(parameter =>
                             InferenceParameters(parameter.Type).All(p => !definition.Parameters.Contains(p) || possible.Contains(p))))
                             possible.UnionWith(InferenceParameters(type.Invoke.ReturnType).Where(definition.Parameters.Contains));
                 } while (possible.Count != before);
@@ -140,6 +140,7 @@ internal sealed partial class Frontend
                     if (candidate.Definition is not { } definition) continue;
                     var missing = definition.Parameters.Where(parameter => !candidate.Types.ContainsKey(parameter)).ToArray();
                     var bounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
+                    var exactBounds = new Dictionary<TypeParameterSymbol, List<TypeSymbol>>();
                     bool valid = true;
                     foreach (var (syntax, type) in callbacks[candidate])
                     {
@@ -153,11 +154,15 @@ internal sealed partial class Frontend
                             result = InferMethodGroupResult(syntax, InputSignature(candidate, type, syntax));
                             if (result is null) { valid = false; break; }
                         }
-                        if (result is not null && result != TypeSymbol.Void) CollectCallbackBounds(type.Invoke.ReturnType, result, missing, bounds);
+                        if (result is not null && result != TypeSymbol.Void)
+                            CollectCallbackBounds(type.Invoke.ReturnType, result, missing, type.Invoke.ReturnMode == ParameterMode.Value ? bounds : exactBounds);
                     }
-                    foreach (var (parameter, values) in bounds)
+                    foreach (var parameter in bounds.Keys.Concat(exactBounds.Keys).Distinct())
                     {
-                        var best = values.Distinct().Where(type => values.All(value => HasStandardArgumentConversion(value, type, null))).ToArray();
+                        var values = bounds.GetValueOrDefault(parameter) ?? [];
+                        var exact = exactBounds.GetValueOrDefault(parameter) ?? [];
+                        var best = values.Concat(exact).Distinct().Where(type => exact.All(value => value == type) &&
+                            values.All(value => HasStandardArgumentConversion(value, type, null))).ToArray();
                         if (best.Length != 1) { valid = false; break; }
                         candidate.Types.Add(parameter, best[0]);
                         progress = true;

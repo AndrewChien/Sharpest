@@ -767,18 +767,22 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     diagnostics.Report("SHP3009", "借用返回必须使用 return ref 位置或 => ref 位置。", context);
                     return new(null, location, function.ReturnMode);
                 }
-                var place = BindExpression(reference.Expression);
-                RequireType(place, function.ReturnType, context);
-                if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
-                if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place) || IsClassReceiver(place)))
-                    diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
-                return new(place, location, function.ReturnMode);
+                return BindReferenceReturn(BindExpression(reference.Expression), context);
             }
             var value = expression is null ? null : BindExpression(expression, function.ReturnType);
             if ((value?.Type ?? TypeSymbol.Void) != function.ReturnType ||
                 (function.ReturnType == TypeSymbol.Void && value is not null))
                 diagnostics.Report("SHP1004", "返回值类型与函数签名不一致。", context);
             return new(value, location);
+        }
+
+        private HirReturn BindReferenceReturn(HirExpression place, SyntaxNode context)
+        {
+            RequireType(place, function.ReturnType, context);
+            if (!IsPlace(place)) diagnostics.Report("SHP3009", "借用返回需要变量、字段或借用调用位置。", context);
+            if (function.ReturnMode == ParameterMode.Ref && (IsReadOnlyPlace(place) || IsIterationStorage(place) || IsClassReceiver(place)))
+                diagnostics.Report("SHP3006", "不能将只读位置返回为可写 ref。", context);
+            return new(place, SourceLocation.At(context), function.ReturnMode);
         }
 
         private HirStatement BindDeclaration(VariableDeclarationSyntax declaration)

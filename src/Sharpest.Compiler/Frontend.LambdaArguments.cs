@@ -35,8 +35,11 @@ internal sealed partial class Frontend
             if (LambdaTarget(target) is not { } type || !MatchesLambdaReturnSignature(syntax, type) || !MatchesLambdaParameters(syntax, type))
                 return false;
             if (!lambdaInputs.TryGetValue(syntax, out var input)) return true;
+            if (input.Context.ReturnMode != type.Invoke.ReturnMode) return false;
             if (input.Block is not null && type.Invoke.ReturnType != TypeSymbol.Void &&
                 (input.Binder.LambdaFlow(input.Block) & 1) != 0) return false;
+            if (type.Invoke.ReturnMode != ParameterMode.Value)
+                return input.Results.All(result => result.Syntax is RefExpressionSyntax && result.Value?.Type == type.Invoke.ReturnType);
             return input.Results.All(result => input.Binder.HasLambdaResultConversion(result, type.Invoke.ReturnType, input.Block is not null));
         }
 
@@ -97,7 +100,7 @@ internal sealed partial class Frontend
         {
             var types = signatures
                 .Where(type => MatchesLambdaParameters(lambda, type)).ToArray();
-            if (types.Length == 0 || types.Any(type => type.ReturnMode != ParameterMode.Value ||
+            if (types.Length == 0 || types.Any(type => type.ReturnMode != types[0].ReturnMode ||
                 !type.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(types[0].Parameters.Select(p => (p.Type, p.Mode))))) return;
             var supplied = lambda is SimpleLambdaExpressionSyntax simple ? [simple.Parameter]
                 : ((ParenthesizedLambdaExpressionSyntax)lambda).ParameterList.Parameters.ToArray();
@@ -105,7 +108,8 @@ internal sealed partial class Frontend
             var parameters = supplied.Select((p, i) => new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText,
                 types[0].Parameters[i].Type, SourceLocation.At(p), types[0].Parameters[i].Mode)).ToArray();
             // This context supplies lexical and generic identity only. It is never a function address or emitted body.
-            var context = new FunctionSymbol(-1, "<lambda-input>", function.Container, TypeSymbol.Void, parameters, SourceLocation.At(lambda));
+            var context = new FunctionSymbol(-1, "<lambda-input>", function.Container, TypeSymbol.Void, parameters,
+                SourceLocation.At(lambda), ReturnMode: types[0].ReturnMode);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(context, binding);
             var binder = new BodyBinder(frontend, diagnostics, context) { captureFloor = floor, scope = new Scope(scope) };
             foreach (var parameter in parameters) binder.scope.Locals.TryAdd(parameter.Name, parameter);
@@ -123,8 +127,10 @@ internal sealed partial class Frontend
         private HirReturn CollectLambdaResult(ExpressionSyntax? expression, SyntaxNode? context)
         {
             var elements = new Dictionary<ExpressionSyntax, HirExpression>();
-            var value = expression is null ? null : InferLambdaResult(expression, lambdaResultTargets, elements);
-            var statement = new HirReturn(value, SourceLocation.At(context ?? expression!));
+            var value = expression is null ? null : function.ReturnMode == ParameterMode.Value
+                ? InferLambdaResult(expression, lambdaResultTargets, elements)
+                : expression is RefExpressionSyntax reference ? BindExpression(reference.Expression) : null;
+            var statement = new HirReturn(value, SourceLocation.At(context ?? expression!), function.ReturnMode);
             lambdaResults!.Add(new(expression, scope, value, elements, statement));
             return statement;
         }
@@ -194,6 +200,9 @@ internal sealed partial class Frontend
 
         private TypeSymbol? InferLambdaReturnType(LambdaInput input)
         {
+            if (input.Context.ReturnMode != ParameterMode.Value)
+                return input.Results.Select(result => result.Value?.Type).OfType<TypeSymbol>().FirstOrDefault(type =>
+                    input.Results.All(result => result.Syntax is RefExpressionSyntax && result.Value?.Type == type));
             if (input.Block is null) return input.Results[0].Value?.Type;
             var candidates = input.Results.Select(result => result.Value?.Type).OfType<TypeSymbol>().Distinct().Where(type =>
                 input.Results.All(result => result.Value is { } value ? HasConstructorArgumentConversion(value.Type, type, null)
@@ -225,6 +234,8 @@ internal sealed partial class Frontend
                     var expression = result.Syntax;
                     if (result.Value is null) return input.Block is not null ? new HirBlock([BindReturn(expression, expression)], SourceLocation.At(expression), CreatesScope: false)
                         : symbol.ReturnType == TypeSymbol.Void ? BindVoidExpressionBody(expression) : BindExpressionBody(expression);
+                    if (symbol.ReturnMode != ParameterMode.Value)
+                        return new HirBlock([BindReferenceReturn(result.Value, expression)], SourceLocation.At(expression), CreatesScope: false);
                     if (symbol.ReturnType == TypeSymbol.Void)
                     {
                         if (input.Block is not null || !IsLambdaStatementExpression(expression)) diagnostics.Report("SHP1004", "void lambda 的表达式体需要合法的语句表达式。", expression);
