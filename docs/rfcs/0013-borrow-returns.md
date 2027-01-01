@@ -43,6 +43,8 @@ return frozen.Value;
 
 推断只处理当前编译输入。没有冻结 `[BorrowedFrom]` 拼写、跨包签名编码或借用字段存储协议；公有方法当前可在同次编译中调用，借用返回本身不开放给现有仅 int/void 的 C 导出 ABI。
 
+scoped 参数按 [RFC 0258](0258-scoped-parameters.md) 排除返回来源，并在每条返回上检查不可逃逸；不限制合法 Copy 值或独立拥有值的返回。
+
 ## 真实地址与规范来源
 
 LIR 将两件事分别保存：`Place.Root/Fields/ThroughLoan` 表示所有权分析使用的规范来源；`ReferenceValue` 和 `Place.AddressReference/ReferenceDepth` 表示实际调用返回的指针及它已经覆盖的字段前缀。后续加载、存储和子字段寻址使用真实返回指针，不根据推断契约省略调用或重新猜测地址。

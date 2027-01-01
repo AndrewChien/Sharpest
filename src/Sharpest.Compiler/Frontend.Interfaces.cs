@@ -169,7 +169,7 @@ internal sealed partial class Frontend
                 .Select(contract => FindInterfaceImplementation(template, contract)).OfType<FunctionSymbol>().ToArray();
             candidates = candidates.Where(actual => implementations.Any(implementation => ReferenceEquals(actual.GenericTemplate, implementation))).ToList();
         }
-        return candidates.FirstOrDefault(actual => InterfaceMethodSignatureMatches(actual, required) &&
+        return candidates.FirstOrDefault(actual => InterfaceMethodSignatureMatches(actual, required) && CompatibleParameterScopes(actual, required) &&
             (required.Receiver?.Mode != ParameterMode.In || actual.Receiver?.Mode == ParameterMode.In) &&
             (recordFunctions.Any(f => ReferenceEquals(f.Symbol, actual) && actual.IsAccessibleOutsideContainer) ||
              declarations.Any(d => ReferenceEquals(d.Symbol, actual) && d.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)) ||
@@ -264,7 +264,7 @@ internal sealed partial class Frontend
             var receiver = method.Receiver is { } originalReceiver
                 ? new VariableSymbol(nextVariable++, "this", parameter, method.Location, originalReceiver.Mode) : null;
             var arguments = method.Parameters.Select((p, index) => index == 0 && receiver is not null ? receiver :
-                new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode) { IsParams = p.IsParams }).ToArray();
+                new VariableSymbol(nextVariable++, p.Name, p.Type, p.Location, p.Mode) { IsParams = p.IsParams, IsScoped = p.IsScoped }).ToArray();
             symbol = new FunctionSymbol(-1 - constraintMethods.Count, method.Name,
                 genericMethods.ContainsKey(method) ? method.Container : "<constraint>", method.ReturnType,
                 arguments, method.Location, true, method.ReturnMode)

@@ -23,7 +23,7 @@ internal sealed partial class Frontend
             if (first is null || first.Receiver is not null || first.ReturnMode != ParameterMode.Value ||
                 first.ReturnType.IsBorrowedValue || first.Parameters.Count > 16 || first.Parameters.Any(parameter => parameter.Type.IsBorrowedValue && parameter.Mode != ParameterMode.Value) ||
                 group.Any(method => !SameMethodGroupInput(method, first) || method.ReturnType != first.ReturnType || method.ReturnMode != first.ReturnMode ||
-                    !SameNaturalDefaults(frontend.GetMethodDefaults(method), frontend.GetMethodDefaults(first))))
+                    !method.Parameters.Select(parameter => parameter.IsScoped).SequenceEqual(first.Parameters.Select(parameter => parameter.IsScoped)) || !SameNaturalDefaults(frontend.GetMethodDefaults(method), frontend.GetMethodDefaults(first))))
                 return CannotInfer();
             var types = input.Rebound ? null : input.Arguments?.TypeArgumentList.Arguments
                 .Select(type => frontend.BindType(type, false, function.Container)).ToArray();

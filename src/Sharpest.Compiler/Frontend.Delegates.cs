@@ -99,8 +99,8 @@ internal sealed partial class Frontend
                 var mode = DelegateParameterMode(parameter);
                 var parameterType = BindType(parameter.Type!, false, container);
                 if (parameter.AttributeLists.Count != 0 ||
-                    parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)) ||
-                    parameter.Modifiers.Count > 1 || parameterType.IsBorrowedValue && mode != ParameterMode.Value)
+                    parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword) && !m.IsKind(SyntaxKind.ScopedKeyword)) ||
+                    parameter.Modifiers.Count(m => !m.IsKind(SyntaxKind.ScopedKeyword)) > 1 || parameterType.IsBorrowedValue && mode != ParameterMode.Value)
                     diagnostics.Report("SHP3058", "委托形参支持按值和 in/ref/out，不支持属性、其他修饰符或借用视图句柄的 in/ref/out。", parameter);
                 if (parameter.Default is not null)
                 {
@@ -111,7 +111,7 @@ internal sealed partial class Frontend
                 else if (optionalSeen && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
                     diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
                 if (parameters.Any(p => p.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "委托形参名称重复。", parameter);
-                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, parameterType) });
+                parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, parameterType, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, parameterType), IsScoped = BindScopedModifier(parameter, parameterType, mode) });
             }
             type.Invoke = new(functions.Count, "Invoke", type.FullName, result, parameters, SourceLocation.At(syntax), true, returnMode)
                 { IsDelegateInvoke = true, TypeArguments = type.TypeArguments };
@@ -152,7 +152,7 @@ internal sealed partial class Frontend
     private static bool SameDelegateDefinition(DelegateTypeSymbol left, DelegateTypeSymbol right) =>
         left.IsSynthesized || right.IsSynthesized
             ? left.IsSynthesized && right.IsSynthesized && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) &&
-                left.Invoke.Parameters.Select(parameter => parameter.Mode).SequenceEqual(right.Invoke.Parameters.Select(parameter => parameter.Mode)) &&
+                left.Invoke.Parameters.Select(parameter => (parameter.Mode, parameter.IsParams, parameter.IsScoped)).SequenceEqual(right.Invoke.Parameters.Select(parameter => (parameter.Mode, parameter.IsParams, parameter.IsScoped))) &&
                 SameNaturalDefaults(left.ParameterDefaults, right.ParameterDefaults)
             : left.IsBuiltin && right.IsBuiltin
             ? left.IsPredicate == right.IsPredicate && left.IsConverter == right.IsConverter && (left.Invoke.ReturnType == TypeSymbol.Void) == (right.Invoke.ReturnType == TypeSymbol.Void) && left.TypeArguments.Count == right.TypeArguments.Count
@@ -246,18 +246,18 @@ internal sealed partial class Frontend
             lambdaInputs.TryGetValue(syntax, out var prepared);
             var floor = frontend.nextVariable;
             var parameters = supplied is null ? type.Invoke.Parameters.Select((parameter, index) =>
-                new VariableSymbol(frontend.nextVariable++, "<ignored" + index + ">", parameter.Type, location, parameter.Mode)).ToArray()
+                new VariableSymbol(frontend.nextVariable++, "<ignored" + index + ">", parameter.Type, location, parameter.Mode) { IsScoped = parameter.IsScoped }).ToArray()
                 : supplied.Select((p, i) =>
             {
                 var expected = type.Invoke.Parameters[i];
                 if (p.AttributeLists.Count != 0 ||
-                    p.Modifiers.Count > 1 || p.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)) ||
+                    p.Modifiers.Count(m => !m.IsKind(SyntaxKind.ScopedKeyword)) > 1 || p.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword) && !m.IsKind(SyntaxKind.ScopedKeyword)) ||
                     p.Type is not null && frontend.BindType(p.Type, false, function.Container) != expected.Type ||
-                    DelegateParameterMode(p) != expected.Mode)
+                    DelegateParameterMode(p) != expected.Mode || expected.IsScoped && !LambdaParameterScope(p, expected))
                     diagnostics.Report("SHP1004", "lambda 参数类型或传递方式与委托签名不同。", p);
                 if (scope.Declares(p.Identifier.ValueText))
                     diagnostics.Report("SHP1003", "lambda 参数不能遮蔽外部局部或参数。", p);
-                return prepared?.Parameters[i] ?? new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode);
+                return prepared?.Parameters[i] ?? new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText, expected.Type, SourceLocation.At(p), expected.Mode) { IsScoped = LambdaParameterScope(p, expected) };
             }).ToArray();
             if (supplied is not null) GetLambdaDefaults(syntax, supplied, parameters);
             var symbol = new FunctionSymbol(frontend.functions.Count, "<lambda" + frontend.functions.Count + ">", function.Container,
@@ -375,7 +375,7 @@ internal sealed partial class Frontend
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;
             }
             else if (!constrainedRebind && explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
-            if (target.Receiver is not null || target.ReturnMode != type.Invoke.ReturnMode || target.ReturnType != type.Invoke.ReturnType ||
+            if (!CompatibleParameterScopes(target, type.Invoke) || target.Receiver is not null || target.ReturnMode != type.Invoke.ReturnMode || target.ReturnType != type.Invoke.ReturnType ||
                 !target.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(type.Invoke.Parameters.Select(p => (p.Type, p.Mode))))
                 diagnostics.Report("SHP3058", "方法组需要签名及返回方式完全相同的 static 方法；实例捕获与变体尚未开放。", syntax);
             if (!target.BorrowReturnContracts.Contains(type.Invoke)) target.BorrowReturnContracts.Add(type.Invoke);

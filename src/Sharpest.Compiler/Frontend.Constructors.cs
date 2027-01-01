@@ -72,7 +72,7 @@ internal sealed partial class Frontend
         foreach (var parameter in syntax.ParameterList.Parameters)
         {
             var mode = DelegateParameterMode(parameter);
-            if (parameter.Modifiers.Count > 1 || parameter.Modifiers.Count != 0 && mode == ParameterMode.Value && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword) || parameter.AttributeLists.Count != 0)
+            if (parameter.Modifiers.Count(m => !m.IsKind(SyntaxKind.ScopedKeyword)) > 1 || parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.ScopedKeyword)) && mode == ParameterMode.Value && !parameter.Modifiers.Any(SyntaxKind.ParamsKeyword) || parameter.AttributeLists.Count != 0)
                 Unsupported(parameter, "构造参数只支持按值或单个 in/ref/out 修饰符，不支持属性");
             if (parameter.Default is not null)
             {
@@ -86,7 +86,7 @@ internal sealed partial class Frontend
             var type = BindType(parameter.Type!, false, owner.FullName);
             if (type.IsBorrowedValue && mode != ParameterMode.Value)
                 diagnostics.Report("SHP3013", "借用值构造参数按值重借用；in/ref/out 借用句柄尚未开放。", parameter);
-            parameters.Add(new(nextVariable++, name, type, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, type) });
+            parameters.Add(new(nextVariable++, name, type, SourceLocation.At(parameter), mode) { IsParams = BindParamsModifier(parameter, type), IsScoped = BindScopedModifier(parameter, type, mode) });
         }
         if (owner.IsRefLike && !parameters.Any(p => p.Type.IsBorrowedValue || p.Mode is ParameterMode.In or ParameterMode.Ref))
             diagnostics.Report("SHP3034", "借用聚合构造函数需要按值借用值或 in/ref 输入。", syntax);

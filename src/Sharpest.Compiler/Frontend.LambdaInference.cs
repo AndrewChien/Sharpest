@@ -38,7 +38,7 @@ internal sealed partial class Frontend
                 }
                 if (supplied.Length != type.Invoke.Parameters.Count) return false;
                 for (int i = 0; i < supplied.Length; i++)
-                    if (DelegateParameterMode(supplied[i]) != type.Invoke.Parameters[i].Mode || supplied[i].Type is { } syntax &&
+                    if (DelegateParameterMode(supplied[i]) != type.Invoke.Parameters[i].Mode || type.Invoke.Parameters[i].IsScoped && !LambdaParameterScope(supplied[i], type.Invoke.Parameters[i]) || supplied[i].Type is { } syntax &&
                         !InferTypeArguments(type.Invoke.Parameters[i].Type, frontend.BindType(syntax, false, function.Container), parameters, inferred)) return false;
                 if (lambda is not ParenthesizedLambdaExpressionSyntax { ReturnType: { } result }) continue;
                 var reference = result as RefTypeSyntax;

@@ -21,6 +21,7 @@ internal sealed partial class Frontend
             {
                 var parameter = supplied[index];
                 frontend.BindParamsModifier(parameter, parameters[index].Type);
+                frontend.BindScopedModifier(parameter, parameters[index].Type, parameters[index].Mode);
                 if (parameter.Default is { } fallback)
                 {
                     optionalSeen = true;

@@ -254,7 +254,7 @@ internal sealed partial class Frontend
         TypeSymbol Substitute(TypeSymbol type) => SubstituteType(type, map, site);
         var template = definition.Symbol;
         var name = template.Name + "<" + string.Join(",", arguments) + ">";
-        var parameters = template.Parameters.Select(p => new VariableSymbol(nextVariable++, p.Name, Substitute(p.Type), p.Location, p.Mode) { IsParams = p.IsParams }).ToArray();
+        var parameters = template.Parameters.Select(p => new VariableSymbol(nextVariable++, p.Name, Substitute(p.Type), p.Location, p.Mode) { IsParams = p.IsParams, IsScoped = p.IsScoped }).ToArray();
         var resultType = Substitute(template.ReturnType);
         var symbol = new FunctionSymbol(functions.Count, name, template.Container, resultType,
             parameters, template.Location, template.IsAccessibleOutsideContainer, template.ReturnMode)

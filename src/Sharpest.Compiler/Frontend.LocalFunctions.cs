@@ -81,8 +81,8 @@ internal sealed partial class Frontend
                     {
                         var parameterMode = DelegateParameterMode(parameter);
                         var type = frontend.BindType(parameter.Type!, false, function.Container);
-                        if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count > 1 ||
-                            parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword)))
+                        if (parameter.AttributeLists.Count != 0 || parameter.Modifiers.Count(m => !m.IsKind(SyntaxKind.ScopedKeyword)) > 1 ||
+                            parameter.Modifiers.Any(m => !m.IsKind(SyntaxKind.InKeyword) && !m.IsKind(SyntaxKind.RefKeyword) && !m.IsKind(SyntaxKind.OutKeyword) && !m.IsKind(SyntaxKind.ParamsKeyword) && !m.IsKind(SyntaxKind.ScopedKeyword)))
                             diagnostics.Report("SHP3059", "局部函数形参支持按值和 in/ref/out，不支持属性或其他修饰符。", parameter);
                         if (parameter.Default is not null)
                         {
@@ -96,7 +96,7 @@ internal sealed partial class Frontend
                             diagnostics.Report("SHP3013", "视图形参按值重借用，不支持 in/ref/out 视图句柄。", parameter);
                         if (parameters.Any(p => p.Name == parameter.Identifier.ValueText))
                             diagnostics.Report("SHP1003", "局部函数形参名称重复。", parameter);
-                        parameters.Add(new(frontend.nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), parameterMode) { IsParams = frontend.BindParamsModifier(parameter, type) });
+                        parameters.Add(new(frontend.nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), parameterMode) { IsParams = frontend.BindParamsModifier(parameter, type), IsScoped = frontend.BindScopedModifier(parameter, type, parameterMode) });
                     }
                     var symbol = new FunctionSymbol(frontend.functions.Count, "<local" + frontend.functions.Count + ":" + name + ">",
                         function.Container, returnType, parameters, SourceLocation.At(syntax), ReturnMode: mode)

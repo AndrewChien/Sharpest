@@ -26,7 +26,7 @@ internal sealed partial class Frontend
             var parameters = AnonymousParameters(syntax);
             if (parameters is null) return signature.Parameters.All(parameter => parameter.Mode != ParameterMode.Out);
             return parameters.Length == signature.Parameters.Count && parameters.Select((parameter, index) =>
-                DelegateParameterMode(parameter) == signature.Parameters[index].Mode && (parameter.Type is null ||
+                DelegateParameterMode(parameter) == signature.Parameters[index].Mode && (!signature.Parameters[index].IsScoped || LambdaParameterScope(parameter, signature.Parameters[index])) && (parameter.Type is null ||
                 frontend.BindType(parameter.Type, false, function.Container) == signature.Parameters[index].Type)).All(matches => matches);
         }
 
@@ -115,10 +115,10 @@ internal sealed partial class Frontend
                 .Where(type => MatchesLambdaParameters(lambda, type) && MatchesLambdaReturnMode(lambda, type.ReturnMode)).ToArray();
             var supplied = AnonymousParameters(lambda);
             if (types.Length == 0 || types.Any(type => type.ReturnMode != types[0].ReturnMode || supplied is not null &&
-                !type.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(types[0].Parameters.Select(p => (p.Type, p.Mode))))) return;
+                !type.Parameters.Select(p => (p.Type, p.Mode, p.IsScoped)).SequenceEqual(types[0].Parameters.Select(p => (p.Type, p.Mode, p.IsScoped))))) return;
             var floor = frontend.nextVariable;
             var parameters = (supplied ?? []).Select((p, i) => new VariableSymbol(frontend.nextVariable++, p.Identifier.ValueText,
-                types[0].Parameters[i].Type, SourceLocation.At(p), types[0].Parameters[i].Mode)).ToArray();
+                types[0].Parameters[i].Type, SourceLocation.At(p), types[0].Parameters[i].Mode) { IsScoped = LambdaParameterScope(p, types[0].Parameters[i]) }).ToArray();
             // This context supplies lexical and generic identity only. It is never a function address or emitted body.
             var context = new FunctionSymbol(-1, "<lambda-input>", function.Container, TypeSymbol.Void, parameters,
                 SourceLocation.At(lambda), ReturnMode: types[0].ReturnMode);

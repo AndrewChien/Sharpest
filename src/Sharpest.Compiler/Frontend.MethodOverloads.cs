@@ -17,7 +17,7 @@ internal sealed partial class Frontend
             method.Receiver is null && method.Parameters.Select(p => (p.Type, p.Mode)).SequenceEqual(signature.Parameters.Select(p => (p.Type, p.Mode)));
 
         private static bool SameMethodGroupSignature(FunctionSymbol method, DelegateTypeSymbol type) =>
-            SameMethodGroupInput(method, type.Invoke) && method.ReturnType == type.Invoke.ReturnType && method.ReturnMode == type.Invoke.ReturnMode;
+            SameMethodGroupInput(method, type.Invoke) && CompatibleParameterScopes(method, type.Invoke) && method.ReturnType == type.Invoke.ReturnType && method.ReturnMode == type.Invoke.ReturnMode;
 
         private TypeSymbol? InferMethodGroupResult(ExpressionSyntax syntax, FunctionSymbol signature)
         {
@@ -78,7 +78,7 @@ internal sealed partial class Frontend
                 }
                 else if (arguments is not null) continue;
                 if (ProjectMethodCandidate(method, arguments ?? [], syntax) is { } candidate &&
-                    SameMethodGroupInput(candidate.Signature, signature) && (inferOutput ||
+                    SameMethodGroupInput(candidate.Signature, signature) && CompatibleParameterScopes(candidate.Signature, signature) && (inferOutput ||
                         candidate.Signature.ReturnType == signature.ReturnType && candidate.Signature.ReturnMode == signature.ReturnMode))
                     matches.Add(candidate);
             }

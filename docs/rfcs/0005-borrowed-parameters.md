@@ -6,7 +6,7 @@
 
 ## 当前范围
 
-支持 int、bool、Copy struct 和唯一 class 的 in/ref 参数、重借用、递归调用、字段位置和临时接收者字段。后续 RFC 0006 将契约扩展到 class 直接拥有 class 字段的子树与字段位置，RFC 0007 接通拥有型 struct 及其混合内嵌字段借用。借用只持续到同步调用完成，不返回或保存借用地址。out、scoped、ref 局部/返回、指针、闭包、异步和线程仍未开放。
+支持 int、bool、Copy struct 和唯一 class 的 in/ref 参数、重借用、递归调用、字段位置和临时接收者字段。后续 RFC 0006 将契约扩展到 class 直接拥有 class 字段的子树与字段位置，RFC 0007 接通拥有型 struct 及其混合内嵌字段借用。借用只持续到同步调用完成，不返回或保存借用地址。out、ref 局部/返回、指针、闭包、异步和线程不在本 RFC 原始范围内；后续 scoped 参数与不逃逸承诺见 [RFC 0258](0258-scoped-parameters.md)。
 
 这些是 Sharpest 的资源契约。C# 的 in class 仅限制句柄赋值，Sharpest 的 in 还冻结对象负载；不能把 C# 的只读引用直接等同于本规则。内部 ABI 尚未稳定，外部 C ABI 继续仅开放按值 int 参数与 int/void 返回。
 

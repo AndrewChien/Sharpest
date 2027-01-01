@@ -9,11 +9,11 @@ internal sealed partial class Frontend
     {
         defaults ??= new HirExpression?[parameters.Count];
         var arguments = parameters.Select(parameter => parameter.Type).ToArray();
-        if (parameters.All(parameter => parameter.Mode == ParameterMode.Value && !parameter.IsParams) && defaults.All(value => value is null))
+        if (parameters.All(parameter => parameter.Mode == ParameterMode.Value && !parameter.IsParams && !parameter.IsScoped) && defaults.All(value => value is null))
             return BuiltinDelegate(result == TypeSymbol.Void, result == TypeSymbol.Void ? arguments : [..arguments, result], location);
         var existing = synthesizedDelegates.FirstOrDefault(type => type.Invoke.ReturnType == result &&
-            type.Invoke.Parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.IsParams))
-                .SequenceEqual(parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.IsParams))) &&
+            type.Invoke.Parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.IsParams, parameter.IsScoped))
+                .SequenceEqual(parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.IsParams, parameter.IsScoped))) &&
             SameNaturalDefaults(type.ParameterDefaults, defaults));
         if (existing is not null) return existing;
         var name = "<anonymous-delegate" + synthesizedDelegates.Count + ">";
@@ -23,7 +23,7 @@ internal sealed partial class Frontend
             TypeArguments = result == TypeSymbol.Void ? arguments : [..arguments, result]
         };
         type.Invoke = new(functions.Count, "Invoke", name, result, parameters.Select((parameter, index) =>
-            new VariableSymbol(nextVariable++, parameters.Count == 1 ? "arg" : "arg" + (index + 1), parameter.Type, location, parameter.Mode) { IsParams = parameter.IsParams }).ToArray(), location, true)
+            new VariableSymbol(nextVariable++, parameters.Count == 1 ? "arg" : "arg" + (index + 1), parameter.Type, location, parameter.Mode) { IsParams = parameter.IsParams, IsScoped = parameter.IsScoped }).ToArray(), location, true)
             { IsDelegateInvoke = true };
         functions.Add(type.Invoke.FullName + "#" + functions.Count, type.Invoke);
         methodDefaults.Add(type.Invoke, defaults);

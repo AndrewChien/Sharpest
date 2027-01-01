@@ -44,7 +44,7 @@ internal sealed partial class Frontend
             }
             var index = 0;
             while (index < symbol.Parameters.Count && symbol.Parameters[index].Name != literal.Token.ValueText) index++;
-            if (index == symbol.Parameters.Count || symbol.Parameters[index].Mode == ParameterMode.Out ||
+            if (index == symbol.Parameters.Count || symbol.Parameters[index].IsScoped ||
                 symbol.Parameters[index] is not ({ Mode: ParameterMode.In or ParameterMode.Ref } or { Type.IsBorrowedValue: true }))
                 diagnostics.Report("SHP3043", "借用来源需要 this、in/ref 输入或按值借用视图；out 和普通值参数不能成为来源。", argument);
             else if (sources.Any(s => s.ParameterIndex == index))

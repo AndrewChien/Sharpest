@@ -28,6 +28,8 @@ in继续只读冻结，ref继续独占借用，out要求完整初始化；别名
 
 本轮只合成非借用按值结果的委托。ref／ref readonly或借用返回仍需用户显式声明委托及必要BorrowedFrom来源契约，不能从函数体猜测或省略来源。可选参数按 [RFC 0199](0199-natural-optional-delegates.md) 合成委托并保留默认值；params 数组见 [RFC 0257](0257-parameter-arrays.md)；参数属性、ref readonly参数及一般自然函数类型联合推断仍沿现有边界。合成类型的名称属于内部实现，不提供源码命名或稳定外部ABI。
 
+scoped 输入按 [RFC 0258](0258-scoped-parameters.md) 保留到自然合成委托及泛型替换，缓存身份和定义匹配包含该标记；普通 out 与 scoped out 沿同一不逃逸契约。scoped 不增加函数指针的大小或运行时环境。
+
 ## 验证
 
 固定Roslyn C#12检查共同执行值、命名及非法转换，配合HIR值、分配／释放、签名复用、指针布局、LLVM、安全负例和单次限时Release原生示例。例子见[自然引用参数委托](../../examples/natural-reference-delegates/README.md)，实际批次与失败修正记录见[进度](../进度.md)。不以此代替Rust运行性能、内存或编译速度验收。
