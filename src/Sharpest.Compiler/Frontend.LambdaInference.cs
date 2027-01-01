@@ -44,7 +44,7 @@ internal sealed partial class Frontend
             return true;
         }
 
-        private static IEnumerable<TypeParameterSymbol> InferenceParameters(TypeSymbol type) => type switch
+        internal static IEnumerable<TypeParameterSymbol> InferenceParameters(TypeSymbol type) => type switch
         {
             TypeParameterSymbol parameter => [parameter],
             DelegateTypeSymbol callable => callable.TypeArguments.SelectMany(InferenceParameters),
@@ -81,7 +81,8 @@ internal sealed partial class Frontend
             foreach (var (first, second) in children) CollectCallbackBounds(first, second, missing, bounds);
         }
 
-        private void InferCallbackOutputs(List<MethodInference> candidates, SeparatedSyntaxList<ArgumentSyntax> supplied)
+        private void InferCallbackOutputs(List<MethodInference> candidates, SeparatedSyntaxList<ArgumentSyntax> supplied,
+            Func<MethodInference, bool> acceptsKnownInputs)
         {
             bool Unfixed(MethodInference candidate, TypeSymbol value) => candidate.Definition is { } definition &&
                 InferenceParameters(value).Any(parameter => definition.Parameters.Contains(parameter) && !candidate.Types.ContainsKey(parameter));
@@ -111,10 +112,11 @@ internal sealed partial class Frontend
                 } while (possible.Count != before);
                 return definition.Parameters.Any(parameter => !possible.Contains(parameter));
             });
+            var hasCallbacks = callbacks.Values.Any(values => values.Length != 0);
             bool progress;
             do
             {
-                progress = false;
+                progress = hasCallbacks && candidates.RemoveAll(candidate => !acceptsKnownInputs(candidate)) != 0;
                 foreach (var lambda in candidates.SelectMany(candidate => callbacks[candidate]).Select(input => input.Syntax).OfType<LambdaExpressionSyntax>().Distinct())
                 {
                     if (lambdaInputs.ContainsKey(lambda) || lambda is ParenthesizedLambdaExpressionSyntax { ReturnType: not null }) continue;

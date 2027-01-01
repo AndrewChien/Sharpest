@@ -61,7 +61,12 @@ public sealed class MethodGroupGenericInferenceTests
         Assert.Equal(allocations, result.AllocationCount);
         Assert.Equal(allocations, result.DropCount);
         if (name == "specificity_before_output")
-            Assert.DoesNotContain(compilation.Hir!.Functions, body => body.Symbol.GenericTemplate?.SourceName == "Read");
+        {
+            Assert.Single(compilation.Hir!.Functions, body => body.Symbol.Name == "Read");
+            Assert.DoesNotContain(compilation.Hir.Functions, body => body.Symbol.Name.StartsWith("<overload:Read:", StringComparison.Ordinal));
+        }
+        if (name == "generic_body_frozen")
+            Assert.Contains(compilation.Hir!.Functions, body => body.Symbol.Name == "Read<int>");
         compilation.EmitLlvm();
     }
 

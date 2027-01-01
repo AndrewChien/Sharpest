@@ -131,7 +131,8 @@ internal sealed partial class Frontend
                         explicitDefinition.Parameters.Zip(types!).ToDictionary(pair => pair.First, pair => pair.Second)));
                 }
             }
-            InferCallbackOutputs(inferences, supplied);
+            InferCallbackOutputs(inferences, supplied, candidate =>
+                HasKnownInferenceInputs(candidate, invocation, inputs, tupleElements, extensionReceiver));
             var candidates = new List<MethodCandidate>();
             foreach (var inference in inferences)
             {

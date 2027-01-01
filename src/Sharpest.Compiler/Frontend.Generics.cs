@@ -110,7 +110,8 @@ internal sealed partial class Frontend
         _ => type == TypeSymbol.Int || type == TypeSymbol.Byte || type == TypeSymbol.Char || type == TypeSymbol.Bool
     };
 
-    private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments, string name, SyntaxNode site, bool reportErrors = true)
+    private bool CheckGenericArguments(IReadOnlyList<TypeParameterSymbol> parameters, IReadOnlyList<TypeSymbol> arguments,
+        string name, SyntaxNode site, bool reportErrors = true, IReadOnlySet<TypeParameterSymbol>? unfixedParameters = null)
     {
         if (arguments.Count != parameters.Count)
         {
@@ -153,7 +154,11 @@ internal sealed partial class Frontend
             {
                 var map = parameters.Zip(arguments).ToDictionary(p => p.First, p => p.Second);
                 foreach (var contract in parameters[i].Interfaces)
-                    valid &= Implements(argument, SubstituteInterface(contract, map, site));
+                {
+                    var required = SubstituteInterface(contract, map, site);
+                    if (unfixedParameters is null || !BodyBinder.InferenceParameters(required).Any(unfixedParameters.Contains))
+                        valid &= Implements(argument, required);
+                }
             }
             allValid &= valid;
             if (!valid && reportErrors) diagnostics.Report("SHP3038", $"类型 {argument} 不满足 {parameters[i].Name} 的 {parameters[i].Constraint} 约束或不能用作类型实参。", site);
