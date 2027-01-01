@@ -746,7 +746,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var expr = BindExpression(expression.Expression);
                     if (expr is HirConditionalAccess && !IsConditionalInvocation(expression.Expression))
                         diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
-                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
+                    if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListPredicateQuery and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirNewList and not HirCall and not HirAssign and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
                         diagnostics.Report("SHP1004", "表达式不能独立作为语句。", expression);
                     return new HirExpressionStatement(expr, location);
                 case ReturnStatementSyntax ret:
@@ -2016,6 +2016,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;
             if (BindListSearch(invocation, instanceReceiver) is { } listSearch) return listSearch;
             if (BindListRemoveAll(invocation, instanceReceiver) is { } removeAll) return removeAll;
+            if (BindListPredicateQuery(invocation, instanceReceiver) is { } query) return query;
             if (invocation.Expression is MemberAccessExpressionSyntax factory && StaticVariantType(factory.Expression) is { } bound)
             {
                 var args = invocation.ArgumentList.Arguments;

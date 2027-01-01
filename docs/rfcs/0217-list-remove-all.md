@@ -1,6 +1,6 @@
 # RFC 0217：Predicate 与 Copy List 批量删除
 
-状态：原型。接续[无捕获委托](0140-noncapturing-delegates.md)和[标量按值删除](0216-list-scalar-remove.md)，提供 Predicate<T> 及 List<T>.RemoveAll(match)。批量删除使用一次稳定压缩，避免循环逐项删除所需的重复后缀搬移。
+状态：原型。接续[无捕获委托](0140-noncapturing-delegates.md)和[标量按值删除](0216-list-scalar-remove.md)，提供 Predicate<T> 及 List<T>.RemoveAll(match)。批量删除使用一次稳定压缩，避免循环逐项删除所需的重复后缀搬移。只读的 Exists／TrueForAll 及 FindIndex 范围查询接续见 [RFC 0218](0218-list-predicate-queries.md)。
 
 ## Predicate 类型
 
