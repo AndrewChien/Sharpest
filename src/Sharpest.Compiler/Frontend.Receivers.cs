@@ -90,6 +90,8 @@ internal sealed partial class Frontend
             var delegateTarget = (callable?.Type as DelegateTypeSymbol)?.Invoke;
             var localTarget = callable is null && receiver is null && invocation.Expression is SimpleNameSyntax localName
                 ? scope.LookupFunction(localName.Identifier.ValueText) : null;
+            if (localTarget is not null && invocation.Expression is SimpleNameSyntax local && CapturesLocalFunction(localTarget, local))
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             FunctionSymbol? target = delegateTarget ?? localTarget ?? extensionCandidates?.FirstOrDefault();
             var extension = extensionCandidates is not null || receiver is not null && frontend.IsConcreteGenericFunction(function) &&
                 frontend.extensionBindings.TryGetValue(invocation, out target);

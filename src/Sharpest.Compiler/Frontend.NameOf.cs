@@ -62,7 +62,17 @@ internal sealed partial class Frontend
             if (syntax is IdentifierNameSyntax identifier)
             {
                 var name = identifier.Identifier.ValueText;
-                if (scope.Lookup(name) is { } variable) return new(variable.Type);
+                if (scope.Lookup(name) is { } variable)
+                {
+                    var location = SourceLocation.At(syntax);
+                    if (variable.Location.Path == location.Path && (variable.Location.Line > location.Line ||
+                        variable.Location.Line == location.Line && variable.Location.Column > location.Column))
+                    {
+                        diagnostics.Report("SHP1002", "nameof 不能在局部变量或常量声明之前引用该名称。", syntax);
+                        return null;
+                    }
+                    return new(variable.Type);
+                }
                 scope.NonlocalUses.Add(name);
                 if (scope.LookupFunction(name) is not null && !receiver) return new();
                 if (frontend.activeTypeArguments?.GetValueOrDefault(name) is { } parameter) return new(parameter);

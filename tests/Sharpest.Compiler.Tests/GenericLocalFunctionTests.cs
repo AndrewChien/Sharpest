@@ -86,7 +86,7 @@ public sealed class GenericLocalFunctionTests
     [InlineData("return 0;static ref T Bad<T>(T value)=>ref value;", "SHP3010")]
     [InlineData("return 0;static void Bad<T>(out T value){}", "SHP2001")]
     [InlineData("return 0;static T Bad<T,T>(T value)=>value;", "SHP1003")]
-    [InlineData("return 0;static T Bad<T>(T value)where T:new()=>value;", "SHP3038")]
+    [InlineData("return 0;static T Bad<T>()=>new T();", "SHP3038")]
     [InlineData("return Keep<int,bool>(7);static T Keep<T>(T value)=>value;", "SHP3038")]
     [InlineData("return Keep(7);static T Keep<T>(T value)where T:class=>value;", "SHP3038")]
     [InlineData("return Keep(7);static T Keep<T>(T value)where T:IEntry=>value;", "SHP3038")]

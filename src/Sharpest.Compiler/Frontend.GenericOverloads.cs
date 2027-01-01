@@ -43,7 +43,9 @@ internal sealed partial class Frontend
         {
             if (frontend.IsOpenFunction(function))
             {
-                if (!frontend.constraintDeclarations.ContainsKey(candidate.Definition))
+                // Local declarations are recreated in each outer instance and cannot overload.
+                if (!frontend.constraintDeclarations.ContainsKey(candidate.Definition) &&
+                    !(frontend.genericMethods.TryGetValue(candidate.Definition, out var local) && local.LocalContext is not null))
                     frontend.overloadBindings.TryAdd(site, candidate.Definition.Name);
                 if (extension) frontend.extensionBindings.TryAdd((InvocationExpressionSyntax)site, candidate.Definition);
             }

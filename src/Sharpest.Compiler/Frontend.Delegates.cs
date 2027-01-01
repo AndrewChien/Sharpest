@@ -210,7 +210,7 @@ internal sealed partial class Frontend
         private bool Captures(VariableSymbol variable, SyntaxNode syntax)
         {
             if (captureScope?.Lookup(variable.Name) != variable && (captureFloor < 0 || variable.Id >= captureFloor)) return false;
-            diagnostics.Report("SHP3058", "当前匿名函数／局部静态函数不能捕获外部局部、参数或接收者；请显式传参。", syntax);
+            diagnostics.Report("SHP3058", "当前匿名函数／局部函数不能捕获外部普通局部、参数或接收者；请显式传参。", syntax);
             return true;
         }
 
@@ -265,7 +265,7 @@ internal sealed partial class Frontend
             symbol.BorrowReturnContracts.Add(type.Invoke);
             frontend.functions.Add(symbol.FullName, symbol);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(symbol, binding);
-            var binder = prepared?.Binder ?? CreateAnonymousBinder(symbol, floor);
+            var binder = prepared?.Binder ?? CreateAnonymousBinder(symbol, floor, syntax);
             foreach (var parameter in parameters)
                 if (prepared is null ? !binder.scope.Locals.TryAdd(parameter.Name, parameter) : parameters.Count(p => p.Name == parameter.Name) > 1)
                     diagnostics.Report("SHP1003", "lambda 参数名称重复。", syntax);
@@ -293,6 +293,8 @@ internal sealed partial class Frontend
 
         private MethodGroupInput? FindMethodGroupInput(ExpressionSyntax syntax)
         {
+            if (syntax is SimpleNameSyntax localName && scope.LookupFunction(localName.Identifier.ValueText) is { } local &&
+                CapturesLocalFunction(local, localName)) return null;
             if (syntax is SimpleNameSyntax id && scope.LookupFunction(id.Identifier.ValueText) is null &&
                 (scope.Lookup(id.Identifier.ValueText) is not null || ImplicitField(id.Identifier.ValueText) is not null)) return null;
             var name = syntax is GenericNameSyntax generic ? generic.Identifier.ValueText : QualifiedName(syntax);

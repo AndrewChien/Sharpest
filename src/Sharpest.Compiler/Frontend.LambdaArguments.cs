@@ -123,7 +123,7 @@ internal sealed partial class Frontend
             var context = new FunctionSymbol(-1, "<lambda-input>", function.Container, TypeSymbol.Void, parameters,
                 SourceLocation.At(lambda), ReturnMode: types[0].ReturnMode);
             if (frontend.genericBindings.TryGetValue(function, out var binding)) frontend.genericBindings.Add(context, binding);
-            var binder = CreateAnonymousBinder(context, floor);
+            var binder = CreateAnonymousBinder(context, floor, lambda);
             foreach (var parameter in parameters) binder.scope.Locals.TryAdd(parameter.Name, parameter);
             binder.lambdaResults = [];
             binder.lambdaResultTargets = types.Select(type => type.ReturnType).ToArray();

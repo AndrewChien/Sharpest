@@ -50,10 +50,10 @@ internal sealed partial class Frontend
             foreach (var syntax in block.Statements.OfType<LocalFunctionStatementSyntax>())
             {
                 var name = syntax.Identifier.ValueText;
-                if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword) || syntax.Modifiers.Count != 1 ||
+                if (syntax.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.StaticKeyword)) || syntax.Modifiers.Count > 1 ||
                     syntax.TypeParameterList is null && syntax.ConstraintClauses.Count != 0 || syntax.AttributeLists.Count != 0 ||
                     syntax.Body is null && syntax.ExpressionBody is null)
-                    diagnostics.Report("SHP3059", "当前局部函数需要 static 和函数体；属性与其他修饰符尚未开放。", syntax);
+                    diagnostics.Report("SHP3059", "当前局部函数需要函数体，可选择 static；属性与其他修饰符尚未开放。", syntax);
                 if (scope.Declares(name) || scope.Descendants.Contains(name))
                     diagnostics.Report("SHP1003", "局部函数名称与已有声明空间冲突；局部重载尚未开放。", syntax);
                 var previous = frontend.activeTypeArguments;
@@ -101,6 +101,7 @@ internal sealed partial class Frontend
                         function.Container, returnType, parameters, SourceLocation.At(syntax), ReturnMode: mode)
                         { TypeArguments = typeParameters };
                     frontend.functions.Add(symbol.FullName, symbol);
+                    if (!syntax.Modifiers.Any(SyntaxKind.StaticKeyword)) frontend.nonStaticLocalFunctions.Add(symbol);
                     var context = new LocalFunctionContext(syntax, scope, previous, this);
                     if (optionalSeen) frontend.optionalMethods.Add(symbol, (syntax.ParameterList, context));
                     if (typeParameters.Count != 0)
@@ -128,7 +129,9 @@ internal sealed partial class Frontend
             var syntax = context.Syntax;
             scope = new Scope(context.Scope);
             captureScope = context.Scope;
+            staticFunctionCaptureScope = syntax.Modifiers.Any(SyntaxKind.StaticKeyword) ? context.Scope : context.Binder.staticFunctionCaptureScope;
             declarationContext = context;
+            InheritLocalConstants(context);
             foreach (var parameter in function.Parameters) scope.Locals.TryAdd(parameter.Name, parameter);
             return syntax.Body is { } block ? BindBlock(block, false)
                 : syntax.ExpressionBody is { } arrow ? function.ReturnType == TypeSymbol.Void
