@@ -63,10 +63,14 @@ internal sealed partial class Frontend
             return BindExpression(syntax);
         }
 
-        private HirPropertyTarget PropertyTarget(FunctionSymbol setter, HirExpression? receiver, HirExpression? index, SyntaxNode syntax)
+        private HirPropertyTarget PropertyTarget(FunctionSymbol setter, HirExpression? receiver, HirExpression? index, SyntaxNode syntax, bool initializing = false)
         {
             if (!setter.IsAccessibleOutsideContainer && !frontend.SameTypeDefinition(setter.Container, function.Container))
                 diagnostics.Report("SHP1006", $"无法访问私有 setter {setter.FullName}。", syntax);
+            if (frontend.initSetters.Contains(setter) && !initializing &&
+                !(InitializationReceiver is { } current && receiver is HirVariable variable && variable.Variable == current &&
+                    frontend.SameTypeDefinition(setter.Container, function.Container)))
+                diagnostics.Report("SHP3051", "init 访问器只能在对象初始化器、本类型构造函数或 init 体的直接 this 目标中赋值。", syntax);
             if (setter.Receiver is not null)
             {
                 if (receiver is null)

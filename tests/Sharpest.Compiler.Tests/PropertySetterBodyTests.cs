@@ -76,7 +76,7 @@ public sealed class PropertySetterBodyTests
     [InlineData("struct C{public int Value{set;}}")]
     [InlineData("struct C{public int Value{set{return 7;}}}")]
     [InlineData("struct C{public int this[int index]{set{Item=7;}}}")]
-    [InlineData("struct C{public int Value{get=>0;init{}}}")]
+    [InlineData("struct C{public int Value{get=>0;set{}init{}}}")]
     [InlineData("struct C{public readonly int Value{get=>0;set{}}}")]
     [InlineData("readonly struct C{public int Value{set{}}}")]
     [InlineData("struct C{public ref int Value{get=>ref Value;set{}}}")]

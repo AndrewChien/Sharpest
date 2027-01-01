@@ -197,21 +197,22 @@ internal sealed partial class Frontend
             }
         }
 
-        private HirExpression? BindConstructorTarget(ExpressionSyntax syntax)
+        private HirExpression? BindInitializationTarget(ExpressionSyntax syntax)
         {
-            if (constructorReceiver is null) return null;
+            if (InitializationReceiver is not { } receiver) return null;
             while (syntax is ParenthesizedExpressionSyntax parentheses) syntax = parentheses.Expression;
             string? name = null;
             if (syntax is IdentifierNameSyntax id && scope.Lookup(id.Identifier.ValueText) is null)
                 name = id.Identifier.ValueText;
             else if (syntax is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax memberName } member)
             {
-                var receiver = member.Expression;
-                while (receiver is ParenthesizedExpressionSyntax parentheses) receiver = parentheses.Expression;
-                if (receiver is ThisExpressionSyntax) name = memberName.Identifier.ValueText;
+                var targetReceiver = member.Expression;
+                while (targetReceiver is ParenthesizedExpressionSyntax parentheses) targetReceiver = parentheses.Expression;
+                if (targetReceiver is ThisExpressionSyntax) name = memberName.Identifier.ValueText;
             }
-            if (name is null || ImplicitField(name) is not { } field) return null;
-            return new HirField(new HirVariable(constructorReceiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true) { IsPropertySetTarget = field.HasSetter || field.HasInitSetter };
+            if (name is null || ImplicitField(name) is not { } field ||
+                constructorReceiver is null && field.IsInitOnlyProperty) return null;
+            return new HirField(new HirVariable(receiver, SourceLocation.At(syntax)), field, SourceLocation.At(syntax), IsConstructorTarget: true) { IsPropertySetTarget = field.HasSetter || field.HasInitSetter };
         }
 
         private HirCall? BindConstructorCall(NamedTypeSymbol type, ArgumentListSyntax? arguments, SyntaxNode context)

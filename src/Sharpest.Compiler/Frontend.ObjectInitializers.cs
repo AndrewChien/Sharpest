@@ -82,7 +82,7 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3007", $"调用用户 setter 前必须初始化拥有字段 {type}.{field.Name}；请将字段初始化项前移或使用构造函数。", assignment);
                     receiver = new(frontend.nextVariable++, "<initialized-object>", type, location);
                 }
-                var target = PropertyTarget(setter, new HirVariable(receiver, location), index, assignment);
+                var target = PropertyTarget(setter, new HirVariable(receiver, location), index, assignment, initializing: true);
                 operations.Add(BindPropertyWrite(target, assignment, discardResult: true));
             }
         }

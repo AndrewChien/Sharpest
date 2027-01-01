@@ -118,6 +118,7 @@
 | [Copy 属性复合更新](rfcs/0227-copy-property-updates.md) | 单次目标、getter／setter 分阶段借用、运算复用与前后置快照 |
 | [setter 对象初始化器](rfcs/0228-property-object-initializers.md) | 顺序混合字段／自动属性／用户 setter、int 索引初始化与完整对象契约 |
 | [用户属性空值合并赋值](rfcs/0229-property-coalescing-assignment.md) | getter 单次、空分支 setter、Copy 快照与拥有结果丢弃 |
+| [用户 init 函数体](rfcs/0230-init-accessor-bodies.md) | 初始化阶段调用、readonly 字段写入、拥有覆盖与别名权限限制 |
 | [无捕获普通局部函数](rfcs/0203-noncapturing-local-functions.md) | 普通声明、词法常量、显式static边界、泛型具体化与零环境调用 |
 | [泛型构造约束与无参构造](rfcs/0202-generic-construction.md) | new()资格、实际无参构造、模板安全、接口约束保持和确定性清理 |
 | [编译期 nameof](rfcs/0201-nameof-expressions.md) | 源码名称解析、常量字符串、访问权限、不求值和普通调用遮蔽 |

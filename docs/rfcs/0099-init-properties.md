@@ -4,7 +4,7 @@
 
 ## 声明和表示
 
-普通／泛型 class、普通／readonly struct 支持按值、同时带自动 get 和 init 的实例属性，访问器顺序任意。声明初值由 [RFC 0100](0100-member-initializers.md) 扩展。属性访问性支持 public／internal／private；init 可省略修饰符，或以 private 收窄 public／internal、以 internal 收窄 public。不接受与属性同级或更宽的显式修饰符、getter 修饰符、访问器属性标注、用户访问器体、静态／ref 属性与 get/set/init 混用。位置记录的显式属性与接口 init 契约仍需后续设计。
+普通／泛型 class、普通／readonly struct 支持按值、同时带自动 get 和 init 的实例属性，访问器顺序任意。声明初值由 [RFC 0100](0100-member-initializers.md) 扩展。属性访问性支持 public／internal／private；init 可省略修饰符，或以 private 收窄 public／internal、以 internal 收窄 public。不接受与属性同级或更宽的显式修饰符、getter 修饰符、访问器属性标注、静态／ref 属性与 get/set/init 混用。用户 init 函数体另见 [RFC 0230](0230-init-accessor-bodies.md)。位置记录的显式属性与接口 init 契约仍需后续设计。
 
 ```csharp
 readonly struct Settings {public int Scale{get;init;}}
@@ -19,7 +19,7 @@ init 属性依声明顺序直接占一个字段，访问限制只在编译时检
 
 ## 允许赋值的范围
 
-对象初始化器可在可访问时赋值，包括普通方法内构造一个新对象；这不授予普通方法修改已有对象的权限。本类型实例构造函数可使用直接 `Name` 或 `this.Name` 目标进行赋值、复合赋值和增减，允许无语义变化的括号。局部同名声明优先，其他实例、this 的别名及普通方法中的 this 都没有构造写权限；不通过任意别名传播“正在构造”的能力。
+对象初始化器可在可访问时赋值，包括普通方法内构造一个新对象；这不授予普通方法修改已有对象的权限。本类型实例构造函数及用户 init 体可使用直接 `Name` 或 `this.Name` 目标进行赋值、复合赋值和增减，允许无语义变化的括号。局部同名声明优先，其他实例、this 的别名及普通方法中的 this 都没有构造写权限；不通过任意别名传播“正在构造”的能力。
 
 私有 init 的权限按原始类型定义检查，同一定义的不同泛型具体化沿用既有访问规则。对象初始化器同时核对属性和 init 的访问性。仅 get 属性仍只能在本类型构造中直接写入；普通 get/set 属性继续使用 RFC 0098 的一般可写规则。
 

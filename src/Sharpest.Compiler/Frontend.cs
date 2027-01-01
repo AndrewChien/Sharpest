@@ -190,7 +190,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         var binder = new BodyBinder(this, diagnostics, symbol);
                         bool setter = symbol.Name.StartsWith("<set_", StringComparison.Ordinal);
                         var accessor = syntax.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(setter
-                            ? SyntaxKind.SetAccessorDeclaration : SyntaxKind.GetAccessorDeclaration));
+                            ? initSetters.Contains(symbol) ? SyntaxKind.InitAccessorDeclaration : SyntaxKind.SetAccessorDeclaration : SyntaxKind.GetAccessorDeclaration));
                         var body = accessor?.Body is { } block ? binder.BindBlock(block, newScope: false)
                             : binder.BindExpressionBody((GetterExpression(syntax) ?? accessor!.ExpressionBody)!.Expression);
                         bodies.Add(new(symbol, body));
@@ -690,6 +690,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private Scope scope = CreateRoot(function);
         private VariableSymbol? constructorReceiver;
         private VariableSymbol? Receiver => constructorReceiver ?? function.Receiver;
+        private VariableSymbol? InitializationReceiver => constructorReceiver ?? (frontend.initSetters.Contains(function) ? function.Receiver : null);
         private int loopDepth;
         private int switchDepth;
 
@@ -1365,7 +1366,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindAssignmentTarget(AssignmentExpressionSyntax assignment, HirExpression target)
         {
-            if (target.Type.IsBorrowedValue && !(target is HirField { IsConstructorTarget: true } &&
+            if (target.Type.IsBorrowedValue && !(constructorReceiver is not null && target is HirField { IsConstructorTarget: true } &&
                 assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Parent is ExpressionStatementSyntax))
                 diagnostics.Report("SHP3013", "借用值句柄重新绑定尚未开放；借用字段仅可在构造函数的独立赋值语句中初始化。", assignment);
             var location = SourceLocation.At(assignment);
@@ -1431,7 +1432,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindPlace(ExpressionSyntax syntax, bool allowSetter = false)
         {
-            var expression = BindConstructorTarget(syntax) ?? BindMutationExpression(syntax);
+            var expression = BindInitializationTarget(syntax) ?? BindMutationExpression(syntax);
             if (expression is HirPropertyTarget)
             {
                 if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 的解构目标尚未开放");

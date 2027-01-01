@@ -11,6 +11,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<string, FunctionSymbol> instanceProperties = new(StringComparer.Ordinal);
     private readonly Dictionary<NamedTypeSymbol, FunctionSymbol> indexers = [];
     private readonly Dictionary<string, FunctionSymbol> propertySetters = new(StringComparer.Ordinal);
+    private readonly HashSet<FunctionSymbol> initSetters = new(ReferenceEqualityComparer.Instance);
     private readonly List<(FunctionSymbol Symbol, BasePropertyDeclarationSyntax Syntax)> propertyDeclarations = [];
 
     private static ArrowExpressionClauseSyntax? GetterExpression(BasePropertyDeclarationSyntax syntax) => syntax switch
@@ -33,7 +34,8 @@ internal sealed partial class Frontend
         var accessors = syntax.AccessorList?.Accessors;
         bool expression = GetterExpression(syntax) is not null && accessors is null;
         var getter = accessors?.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
-        var setter = accessors?.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration));
+        var setter = accessors?.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration) || a.IsKind(SyntaxKind.InitAccessorDeclaration));
+        bool initOnly = setter?.IsKind(SyntaxKind.InitAccessorDeclaration) == true;
         bool validAccessors = GetterExpression(syntax) is null && accessors is { Count: 1 or 2 } &&
             accessors.Value.Count == (getter is null ? 0 : 1) + (setter is null ? 0 : 1) &&
             accessors.Value.All(a => a.AttributeLists.Count == 0 && (owner.IsInterface
@@ -53,9 +55,9 @@ internal sealed partial class Frontend
             syntax is PropertyDeclarationSyntax { Initializer: not null } || !expression && !validAccessors ||
             syntax.Modifiers.Any(SyntaxKind.ReadOnlyKeyword) && (isStatic || !owner.IsStruct) ||
             !isStatic && owner.IsStatic || indexer is not null && isStatic || owner.IsInterface && (expression || setter is not null) ||
-            setter is not null && (readOnly || owner.IsReadOnly && !isStatic || syntax.Type is RefTypeSyntax))
+            setter is not null && (readOnly || owner.IsReadOnly && !isStatic && !initOnly || syntax.Type is RefTypeSyntax || initOnly && isStatic))
         {
-            Unsupported(syntax, "用户属性需要 get/set 函数体或单个表达式 getter；接口 setter、init 体、readonly setter、ref 属性 setter 和静态索引器尚未开放");
+            Unsupported(syntax, "用户属性需要 get/set/init 函数体或单个表达式 getter；接口 setter、readonly setter、ref 属性 setter、静态 init 和静态索引器尚未开放");
             return;
         }
         if (indexer is not null && (indexer.ParameterList.Parameters.Count != 1 ||
@@ -97,7 +99,9 @@ internal sealed partial class Frontend
         if (setter is not null)
         {
             bool setterAccessible = accessible && !setter.Modifiers.Any(SyntaxKind.PrivateKeyword);
-            propertySetters.Add(key, CreateAccessor("set", TypeSymbol.Void, ParameterMode.Value, false, setterAccessible));
+            var symbol = CreateAccessor("set", TypeSymbol.Void, ParameterMode.Value, false, setterAccessible);
+            propertySetters.Add(key, symbol);
+            if (initOnly) initSetters.Add(symbol);
         }
 
         FunctionSymbol CreateAccessor(string kind, TypeSymbol returnType, ParameterMode mode, bool readOnlyReceiver, bool isAccessible)
@@ -152,7 +156,7 @@ internal sealed partial class Frontend
             if (value is not HirField field || !field.Field.HasSetter && !field.Field.HasInitSetter) return expression;
             CheckSetterAccessibility(field.Field, syntax);
             if (field.Field.HasInitSetter)
-                diagnostics.Report("SHP3051", "init 自动属性只能在对象初始化器或本类型构造函数的直接 this 目标中赋值。", syntax);
+                diagnostics.Report("SHP3051", "init 自动属性只能在对象初始化器、本类型构造函数或 init 体的直接 this 目标中赋值。", syntax);
             if (field.Receiver.Type is NamedTypeSymbol { IsStruct: true } && !IsPlace(field.Receiver))
                 diagnostics.Report("SHP3004", "结构体属性 setter 需要稳定可写接收者，不能修改结构体临时值。", syntax);
             return field with { IsPropertySetTarget = true };
