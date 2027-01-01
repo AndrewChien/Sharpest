@@ -316,7 +316,7 @@ internal sealed partial class Frontend
 
         private HirExpression BindCoalesceAssignment(AssignmentExpressionSyntax syntax)
         {
-            var target = BindPlace(syntax.Left, allowSetter: true);
+            var target = BindPlace(syntax.Left);
             if (target is HirPropertyTarget property && target.Type is VariantTypeSymbol { IsNullable: true })
                 return BindPropertyUpdate(property, syntax, local => BindCoalesceAssignmentTarget(syntax, local), onlyWhenNull: true);
             return BindCoalesceAssignmentTarget(syntax, target);

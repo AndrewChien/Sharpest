@@ -123,6 +123,18 @@ internal sealed partial class Frontend
                     var converted = targetType is null ? field : ConvertExpression(field, syntax.Right, targetType, path + "/" + i);
                     if (targetType is not null) RequireType(converted, targetType, expression);
                     var variable = new VariableSymbol(frontend.nextVariable++, "<element>", converted.Type, location);
+                    if (target is HirPropertyTarget property)
+                    {
+                        var receiver = property.Receiver is null ? null : new VariableSymbol(frontend.nextVariable++,
+                            "<receiver>", property.Receiver.Type, location, ParameterMode.Ref);
+                        var indices = property.Indices.Select(index => new HirDeclare(
+                            new VariableSymbol(frontend.nextVariable++, "<index>", index.Type, location), index, location)).ToArray();
+                        var arguments = new List<HirExpression>();
+                        if (receiver is not null) arguments.Add(new HirBorrowArgument(new HirVariable(receiver, location), ParameterMode.Ref, location));
+                        arguments.AddRange(indices.Select(index => (HirExpression)new HirVariable(index.Variable, location)));
+                        arguments.Add(new HirVariable(variable, location));
+                        target = new HirTuplePropertyTarget(property, receiver, indices, new HirCall(property.Setter, arguments, location), location);
+                    }
                     targets.Add(target);
                     values.Add(new HirDeclare(variable, converted, location));
                     elements.Add(new HirVariable(variable, location));

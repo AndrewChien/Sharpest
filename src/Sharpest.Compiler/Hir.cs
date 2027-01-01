@@ -211,6 +211,8 @@ public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Rec
 {
     internal IReadOnlyList<int>? IndexEvaluationOrder { get; init; }
 }
+public sealed record HirTuplePropertyTarget(HirPropertyTarget Target, VariableSymbol? Receiver,
+    IReadOnlyList<HirDeclare> Indices, HirCall Setter, SourceLocation Location) : HirExpression(Target.Type, Location);
 public sealed record HirPropertyWrite(HirCall Call, TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirPropertyUpdate(HirPropertyTarget Target, VariableSymbol? Receiver, IReadOnlyList<VariableSymbol> Indices,
     HirDeclare Previous, HirExpression Update, HirCall Setter, SourceLocation Location, bool OnlyWhenNull = false) : HirExpression(Update.Type, Location);

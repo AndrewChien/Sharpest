@@ -1335,7 +1335,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
         private HirExpression BindIncrement(ExpressionSyntax expression, int delta, bool postfix, ExpressionSyntax syntax)
         {
-            var target = BindPlace(expression, allowSetter: true);
+            var target = BindPlace(expression);
             if (target is HirPropertyTarget property)
                 return BindPropertyUpdate(property, syntax, local => BindIncrementTarget(local, delta, postfix, syntax));
             return BindIncrementTarget(target, delta, postfix, syntax);
@@ -1359,7 +1359,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3052", "声明式解构需要独立语句；已有目标和新声明混用尚未开放。", assignment);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(assignment));
             }
-            var target = BindPlace(assignment.Left, allowSetter: true);
+            var target = BindPlace(assignment.Left);
             if (target is HirPropertyTarget property) return BindPropertyWrite(property, assignment);
             return BindAssignmentTarget(assignment, target);
         }
@@ -1430,14 +1430,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 ? new HirAssign(target, binary.Right, location, binary.Operator) { IsChecked = IsChecked(assignment) } : new HirAssign(target, value, location);
         }
 
-        private HirExpression BindPlace(ExpressionSyntax syntax, bool allowSetter = false)
+        private HirExpression BindPlace(ExpressionSyntax syntax)
         {
             var expression = BindInitializationTarget(syntax) ?? BindMutationExpression(syntax);
-            if (expression is HirPropertyTarget)
-            {
-                if (!allowSetter) frontend.Unsupported(syntax, "用户 setter 的解构目标尚未开放");
-                return expression;
-            }
+            if (expression is HirPropertyTarget) return expression;
             bool constructorTarget = expression is HirField { IsConstructorTarget: true };
             if (!constructorTarget) expression = BindAutoPropertyTarget(expression, syntax);
             bool setterTarget = expression is HirField { IsPropertySetTarget: true };

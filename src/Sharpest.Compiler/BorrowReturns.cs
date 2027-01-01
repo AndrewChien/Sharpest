@@ -335,6 +335,17 @@ internal static class BorrowReturns
                     if (update.Target.Receiver is { } source) Expression(source);
                     foreach (var propertyIndex in update.Target.Indices) Expression(propertyIndex);
                     Expression(update.Previous.Initializer!); Expression(update.Update); Expression(update.Setter); break;
+                case HirTuplePropertyTarget property:
+                    if (property.Receiver is { } capturedReceiver) aliases.Add(capturedReceiver.Id, property.Target.Receiver!);
+                    if (property.Target.Receiver is { } propertySource) Expression(propertySource);
+                    foreach (var index in property.Indices)
+                    {
+                        // This snapshot ends inside the full expression; temporary owners
+                        // remain alive until its setter call has finished.
+                        if (index.Variable.Type.IsBorrowedValue) aliases.Add(index.Variable.Id, index.Initializer!);
+                        Expression(index.Initializer!);
+                    }
+                    Expression(property.Setter); break;
                 case HirPropertyWrite write: Expression(write.Call); break;
                 case HirDiscardAssignment discarded: Expression(discarded.Value); break;
                 case HirAssign assign:
