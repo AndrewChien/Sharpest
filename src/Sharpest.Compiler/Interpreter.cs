@@ -605,6 +605,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     rangeFields[i] = RuntimeValue.Uninitialized(((ListTypeSymbol)removeRange.Receiver.Type).ElementType);
                 rangeList.Count = rangeRemaining;
                 return new(TypeSymbol.Void);
+            case HirListReverse reverse: return ReverseList(reverse, frame);
             case HirListConvertAll conversion: return ConvertAllInList(conversion, frame);
             case HirListPredicateQuery query: return QueryList(query, frame);
             case HirListRemoveAll remove: return RemoveAllFromList(remove, frame);
