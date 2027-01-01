@@ -98,9 +98,8 @@ public sealed class Int64Tests
     }
 
     [Theory]
-    [InlineData("long")]
     [InlineData("System.ReadOnlySpan<long>")]
-    public void Internal_long_does_not_expand_c_exports(string parameter)
+    public void Long_buffers_remain_outside_the_C_ABI(string parameter)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("long-export.sp", "public static class Api{public static int Read("+parameter+" value)=>7;}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

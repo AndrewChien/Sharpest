@@ -4,7 +4,7 @@
 
 ## 签名与存储
 
-原生导出新增按值 `ReadOnlySpan<int>` 和 `Span<int>` 参数，返回值仍限 `int/void`，标量参数仍限按值 `int` 与复制输出的 `out int`。Sharpest 源码沿用 C# 视图语法，存储与寿命规则保持现有同步借用契约。
+原生导出新增按值 `ReadOnlySpan<int>` 和 `Span<int>` 参数。本 RFC 的基础版本返回值限 `int/void`，标量参数限按值 `int` 与复制输出的 `out int`；后续按值数值标量参数与返回值扩展见 [RFC 0250](0250-numeric-scalar-exports.md)，复制输出仍仅限 out int。Sharpest 源码沿用 C# 视图语法，存储与寿命规则保持现有同步借用契约。
 
 ```csharp
 public static int Transform(ReadOnlySpan<int> source, Span<int> destination,

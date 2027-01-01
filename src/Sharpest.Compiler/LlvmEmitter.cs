@@ -34,10 +34,10 @@ internal sealed partial class LlvmEmitter
             var type = Type(function.ReturnType);
             var parameters = function.Parameters.SelectMany((p, index) => p.Type is SpanTypeSymbol
                 ? new[] { $"ptr %a{index}_data", $"i32 %a{index}_length" }
-                : new[] { $"{(p.Mode == ParameterMode.Out ? "ptr" : "i32")} %a{index}" }).ToArray();
+                : new[] { $"{(p.Mode == ParameterMode.Out ? "ptr" : Type(p.Type))} %a{index}" }).ToArray();
             var args = string.Join(", ", parameters);
             var calls = string.Join(", ", function.Parameters.Select((p, index) => p.Type is SpanTypeSymbol
-                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : $"i32 %a{index}"));
+                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : $"{Type(p.Type)} %a{index}"));
             emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
             for (var index = 0; index < function.Parameters.Count; index++)
             {
@@ -103,7 +103,7 @@ internal sealed partial class LlvmEmitter
                 emitter.Line($"  %a{index}_value = load i32, ptr %a{index}_output, align 4");
                 emitter.Line($"  store i32 %a{index}_value, ptr %a{index}, align 4");
             }
-            emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : "  ret i32 %result");
+            emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : $"  ret {type} %result");
             emitter.Line("}");
         }
         return emitter.text.ToString();

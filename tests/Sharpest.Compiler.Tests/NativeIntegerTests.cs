@@ -109,9 +109,8 @@ public sealed class NativeIntegerTests
     }
 
     [Theory]
-    [InlineData("nint")]
     [InlineData("System.ReadOnlySpan<nuint>")]
-    public void Native_integer_internal_layout_does_not_expand_c_exports(string type)
+    public void Native_integer_buffers_remain_outside_the_C_ABI(string type)
     {
         var compilation=Compilation.CreateLibrary(new SourceFile("native-export.sp","public static class Api{public static int Read("+type+" value)=>7;}"));
         Assert.True(compilation.Success,string.Join("\n",compilation.Diagnostics));

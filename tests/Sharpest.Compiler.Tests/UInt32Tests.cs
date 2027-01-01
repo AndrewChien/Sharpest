@@ -90,9 +90,8 @@ public sealed class UInt32Tests
     }
 
     [Theory]
-    [InlineData("uint")]
     [InlineData("System.ReadOnlySpan<uint>")]
-    public void Internal_uint_support_does_not_expand_the_c_export_contract(string parameter)
+    public void Uint_buffers_remain_outside_the_C_ABI(string parameter)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("uint-export.sp",
             "public static class Api{public static int Read("+parameter+" value)=>7;}"));

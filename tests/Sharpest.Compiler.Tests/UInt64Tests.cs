@@ -104,9 +104,8 @@ public sealed class UInt64Tests
     }
 
     [Theory]
-    [InlineData("ulong")]
     [InlineData("System.ReadOnlySpan<ulong>")]
-    public void Internal_ulong_does_not_expand_c_exports(string parameter)
+    public void Ulong_buffers_remain_outside_the_C_ABI(string parameter)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("ulong-export.sp", "public static class Api{public static int Read("+parameter+" value)=>7;}"));
         Assert.True(compilation.Success, string.Join("\n", compilation.Diagnostics));

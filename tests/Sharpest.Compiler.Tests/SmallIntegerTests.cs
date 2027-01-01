@@ -206,9 +206,9 @@ public sealed class SmallIntegerTests
     }
 
     [Theory] [InlineData("sbyte")] [InlineData("short")] [InlineData("ushort")]
-    public void New_internal_types_do_not_expand_the_c_export_abi(string keyword)
+    public void Small_integer_buffers_remain_outside_the_C_ABI(string keyword)
     {
-        foreach (var parameter in new[] { keyword, $"ReadOnlySpan<{keyword}>" })
+        foreach (var parameter in new[] { $"ReadOnlySpan<{keyword}>" })
         {
             var compilation = Compilation.CreateLibrary(new SourceFile("small-export.sp",
                 $"using System;public static class Api{{public static int Read({parameter} n)=>0;}}"));
