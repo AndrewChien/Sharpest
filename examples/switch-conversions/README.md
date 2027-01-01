@@ -14,4 +14,4 @@ dotnet run --project src/Sharpest.Cli -c Release -- run examples/switch-conversi
 dotnet run --project src/Sharpest.Cli -c Release -- run examples/switch-conversions/Program.sp --profile release -o artifacts/switch-conversions.exe
 ```
 
-解释结果和原生退出码均为 0。结果推断不改变模式穷尽、守卫顺序、分支作用域和资源规则，具体边界见 [RFC 0187](../../docs/rfcs/0187-switch-conversions.md)。
+解释结果和原生退出码均为 0。结果推断不改变模式穷尽、守卫顺序、分支作用域和资源规则，具体边界见 [RFC 0187](../../docs/rfcs/0187-switch-conversions.md)。多个重载目标的调用见[switch 实参重载选择](../switch-overloads/README.md)。

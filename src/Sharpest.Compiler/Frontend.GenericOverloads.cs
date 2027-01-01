@@ -90,6 +90,8 @@ internal sealed partial class Frontend
                     {
                         if (InferConditionalArgument(conditional, tupleElements, pending) is { } natural) inputs.Add(index, natural);
                     }
+                    else if (syntax is SwitchExpressionSyntax selection && argument.RefKindKeyword.IsKind(SyntaxKind.None))
+                        InferSwitchArgument(selection, pending);
                     else if (syntax is TupleExpressionSyntax tuple && argument.RefKindKeyword.IsKind(SyntaxKind.None))
                         CacheTuple(tuple);
                     else if (!Deferred(argument.Expression, argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)))
@@ -110,6 +112,9 @@ internal sealed partial class Frontend
                         var pattern = shape.Parameter(index).Type;
                         if (inputs.TryGetValue(index, out var input))
                             valid &= InferTypeArguments(pattern, input.Type, definition.Parameters, inferred, shape.Parameter(index).Mode == ParameterMode.Value);
+                        else if (WithoutParentheses(supplied[index].Expression) is SwitchExpressionSyntax selection &&
+                            switchInputs.GetValueOrDefault(selection)?.Natural is { } natural)
+                            valid &= InferTypeArguments(pattern, natural, definition.Parameters, inferred, shape.Parameter(index).Mode == ParameterMode.Value);
                         else if (WithoutParentheses(supplied[index].Expression) is TupleExpressionSyntax tuple)
                             valid &= InferTuple(pattern, tuple, definition.Parameters, inferred);
                     }
@@ -148,6 +153,8 @@ internal sealed partial class Frontend
                     {
                         if (InferConditionalArgument(conditional, tupleElements, pending) is { } natural) tupleElements.Add(argument.Expression, natural);
                     }
+                    else if (WithoutParentheses(argument.Expression) is SwitchExpressionSyntax selection)
+                        InferSwitchArgument(selection, pending);
                     else if (!Deferred(argument.Expression)) tupleElements.Add(argument.Expression, BindExpression(argument.Expression));
             }
 
@@ -158,15 +165,19 @@ internal sealed partial class Frontend
                     return tuple.Arguments.Select((argument, index) =>
                         tupleElements.TryGetValue(argument.Expression, out var input)
                             ? InferTypeArguments(targetTuple.Fields[index].Type, input.Type, parameters, inferred, spanConversions: true)
-                            : WithoutParentheses(argument.Expression) is not TupleExpressionSyntax nested ||
-                                InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred)).All(valid => valid);
+                            : WithoutParentheses(argument.Expression) is SwitchExpressionSyntax selection &&
+                                switchInputs.GetValueOrDefault(selection)?.Natural is { } natural
+                                ? InferTypeArguments(targetTuple.Fields[index].Type, natural, parameters, inferred, spanConversions: true)
+                                : WithoutParentheses(argument.Expression) is not TupleExpressionSyntax nested ||
+                                    InferTuple(targetTuple.Fields[index].Type, nested, parameters, inferred)).All(valid => valid);
                 return NaturalTupleType(tuple) is not { } actual || InferTypeArguments(pattern, actual, parameters, inferred, spanConversions: true);
             }
 
             TypeSymbol? NaturalTupleType(TupleExpressionSyntax tuple)
             {
                 var types = tuple.Arguments.Select(argument => tupleElements.GetValueOrDefault(argument.Expression)?.Type ??
-                    (WithoutParentheses(argument.Expression) is TupleExpressionSyntax nested ? NaturalTupleType(nested) : null)).ToArray();
+                    (WithoutParentheses(argument.Expression) is SwitchExpressionSyntax selection ? switchInputs.GetValueOrDefault(selection)?.Natural :
+                    WithoutParentheses(argument.Expression) is TupleExpressionSyntax nested ? NaturalTupleType(nested) : null)).ToArray();
                 return types.Any(t => t is null) ? null : frontend.TupleOf(types.Cast<TypeSymbol>().ToArray(),
                     tuple.Arguments.Select(argument => argument.NameColon?.Name.Identifier.ValueText).ToArray(), SourceLocation.At(tuple));
             }

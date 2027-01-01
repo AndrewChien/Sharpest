@@ -12,6 +12,59 @@ internal sealed partial class Frontend
         private sealed record SwitchValueInput(ExpressionSyntax Syntax, Scope Scope, List<VariableSymbol> Outputs,
             Dictionary<ExpressionSyntax, HirExpression> Elements, HirExpression? Value);
 
+        // The shape stays inside the binder until the selected target completes every arm.
+        private sealed record SwitchInput(HirExpression Shape, IReadOnlyList<SwitchValueInput> Values,
+            TypeSymbol? Natural, SwitchResultBinding? Binding);
+        private readonly Dictionary<SwitchExpressionSyntax, SwitchInput> switchInputs = [];
+
+        private TypeSymbol? InferSwitchArgument(SwitchExpressionSyntax syntax, HashSet<string> pendingOutputs)
+        {
+            if (syntax.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(id => pendingOutputs.Contains(id.Identifier.ValueText)))
+                return null;
+            if (!switchInputs.ContainsKey(syntax)) BindSwitch(syntax, null, inferOnly: true);
+            return switchInputs[syntax].Natural;
+        }
+
+        private bool HasSwitchArgumentConversion(SwitchExpressionSyntax syntax, TypeSymbol target)
+        {
+            if (!switchInputs.TryGetValue(syntax, out var input)) return true;
+            if (input.Natural is { } natural && HasConstructorArgumentConversion(natural, target, null)) return true;
+            var previous = scope;
+            try
+            {
+                return input.Values.All(value =>
+                {
+                    scope = value.Scope;
+                    return HasSwitchOperandConversion(value.Syntax, target, value.Elements);
+                });
+            }
+            finally { scope = previous; }
+        }
+
+        private HirExpression PrepareSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expected,
+            IReadOnlyList<SwitchValueInput> values, HirExpression shape, bool inferOnly)
+        {
+            var (natural, binding) = InferSwitchResultType(syntax, values);
+            switchInputs.Add(syntax, new(shape, values, natural, binding));
+            return inferOnly ? shape : CompleteSwitch(syntax, expected);
+        }
+
+        private HirExpression CompleteSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expected)
+        {
+            var input = switchInputs[syntax];
+            var results = BindSwitchResults(syntax, expected, input.Values);
+            return input.Shape switch
+            {
+                HirSwitch choice => new HirSwitch(choice.Input, choice.Variable, choice.Arms.Select((arm, index) =>
+                    arm with { Value = results.Values[index], OutputLocals = input.Values[index].Outputs.ToArray() }).ToArray(),
+                    results.Type, choice.Location) { PreservesCopyReceiver = choice.PreservesCopyReceiver },
+                HirVariantSwitch choice => new HirVariantSwitch(choice.Input, choice.Variable, choice.Arms.Select((arm, index) =>
+                    arm with { Value = results.Values[index], OutputLocals = input.Values[index].Outputs.ToArray() }).ToArray(),
+                    results.Type, choice.Location),
+                _ => throw new InvalidOperationException("Unknown prepared switch shape.")
+            };
+        }
+
         private HirExpression BindSwitchArmValue(ExpressionSyntax syntax, List<SwitchValueInput> inputs)
         {
             var elements = new Dictionary<ExpressionSyntax, HirExpression>();
@@ -20,8 +73,8 @@ internal sealed partial class Frontend
             return value ?? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
         }
 
-        private (TypeSymbol Type, HirExpression[] Values) BindSwitchResults(SwitchExpressionSyntax syntax,
-            TypeSymbol? expected, IReadOnlyList<SwitchValueInput> inputs)
+        private (TypeSymbol? Type, SwitchResultBinding? Binding) InferSwitchResultType(SwitchExpressionSyntax syntax,
+            IReadOnlyList<SwitchValueInput> inputs)
         {
             var location = SourceLocation.At(syntax);
             TypeSymbol? natural = null;
@@ -54,6 +107,15 @@ internal sealed partial class Frontend
             }
             if (natural is not null)
                 natural = MergeSwitchResultNames(natural, inputs.Select(input => input.Value?.Type).OfType<TypeSymbol>().ToArray(), location);
+            return (natural, binding);
+        }
+
+        private (TypeSymbol Type, HirExpression[] Values) BindSwitchResults(SwitchExpressionSyntax syntax,
+            TypeSymbol? expected, IReadOnlyList<SwitchValueInput> inputs)
+        {
+            var location = SourceLocation.At(syntax);
+            var natural = switchInputs[syntax].Natural;
+            var binding = switchInputs[syntax].Binding;
             // A switch conversion can target each arm when its natural result cannot convert.
             var target = expected?.IsBorrowedValue == true || expected is not null &&
                 (natural is null || !HasConstructorArgumentConversion(natural, expected, null)) ? expected : natural;
@@ -105,7 +167,10 @@ internal sealed partial class Frontend
         private bool HasSwitchOperandConversion(ExpressionSyntax syntax, TypeSymbol target,
             Dictionary<ExpressionSyntax, HirExpression> elements)
         {
+            if (WithoutParentheses(syntax) is SwitchExpressionSyntax choice) return HasSwitchArgumentConversion(choice, target);
             if (elements.TryGetValue(syntax, out var value)) return HasConstructorArgumentConversion(value.Type, target, syntax);
+            if (NeedsDelegateTarget(syntax) && ResolveConstantValue(syntax) is null &&
+                target is not (DelegateTypeSymbol or VariantTypeSymbol { ValueType: DelegateTypeSymbol })) return false;
             return WithoutParentheses(syntax) switch
             {
                 TupleExpressionSyntax tuple => HasConstructorTupleConversion(tuple, target, elements),

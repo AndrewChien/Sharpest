@@ -27,6 +27,11 @@ internal sealed partial class Frontend
                     if (InferConditionalArgument(conditional, elements, pendingOutputs) is { } natural) elements.Add(expression, natural);
                     continue;
                 }
+                if (valueSyntax is SwitchExpressionSyntax selection)
+                {
+                    InferSwitchArgument(selection, pendingOutputs);
+                    continue;
+                }
                 if (valueSyntax is TupleExpressionSyntax nested)
                 {
                     InferConstructorTupleElements(nested, types, elements, pendingOutputs);
@@ -74,10 +79,13 @@ internal sealed partial class Frontend
                 if (!conditionalInputs.TryGetValue(choice, out var prepared)) return 2;
                 input = prepared.Natural;
             }
-            if (input is not null)
+            var switchSyntax = WithoutParentheses(syntax) as SwitchExpressionSyntax;
+            if (switchSyntax is not null && !switchInputs.ContainsKey(switchSyntax)) return 2;
+            var inputType = input?.Type ?? (switchSyntax is null ? null : switchInputs[switchSyntax].Natural);
+            if (inputType is not null)
             {
-                if (input.Type == left) return 1;
-                if (input.Type == right) return -1;
+                if (inputType == left) return 1;
+                if (inputType == right) return -1;
             }
             else if (WithoutParentheses(syntax) is TupleExpressionSyntax tuple)
             {
@@ -96,7 +104,7 @@ internal sealed partial class Frontend
                 }
                 if (better || worse) return better == worse ? 0 : better ? 1 : -1;
             }
-            else if (WithoutParentheses(syntax) is not ConditionalExpressionSyntax &&
+            else if (WithoutParentheses(syntax) is not (ConditionalExpressionSyntax or SwitchExpressionSyntax) &&
                 WithoutParentheses(syntax).Kind() is not (SyntaxKind.NullLiteralExpression or SyntaxKind.DefaultLiteralExpression))
                 return 2;
             var forward = BetterConstructorTarget(left, right); var backward = BetterConstructorTarget(right, left);

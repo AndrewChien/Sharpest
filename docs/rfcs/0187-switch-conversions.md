@@ -41,6 +41,6 @@ var value = key switch { 0 => new Number() { Value = 7 }, _ => 1000 };
 
 Frontend.SwitchResults.cs 统一三条结果路径并缓存各分支输入，复用 HirSwitch／HirVariantSwitch、既有转换和普通调用。分支中的暂存占位仅用于前端组装，完成结果绑定后全部替换；错误程序仍禁止生成 LLVM。LIR、LLVM、布局与目标 ABI 不新增协议。
 
-本 RFC 不扩展全部 C# 最佳公共类型推断、自然函数类型、通用泛型推断、新类型／转换集合、throw 或 dynamic。跨多个不同参数目标的完整 switch 表达式转换重载排序，以及多个尚无类型的嵌套 switch／lambda／方法组／集合联合推断仍可能需要显式目标局部。普通有自然类型的 switch 可以作为重载实参；这不等于已实现完整多目标 switch 上下文选择。
+本 RFC 不扩展全部 C# 最佳公共类型推断、自然函数类型、通用泛型推断、新类型／转换集合、throw 或 dynamic。跨多个参数目标的候选分支转换、自然类型恒等匹配与既有目标排序按 [RFC 0188](0188-switch-overloads.md) 参与普通／泛型／扩展方法和用户构造选择，元组元素与自然结果泛型推断复用缓存。完整 lambda／方法组排序，以及多个尚无类型的嵌套 switch／lambda／方法组／集合联合推断仍可能需要显式目标局部；不将这些能力记作完整 C# 上下文选择。
 
 共同语义凭仓库固定 Roslyn C#12 的实际编译／执行检查；Option／Result 差分使用既有测试侧适配模型，不假定 CLR 表示或所有权相同。验证包含 HIR 资源计数、LLVM、非法／所有权用例和少量 Dev／Release 原生执行。示例见[switch 结果转换](../../examples/switch-conversions/README.md)，实际批次与失败修正见[进度](../进度.md)。不以此替代 Rust 运行性能／内存、相对 GC 速度、编译速度或完整语言验收。

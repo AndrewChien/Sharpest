@@ -19,7 +19,7 @@ internal sealed partial class Frontend
             return Constant(when.Condition) is { Type: var type } constant && type == TypeSymbol.Bool ? constant : guard;
         }
 
-        private HirExpression BindPositionalSwitch(SwitchExpressionSyntax syntax, HirExpression input, TypeSymbol? expectedType)
+        private HirExpression BindPositionalSwitch(SwitchExpressionSyntax syntax, HirExpression input, TypeSymbol? expectedType, bool inferOnly)
         {
             var location = SourceLocation.At(syntax);
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<switch>", input.Type, location);
@@ -41,10 +41,8 @@ internal sealed partial class Frontend
             }
             if (!coverage.Exhaustive)
                 diagnostics.Report("SHP3021", "switch 位置分支必须覆盖所有选择值；无法证明时请增加无守卫兜底。", syntax);
-            var results = BindSwitchResults(syntax, expectedType, valueInputs);
-            for (var index = 0; index < arms.Count; index++)
-                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
-            return new HirSwitch(input, snapshot, arms, results.Type, location) { PreservesCopyReceiver = PreserveSwitchReceiver(input) };
+            return PrepareSwitch(syntax, expectedType, valueInputs,
+                new HirSwitch(input, snapshot, arms, TypeSymbol.Int, location) { PreservesCopyReceiver = PreserveSwitchReceiver(input) }, inferOnly);
         }
 
         private HirStatement BindPositionalSwitchStatement(SwitchStatementSyntax syntax, HirExpression input)

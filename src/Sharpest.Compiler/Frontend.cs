@@ -1106,12 +1106,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return value;
         }
 
-        private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType)
+        private HirExpression BindSwitch(SwitchExpressionSyntax syntax, TypeSymbol? expectedType, bool inferOnly = false)
         {
+            if (switchInputs.ContainsKey(syntax)) return CompleteSwitch(syntax, expectedType);
             var input = BindExpression(syntax.GoverningExpression);
             if (IsPositionalSwitch(input.Type, syntax.Arms.Select(arm => arm.Pattern)))
-                return BindPositionalSwitch(syntax, input, expectedType);
-            if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType);
+                return BindPositionalSwitch(syntax, input, expectedType, inferOnly);
+            if (input.Type is VariantTypeSymbol variant) return BindVariantSwitch(syntax, input, variant, expectedType, inferOnly);
             IReadOnlyDictionary<ExpressionSyntax, int>? stringLabels = null;
             if (input.Type == TypeSymbol.String)
                 input = BindStringDiscriminant(input, syntax.Arms.SelectMany(arm => arm.Pattern.DescendantNodesAndSelf()
@@ -1143,13 +1144,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (ScalarPatterns.Except(domain, covered).Count != 0)
                 diagnostics.Report("SHP3021", "switch 表达式必须覆盖所有选择值；守卫不保证匹配，请补充无守卫的兜底模式。", syntax);
-            var results = BindSwitchResults(syntax, expectedType, valueInputs);
-            for (var index = 0; index < arms.Count; index++)
-                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
-            return new HirSwitch(input, variable, arms, results.Type, SourceLocation.At(syntax));
+            return PrepareSwitch(syntax, expectedType, valueInputs,
+                new HirSwitch(input, variable, arms, TypeSymbol.Int, SourceLocation.At(syntax)), inferOnly);
         }
 
-        private HirExpression BindVariantSwitch(SwitchExpressionSyntax syntax, HirExpression input, VariantTypeSymbol type, TypeSymbol? expectedType)
+        private HirExpression BindVariantSwitch(SwitchExpressionSyntax syntax, HirExpression input, VariantTypeSymbol type, TypeSymbol? expectedType, bool inferOnly)
         {
             var location = SourceLocation.At(syntax);
             var snapshot = new VariableSymbol(frontend.nextVariable++, "<match>", type, location);
@@ -1184,10 +1183,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (tags.Any(tag => ScalarPatterns.Except([VariantPatternDomain(type, tag)], covered[tag]).Count != 0))
                 diagnostics.Report("SHP3021", "switch 必须覆盖所有活动分支和负载值；守卫不保证匹配。", syntax);
-            var results = BindSwitchResults(syntax, expectedType, valueInputs);
-            for (var index = 0; index < arms.Count; index++)
-                arms[index] = arms[index] with { Value = results.Values[index], OutputLocals = valueInputs[index].Outputs.ToArray() };
-            return new HirVariantSwitch(input, snapshot, arms, results.Type, location);
+            return PrepareSwitch(syntax, expectedType, valueInputs,
+                new HirVariantSwitch(input, snapshot, arms, TypeSymbol.Int, location), inferOnly);
         }
 
         private IReadOnlyList<ScalarPatternRange> BindScalarPattern(PatternSyntax pattern, TypeSymbol inputType, List<VariableSymbol> bindings, bool allowBinding)
