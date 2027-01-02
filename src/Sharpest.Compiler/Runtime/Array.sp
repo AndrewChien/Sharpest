@@ -4,6 +4,18 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static void Copy<T>(T[] sourceArray, T[] destinationArray, int length)
+        {
+            Copy(sourceArray, 0, destinationArray, 0, length);
+        }
+
+        public static void Copy<T>(T[] sourceArray, int sourceIndex, T[] destinationArray, int destinationIndex, int length)
+        {
+            ReadOnlySpan<T> source = sourceArray;
+            Span<T> destination = destinationArray;
+            source.Slice(sourceIndex, length).CopyTo(destination.Slice(destinationIndex, length));
+        }
+
         public static void ForEach<T>(T[] array, Action<T> action)
         {
             for (int i = 0; i < array.Length; i++)

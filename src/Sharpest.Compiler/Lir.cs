@@ -1069,6 +1069,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 current.Instructions.Add(new LirBorrowEnd(rangeLoan, removeRange.Location));
                 return new(TypeSymbol.Void, null, 0);
             case HirListCopyTo copy: return LowerListCopyTo(copy);
+            case HirArrayCopy copy: return LowerArrayCopy(copy);
             case HirArrayReverse reverse: return LowerArrayReverse(reverse);
             case HirSequenceForEach traversal: return LowerSequenceForEach(traversal);
             case HirListReverse reverse: return LowerListReverse(reverse);

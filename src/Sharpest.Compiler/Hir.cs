@@ -140,6 +140,8 @@ public sealed record HirListRemoveRange(HirExpression Receiver, HirExpression In
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListCopyTo(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
+public sealed record HirArrayCopy(IReadOnlyList<HirExpression> Arguments, IReadOnlyList<int> ArgumentEvaluationOrder,
+    bool Self, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListReverse(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSequenceForEach(HirExpression Receiver, HirExpression Action, IReadOnlyList<int> ArgumentEvaluationOrder,

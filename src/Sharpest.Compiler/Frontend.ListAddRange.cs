@@ -28,13 +28,13 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "List.AddRange 来源与目标元素类型必须相同。", args[0]);
             if (!list.ElementType.IsCopy)
                 diagnostics.Report("SHP3057", "List.AddRange 仅复制 Copy 元素，不能隐式克隆拥有值。", syntax);
-            return new HirListAddRange(receiver, source, SameStableList(receiver, source), location);
+            return new HirListAddRange(receiver, source, SameStablePlace(receiver, source), location);
         }
 
-        private static bool SameStableList(HirExpression left, HirExpression right) => (left, right) switch
+        private static bool SameStablePlace(HirExpression left, HirExpression right) => (left, right) switch
         {
             (HirVariable a, HirVariable b) => a.Variable == b.Variable,
-            (HirField a, HirField b) => a.Field == b.Field && SameStableList(a.Receiver, b.Receiver),
+            (HirField a, HirField b) => a.Field == b.Field && SameStablePlace(a.Receiver, b.Receiver),
             _ => false
         };
     }

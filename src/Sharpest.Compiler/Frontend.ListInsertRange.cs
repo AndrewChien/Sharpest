@@ -37,7 +37,7 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1004", "List.InsertRange 来源与目标元素类型必须相同。", syntax);
             if (!list.ElementType.IsCopy)
                 diagnostics.Report("SHP3057", "List.InsertRange 仅复制 Copy 元素，不能隐式克隆拥有值。", syntax);
-            return new HirListInsertRange(receiver, index, source, sourceFirst, SameStableList(receiver, source), location);
+            return new HirListInsertRange(receiver, index, source, sourceFirst, SameStablePlace(receiver, source), location);
         }
     }
 }

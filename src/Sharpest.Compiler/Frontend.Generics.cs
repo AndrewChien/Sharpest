@@ -54,7 +54,7 @@ internal sealed partial class Frontend
                 parameter.HasRuntimeCopyProof = true;
                 parameter.HasRuntimeDefaultValueProof = queryKind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast;
             }
-        if (arrayAlgorithmDeclarations.Contains(syntax) && syntax.Identifier.ValueText is "ConvertAll" or "ForEach")
+        if (arrayAlgorithmDeclarations.Contains(syntax) && syntax.Identifier.ValueText is "ConvertAll" or "ForEach" or "Copy")
             parameters[0].HasRuntimeCopyProof = true;
         if (diagnostics.HasErrors) return;
         var previous = activeTypeArguments;
@@ -210,7 +210,7 @@ internal sealed partial class Frontend
                 values.Add(actual);
                 return true;
             }
-            if (inferred.TryGetValue(parameter, out var prior)) return prior == actual;
+            if (inferred.TryGetValue(parameter, out var prior)) return TupleArrayIdentity.SameElement(prior, actual);
             inferred.Add(parameter, actual);
         }
         else if (pattern is DelegateTypeSymbol expectedDelegate && actual is DelegateTypeSymbol actualDelegate &&
