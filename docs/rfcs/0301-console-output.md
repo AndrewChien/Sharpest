@@ -15,7 +15,7 @@ Console.WriteLine();
 
 包含Console标识符的源码可触发门面注入；源码已声明System.Console类型或同名命名空间时不注入，其他局部／类型遮蔽仍按普通名称解析。仅嵌入声明的语法节点身份可以绑定输出原语，用户提供相同文件路径或相同方法名称不能取得内建效果。无需完整BCL元数据或CLR。
 
-数值、bool、char、对象、char[]、格式字符串及params等Console重载尚未开放。需要已有整数／bool格式化时使用当前受支持插值，例如 Console.WriteLine($"count={count}")；插值保持原有求值顺序、分配及清理规则，不是新的零分配格式化接口。方法组的签名也遵循实际in string契约，不承诺BCL的Action<string>适配。
+整数、bool和char重载由[RFC 0302](0302-console-scalar-output.md)扩展；本RFC维护字符串与平台输出契约。浮点、对象、char[]、格式字符串及params等重载尚未开放。已有插值仍可调用，例如 Console.WriteLine($"count={count}")，保留原分配及清理规则。字符串方法组遵循实际in string契约，不承诺BCL的Action<string>适配。
 
 ## 输出效果与所有权
 

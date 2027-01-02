@@ -2,6 +2,46 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class LlvmEmitter
 {
+    private void EmitConsoleWrite(LirConsoleWrite output)
+    {
+        var type = output.Source.Type;
+        var value = Register($"load {Type(type)}, ptr {Address(output.Source)}");
+        string data, length;
+        if (type == TypeSymbol.String)
+        {
+            data = Register($"extractvalue %sharpest.string {value}, 0");
+            length = Register($"extractvalue %sharpest.string {value}, 1");
+        }
+        else if (type == TypeSymbol.Bool)
+        {
+            data = Register($"select i1 {value}, ptr @sharpest_format_true, ptr @sharpest_format_false");
+            length = Register($"select i1 {value}, i32 4, i32 5");
+        }
+        else
+        {
+            data = "%console_buffer";
+            if (type == TypeSymbol.Char)
+            {
+                value = Register($"zext i16 {value} to i32");
+                var surrogate = Register($"sub i32 {value}, 55296");
+                PanicIf(Register($"icmp ult i32 {surrogate}, 2048"));
+                var ascii = Register($"icmp ult i32 {value}, 128");
+                var twoBytes = Register($"icmp ult i32 {value}, 2048");
+                var extended = Register($"select i1 {twoBytes}, i32 2, i32 3");
+                length = Register($"select i1 {ascii}, i32 1, i32 {extended}");
+                EmitInterpolatedChar(data, value);
+            }
+            else
+            {
+                var suffix = IntegerTypes.Is64(type) ? "_i64" : "";
+                var signed = IntegerTypes.IsUnsigned(type) ? "false" : "true";
+                length = Register($"call i32 @sharpest_decimal_length{suffix}({Type(type)} {value}, i1 {signed})");
+                Line($"  call void @sharpest_write_decimal{suffix}(ptr {data}, {Type(type)} {value}, i32 {length}, i1 {signed})");
+            }
+        }
+        Line($"  call void @sharpest_console_write(ptr {data}, i32 {length})");
+    }
+
     private void EmitConsoleRuntime()
     {
         // Redirected output is UTF-8 without a BOM. Console output uses bounded UTF-16

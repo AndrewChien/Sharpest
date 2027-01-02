@@ -677,6 +677,10 @@ internal sealed partial class LlvmEmitter
             Line($"  %text_count{conversion.Target.Id} = alloca i32");
             Line($"  %text_error_slot{conversion.Target.Id} = alloca i32");
         }
+        var consoleScalar = function.Blocks.SelectMany(b => b.Instructions).OfType<LirConsoleWrite>()
+            .FirstOrDefault(write => IntegerTypes.IsInteger(write.Source.Type))?.Source.Type;
+        if (consoleScalar is not null)
+            Line($"  %console_buffer = alloca [{(consoleScalar == TypeSymbol.Char ? 3 : IntegerTypes.Is64(consoleScalar) ? 20 : 11)} x i8], align 1");
         foreach (var slot in function.Slots.Where(s => s.OwnsValue || s == returnedOutput)) Clear(slot);
         for (var i = 0; i < parameters.Length; i++)
         {
@@ -773,12 +777,7 @@ internal sealed partial class LlvmEmitter
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
-            case LirConsoleWrite output:
-                var outputValue = Register($"load %sharpest.string, ptr {Address(output.Source)}");
-                var outputData = Register($"extractvalue %sharpest.string {outputValue}, 0");
-                var outputLength = Register($"extractvalue %sharpest.string {outputValue}, 1");
-                Line($"  call void @sharpest_console_write(ptr {outputData}, i32 {outputLength})");
-                break;
+            case LirConsoleWrite output: EmitConsoleWrite(output); break;
             case LirStringConcat text: EmitStringConcat(text); break;
             case LirStringInterpolation text: EmitStringInterpolation(text); break;
             case LirStringSnapshot text:

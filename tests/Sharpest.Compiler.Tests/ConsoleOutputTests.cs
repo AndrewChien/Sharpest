@@ -116,8 +116,8 @@ public sealed class ConsoleOutputTests
 
     [Theory]
     [InlineData("Console.Write();")]
-    [InlineData("Console.Write(1);")]
-    [InlineData("Console.WriteLine(true);")]
+    [InlineData("Console.Write(1.25f);")]
+    [InlineData("Console.WriteLine(1.25);")]
     [InlineData("Console.Write(value: \"x\", value: \"y\");")]
     [InlineData("Console.Write(other: \"x\");")]
     [InlineData("Console.WriteLine<int>(1);")]

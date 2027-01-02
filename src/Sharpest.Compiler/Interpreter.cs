@@ -509,6 +509,15 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         }
     }
 
+    private static string FormatTextScalar(RuntimeValue value)
+    {
+        if (value.Type == TypeSymbol.Char && value.Scalar is >= 0xD800 and <= 0xDFFF)
+            throw new SharpestPanicException("字符文本输出不能将 UTF-16 代理码元编码为有效 UTF-8。");
+        return value.Type == TypeSymbol.Bool ? (value.Scalar != 0 ? "True" : "False")
+            : value.Type == TypeSymbol.Char ? ((char)value.Scalar).ToString()
+            : IntegerTypes.Value(value.Scalar, value.Type).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private RuntimeValue Interpolate(HirStringInterpolation expression, Frame frame)
     {
         var bytes = new List<byte>();
@@ -525,13 +534,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             }
             else
             {
-                var value = values[i].Scalar;
-                if (part.Type == TypeSymbol.Char && value is >= 0xD800 and <= 0xDFFF)
-                    throw new SharpestPanicException("字符插值不能将 UTF-16 代理码元编码为有效 UTF-8。");
-                var formatted = part.Type == TypeSymbol.Bool ? (value != 0 ? "True" : "False")
-                    : part.Type == TypeSymbol.Char ? ((char)value).ToString()
-                    : IntegerTypes.Value(value, part.Type).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                added = new System.Text.UTF8Encoding(false, true).GetBytes(formatted);
+                added = new System.Text.UTF8Encoding(false, true).GetBytes(FormatTextScalar(values[i]));
             }
             if ((long)bytes.Count + added.Length > int.MaxValue)
                 throw new SharpestPanicException("字符串插值长度溢出。");
@@ -563,9 +566,11 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
             case HirConsoleWrite write:
                 var consoleValue = BorrowPlace(write.Value, frame).Read().RequireInitialized();
-                var consoleBytes = (consoleValue.Object?.Fields ?? consoleValue.Fields!).Take(SequenceLength(consoleValue)).Select(b => (byte)b.Scalar).ToArray();
-                if (consoleBytes.Length == 0) return RuntimeValue.Default(TypeSymbol.Void);
-                var consoleContent = new System.Text.UTF8Encoding(false, true).GetString(consoleBytes);
+                var consoleContent = consoleValue.Type == TypeSymbol.String
+                    ? new System.Text.UTF8Encoding(false, true).GetString((consoleValue.Object?.Fields ?? consoleValue.Fields!)
+                        .Take(SequenceLength(consoleValue)).Select(b => (byte)b.Scalar).ToArray())
+                    : FormatTextScalar(consoleValue);
+                if (consoleContent.Length == 0) return RuntimeValue.Default(TypeSymbol.Void);
                 try { output?.Write(consoleContent); }
                 catch (IOException error) { throw new SharpestPanicException($"标准输出写入失败：{error.Message}"); }
                 standardOutput.Append(consoleContent);

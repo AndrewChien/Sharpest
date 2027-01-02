@@ -5,7 +5,9 @@ internal sealed partial class LlvmEmitter
     private void EmitInterpolationRuntime(LirProgram program)
     {
         var scalars = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
-            .OfType<LirStringInterpolation>().SelectMany(t => t.Inputs).Select(p => p.Type).ToHashSet();
+            .OfType<LirStringInterpolation>().SelectMany(t => t.Inputs).Select(p => p.Type)
+            .Concat(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions)
+                .OfType<LirConsoleWrite>().Select(output => output.Source.Type).Where(type => type != TypeSymbol.String)).ToHashSet();
         if (scalars.Contains(TypeSymbol.Bool))
         {
             Line("@sharpest_format_true = private unnamed_addr constant [4 x i8] c\"True\", align 1");
