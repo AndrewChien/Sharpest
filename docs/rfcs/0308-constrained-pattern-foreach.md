@@ -40,7 +40,7 @@ GetEnumerator／MoveNext仍须为无显式参数的非泛型实例方法；MoveN
 
 全Copy数据模型无需因约束遍历增加堆存储。拥有枚举器／元素沿普通具体化清理，正常耗尽、continue、break和return均清理尚有的资源；返回的拥有结果转交调用方，不随枚举器再释放。实际class枚举器实现原生IDisposable时，统一drop调用一次钩子再清理字段，无须让枚举算法把该具体实现细节写入另一套释放协议。
 
-引用Current已按[RFC 0309](0309-reference-current-foreach.md)接通；扩展入口已按[RFC 0310](0310-extension-pattern-foreach.md)接通；借用聚合枚举器、异步、接口值／动态IEnumerable和struct释放钩子继续按原边界拒绝。List构造、AddRange和集合表达式的来源范围没有随本功能扩大；实际语言兼容性不能由接口名称推导。
+引用Current已按[RFC 0309](0309-reference-current-foreach.md)接通；扩展入口已按[RFC 0310](0310-extension-pattern-foreach.md)接通；借用聚合枚举器按[RFC 0311](0311-borrowed-pattern-foreach.md)接通，接口入口须声明借用返回来源；异步、接口值／动态IEnumerable和struct释放钩子继续按原边界拒绝。List构造、AddRange和集合表达式的来源范围没有随本功能扩大；实际语言兼容性不能由接口名称推导。
 
 ## 验证范围
 

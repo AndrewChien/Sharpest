@@ -16,7 +16,7 @@ internal static class SourceOwnership
             {
                 var operations = new List<OwnershipOperation>();
                 if (block.Id == 0)
-                    foreach (var parameter in function.Slots.Where(s => s.IsStaticBorrowRoot || s.IsStackBuffer || s.IsParameter && (s.Mode != ParameterMode.Out || s.Type.IsCopy)))
+                    foreach (var parameter in function.Slots.Where(s => s.IsPermissionRoot || s.IsStackBuffer || s.IsParameter && (s.Mode != ParameterMode.Out || s.Type.IsCopy)))
                     {
                         var site = $"parameter:{parameter.Id}";
                         locations.Add(site, parameter.Location);
@@ -235,12 +235,15 @@ internal static class SourceOwnership
                             for (var argumentIndex = 0; argumentIndex < call.Arguments.Count; argumentIndex++)
                             {
                                 var argument = call.Arguments[argumentIndex];
+                                if (argument.StorageLoan is { } storage)
+                                    operations.Add(call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref
+                                        ? new WriteLoan(storage, site) : new ReadLoan(storage, site));
                                 if (argument.Loan is { } loan)
                                 {
                                     if (call.Function.Parameters[argumentIndex].Mode == ParameterMode.Out)
                                         operations.AddRange(Access(argument.Reference! with { ThroughLoan = loan },
                                             new InitializeField(Name(argument.Reference!.Canonical.Root), Path(argument.Reference), site), site));
-                                    else operations.Add((call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
+                                    else operations.Add((argument.StorageLoan is null && call.Function.Parameters[argumentIndex].Mode == ParameterMode.Ref || call.Function.Parameters[argumentIndex].Type is SpanTypeSymbol { ReadOnly: false })
                                         ? new WriteLoan(loan, site) : new ReadLoan(loan, site));
                                 }
                                 else if (argument.Value is { Slot: { } source } value)

@@ -183,7 +183,7 @@ public sealed class RefStructTests
     public void Invalid_lifetimes_and_storage_are_rejected(string body)=>Reject(RefStructCases.Source(body));
 
     [Theory]
-    [InlineData("ref struct R {readonly ReadOnlySpan<int> x;public R(ReadOnlySpan<int> v){x=v;}}")]
+    [InlineData("ref struct R {ReadOnlySpan<int> x;public R(ReadOnlySpan<int> v){x=v;}}")]
     [InlineData("readonly ref struct R {readonly Span<int> x;public R(Span<int> v){x=v;}}")]
     [InlineData("readonly ref struct R {readonly ReadOnlySpan<int> x;readonly int[] y;public R(ReadOnlySpan<int> v){x=v;y=new int[0];}}")]
     [InlineData("readonly ref struct R {readonly int x;public R(int v){x=v;}}")]

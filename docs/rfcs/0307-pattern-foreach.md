@@ -4,17 +4,17 @@
 
 ## 成员形状
 
-普通非接口、非借用聚合的命名class／struct可声明public实例GetEnumerator()，按值返回同样限制下的枚举器类型。枚举器提供public实例bool MoveNext()及显式声明的public可读实例属性Current。方法必须非泛型、没有显式参数；同名带参数重载不参与隐式枚举选择。仅有可选参数或params的方法也不当作本阶段的无参数模式。
+非接口命名class／struct可声明public实例GetEnumerator()，按值返回非接口命名枚举器；借用ref struct来源与枚举器按[RFC 0311](0311-borrowed-pattern-foreach.md)的固定字段及来源契约检查。枚举器提供public实例bool MoveNext()及显式声明的public可读实例属性Current。方法必须非泛型、没有显式参数；同名带参数重载不参与隐式枚举选择。仅有可选参数或params的方法也不当作本阶段的无参数模式。
 
 GetEnumerator和MoveNext须各有唯一匹配形状，返回模式须为按值。Current可使用已有用户getter或Copy自动属性；字段、仅set属性、非public属性不能替代它。Current的ref／ref readonly结果按[RFC 0309](0309-reference-current-foreach.md)接通，借用视图／聚合值结果仍拒绝。拥有型自动属性提供的只读投影不能隐式移出，报SHP3017；需要拥有元素时，使用合法getter显式创建或转交独立结果，并继续接受函数体所有权检查。
 
-支持普通及泛型拥有者，包括开放函数中形状已确定的Range<T>等命名类型；成员仍直接绑定到相应类型。类型参数自身的接口约束枚举由[RFC 0308](0308-constrained-pattern-foreach.md)接通；扩展GetEnumerator由[RFC 0310](0310-extension-pattern-foreach.md)接通；接口值枚举、继承查找、ref struct枚举器、记录位置参数合成的Current、异步枚举留待后续；ref／ref readonly foreach见RFC0309；不转换到IEnumerable，也不装箱。无可用模式或不支持的结果形状报SHP3017；await沿原SHP0002拒绝，既有类型、访问权限、只读接收者和所有权诊断仍有效。
+支持普通及泛型拥有者，包括开放函数中形状已确定的Range<T>等命名类型；成员仍直接绑定到相应类型。类型参数自身的接口约束枚举由[RFC 0308](0308-constrained-pattern-foreach.md)接通；扩展GetEnumerator由[RFC 0310](0310-extension-pattern-foreach.md)接通；ref struct枚举器由[RFC 0311](0311-borrowed-pattern-foreach.md)接通；接口值枚举、继承查找、记录位置参数合成的Current、异步枚举留待后续；ref／ref readonly foreach见RFC0309；不转换到IEnumerable，也不装箱。无可用模式或不支持的结果形状报SHP3017；await沿原SHP0002拒绝，既有类型、访问权限、只读接收者和所有权诊断仍有效。
 
 普通foreach的显式变量类型仍须与Current类型相同，var采用Current类型；本功能不扩大既有元素转换规则。声明解构复用已有元组／Deconstruct、显式叶转换、嵌套和丢弃。数组、List、Span／ReadOnlySpan和OwnedIterator继续走既有内建遍历，其隐式借用／消费契约保持。
 
 ## 单次求值与真实存储
 
-来源表达式只绑定一次，GetEnumerator在循环前调用一次。稳定变量、字段或其他现有可借用位置按方法接收者模式调用，不因foreach复制或消费原拥有者。无稳定位置的来源保存为私有局部，生命周期覆盖循环；嵌套接收者临时量遵守现有表达式借用和清理规则。GetEnumerator当前不能返回借用聚合或引用，因此不会暗中在枚举器中保留未经检查的来源引用。
+来源表达式只绑定一次，GetEnumerator在循环前调用一次。稳定变量、字段或其他现有可借用位置按方法接收者模式调用，不因foreach复制或消费原拥有者。无稳定位置的来源保存为私有局部，生命周期覆盖循环；嵌套接收者临时量遵守现有表达式借用和清理规则。GetEnumerator可按[RFC 0311](0311-borrowed-pattern-foreach.md)按值返回受检查的借用聚合，全部来源随枚举器保留；引用句柄返回仍拒绝，不允许未经检查的来源借用。
 
 返回的枚举器保存为一个私有可写局部，每次MoveNext及Current均使用同一槽，不按轮次复制可变struct状态。MoveNext为false时不读取Current；为true时只读取一次，并在独立迭代作用域中初始化用户绑定，然后执行循环体。空来源仍创建一次枚举器并做第一次MoveNext判断。
 

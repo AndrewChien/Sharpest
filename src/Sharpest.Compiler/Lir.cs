@@ -2,9 +2,10 @@ namespace Sharpest.Compiler;
 
 public sealed record Slot(int Id, string Name, TypeSymbol Type, SourceLocation Location, bool IsParameter = false,
     ParameterMode Mode = ParameterMode.Value, bool IsStaticBorrowRoot = false, bool IsStackBuffer = false,
-    bool IsConstructingObject = false)
+    bool IsConstructingObject = false, bool IsBorrowReferentRoot = false)
 {
     public bool IsBorrowed => Mode != ParameterMode.Value;
+    public bool IsPermissionRoot => IsStaticBorrowRoot || IsBorrowReferentRoot;
     public bool OwnsValue => !Type.IsCopy && Type is not SpanTypeSymbol && !IsBorrowed;
 }
 public sealed record ReferenceValue(int Id, TypeSymbol Type);
@@ -365,7 +366,7 @@ public sealed record LirBinary(Slot Target, Operand Left, BinaryOperator Operato
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [Left, Right];
 }
-public sealed record LirArgument(Operand? Value, Place? Reference = null, string? Loan = null, Place? ViewSource = null)
+public sealed record LirArgument(Operand? Value, Place? Reference = null, string? Loan = null, Place? ViewSource = null, string? StorageLoan = null)
 {
     public TypeSymbol Type => Reference?.Type ?? Value!.Value.Type;
 }
@@ -456,7 +457,15 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         foreach (var parameter in function.Symbol.Parameters)
         {
             var slot = AddVariable(parameter, isParameter: true);
-            if (parameter.Type.IsBorrowedValue) views.Add(parameter.Id, new(slot, new(slot, [])));
+            if (parameter.Type is NamedTypeSymbol { IsRefLike: true })
+            {
+                // The borrowed data is independent of the incoming aggregate's physical
+                // header. Mutable Copy state must not gain write access to that data.
+                var referents = new Slot(slots.Count, $"$referents{slot.Id}", TypeSymbol.Int, parameter.Location, IsBorrowReferentRoot: true);
+                slots.Add(referents);
+                views.Add(parameter.Id, new(slot, new(referents, [])));
+            }
+            else if (parameter.Type.IsBorrowedValue) views.Add(parameter.Id, new(slot, new(slot, [])));
         }
         current = NewBlock();
         LowerStatement(function.Body);
@@ -1564,7 +1573,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
             arguments[position] = LowerArgument(call.Arguments[position]);
         }
         for (var i = 0; i < arguments.Length; i++)
-            if (arguments[i].Loan is { } id && (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
+            if ((arguments[i].StorageLoan ?? arguments[i].Loan) is { } id && (call.Function.Parameters[i].Mode is ParameterMode.Ref or ParameterMode.Out || call.Function.Parameters[i].Type is SpanTypeSymbol { ReadOnly: false }))
                 current.Instructions.Add(new LirBorrowActivate(id, call.Location));
         return arguments;
 
@@ -1576,7 +1585,14 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var referents = ViewPlace(aggregate);
                 var id = $"call{loan++}";
                 current.Instructions.Add(new LirBorrowStart(id, referents, a.Location));
-                if (a is HirBorrowArgument) return new LirArgument(null, new Place(aggregate.Value, []), id, referents);
+                if (a is HirBorrowArgument header)
+                {
+                    var storage = new Place(aggregate.Value, []);
+                    var storageLoan = $"header{loan++}";
+                    current.Instructions.Add(new LirBorrowStart(storageLoan, storage, a.Location, header.Mode,
+                        TwoPhase: header.Mode == ParameterMode.Ref));
+                    return new LirArgument(null, storage, id, referents, storageLoan);
+                }
                 // Later arguments may update scalar fields of constructor this.
                 // A by-value input observes its value at its own evaluation point.
                 var snapshot = Temporary(a.Type, a.Location);
@@ -1608,7 +1624,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
     private void EndArguments(IReadOnlyList<LirArgument> arguments, SourceLocation location)
     {
         foreach (var argument in arguments.Reverse())
+        {
+            if (argument.StorageLoan is { } storage) current.Instructions.Add(new LirBorrowEnd(storage, location));
             if (argument.Loan is { } id) current.Instructions.Add(new LirBorrowEnd(id, location));
+        }
     }
 
     private static Place ViewPlace(ViewValue view) => new(view.Value, [], view.Source.ThroughLoan, Provenance: view.Source.Canonical);

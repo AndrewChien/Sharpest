@@ -32,9 +32,9 @@ Current仍须为public可读实例属性。按值的Copy自动属性继续可用
 
 接口引用Current按既有规则在属性上声明BorrowedFrom来源，例如[BorrowedFrom("this")] ref T Current { get; }。返回模式、类型、接收者效果和来源承诺分别检查；ref readonly结果本身不意味着getter接收者只读。开放模板保存已选属性契约，具体化沿完整签名匹配实际getter，ref和ref readonly实现不能互相替代。
 
-GetEnumerator仍按值返回非借用命名枚举器，或具有相应接口约束的类型参数。本功能不允许枚举器暗中保存对来源的未经检查借用；用户定义的GetEnumerator若显式取走拥有缓冲区，须按原所有权规则恢复其借用接收者。示例中的来源变空是其函数体显式实现的转交效果，不是foreach对所有来源新增的隐式消费行为。
+GetEnumerator按值返回命名枚举器，或具有相应接口约束的类型参数；借用聚合枚举器按[RFC 0311](0311-borrowed-pattern-foreach.md)接通。本功能不允许枚举器暗中保存对来源的未经检查借用；用户定义的GetEnumerator若显式取走拥有缓冲区，须按原所有权规则恢复其借用接收者。示例中的来源变空是其函数体显式实现的转交效果，不是foreach对所有来源新增的隐式消费行为。
 
-扩展GetEnumerator见[RFC 0310](0310-extension-pattern-foreach.md)；借用聚合枚举器、异步、接口值／动态IEnumerable和struct释放钩子继续独立推进；ref解构foreach及已有变量解构头部没有开放。没有新增HIR／LIR指令、运行时借用表、接口分派、装箱或遍历堆包装。按值Current已有的独立拥有输出行为保持。
+扩展GetEnumerator见[RFC 0310](0310-extension-pattern-foreach.md)；借用聚合枚举器见[RFC 0311](0311-borrowed-pattern-foreach.md)；异步、接口值／动态IEnumerable和struct释放钩子继续独立推进；ref解构foreach及已有变量解构头部没有开放。没有新增HIR／LIR指令、运行时借用表、接口分派、装箱或遍历堆包装。按值Current已有的独立拥有输出行为保持。
 
 ## 必要验证
 

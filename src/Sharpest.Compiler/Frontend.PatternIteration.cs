@@ -11,7 +11,7 @@ internal sealed partial class Frontend
     private readonly Dictionary<(CommonForEachStatementSyntax Loop, string Member), ConstraintCallBinding> patternIterationBindings = [];
 
     private static bool IsPatternIterationType(TypeSymbol type) =>
-        type is NamedTypeSymbol { IsInterface: false, IsRefLike: false } or TypeParameterSymbol;
+        type is NamedTypeSymbol { IsInterface: false } or TypeParameterSymbol;
 
     private sealed partial class BodyBinder
     {
@@ -19,13 +19,13 @@ internal sealed partial class Frontend
         {
             var location = SourceLocation.At(loop);
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
-            if (source.Type is NamedTypeSymbol { IsInterface: true } || source.Type.IsBorrowedValue)
-                return Invalid("用户枚举来源不能是动态接口值或借用聚合。");
+            if (source.Type is NamedTypeSymbol { IsInterface: true })
+                return Invalid("用户枚举来源不能是动态接口值。");
             var getEnumerator = FindPatternGetEnumerator(source, loop, out var extension);
             if (getEnumerator is null) return new HirEmpty(location);
             var enumeratorType = getEnumerator.ReturnType;
-            if (getEnumerator.HasBorrowedResult || !IsPatternIterationType(enumeratorType))
-                return Invalid("GetEnumerator 必须按值返回非接口、非借用聚合的枚举器或受约束的枚举器类型参数。");
+            if (getEnumerator.ReturnMode != ParameterMode.Value || !IsPatternIterationType(enumeratorType))
+                return Invalid("GetEnumerator 必须按值返回非接口命名枚举器或受约束的枚举器类型参数；借用聚合沿正常来源契约检查。");
             var moveNext = FindPatternMethod(enumeratorType, "MoveNext", loop);
             if (moveNext is null) return new HirEmpty(location);
             if (moveNext.HasBorrowedResult || moveNext.ReturnType != TypeSymbol.Bool)

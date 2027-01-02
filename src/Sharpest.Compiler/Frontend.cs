@@ -217,7 +217,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             { var (symbol, syntax) = typeDeclarations[index]; EnsureMembers(symbol, syntax); }
             foreach (var (symbol, _) in typeDeclarations.Where(t => t.Symbol.IsRefLike))
                 if (!constructors.ContainsKey(symbol))
-                    diagnostics.Report("SHP3034", "readonly ref struct 需要显式构造函数。", symbol.Location);
+                    diagnostics.Report("SHP3034", "ref struct 需要显式构造函数。", symbol.Location);
             CheckInterfaceDeclarations();
             BindRecordDefaults();
             BindMethodDefaults();
@@ -465,8 +465,6 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                         isStruct, TypeHasModifier(type, SyntaxKind.StaticKeyword), SourceLocation.At(type))
                         { IsInterface = type is InterfaceDeclarationSyntax, TypeArguments = typeParameters, IsReadOnlyStruct = isStruct && TypeHasModifier(type, SyntaxKind.ReadOnlyKeyword),
                           IsRefLike = isStruct && TypeHasModifier(type, SyntaxKind.RefKeyword) };
-                    if (symbol.IsRefLike && !symbol.IsReadOnly)
-                        diagnostics.Report("SHP3034", "当前借用聚合要求 readonly ref struct。", type);
                     var typeKey = Join(prefix, type.Identifier.ValueText) + (typeParameters.Count == 0 ? "" : "`" + typeParameters.Count);
                     if (!types.TryAdd(typeKey, symbol)) diagnostics.Report("SHP1003", $"重复的类型 {fullName}。", type);
                     else
@@ -533,7 +531,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 diagnostics.Report("SHP3033", "readonly struct 的实例字段必须声明 readonly。", field);
             var fieldType = BindType(field.Declaration.Type, false, symbol.FullName);
             if (fieldType.IsBorrowedValue && !symbol.IsRefLike)
-                diagnostics.Report("SHP3013", "借用值只能存储在受检查的 readonly ref struct 中。", field);
+                diagnostics.Report("SHP3013", "借用值只能存储在受检查的 ref struct 中。", field);
             foreach (var item in field.Declaration.Variables)
             {
                 if (!names.Add(item.Identifier.ValueText)) diagnostics.Report("SHP1003", $"重复的成员 {item.Identifier.ValueText}。", item);

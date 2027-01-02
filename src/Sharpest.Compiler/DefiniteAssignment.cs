@@ -46,7 +46,7 @@ internal static class DefiniteAssignment
                 referenceRoots[phi.Target.Id] = first.Concat(second).ToHashSet();
         }
         var all = function.Slots.SelectMany(s => Leaves(new Place(s, []))).Concat(referenceRoots.Keys.Select(ReferenceKey)).ToHashSet();
-        var parameters = function.Slots.Where(s => s.IsStaticBorrowRoot || s.IsStackBuffer || s.IsParameter && s.Mode != ParameterMode.Out).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
+        var parameters = function.Slots.Where(s => s.IsPermissionRoot || s.IsStackBuffer || s.IsParameter && s.Mode != ParameterMode.Out).SelectMany(s => Leaves(new Place(s, []))).ToHashSet();
         var input = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         var output = function.Blocks.ToDictionary(b => b.Id, _ => new HashSet<string>(all));
         // LIR places and type layouts are stable during this function analysis. Expand each

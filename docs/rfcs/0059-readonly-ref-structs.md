@@ -1,6 +1,6 @@
 # RFC 0059：只读借用聚合
 
-状态：原型。提供原始 TinyCsvParser.CsvRow 所需的 readonly ref struct、视图字段及来源传递基础。性能、内存和生成代码继续以 Rust 为主对照；实际 CsvRow 的文本与反转义适配见 [RFC 0061](0061-csv-row-owned-text.md)，原始 C# 接口仍有显式所有权差异。
+状态：原型。可变Copy状态及借用枚举扩展见[RFC 0311](0311-borrowed-pattern-foreach.md)，本RFC保留只读子集契约。提供原始 TinyCsvParser.CsvRow 所需的 readonly ref struct、视图字段及来源传递基础。性能、内存和生成代码继续以 Rust 为主对照；实际 CsvRow 的文本与反转义适配见 [RFC 0061](0061-csv-row-owned-text.md)，原始 C# 接口仍有显式所有权差异。
 
 ## 类型与表面语法
 
