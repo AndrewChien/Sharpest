@@ -4,6 +4,8 @@
     <AssemblyName>sharpest</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Sharpest.Compiler.Tests" />
     <ProjectReference Include="../Sharpest.Compiler/Sharpest.Compiler.csproj" />
+    <EmbeddedResource Include="Templates/Console/Program.sp" LogicalName="Sharpest.Cli.ConsoleTemplate.sp" />
   </ItemGroup>
 </Project>

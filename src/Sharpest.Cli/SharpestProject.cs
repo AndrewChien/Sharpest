@@ -10,6 +10,20 @@ public sealed record SharpestProject(string ProjectPath, IReadOnlyList<string> S
     public string DefaultOutputPath(string profile) => Path.Combine(Path.GetDirectoryName(ProjectPath)!,
         "bin", profile, AssemblyName + (IsLibrary ? ".dll" : ".exe"));
 
+    public static string FindInDirectory(string directory)
+    {
+        directory = Path.GetFullPath(directory);
+        var projects = Directory.EnumerateFiles(directory)
+            .Where(path => Path.GetExtension(path).Equals(".spproj", StringComparison.OrdinalIgnoreCase))
+            .Order(StringComparer.Ordinal).ToArray();
+        return projects.Length switch
+        {
+            1 => projects[0],
+            0 => throw new ArgumentException($"至少需要一个 .sp 文件或单个 .spproj 项目；当前目录没有项目：{directory}"),
+            _ => throw new ArgumentException($"当前目录有多个 .spproj 项目，请显式指定：{string.Join(", ", projects)}")
+        };
+    }
+
     public static SharpestProject Load(string path)
     {
         path = Path.GetFullPath(path);

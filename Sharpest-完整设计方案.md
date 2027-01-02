@@ -1128,7 +1128,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 ### 15.1 命令行
 
-以下是最终拟定的命令形态。当前已有显式源码和基础.spproj项目入口，详细命令见使用指南；无参数项目发现、new／test／fmt／migrate及SDK集成仍待实现：
+以下是最终拟定的命令形态。当前已有显式源码、基础.spproj项目入口，以及[RFC 0305](docs/rfcs/0305-project-creation-and-discovery.md)规定的new console与省略输入时的当前目录项目发现；详细命令见使用指南。test／fmt／migrate、SDK集成和--explain-cache仍待实现：
 
 ```text
 sharpest new console
@@ -1146,6 +1146,8 @@ sharpest build --timings --explain-cache
 可执行入口按[RFC 0300](docs/rfcs/0300-command-line-arguments.md)支持static int／void Main()及Main(string[] args)，限定唯一非泛型静态入口。参数不含可执行文件路径，沿既有拥有string[]与UTF-8字符串语义管理；正常返回自动清理。run／interpret用--隔离驱动选项并原样透传后续参数，支持.sp及.spproj。当前Windows x64通过系统拆分及严格转码建立拥有参数，非法UTF-16按致命panic处理；无参程序与DLL不引入此启动路径。
 
 初期可以作为 `dotnet` 工具分发驱动，但目标程序不依赖 `dotnet`。包管理和项目结构应保持 .NET 开发习惯，避免同时发明与语言价值无关的新格式。
+
+项目创建支持-n／--name与-o／--output，默认使用当前目录及目录名；生成Program.sp、基础.spproj，并在缺少时补充.gitignore。已有目标文件冲突时拒绝，不覆盖源码。check／interpret／emit-llvm／layout／build／build-library／run省略输入时，仅选择当前目录顶层唯一的.spproj；不向父／子目录寻找，零个或多个项目要求显式输入。显式源码／项目、目标参数透传、输出与profile覆盖继续沿原有规则。项目清单的递归源码发现与CLI的顶层项目发现是两个独立步骤。
 
 ### 15.2 项目配置
 

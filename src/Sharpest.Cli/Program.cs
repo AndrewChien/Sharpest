@@ -60,6 +60,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
     {
         Console.WriteLine("""
             Sharpest 原生编译器原型
+              sharpest new console [-n name] [-o directory]
               sharpest check <file.sp> [more.sp ...]
               sharpest interpret <file.sp> [more.sp ...] [-- args ...]
               sharpest emit-llvm <file.sp> [more.sp ...]
@@ -69,6 +70,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
               sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release] [-- args ...]
 
             以上命令可用单个 <project.spproj> 替代源码列表；build 按项目 OutputType 生成 EXE 或 DLL。
+            省略输入时在当前目录查找唯一 .spproj；不搜索父目录或子目录。
             项目默认输出到项目目录 bin/<profile>/；-o 和 --profile 可覆盖默认配置。
             任意命令可附加 --timings path.json，记录分阶段诊断（不含进程启动）。
             build/build-library/run 可附加 --cache-dir path，复用已验证的原生对象；默认禁用。
@@ -81,6 +83,20 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
     try
     {
         var command = args[0];
+        if (command == "new")
+        {
+            if (args is ["new", "--help" or "-h"] or ["new", "console", "--help" or "-h"])
+            {
+                Console.WriteLine("sharpest new console [-n|--name name] [-o|--output directory]");
+                Console.WriteLine("默认使用当前目录及目录名；保留已有文件，不执行构建、依赖恢复或 Git 初始化。");
+                return 0;
+            }
+            string created;
+            using (timings?.Measure("project.create")) created = ProjectCreation.Create(args[1..]);
+            Console.WriteLine($"已创建 console 项目：{created}");
+            Console.WriteLine($"运行：sharpest run \"{created}\"");
+            return 0;
+        }
         if (command is not ("check" or "interpret" or "emit-llvm" or "layout" or "build" or "build-library" or "run"))
             throw new ArgumentException($"未知命令 {command}。使用 --help 查看帮助。");
         var separator = Array.IndexOf(args, "--");
@@ -133,7 +149,8 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 inputs.Add(path);
             }
         }
-        if (inputs.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件或单个 .spproj 项目。");
+        if (inputs.Count == 0)
+            using (timings?.Measure("project.discover")) inputs.Add(SharpestProject.FindInDirectory(Directory.GetCurrentDirectory()));
         if (inputs.Any(IsProject) && inputs.Count != 1)
             throw new ArgumentException(".spproj 项目必须单独指定，不能混入源码列表或其他项目。");
         SharpestProject? project = null;

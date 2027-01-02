@@ -91,12 +91,24 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/cont
 
 `-c Release` 选择编译器宿主的构建配置；`--profile release` 为生成的 Sharpest 程序启用 LLVM O2 优化。两者用途不同。
 
+创建自己的控制台项目后，可以在项目目录中直接检查和运行。先保存编译器 DLL 的绝对路径，切换目录后仍可使用：
+
+```powershell
+$sharpest = (Resolve-Path src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll).Path
+dotnet $sharpest new console -n Hello -o artifacts/hello
+Push-Location artifacts/hello
+dotnet $sharpest check
+dotnet $sharpest run --profile release
+Pop-Location
+```
+
 ## 命令行
 
 通过 `dotnet run --project src/Sharpest.Cli -c Release --no-build -- <命令>` 调用：
 
 | 命令 | 用途 |
 | --- | --- |
+| `new console [-n name] [-o directory]` | 创建包含 Program.sp 的控制台项目 |
 | `check <file.sp> [more.sp ...]` | 检查语法、类型、控制流与所有权 |
 | `interpret <file.sp> [more.sp ...]` | 使用独立 HIR 参考执行器运行并打印结果 |
 | `emit-llvm <file.sp> [more.sp ...]` | 输出前端生成的 LLVM IR |
@@ -106,7 +118,7 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/cont
 | `run <file.sp> [more.sp ...]` | 编译并运行原生程序 |
 | `--help` | 查看参数与选项 |
 
-也可以将源码列表替换为单个 `.spproj` 项目，例如 `sharpest build examples/projects/console/Hello.spproj`；项目集中声明源码、目标类型和原生导出，默认输出到项目目录的 `bin/<profile>/`。格式与边界见[基础项目文件](docs/rfcs/0299-basic-project-files.md)及[项目示例](examples/projects/README.md)。
+也可以将源码列表替换为单个 `.spproj` 项目，例如 `sharpest build examples/projects/console/Hello.spproj`；项目集中声明源码、目标类型和原生导出，默认输出到项目目录的 `bin/<profile>/`。省略源码或项目输入时，这些命令只选择当前目录顶层唯一的 `.spproj`；存在多个项目时须显式指定。`new console` 默认在当前目录创建项目，并保留已有 `.gitignore`；目标文件冲突会报错。格式与边界见[基础项目文件](docs/rfcs/0299-basic-project-files.md)、[项目创建与发现](docs/rfcs/0305-project-creation-and-discovery.md)及[项目示例](examples/projects/README.md)。
 
 可执行入口支持 `static int/void Main(string[] args)`；`run` 与 `interpret` 用 `--` 透传目标参数，例如 `sharpest interpret examples/command-line/Program.sp -- --byte-length "A中😀"`。参数采用现有拥有数组和 UTF-8 字符串语义，详见[命令行参数示例](examples/command-line/README.md)与[RFC 0300](docs/rfcs/0300-command-line-arguments.md)。
 

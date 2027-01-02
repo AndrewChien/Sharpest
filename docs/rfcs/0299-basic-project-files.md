@@ -71,6 +71,6 @@ check、layout、emit-llvm及构建共用现有实际导出校验：ASCII名称�
 
 --timings增加仅在项目输入时出现的project.load阶段，范围包括XML读取、校验、源码发现及路径整理；逐文件内容读取仍各在source.read中。阶段沿现有命令父范围关闭，项目加载失败也由既有报告路径记录退出结果。不改变报告schema，不把项目发现称为增量前端或零成本配置。
 
-此阶段没有SDK resolver、完整MSBuild求值、ProjectReference／PackageReference、NuGet恢复、自动项目目录发现、无参数build、项目模板、格式化／迁移命令或正式包接口。显式写出这些配置会报错。根设计中的SDK示例仍是未来形式，不可当作当前已发布SDK使用；语言版本继续由固定编译器决定。当前原生平台保持Windows x64，不因项目中写出其他目标就交叉编译。
+项目创建及省略输入时的当前目录项目发现由后续[RFC 0305](0305-project-creation-and-discovery.md)规定；显式项目和源码输入保持本RFC契约。此阶段没有SDK resolver、完整MSBuild求值、ProjectReference／PackageReference、NuGet恢复、格式化／迁移命令或正式包接口。显式写出这些配置会报错。根设计中的SDK示例仍是未来形式，不可当作当前已发布SDK使用；语言版本继续由固定编译器决定。当前原生平台保持Windows x64，不因项目中写出其他目标就交叉编译。
 
 示例见[projects](../../examples/projects/README.md)，使用入口见[指南](../使用指南.md#项目文件)。定向短验证包括默认／显式源码顺序、共享路径、生成目录排除、非法配置、CLI各检查入口、真实导出契约、选项覆盖及两个小型原生项目；自动发现重解析点的分支目前没有另建联接／符号链接夹具。不安排长性能校准、旧原生矩阵或全仓回归，实际失败与结果写入[进度](../进度.md)。Rust仍为运行性能、内存及生成代码质量主对照；项目驱动功能不替代这些验收。
