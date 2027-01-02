@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>native_structs</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeExport Include="exchange" Method="Sharpest.Native.Api.Exchange" />
+    <NativeExport Include="copy" Method="Sharpest.Native.Api.Copy" />
+    <NativeExport Include="shared" Method="Sharpest.Native.Api.Shared" />
+    <NativeExport Include="narrow" Method="Sharpest.Native.Api.Narrow" />
+    <NativeExport Include="write" Method="Sharpest.Native.Api.Write" />
+    <NativeExport Include="packet_size" Method="Sharpest.Native.Api.PacketSize" />
+  </ItemGroup>
+</Project>

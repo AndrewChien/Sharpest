@@ -4,6 +4,8 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../examples/native-structs/Api.sp" Link="TestInputs/NativeStructs/Api.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/native-structs/consumer.rs" Link="TestInputs/NativeStructs/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/int32-buffer/Api.sp" Link="TestInputs/Int32BufferApi.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../modules/TinyCsvParser/*.sp" Link="TestInputs/TinyCsvParser/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../benchmarks/interpolation/Kernels.sp" Link="TestInputs/InterpolationKernels.sp" CopyToOutputDirectory="PreserveNewest" />

@@ -60,6 +60,7 @@ public sealed class NamedTypeSymbol(int id, string name, string fullName, bool i
     public bool IsReadOnlyStruct { get; init; }
     public bool IsRefLike { get; init; }
     public bool IsReadOnly => IsReadOnlyStruct || IsReadOnlyRecord;
+    public bool HasSequentialNativeLayout { get; internal set; }
     public SourceLocation Location { get; } = location;
     public IReadOnlyList<FieldSymbol> Fields { get; internal set; } = [];
     public FunctionSymbol? Disposer { get; internal set; }

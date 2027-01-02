@@ -185,6 +185,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             typeFieldsReady = true;
             CheckTypeLayouts();
             if (diagnostics.HasErrors) return null;
+            CheckNativeLayouts();
+            if (diagnostics.HasErrors) return null;
             // All field declarations are complete before deciding which records are Copy.
             for (var index = 0; index < typeDeclarations.Count; index++)
                 EnsureRecordEqualityInterface(typeDeclarations[index].Symbol, typeDeclarations[index].Syntax);
@@ -449,8 +451,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var isStruct = type is StructDeclarationSyntax;
                     foreach (var part in TypeParts(type))
                     {
-                        if (part.AttributeLists.Count != 0 || part.ParameterList is not null)
-                            Unsupported(part, "类型属性或主构造函数");
+                        if (part.ParameterList is not null)
+                            Unsupported(part, "主构造函数");
                         if (part.TypeParameterList is null && part.ConstraintClauses.Count != 0)
                             diagnostics.Report("SHP3038", "非泛型类型不能声明类型参数约束。", part);
                         if (part != type && part.TypeParameterList is not null)

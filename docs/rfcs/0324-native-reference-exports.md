@@ -19,7 +19,7 @@ int64_t accumulate(const int64_t *input, int64_t *total, int64_t *previous);
 
 in与ref各展开为一个指向单个标量的原生地址，不传CLR引用或视图句柄。支持已有byte、sbyte、short、ushort、char、int、uint、long、ulong、nint、nuint、float、double及八种整数底层枚举。大小、对齐与完整位模式沿原类型，char传原始UTF-16码元，枚举允许未命名值；Rust枚举边界仍使用对应底层整数。可混合按值数值、视图及out，保持参数位置、标量返回或void；显式scoped可选。
 
-in只读，ref可读写；两者都要求进入时已初始化的有效存储。源码保持既有确定赋值、只读、独占和普通调用规则，不因导出而给源码方法增加unsafe要求。导出目标仍须唯一、可访问且static，引用返回、bool／可空／聚合／拥有类型的引用、原始指针、引用视图句柄与其他未开放形状仍拒绝。Copy／unmanaged本身不是外部布局承诺。
+in只读，ref可读写；两者都要求进入时已初始化的有效存储。源码保持既有确定赋值、只读、独占和普通调用规则，不因导出而给源码方法增加unsafe要求。导出目标仍须唯一、可访问且static，引用返回、bool／可空／未标注聚合／拥有类型的引用、原始指针、引用视图句柄与其他未开放形状仍拒绝。显式Sequential结构的引用及缓冲区导出扩展见[RFC 0325](0325-sequential-native-struct-exports.md)，Copy／unmanaged本身不是外部布局承诺。
 
 ## 直接借用与输出的差别
 

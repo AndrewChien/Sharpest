@@ -52,7 +52,7 @@ double scale(const float *source, int32_t source_length,
 
 准入复用 NumericTypes.IsNumeric，元素对齐与步长复用 TargetLayout。现有包装器的统一描述符检查、64 位范围计算、跨类型重叠检查、视图构造和顺序复制输出保持同一条生成路径；源码函数继续使用既有借用规则与泛型数值视图实现。不新增拥有分配、中转数组、隐式封送或独立数值运行时。
 
-整数底层枚举视图见[RFC 0323](0323-native-enum-abi.md)。仍不开放 bool、可空、用户 struct 或拥有元素的外部视图；内部 Copy／unmanaged 能力不自动构成外部稳定布局。拥有数组／集合／字符串、视图返回、ref／in／out 视图句柄及非数值引用参数未开放；数值／枚举in/ref的直接借用和与视图统一的范围检查见[RFC 0324](0324-native-reference-exports.md)。此能力不改变 Main、CLR/BCL 兼容、外部函数导入或其他平台的范围。
+整数底层枚举视图见[RFC 0323](0323-native-enum-abi.md)。仍不开放 bool、可空、未标注结构或拥有元素的外部视图；显式Sequential结构视图扩展见[RFC 0325](0325-sequential-native-struct-exports.md)，内部 Copy／unmanaged 能力不自动构成外部稳定布局。拥有数组／集合／字符串、视图返回、ref／in／out 视图句柄及未满足显式原生存储契约的引用参数未开放；数值／枚举in/ref的直接借用和与视图统一的范围检查见[RFC 0324](0324-native-reference-exports.md)。此能力不改变 Main、CLR/BCL 兼容、外部函数导入或其他平台的范围。
 
 ## 短验证
 

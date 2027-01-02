@@ -1101,6 +1101,8 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 [RFC 0323](docs/rfcs/0323-native-enum-abi.md)将已有八种整数底层枚举接入导入／导出的标量、返回、输出及视图ABI，直接使用底层大小和位模式，保留未命名值及语言内的名义类型。导入支持in/ref/out，导出支持out复制输出及[RFC 0324](docs/rfcs/0324-native-reference-exports.md)的in/ref同步借用；Rust绑定使用对应固定宽度整数，不把开放值域作为封闭判别枚举。
 
+[RFC 0325](docs/rfcs/0325-sequential-native-struct-exports.md)开放显式StructLayout(LayoutKind.Sequential)的非泛型普通结构导出：字段限数值、整数底层枚举及同样标注的嵌套结构，固定源码顺序、自然对齐、尾部填充及数组步长，填充内容不作保证。支持in/ref/out及按值结构Span，复用同步借用、统一范围检查和out复制协议；partial字段须集中在一个部分。结构按值参数／返回、结构导入、Pack／Size／Explicit及隐藏布局仍未开放。
+
 一个完整 FFI 契约必须说明：谁分配、谁释放、指针有效期、可空性、编码、可重入性、线程约束、回调存活期、错误表示。函数名相同与结构字段相同都不足以证明 ABI 兼容。
 
 借用的 `ref/in` 不能直接当作无限期保留的外部指针。外部 API 若保存指针，绑定必须把拥有者固定在足够长的寿命中或显式转移所有权。

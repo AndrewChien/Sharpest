@@ -482,6 +482,7 @@
 | [原生数值缓冲区导入](rfcs/0322-native-buffer-imports.md) | Span指针／元素数量ABI、同步批量读写与共享只读切片 |
 | [原生枚举 ABI](rfcs/0323-native-enum-abi.md) | 八种整数底层、开放值域、导入／导出与枚举缓冲区 |
 | [原生标量引用导出](rfcs/0324-native-reference-exports.md) | in/ref直接同步借用、统一字节范围检查与out顺序复制 |
+| [顺序布局结构导出](rfcs/0325-sequential-native-struct-exports.md) | 显式StructLayout、自然对齐、嵌套结构及引用／Span ABI |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。
