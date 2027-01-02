@@ -1,14 +1,15 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
-    private readonly Dictionary<CommonForEachStatementSyntax, FunctionSymbol> patternIterationExtensions = [];
+    private readonly Dictionary<SyntaxNode, FunctionSymbol> patternIterationExtensions = [];
 
     private sealed partial class BodyBinder
     {
-        private FunctionSymbol? FindPatternGetEnumerator(HirExpression source, CommonForEachStatementSyntax loop, out bool extension)
+        private FunctionSymbol? FindPatternGetEnumerator(HirExpression source, SyntaxNode loop, ExpressionSyntax expression, out bool extension)
         {
             var frozen = frontend.IsConcreteGenericFunction(function) && frontend.patternIterationExtensions.TryGetValue(loop, out var original)
                 ? original : null;
@@ -43,18 +44,18 @@ internal sealed partial class Frontend
             extension = true;
             if (selected.Parameters[0].Mode == ParameterMode.Ref)
             {
-                diagnostics.Report("SHP3004", "foreach 的隐式扩展 GetEnumerator 不能使用 this ref 接收者；请提供按值或 this in 入口。", loop.Expression);
+                diagnostics.Report("SHP3004", "foreach 的隐式扩展 GetEnumerator 不能使用 this ref 接收者；请提供按值或 this in 入口。", expression);
                 return null;
             }
             return frontend.genericMethods.TryGetValue(chosen.Definition, out var generic)
                 ? frontend.Instantiate(generic, chosen.Types, loop) : chosen.Definition;
         }
 
-        private HirExpression BindExtensionEnumerator(FunctionSymbol target, HirExpression receiver, CommonForEachStatementSyntax loop)
+        private HirExpression BindExtensionEnumerator(FunctionSymbol target, HirExpression receiver, SyntaxNode loop, ExpressionSyntax expression)
         {
             var parameter = target.Parameters[0];
-            if (parameter.Mode == ParameterMode.Value) receiver = ConvertExpression(receiver, loop.Expression, parameter.Type);
-            RequireType(receiver, parameter.Type, loop.Expression);
+            if (parameter.Mode == ParameterMode.Value) receiver = ConvertExpression(receiver, expression, parameter.Type);
+            RequireType(receiver, parameter.Type, expression);
             var location = SourceLocation.At(loop);
             var arguments = new List<HirExpression>
             {

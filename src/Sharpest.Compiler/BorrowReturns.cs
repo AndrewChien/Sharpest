@@ -413,7 +413,7 @@ internal static class BorrowReturns
                 case HirObjectInitialization initialization:
                     aliases.Add(initialization.Receiver.Id, initialization.Creation);
                     Expression(initialization.Creation);
-                    foreach (var operation in initialization.Operations) Expression(operation);
+                    foreach (var operation in initialization.Operations) Statement(operation, returns[visiting.Id]);
                     break;
                 case HirPropertyUpdate update:
                     if (update.Receiver is { } receiver) aliases.Add(receiver.Id, update.Target.Receiver!);

@@ -6,6 +6,8 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
+        private readonly Dictionary<SpreadElementSyntax, TypeSymbol?> patternCollectionElements = [];
+
         private static TypeSymbol? CollectionArgumentElement(TypeSymbol type)
         {
             if (type is VariantTypeSymbol { IsNullable: true } nullable) type = nullable.ValueType;
@@ -59,10 +61,29 @@ internal sealed partial class Frontend
                     HasCollectionArgumentConversion(nested, element, elements),
                 ExpressionElementSyntax value => HasSwitchOperandConversion(value.Expression, element, elements),
                 SpreadElementSyntax spread when elements.TryGetValue(spread.Expression, out var source) =>
-                    source.Type is SequenceTypeSymbol sequence && sequence.ElementType.IsCopy &&
-                    (TupleArrayIdentity.Matches(sequence.ElementType, element) || NumericTypes.Implicit(sequence.ElementType, element)),
+                    HasCollectionSpreadConversion(spread, source, target, element),
                 _ => true
             });
+        }
+
+        private bool HasCollectionSpreadConversion(SpreadElementSyntax spread, HirExpression source, TypeSymbol target, TypeSymbol element)
+        {
+            var preserved = frontend.IsConcreteGenericFunction(function) && frontend.patternIterationExtensions.ContainsKey(spread);
+            if (!preserved && source.Type is SequenceTypeSymbol sequence)
+                return sequence.ElementType.IsCopy &&
+                    (TupleArrayIdentity.Matches(sequence.ElementType, element) || NumericTypes.Implicit(sequence.ElementType, element));
+            if (target is VariantTypeSymbol { IsNullable: true } nullable) target = nullable.ValueType;
+            if (target is SpanTypeSymbol || !preserved && !IsPatternIterationType(source.Type)) return false;
+            if (!patternCollectionElements.TryGetValue(spread, out var current))
+            {
+                BindPatternIteration(spread, spread.Expression, source, value =>
+                {
+                    current = value.Type;
+                    return new HirEmpty(value.Location);
+                });
+                patternCollectionElements.Add(spread, current);
+            }
+            return current is not null && HasConstructorArgumentConversion(current, element, null);
         }
     }
 }

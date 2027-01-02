@@ -8,7 +8,7 @@ internal sealed partial class Frontend
 {
     // These are three implicit calls at one source site. Keep their template
     // choices separate from each other and from calls in the source expression.
-    private readonly Dictionary<(CommonForEachStatementSyntax Loop, string Member), ConstraintCallBinding> patternIterationBindings = [];
+    private readonly Dictionary<(SyntaxNode Site, string Member), ConstraintCallBinding> patternIterationBindings = [];
 
     private static bool IsPatternIterationType(TypeSymbol type) =>
         type is NamedTypeSymbol { IsInterface: false } or TypeParameterSymbol;
@@ -17,23 +17,50 @@ internal sealed partial class Frontend
     {
         private HirStatement BindPatternForEach(CommonForEachStatementSyntax loop, HirExpression source)
         {
-            var location = SourceLocation.At(loop);
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
+            return BindPatternIteration(loop, loop.Expression, source, current =>
+            {
+                var location = SourceLocation.At(loop);
+                var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
+                var reference = (loop as ForEachStatementSyntax)?.Type as RefTypeSyntax;
+                var mode = reference is null
+                    ? returnedMode != ParameterMode.Value && !current.Type.IsCopy ? ParameterMode.In : ParameterMode.Value
+                    : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+                if (reference is not null && returnedMode == ParameterMode.Value)
+                {
+                    diagnostics.Report("SHP3017", "ref foreach 需要引用返回的 Current；按值属性不能提供迭代地址。", loop);
+                    return new HirEmpty(location);
+                }
+                if (mode == ParameterMode.Ref && returnedMode == ParameterMode.In)
+                {
+                    diagnostics.Report("SHP3006", "ref readonly Current 不能用于可写 ref foreach。", loop);
+                    return new HirEmpty(location);
+                }
+                var (variable, body) = loop is ForEachStatementSyntax simple
+                    ? BindForEachBody(simple, current.Type, mode)
+                    : BindTupleForEachBody((ForEachVariableStatementSyntax)loop, current.Type, mode);
+                HirExpression initializer = mode == ParameterMode.Value ? current : new HirBorrowArgument(current, mode, location);
+                return new HirBlock([new HirDeclare(variable, initializer, location), body], location);
+            });
+        }
+
+        private HirStatement BindPatternIteration(SyntaxNode site, ExpressionSyntax expression, HirExpression source,
+            Func<HirExpression, HirStatement> bindCurrent)
+        {
+            var location = SourceLocation.At(site);
             if (source.Type is NamedTypeSymbol { IsInterface: true })
                 return Invalid("用户枚举来源不能是动态接口值。");
-            var getEnumerator = FindPatternGetEnumerator(source, loop, out var extension);
+            var getEnumerator = FindPatternGetEnumerator(source, site, expression, out var extension);
             if (getEnumerator is null) return new HirEmpty(location);
             var enumeratorType = getEnumerator.ReturnType;
             if (getEnumerator.ReturnMode != ParameterMode.Value || !IsPatternIterationType(enumeratorType))
                 return Invalid("GetEnumerator 必须按值返回非接口命名枚举器或受约束的枚举器类型参数；借用聚合沿正常来源契约检查。");
-            var moveNext = FindPatternMethod(enumeratorType, "MoveNext", loop);
+            var moveNext = FindPatternMethod(enumeratorType, "MoveNext", site);
             if (moveNext is null) return new HirEmpty(location);
             if (moveNext.HasBorrowedResult || moveNext.ReturnType != TypeSymbol.Bool)
                 return Invalid("枚举器 MoveNext 必须按值返回 bool。");
-
             var statements = new List<HirStatement>();
-            // Writable struct methods must keep using the same storage. Only rvalues
-            // need a new owner; borrowing an existing variable must not consume it.
+            // Writable methods must keep using the same source storage.
             if (!IsBorrowPlace(source))
             {
                 var temporary = new VariableSymbol(frontend.nextVariable++, "<enumerable>", source.Type, location);
@@ -41,42 +68,23 @@ internal sealed partial class Frontend
                 source = new HirVariable(temporary, location);
             }
             var enumerator = new VariableSymbol(frontend.nextVariable++, "<enumerator>", enumeratorType, location);
-            var initial = extension ? BindExtensionEnumerator(getEnumerator, source, loop)
-                : ReadInstanceProperty(getEnumerator, source, [], loop.Expression);
+            var initial = extension ? BindExtensionEnumerator(getEnumerator, source, site, expression)
+                : ReadInstanceProperty(getEnumerator, source, [], expression);
             statements.Add(new HirDeclare(enumerator, initial, location));
             var receiver = new HirVariable(enumerator, location);
-            var current = BindPatternCurrent(receiver, loop);
+            var current = BindPatternCurrent(receiver, site);
             if (current is null) return new HirEmpty(location);
-            var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
-            var reference = (loop as ForEachStatementSyntax)?.Type as RefTypeSyntax;
-            var mode = reference is null
-                ? returnedMode != ParameterMode.Value && !current.Type.IsCopy ? ParameterMode.In : ParameterMode.Value
-                : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
-            if (reference is not null && returnedMode == ParameterMode.Value)
-                return Invalid("ref foreach 需要引用返回的 Current；按值属性不能提供迭代地址。");
-            if (mode == ParameterMode.Ref && returnedMode == ParameterMode.In)
-            {
-                diagnostics.Report("SHP3006", "ref readonly Current 不能用于可写 ref foreach。", loop);
-                return new HirEmpty(location);
-            }
-            var (variable, body) = loop is ForEachStatementSyntax simple
-                ? BindForEachBody(simple, current.Type, mode)
-                : BindTupleForEachBody((ForEachVariableStatementSyntax)loop, current.Type, mode);
-            HirExpression initializer = mode == ParameterMode.Value ? current : new HirBorrowArgument(current, mode, location);
-            statements.Add(new HirWhile(ReadInstanceProperty(moveNext, receiver, [], loop),
-                new HirBlock([new HirDeclare(variable, initializer, location), body], location), location));
-            // Ordinary scope cleanup covers exhaustion, break and return, including
-            // an owning class enumerator's IDisposable hook and remaining fields.
+            statements.Add(new HirWhile(ReadInstanceProperty(moveNext, receiver, [], site), bindCurrent(current), location));
             return new HirBlock(statements, location);
 
             HirStatement Invalid(string message)
             {
-                diagnostics.Report("SHP3017", message, loop);
+                diagnostics.Report("SHP3017", message, site);
                 return new HirEmpty(location);
             }
         }
 
-        private HirExpression? BindPatternCurrent(HirExpression receiver, CommonForEachStatementSyntax loop)
+        private HirExpression? BindPatternCurrent(HirExpression receiver, SyntaxNode loop)
         {
             FieldSymbol? property = null;
             if (receiver.Type is NamedTypeSymbol owner)
@@ -109,7 +117,7 @@ internal sealed partial class Frontend
             return ReadInstanceProperty(getter, receiver, [], loop);
         }
 
-        private FunctionSymbol? FindPatternMethod(TypeSymbol owner, string name, CommonForEachStatementSyntax loop, bool getter = false, bool reportMissing = true)
+        private FunctionSymbol? FindPatternMethod(TypeSymbol owner, string name, SyntaxNode loop, bool getter = false, bool reportMissing = true)
         {
             if (frontend.IsConcreteGenericFunction(function) && owner is NamedTypeSymbol implementation &&
                 frontend.patternIterationBindings.TryGetValue((loop, name), out var binding))

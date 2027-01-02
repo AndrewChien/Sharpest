@@ -258,7 +258,12 @@ public sealed record HirTupleAssignment(IReadOnlyList<HirExpression?> Targets, H
 public sealed record HirNewObject(NamedTypeSymbol ObjectType, IReadOnlyList<HirFieldInitializer> Initializers,
     SourceLocation Location, HirCall? Constructor = null) : HirExpression(ObjectType, Location);
 public sealed record HirObjectInitialization(HirExpression Creation, VariableSymbol Receiver,
-    IReadOnlyList<HirExpression> Operations, SourceLocation Location) : HirExpression(Creation.Type, Location);
+    IReadOnlyList<HirStatement> Operations, SourceLocation Location) : HirExpression(Creation.Type, Location)
+{
+    public HirObjectInitialization(HirExpression creation, VariableSymbol receiver,
+        IReadOnlyList<HirExpression> operations, SourceLocation location)
+        : this(creation, receiver, operations.Select(operation => (HirStatement)new HirExpressionStatement(operation, operation.Location)).ToArray(), location) { }
+}
 public sealed record HirPropertyTarget(FunctionSymbol Setter, HirExpression? Receiver, IReadOnlyList<HirExpression> Indices, SourceLocation Location)
     : HirExpression(Setter.Parameters[^1].Type, Location)
 {

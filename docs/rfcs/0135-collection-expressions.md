@@ -2,6 +2,8 @@
 
 状态：原型。接通目标类型驱动的 `[first, second, ..source]` 构造，复用现有数组、List 和栈视图协议；匹配语法 `[first, ..]` 仍按 [RFC 0134](0134-list-patterns.md) 解释。
 
+静态用户枚举的数组／List展开另见 [RFC 0314](0314-pattern-collection-spreads.md)；本RFC的精确长度、求值和预留约定适用于原连续来源路径。
+
 ## 语法与类型
 
 ```csharp
