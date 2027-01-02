@@ -37,6 +37,6 @@ Current 每轮保存一次真实类型绑定，再转入私有 List。Copy 引�
 
 绑定集中在 Frontend.ListConstruction，复用 BindPatternIteration、HirObjectInitialization 的语句操作及 HirListAdd。外层对象／集合初始化继续复用已有代码，源和枚举器的临时清理、嵌套外层拥有值保护及借用返回分析沿既有实现；不新增 HIR／LIR 指令、目标运行时或 List 布局。
 
-借用值仍受原容器元素与逃逸约束限制，不能把本地结果缓冲区借用返回。数组的 List 元素、动态接口值、异步、struct 释放钩子、消费 OwnedIterator 来源继续独立推进；AddRange静态用户枚举来源另见 [RFC 0316](0316-pattern-list-add-range.md)，InsertRange静态用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)。直接集合表达式构造实参仍沿已有 ReadOnlySpan 目标规则，未知长度用户来源的这种视图目标尚未开放；可先明确构建数组／List，或直接把用户枚举来源作为本构造实参。
+借用值仍受原容器元素与逃逸约束限制，不能把本地结果缓冲区借用返回。数组的 List 元素、动态接口值、异步及struct释放钩子继续独立推进；消费OwnedIterator来源另见[RFC 0318](0318-consuming-collection-sources.md)；AddRange静态用户枚举来源另见 [RFC 0316](0316-pattern-list-add-range.md)，InsertRange静态用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)。直接集合表达式构造实参仍沿已有 ReadOnlySpan 目标规则，未知长度用户来源的这种视图目标尚未开放；可先明确构建数组／List，或直接把用户枚举来源作为本构造实参。
 
 短验证检查单次求值、容量与增长、普通及对象初始化顺序、拥有结果和借用反例、泛型来源／枚举器／Current、模板选择保持、元组身份及零大小元素；只安排一项限时优化原生执行。未扩大到旧原生矩阵、长性能校准或全仓回归。可运行示例见 [pattern-list-construction](../../examples/pattern-list-construction/README.md)，实际批次、失败修正与范围见[进度](../进度.md)。

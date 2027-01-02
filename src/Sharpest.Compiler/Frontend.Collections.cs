@@ -42,15 +42,15 @@ internal sealed partial class Frontend
                         diagnostics.Report("SHP3024", "string 展开需要明确选择 UTF-16 输入或 AsBytes 视图，不能隐式把 UTF-8 字节当作 char。", spread);
                         continue;
                     }
-                    if (preserved || source.Type is not SequenceTypeSymbol && IsPatternIterationType(source.Type))
+                    if (preserved || source.Type is not SequenceTypeSymbol && IsCollectionIterationType(source.Type))
                     {
                         if (target is SpanTypeSymbol)
                         {
-                            diagnostics.Report("SHP3056", "未知长度的用户枚举展开需要数组或 List 目标；Span/ReadOnlySpan 不隐式回退到堆存储。", spread);
+                            diagnostics.Report("SHP3056", "枚举展开需要数组或 List 目标；Span/ReadOnlySpan 不隐式回退到堆存储。", spread);
                             continue;
                         }
                         builder ??= new VariableSymbol(frontend.nextVariable++, "<collection>", frontend.ListOf(target.ElementType), location);
-                        iterations.Add(elements.Count, BindPatternIteration(spread, spread.Expression, source, current =>
+                        iterations.Add(elements.Count, BindCollectionIteration(spread, spread.Expression, source, new HirVariable(builder, location), current =>
                         {
                             var site = SourceLocation.At(spread);
                             var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
@@ -63,7 +63,7 @@ internal sealed partial class Frontend
                                 new HirDeclare(item, initial, site),
                                 new HirExpressionStatement(new HirListAdd(new HirVariable(builder, site), value, site), site)
                             ], site);
-                        }));
+                        }, preserved));
                         elements.Add(new(source, true));
                         continue;
                     }

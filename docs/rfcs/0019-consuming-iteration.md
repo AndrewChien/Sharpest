@@ -2,6 +2,8 @@
 
 日期：2026-12-24。状态：本文定义的数组/List 消费迭代子集已实现。依赖 RFC 0014–0018，对应根设计第 6.7、8.3–8.5 和 11 节。
 
+集合展开及List构造、AddRange、InsertRange的显式消费来源由[RFC 0318](0318-consuming-collection-sources.md)扩展；复用本文的游标推进、元素转交及耗尽后基地址释放。
+
 ## API 与范围
 
 ```csharp

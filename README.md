@@ -30,6 +30,8 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 支持[同步用户枚举模式](docs/rfcs/0307-pattern-foreach.md)：foreach可直接调用用户类型的GetEnumerator／MoveNext／Current，支持值类型枚举器、按值拥有结果及声明解构。普通循环清理覆盖提前退出和class枚举器释放；支持[接口约束的泛型枚举](docs/rfcs/0308-constrained-pattern-foreach.md)，将来源、枚举器及Current泛型结果按已选契约静态具体化。支持[引用Current及ref／ref readonly遍历](docs/rfcs/0309-reference-current-foreach.md)，引用结果沿现有借用与清理规则使用。支持[扩展GetEnumerator](docs/rfcs/0310-extension-pattern-foreach.md)，无需修改来源类型即可通过按值或this in入口遍历。支持[借用ref struct枚举器](docs/rfcs/0311-borrowed-pattern-foreach.md)，固定只读借用字段并允许推进Copy游标状态，保留来源所有权；[借用Current](docs/rfcs/0312-borrowed-current-foreach.md)可按值返回切片或借用聚合，用于[窗口遍历](examples/window-pattern-foreach/README.md)。普通显式类型头部支持[foreach值转换](docs/rfcs/0313-foreach-value-conversions.md)，复用已有数值、可空和用户转换。集合表达式支持[静态用户枚举展开](docs/rfcs/0314-pattern-collection-spreads.md)，可生成数组或精确容量List，沿用泛型、借用和拥有转交规则，见[示例](examples/pattern-collection-spreads/README.md)。List构造也支持[静态用户枚举来源](docs/rfcs/0315-pattern-list-construction.md)，保持元素身份、单次枚举与原有按需增长，见[构造示例](examples/pattern-list-construction/README.md)。也可用[AddRange静态枚举追加](docs/rfcs/0316-pattern-list-add-range.md)直接转交同类型元素到已有List，目标借用保护覆盖来源求值与枚举，见[追加示例](examples/pattern-list-add-range/README.md)。也支持[InsertRange静态枚举插入](docs/rfcs/0317-pattern-list-insert-range.md)，单次枚举后原地调整新增段与原后缀，支持拥有元素且无中间目标缓冲区，见[插入示例](examples/pattern-list-insert-range/README.md)。接口值枚举尚未开放，见[基本示例](examples/pattern-foreach/README.md)及[泛型示例](examples/constrained-pattern-foreach/README.md)。
 
+集合也支持[显式消费迭代器来源](docs/rfcs/0318-consuming-collection-sources.md)：数组／List的展开，以及List构造、AddRange、InsertRange可直接消费OwnedIterator<T>。使用IntoIter明确转交已有拥有元素，按已知剩余长度预留目标容量，耗尽后释放来源缓冲区，见[消费示例](examples/consuming-collections/README.md)。
+
 ## 设计目标
 
 四项目标按以下优先级推进：

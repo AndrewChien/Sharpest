@@ -73,6 +73,8 @@ internal sealed partial class Frontend
                 return sequence.ElementType.IsCopy &&
                     (TupleArrayIdentity.Matches(sequence.ElementType, element) || NumericTypes.Implicit(sequence.ElementType, element));
             if (target is VariantTypeSymbol { IsNullable: true } nullable) target = nullable.ValueType;
+            if (!preserved && source.Type is IteratorTypeSymbol iterator)
+                return target is not SpanTypeSymbol && HasConstructorArgumentConversion(iterator.ElementType, element, null);
             if (target is SpanTypeSymbol || !preserved && !IsPatternIterationType(source.Type)) return false;
             if (!patternCollectionElements.TryGetValue(spread, out var current))
             {

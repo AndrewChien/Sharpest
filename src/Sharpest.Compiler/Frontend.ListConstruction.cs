@@ -64,11 +64,11 @@ internal sealed partial class Frontend
                 var input = BindExpressionCore(argument.Expression, inputContext);
                 var preserved = frontend.IsConcreteGenericFunction(function) && frontend.listPatternConstructions.Contains(syntax);
                 if (name != "capacity" && (preserved || input.Type is not SequenceTypeSymbol && input.Type != TypeSymbol.String &&
-                    (name == "collection" || IsPatternIterationType(input.Type) &&
+                    (name == "collection" || IsCollectionIterationType(input.Type) &&
                         !HasConstructorArgumentConversion(input.Type, TypeSymbol.Int, argument.Expression))))
                 {
-                    if (frontend.IsOpenFunction(function)) frontend.listPatternConstructions.Add(syntax);
-                    creation = BindPatternListConstruction(list, input, argument, location);
+                    if (frontend.IsOpenFunction(function) && input.Type is not IteratorTypeSymbol) frontend.listPatternConstructions.Add(syntax);
+                    creation = BindPatternListConstruction(list, input, argument, location, preserved);
                 }
                 else if (name != "capacity" && input.Type is SequenceTypeSymbol sequence)
                 {
@@ -151,12 +151,12 @@ internal sealed partial class Frontend
         }
 
         private HirExpression BindPatternListConstruction(ListTypeSymbol list, HirExpression source,
-            ArgumentSyntax argument, SourceLocation location)
+            ArgumentSyntax argument, SourceLocation location, bool preservePattern)
         {
             var receiver = new VariableSymbol(frontend.nextVariable++, "<enumerated-list>", list, location);
             var target = new HirVariable(receiver, location);
-            var iteration = BindPatternIteration(argument, argument.Expression, source,
-                current => BindPatternListItem(target, current, argument));
+            var iteration = BindCollectionIteration(argument, argument.Expression, source, target,
+                current => BindPatternListItem(target, current, argument), preservePattern);
             return new HirObjectInitialization(new HirNewList(list, new HirConstant(0, TypeSymbol.Int, location), location),
                 receiver, [iteration], location);
         }

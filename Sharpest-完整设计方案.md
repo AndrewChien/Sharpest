@@ -755,6 +755,8 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 [RFC 0139](docs/rfcs/0139-list-insert-range.md) 接通 List.InsertRange(index,collection)：同类型 Copy 连续来源按源码顺序求值，验证下标和总长度后整批预留，一次搬移后缀并复制来源。稳定自身来源在增长后用原前缀和已搬移后缀分段复制，不创建临时元素缓冲区；空来源仍检查下标，借用保护及容量策略保持。[RFC 0317](docs/rfcs/0317-pattern-list-insert-range.md) 扩展静态用户枚举来源：同类型Current可转交独立拥有值，接收者及实参各求一次，全部实参执行后、取得枚举器前按原Count验证下标；两阶段独占权限覆盖完整枚举及插入。未知长度先逐项追加，再以完整值反转将新增段旋至插入位置，原后缀保持顺序，调整搬移量为线性、常数额外目标存储，无中间收集缓冲区或最终缩容；空枚举及末尾插入省去调整。泛型协议、借用与临时拥有者沿既有规则，后项不能使先求来源失效；panic不承诺回滚。
 
+[RFC 0318](docs/rfcs/0318-consuming-collection-sources.md) 接通OwnedIterator<T>的集合消费来源：数组／List集合展开、List构造、AddRange及InsertRange只求来源一次，明确转交拥有元素；取第一项前按精确剩余length-next和目标Count检查总长度，并沿既有EnsureCapacity预留。原消费循环推进游标、逐项转交，耗尽后仅释放来源基地址；目标使用自己的存储，不隐式克隆，直接连续来源保持Copy复制契约。集合展开支持既有隐式元素转换，List三个入口保持严格元素身份；集合表达式仍遵守精确结果容量及必要缩容。in禁止消费、ref须正常返回前恢复，泛型原已选用户协议不得因具体化为迭代器而重选；不新增公开长度／取下一项API、运行时或布局。
+
 [RFC 0291](docs/rfcs/0291-list-construction.md) 接通List的capacity:／collection:构造参数、连续Copy来源精确复制，以及Capacity／单int下标对象初始化。来源包括数组、List及显式视图，复制有效长度后即解除来源借用，结果独立拥有且Count／Capacity精确等于来源长度；拥有元素不隐式克隆。构造完成后再按源码顺序添加或设置成员，追加保持既有增长，下标与右值完成后才检查Count并写入。对象成员设置不创建元素，不与集合Add混写；[RFC 0315](docs/rfcs/0315-pattern-list-construction.md)另接通静态用户枚举来源，单次读取Current并把同元素值加入私有List，支持独立拥有结果、约束泛型、扩展和借用枚举器；未知长度按需增长且保留容量，枚举完成后才执行初始化器。capacity:或已有无名隐式int容量用法保持，collection:明确选择来源；模板枚举选择在具体化后保留。隐式元素转换、动态接口和无类型构造歧义不在此范围。
 
 内建 List 的集合初始化器 `new List<T>(capacity) { first, second }` 与目标类型形式 `new() { ... }` 按容量表达式、各元素的源码顺序求值，各元素求值后立即按 Add 规则加入；不按元素个数隐式预留容量。拥有元素逐项转交，后续求值保持已初始化前缀的所有权，正常清理只处理有效 Count 项；详见 [RFC 0105](docs/rfcs/0105-list-initializers.md)。

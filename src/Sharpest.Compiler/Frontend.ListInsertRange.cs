@@ -31,11 +31,11 @@ internal sealed partial class Frontend
             var index = sourceFirst ? second : first;
             var source = sourceFirst ? first : second;
             RequireType(index, TypeSymbol.Int, args[sourceFirst ? 1 : 0]);
-            if (frontend.IsConcreteGenericFunction(function) && frontend.listPatternInsertions.Contains(syntax) ||
-                source.Type is not SequenceTypeSymbol && IsPatternIterationType(source.Type))
+            var preserved = frontend.IsConcreteGenericFunction(function) && frontend.listPatternInsertions.Contains(syntax);
+            if (preserved || source.Type is not SequenceTypeSymbol && IsCollectionIterationType(source.Type))
             {
-                if (frontend.IsOpenFunction(function)) frontend.listPatternInsertions.Add(syntax);
-                return BindPatternListRange(receiver, list, source, args[sourceFirst ? 0 : 1], location, index, sourceFirst);
+                if (frontend.IsOpenFunction(function) && source.Type is not IteratorTypeSymbol) frontend.listPatternInsertions.Add(syntax);
+                return BindPatternListRange(receiver, list, source, args[sourceFirst ? 0 : 1], location, index, sourceFirst, preserved);
             }
             if (source.Type == TypeSymbol.String)
                 diagnostics.Report("SHP3024", "InsertRange 的 string 来源需要显式选择编码视图。", syntax);

@@ -22,11 +22,11 @@ internal sealed partial class Frontend
             }
             if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用向 List 批量追加元素。", syntax);
             var source = BindExpressionCore(args[0].Expression, frontend.SpanOf(list.ElementType, true));
-            if (frontend.IsConcreteGenericFunction(function) && frontend.listPatternAppends.Contains(syntax) ||
-                source.Type is not SequenceTypeSymbol && IsPatternIterationType(source.Type))
+            var preserved = frontend.IsConcreteGenericFunction(function) && frontend.listPatternAppends.Contains(syntax);
+            if (preserved || source.Type is not SequenceTypeSymbol && IsCollectionIterationType(source.Type))
             {
-                if (frontend.IsOpenFunction(function)) frontend.listPatternAppends.Add(syntax);
-                return BindPatternListRange(receiver, list, source, args[0], location);
+                if (frontend.IsOpenFunction(function) && source.Type is not IteratorTypeSymbol) frontend.listPatternAppends.Add(syntax);
+                return BindPatternListRange(receiver, list, source, args[0], location, preservePattern: preserved);
             }
             if (source.Type == TypeSymbol.String)
                 diagnostics.Report("SHP3024", "AddRange 的 string 来源需要显式选择编码视图。", args[0]);
@@ -40,14 +40,15 @@ internal sealed partial class Frontend
         }
 
         private HirPatternListRange BindPatternListRange(HirExpression receiver, ListTypeSymbol list,
-            HirExpression source, ArgumentSyntax argument, SourceLocation location, HirExpression? index = null, bool sourceFirst = false)
+            HirExpression source, ArgumentSyntax argument, SourceLocation location, HirExpression? index = null, bool sourceFirst = false, bool preservePattern = false)
         {
             var target = new VariableSymbol(frontend.nextVariable++, "<range-target>", list, location, ParameterMode.Ref);
             var mode = !source.Type.IsBorrowedValue && (IsReadOnlyPlace(source) || IsIterationStorage(source))
                 ? ParameterMode.In : ParameterMode.Value;
             var input = new VariableSymbol(frontend.nextVariable++, "<range-source>", source.Type, source.Location, mode);
-            var body = BindPatternIteration(argument, argument.Expression, new HirVariable(input, source.Location),
-                current => BindPatternListItem(new HirVariable(target, location), current, argument));
+            var destination = new HirVariable(target, location);
+            var body = BindCollectionIteration(argument, argument.Expression, new HirVariable(input, source.Location), destination,
+                current => BindPatternListItem(destination, current, argument), preservePattern);
             return new HirPatternListRange(receiver, target, source, input, body, location, index, sourceFirst);
         }
 

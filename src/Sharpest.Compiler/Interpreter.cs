@@ -1211,7 +1211,8 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }
 
-    private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.List?.Count ?? value.TextLength ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private static int SequenceLength(RuntimeValue value) => value.Iterator is { } iterator ? iterator.Length - iterator.Next
+        : value.View?.Length ?? value.List?.Count ?? value.TextLength ?? value.Object?.Fields.Length ?? value.Fields!.Length;
     private static int IndexOffset(int encoded, int length) => encoded < 0 ? unchecked(length + encoded + 1) : encoded;
     private sealed class RuntimeList(RuntimeValue buffer)
     {

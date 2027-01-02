@@ -43,4 +43,4 @@ AddRange 与 InsertRange 共用 HirPatternListRange，保存接收者、来源�
 
 降低使用原两阶段借用、循环和 ListAdd；插入前以内部零长度视图校验下标，枚举后在同一目标独占借用下用三次 LirNewView／LirSpanReverse 调整。内部视图不逃逸，也不保存跨增长的数据指针。没有新增 LIR 指令、目标运行时函数、元素缓冲区或 List 布局。解释器使用宿主快照和后缀搬移独立核对最终语义，宿主分配不计作目标存储。
 
-动态接口值、异步、struct 释放钩子、消费 OwnedIterator 来源和用户 InsertRange 重载继续独立推进。没有长度提示优化或自动克隆。可运行示例见 [pattern-list-insert-range](../../examples/pattern-list-insert-range/README.md)；实际短检查与范围见[进度](../进度.md)。Rust 仍为性能、内存及生成代码质量主对照，本功能没有进行长性能校准或总体性能验收。
+动态接口值、异步、struct 释放钩子和用户 InsertRange 重载继续独立推进。用户枚举模式仍无长度提示优化或自动克隆；消费OwnedIterator及已知长度预留另见[RFC 0318](0318-consuming-collection-sources.md)。可运行示例见 [pattern-list-insert-range](../../examples/pattern-list-insert-range/README.md)；实际短检查与范围见[进度](../进度.md)。Rust 仍为性能、内存及生成代码质量主对照，本功能没有进行长性能校准或总体性能验收。

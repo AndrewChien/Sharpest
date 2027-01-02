@@ -937,8 +937,18 @@ internal sealed partial class LlvmEmitter
                 Store(view.Target, Register($"insertvalue %sharpest.array {viewHandle}, i32 {viewLength}, 1"));
                 break;
             case LirArrayLength length:
-                var handle = LoadArrayHeader(Address(length.Array));
-                Store(length.Target, Register($"extractvalue %sharpest.array {handle}, 1"));
+                if (length.Array.Type is IteratorTypeSymbol)
+                {
+                    var remainingHandle = Register($"load %sharpest.iterator, ptr {Address(length.Array)}");
+                    var remainingEnd = Register($"extractvalue %sharpest.iterator {remainingHandle}, 1");
+                    var remainingStart = Register($"extractvalue %sharpest.iterator {remainingHandle}, 2");
+                    Store(length.Target, Register($"sub i32 {remainingEnd}, {remainingStart}"));
+                }
+                else
+                {
+                    var handle = LoadArrayHeader(Address(length.Array));
+                    Store(length.Target, Register($"extractvalue %sharpest.array {handle}, 1"));
+                }
                 break;
             case LirElementAddress element:
                 var arrayHandle = LoadArrayHeader(Address(element.Array));

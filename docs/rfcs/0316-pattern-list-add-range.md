@@ -41,6 +41,6 @@ GetEnumerator 依原参数模式借用或消费来源：实例可修改真实来
 
 共用 HirPatternListRange 的追加形状保存接收者、来源、两个私有位置绑定和已绑定枚举循环，返回 void。LIR 使用现有借用预留／激活／结束、循环、调用和 ListAdd，不新增 LIR 指令、目标运行时函数或 List 布局。降低隔离外层临时拥有者，保留实际引用地址及借用视图来源；解释器独立绑定实际位置并执行同一语义。借用返回扫描访问来源与循环中的全部调用和声明，不因隐藏循环漏掉稳定来源检查。
 
-InsertRange 用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)。动态接口值、异步枚举、struct 释放钩子、消费 OwnedIterator 来源及用户 AddRange 重载仍单独推进。目标仍需可写，拥有引用 Current 不能通过本方法取得移动权限。当前没有长度提示优化或自动克隆。
+InsertRange 用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)。动态接口值、异步枚举、struct 释放钩子及用户 AddRange 重载仍单独推进。目标仍需可写，拥有引用 Current 不能通过本方法取得移动权限。用户枚举模式仍无长度提示优化或自动克隆；内建消费OwnedIterator及其精确剩余长度预留见[RFC 0318](0318-consuming-collection-sources.md)。
 
 短验证覆盖接收者／来源一次求值、前缀和增长、拥有转交、临时来源、参数绑定、泛型保持、引用 Current、借用冲突及空枚举；只安排一项限时优化原生执行。未展开旧原生矩阵、全仓回归或长性能校准。Rust 仍为性能、内存和代码质量主对照，局部功能和资源计数不替代整体验收。可运行示例见 [pattern-list-add-range](../../examples/pattern-list-add-range/README.md)，实际失败与验证批次见[进度](../进度.md)。

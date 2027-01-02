@@ -475,6 +475,7 @@
 | [用户枚举来源的List构造](rfcs/0315-pattern-list-construction.md) | 严格元素身份、单次枚举、容量选择与原增长语义 |
 | [用户枚举来源的AddRange](rfcs/0316-pattern-list-add-range.md) | 固定目标、两阶段独占保护、单次枚举与拥有转交 |
 | [用户枚举来源的InsertRange](rfcs/0317-pattern-list-insert-range.md) | 源码实参顺序、枚举前下标检查、单次追加与线性原地调整 |
+| [集合的显式消费来源](rfcs/0318-consuming-collection-sources.md) | OwnedIterator、已知剩余长度预留、拥有转交与泛型协议保持 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。

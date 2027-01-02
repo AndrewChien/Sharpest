@@ -55,6 +55,6 @@ Current 先保存为其真实类型的私有绑定。Copy 引用结果读值后�
 
 前端把模式遍历绑定抽为 foreach 和展开共用的路径，使用真实 SpreadElementSyntax 保存成员选择。私有构建器复用 HirObjectInitialization，其操作允许普通语句，从而容纳声明和循环；原有初始化表达式通过兼容构造函数包装。LIR 在内部语句结束表达式前隔离外层临时拥有者，借用返回扫描同时访问内部语句，避免嵌套集合误释放外层结果或隐藏来源。
 
-未知长度的用户展开暂不接受 Span／ReadOnlySpan 目标，明确报告 SHP3056，不隐式回退到堆存储。直接 UTF-8 string 展开仍报告 SHP3024，需要明确编码选择。List静态用户枚举构造另见 [RFC 0315](0315-pattern-list-construction.md)；AddRange静态用户枚举来源另见 [RFC 0316](0316-pattern-list-add-range.md)，InsertRange静态用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)；动态接口值、异步枚举、用户 CollectionBuilder 及struct释放钩子继续独立推进。
+内建OwnedIterator的显式消费展开与已知剩余长度预留另见[RFC 0318](0318-consuming-collection-sources.md)。未知长度的用户展开暂不接受 Span／ReadOnlySpan 目标，明确报告 SHP3056，不隐式回退到堆存储。直接 UTF-8 string 展开仍报告 SHP3024，需要明确编码选择。List静态用户枚举构造另见 [RFC 0315](0315-pattern-list-construction.md)；AddRange静态用户枚举来源另见 [RFC 0316](0316-pattern-list-add-range.md)，InsertRange静态用户枚举来源另见 [RFC 0317](0317-pattern-list-insert-range.md)；动态接口值、异步枚举、用户 CollectionBuilder 及struct释放钩子继续独立推进。
 
 短验证覆盖值、顺序、一次求值、精确容量、元素转换、拥有转交、借用反例、泛型与扩展选择保持、嵌套初始化及临时连续来源。只安排一项限时优化原生执行，不扩展旧原生矩阵、长性能校准或全仓回归。实际批次与失败修正写入[进度](../进度.md)，可运行输入见 [pattern-collection-spreads](../../examples/pattern-collection-spreads/README.md)。
