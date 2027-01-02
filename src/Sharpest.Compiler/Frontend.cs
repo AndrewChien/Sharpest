@@ -282,6 +282,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
+                for (var index = 0; index < spanTrimFunctions.Count; index++)
+                {
+                    var body = spanTrimFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
+                }
                 for (var index = 0; index < sequenceCompareFunctions.Count; index++)
                 {
                     var body = sequenceCompareFunctions[index];
@@ -2190,7 +2195,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
                     "Contains" or "LastIndexOf" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
-                    "StartsWith" or "EndsWith" or "SequenceCompareTo" => instanceReceiver.Type is not SpanTypeSymbol,
+                    "StartsWith" or "EndsWith" or "SequenceCompareTo" or "Trim" or "TrimStart" or "TrimEnd" => instanceReceiver.Type is not SpanTypeSymbol,
                     "LastIndexOfAny" => instanceReceiver.Type is not SpanTypeSymbol,
                     "BinarySearch" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "Sort" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
@@ -2202,6 +2207,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindNullableDefaultCall(invocation, instanceReceiver) is { } nullableDefault) return nullableDefault;
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
+            if (BindSpanTrim(invocation, instanceReceiver) is { } trimmedSpan) return trimmedSpan;
             if (BindSpanAffix(invocation, instanceReceiver) is { } affix) return affix;
             if (BindSequenceCompare(invocation, instanceReceiver) is { } sequenceComparison) return sequenceComparison;
             if (BindBinarySearch(invocation, instanceReceiver) is { } binarySearch) return binarySearch;

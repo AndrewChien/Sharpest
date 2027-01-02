@@ -34,6 +34,8 @@ static char Last(ReadOnlySpan<char> text) => text[^1];
 
 混合返回继续保护所有真实来源。例如 `empty ? ReadOnlySpan<int>.Empty : input` 即使当前调用传 true，也保守保护 input，直到结果最后使用。聚合继续保护全部借用构造输入，静态空字段不缩短其他输入寿命。静态分支不能掩盖另一分支的局部/临时拥有存储逃逸，无锚点递归继续拒绝。固定点与最多 64 个候选的限制保留，静态候选同样计入上限。
 
+按值返回来源切片的Trim／TrimStart／TrimEnd见 [RFC 0295](0295-span-trim.md)，保留可写／只读权限，只把来源接收者纳入返回来源；裁剪集合不随结果逃逸，稳定来源及局部／临时存储的逃逸限制保持。
+
 ## 迁移与验收范围
 
 原始 TinyCsvParser.CsvRow 的 `ReadOnlySpan<char>.Empty`、`raw[1..^1]` 和反转义过程的 `buffer[..destIdx]` 表面表达式可表达。完整 GetSpan 仍有关键所有权差异：原始代码可返回新建 .NET 字符串的视图；Sharpest 不能使临时唯一拥有文本在函数退出后继续被借用。必须通过明确的拥有结果、调用者存储或其他经过设计验证的策略承接，不能隐藏分配/拥有者或返回悬空数据。
