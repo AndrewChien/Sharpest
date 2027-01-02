@@ -90,7 +90,7 @@ public sealed class CSharpDifferentialTests
     }
 
     internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null)
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
@@ -109,8 +109,8 @@ public sealed class CSharpDifferentialTests
         {
             var assembly = context.LoadFromStream(buffer);
             var entry = assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
-                .Single(m => m.Name == "Main" && m.GetParameters().Length == 0);
-            return entry.Invoke(null, null) is int result ? result : 0;
+                .Single(m => m.Name == "Main" && m.GetParameters().Length == (programArguments is null ? 0 : 1));
+            return entry.Invoke(null, programArguments is null ? null : [programArguments]) is int result ? result : 0;
         }
         finally { context.Unload(); }
     }

@@ -214,11 +214,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
-            entries = functions.Values.Where(f => !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && f.Receiver is null && f.ReturnMode == ParameterMode.Value && f.Parameters.Count == 0 &&
+            entries = functions.Values.Where(f => !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
+                (f.Parameters.Count == 0 || f.Parameters is [{ Mode: ParameterMode.Value, Type: ArrayTypeSymbol { ElementType: StringTypeSymbol } }]) &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
             if (requireEntryPoint && entries.Length != 1)
             {
-                diagnostics.Report("SHP1001", "程序必须且只能包含一个无参数的 static int/void Main()。",
+                diagnostics.Report("SHP1001", "程序必须且只能包含一个 static int/void Main() 或 Main(string[] args)，入口不能为泛型。",
                     declarations.FirstOrDefault().Symbol?.Location ?? new SourceLocation("<program>", 1, 1));
                 return null;
             }

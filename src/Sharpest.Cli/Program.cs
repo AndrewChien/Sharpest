@@ -7,7 +7,8 @@ return await MainAsync(args);
 
 static Task<int> MainAsync(string[] args)
 {
-    var index = Array.IndexOf(args, "--timings");
+    var separator = Array.IndexOf(args, "--");
+    var index = Array.IndexOf(args, "--timings", 0, separator < 0 ? args.Length : separator);
     return index < 0 ? RunCommandAsync(args, null) : RunWithTimingsAsync(args, index);
 }
 
@@ -15,8 +16,10 @@ static async Task<int> RunWithTimingsAsync(string[] args, int index)
 {
     try
     {
-        if (index + 1 == args.Length || args[index + 1].StartsWith('-') ||
-            args.Count(a => a == "--timings") != 1)
+        var separator = Array.IndexOf(args, "--");
+        var optionCount = separator < 0 ? args.Length : separator;
+        if (index + 1 == optionCount || args[index + 1].StartsWith('-') ||
+            args.Take(optionCount).Count(a => a == "--timings") != 1)
             throw new ArgumentException("--timings 需要一个输出路径，且只能指定一次。");
         var path = Path.GetFullPath(args[index + 1]);
         var commandArgs = args[..index].Concat(args[(index + 2)..]).ToArray();
@@ -56,12 +59,12 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         Console.WriteLine("""
             Sharpest 原生编译器原型
               sharpest check <file.sp> [more.sp ...]
-              sharpest interpret <file.sp> [more.sp ...]
+              sharpest interpret <file.sp> [more.sp ...] [-- args ...]
               sharpest emit-llvm <file.sp> [more.sp ...]
               sharpest layout <file.sp> [more.sp ...]
               sharpest build <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
               sharpest build-library <file.sp> [more.sp ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
-              sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
+              sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release] [-- args ...]
 
             以上命令可用单个 <project.spproj> 替代源码列表；build 按项目 OutputType 生成 EXE 或 DLL。
             项目默认输出到项目目录 bin/<profile>/；-o 和 --profile 可覆盖默认配置。
@@ -78,6 +81,14 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         var command = args[0];
         if (command is not ("check" or "interpret" or "emit-llvm" or "layout" or "build" or "build-library" or "run"))
             throw new ArgumentException($"未知命令 {command}。使用 --help 查看帮助。");
+        var separator = Array.IndexOf(args, "--");
+        var programArguments = separator < 0 ? [] : args[(separator + 1)..];
+        if (separator >= 0)
+        {
+            if (command is not ("run" or "interpret"))
+                throw new ArgumentException("-- 参数透传只用于 run 或 interpret。");
+            args = args[..separator];
+        }
         var inputs = new List<string>();
         var exports = new List<NativeExport>();
         string? output = null;
@@ -159,7 +170,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 Console.WriteLine($"检查通过：{sources.Count} 个文件。");
                 return 0;
             case "interpret":
-                Console.WriteLine(compilation.Interpret());
+                Console.WriteLine(compilation.Interpret(programArguments));
                 return 0;
             case "emit-llvm":
                 Console.Write(isLibrary ? compilation.EmitLibraryLlvm(exports) : compilation.EmitLlvm());
@@ -224,7 +235,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 if (command == "build") return 0;
                 ProcessResult execution;
                 using (timings?.Measure("program.execute"))
-                    execution = await ProcessRunner.RunAsync(result.ExecutablePath, []);
+                    execution = await ProcessRunner.RunAsync(result.ExecutablePath, programArguments);
                 Console.Write(execution.StandardOutput);
                 Console.Error.Write(execution.StandardError);
                 return execution.ExitCode;

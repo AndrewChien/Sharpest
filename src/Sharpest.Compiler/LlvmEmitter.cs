@@ -200,7 +200,7 @@ internal sealed partial class LlvmEmitter
             emitter.EmitHeapRuntime();
             if (valueTypes.Contains(TypeSymbol.String)) emitter.EmitStringDropHelper();
             emitter.EmitListAddHelpers(program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringConcat or LirStringInterpolation), appendsStrings,
-                program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
+                program.EntryPoint?.Parameters.Count == 1 || program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
             if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitListEnsureCapacityHelpers(program);
             emitter.EmitListSetCapacityHelpers(program);
@@ -620,15 +620,22 @@ internal sealed partial class LlvmEmitter
 
     private void EmitEntry(FunctionSymbol entry)
     {
+        if (entry.Parameters.Count == 1) EmitCommandLineRuntime();
         Line("define void @sharpest_entry() {");
+        var arguments = "";
+        if (entry.Parameters.Count == 1)
+        {
+            Line("  %args = call %sharpest.array @sharpest_command_line()");
+            arguments = "%sharpest.array %args";
+        }
         if (entry.ReturnType == TypeSymbol.Int)
         {
-            Line($"  %exit = call i32 @s{entry.Id}()");
+            Line($"  %exit = call i32 @s{entry.Id}({arguments})");
             Line("  call void @ExitProcess(i32 %exit)");
         }
         else
         {
-            Line($"  call void @s{entry.Id}()");
+            Line($"  call void @s{entry.Id}({arguments})");
             Line("  call void @ExitProcess(i32 0)");
         }
         Line("  unreachable");

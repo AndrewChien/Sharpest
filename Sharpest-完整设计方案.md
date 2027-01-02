@@ -1141,6 +1141,8 @@ sharpest migrate apply --review
 sharpest build --timings --explain-cache
 ```
 
+可执行入口按[RFC 0300](docs/rfcs/0300-command-line-arguments.md)支持static int／void Main()及Main(string[] args)，限定唯一非泛型静态入口。参数不含可执行文件路径，沿既有拥有string[]与UTF-8字符串语义管理；正常返回自动清理。run／interpret用--隔离驱动选项并原样透传后续参数，支持.sp及.spproj。当前Windows x64通过系统拆分及严格转码建立拥有参数，非法UTF-16按致命panic处理；无参程序与DLL不引入此启动路径。
+
 初期可以作为 `dotnet` 工具分发驱动，但目标程序不依赖 `dotnet`。包管理和项目结构应保持 .NET 开发习惯，避免同时发明与语言价值无关的新格式。
 
 ### 15.2 项目配置

@@ -75,4 +75,16 @@ public sealed class Compilation
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
         return new Interpreter(Hir!, stepLimit).RunWithResources();
     }
+
+    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000)
+    {
+        if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
+        return new Interpreter(Hir!, stepLimit).Run(arguments);
+    }
+
+    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000)
+    {
+        if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
+        return new Interpreter(Hir!, stepLimit).RunWithResources(arguments);
+    }
 }

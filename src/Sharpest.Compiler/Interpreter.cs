@@ -81,11 +81,44 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         public bool Alive { get; set; } = true;
     }
 
-    public int Run() => (int)Call(program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。"), []).Value!.Scalar;
+    public int Run() => Run([]);
 
-    public InterpretationResult RunWithResources()
+    public int Run(IReadOnlyList<string> arguments)
     {
-        var result = Run();
+        var entry = program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。");
+        if (entry.Parameters.Count == 0) return (int)Call(entry, []).Value!.Scalar;
+        var roots = new List<RuntimeValue>();
+        expressionRoots.Push(roots);
+        try
+        {
+            var encoding = new System.Text.UTF8Encoding(false, true);
+            var values = new RuntimeValue[arguments.Count];
+            for (var index = 0; index < values.Length; index++)
+            {
+                var bytes = encoding.GetBytes(arguments[index]);
+                values[index] = bytes.Length == 0 ? RuntimeValue.Default(TypeSymbol.String)
+                    : Allocate(TypeSymbol.String, bytes.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray(), bytes.Length);
+            }
+            var array = Allocate(entry.Parameters[0].Type, values, (long)values.Length * TargetLayout.Get(TypeSymbol.String).Size);
+            foreach (var value in values) Adopt(value);
+            return (int)Call(entry, [new(array)]).Value!.Scalar;
+        }
+        catch (System.Text.EncoderFallbackException)
+        {
+            throw new SharpestPanicException("命令行参数包含无效的 UTF-16。");
+        }
+        finally
+        {
+            expressionRoots.Pop();
+            DropTemporaries(roots);
+        }
+    }
+
+    public InterpretationResult RunWithResources() => RunWithResources([]);
+
+    public InterpretationResult RunWithResources(IReadOnlyList<string> arguments)
+    {
+        var result = Run(arguments);
         if (live != 0 || livePayloadBytes != 0) throw new InvalidOperationException("参考执行器检测到拥有对象泄漏。");
         return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes,
             reallocations, totalReallocatedPayloadBytes);

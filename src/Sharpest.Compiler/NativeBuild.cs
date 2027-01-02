@@ -106,6 +106,13 @@ public static class NativeBuild
             "/nologo", "/machine:x64", "/subsystem:console", startup is null ? "/entry:sharpest_entry" : "/entry:sharpest_runtime_entry", "/nodefaultlib",
             "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
+        if (compilation.Lir!.EntryPoint!.Parameters.Count == 1)
+        {
+            var shell32 = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(toolchain.Kernel32Path))!, "shell32.lib");
+            if (!File.Exists(shell32))
+                throw new InvalidOperationException($"带参数的 Main 需要与 kernel32.lib 同目录的 Windows SDK x64 shell32.lib：{shell32}");
+            arguments.Add(shell32);
+        }
         if (startup is not null) arguments.Add(startup);
         ProcessResult result;
         using (compilation.Timings?.Measure("native.link"))
