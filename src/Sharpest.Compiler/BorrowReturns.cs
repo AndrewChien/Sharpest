@@ -241,6 +241,7 @@ internal static class BorrowReturns
             {
                 case HirFunctionAddress address: contractTargets.Add(address.Function); break;
                 case HirCall call:
+                    if (call.Function.IsErasedPartial) break;
                     calls.Add(call);
                     if (call.Callable is { } callable) Expression(callable);
                     foreach (var argument in call.Arguments) Expression(argument);

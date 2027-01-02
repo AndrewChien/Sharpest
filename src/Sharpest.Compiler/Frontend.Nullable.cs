@@ -53,6 +53,7 @@ internal sealed partial class Frontend
             conditionalReceiver = new HirVariable(receiver, location);
             try { access = BindExpression(syntax.WhenNotNull); }
             finally { conditionalReceiver = previous; }
+            if (access is HirCall { Function.IsErasedPartial: true }) return access;
             // Direct resource disposal consumes the whole optional owner, including its empty state.
             if (access is HirDispose { Value: HirVariable disposed } && disposed.Variable == receiver)
                 return BindDispose(input, syntax);

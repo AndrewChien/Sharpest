@@ -87,6 +87,7 @@ internal sealed partial class Frontend
             var definition = genericTypes[owner.GenericDefinition ?? owner];
             activeTypeArguments = definition.Parameters.Zip(owner.TypeArguments).ToDictionary(p => p.First.Name, p => p.Second);
         }
+        var ownerTypeArguments = activeTypeArguments;
         if (binding is not null)
         {
             var names = syntax.TypeParameterList!.Parameters.Select(p => p.Identifier.ValueText);
@@ -100,6 +101,17 @@ internal sealed partial class Frontend
         try
         {
             var binder = new BodyBinder(this, diagnostics, symbol);
+            if (partialMethodBodies.GetValueOrDefault(syntax) is { } implementation)
+            {
+                if (binding is not null && implementation.TypeParameterList is { } implementationTypes)
+                {
+                    var aliases = ownerTypeArguments is null ? new Dictionary<string, TypeSymbol>() : new(ownerTypeArguments);
+                    foreach (var (name, type) in implementationTypes.Parameters.Zip(binding.Arguments)) aliases[name.Identifier.ValueText] = type;
+                    activeTypeArguments = aliases;
+                }
+                syntax = implementation;
+                binder.UsePartialParameterNames(implementation);
+            }
             return new(symbol, syntax.Body is not null ? binder.BindBlock(syntax.Body, newScope: false)
                 : binder.BindExpressionBody(syntax.ExpressionBody!.Expression));
         }
@@ -267,7 +279,7 @@ internal sealed partial class Frontend
         var symbol = new FunctionSymbol(functions.Count, name, template.Container, resultType,
             parameters, template.Location, template.IsAccessibleOutsideContainer, template.ReturnMode)
             { Receiver = template.Receiver is null ? null : parameters[0],
-                NoInlining = template.NoInlining, IsOverloaded = template.IsOverloaded, TypeArguments = arguments, GenericTemplate = template };
+                NoInlining = template.NoInlining, IsOverloaded = template.IsOverloaded, TypeArguments = arguments, GenericTemplate = template, IsErasedPartial = template.IsErasedPartial };
         functions.Add($"<generic:{symbol.Id}>", symbol);
         genericInstances.Add(key, symbol);
         symbol.BorrowReturnContracts.AddRange(template.BorrowReturnContracts);

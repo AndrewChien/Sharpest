@@ -964,6 +964,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 Invoke(write.Call, frame, out var setterValue);
                 return write.Type.IsCopy ? setterValue! : RuntimeValue.Default(TypeSymbol.Void);
             case HirCall call:
+                if (call.Function.IsErasedPartial) return new(TypeSymbol.Void);
                 var called = Invoke(call, frame);
                 if (called.Reference is not { } returnedPlace) return called.Value!;
                 var returnedValue = returnedPlace.Read().RequireInitialized();

@@ -161,7 +161,7 @@ public sealed class PartialTypeTests
     public void Unknown_constraint_parameters_and_unimplemented_partial_forms_are_diagnosed()
     {
         Assert.False(Compile(["partial struct Box<T>{}", "partial struct Box<T>where Missing:struct{}static class Program{static int Main()=>0;}"]).Success);
-        Assert.False(Compile(["partial class Program{static partial void Hook();static int Main()=>0;}"]).Success);
+        Assert.False(Compile(["partial class Program{private static partial void Hook();static int Main()=>0;}"]).Success);
         Assert.Contains(Compile(["partial interface I<T>{}", "partial interface I<out T>{}static class Program{static int Main()=>0;}"]).Diagnostics,
             diagnostic => diagnostic.Code == "SHP3038");
         Assert.False(Compile(["partial record Pair(int A);static class Program{static int Main()=>0;}"]).Success);

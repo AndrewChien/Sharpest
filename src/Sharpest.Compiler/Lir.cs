@@ -1289,6 +1289,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 EndArguments(setterArguments, write.Location);
                 return assigned is null ? new(TypeSymbol.Void, null, 0) : Operand.From(assigned);
             case HirCall call:
+                if (call.Function.IsErasedPartial) return new(TypeSymbol.Void, null, 0);
                 if (call.Function.ReturnMode != ParameterMode.Value) return Load(LowerReferenceCall(call), call.Location);
                 Operand? callable = call.Callable is null ? null : LowerExpression(call.Callable);
                 var arguments = LowerArguments(call);

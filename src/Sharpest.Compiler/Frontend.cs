@@ -223,7 +223,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
-            entries = functions.Values.Where(f => !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
+            entries = functions.Values.Where(f => !f.IsErasedPartial && !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
                 (f.Parameters.Count == 0 || f.Parameters is [{ Mode: ParameterMode.Value, Type: ArrayTypeSymbol { ElementType: StringTypeSymbol } }]) &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
             if (topLevelRoot is not null) entries = [DeclareTopLevelEntry()];
@@ -370,7 +370,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
             bool ShouldBind(FunctionSymbol symbol)
             {
-                if (bound.Contains(symbol) || (concrete ? IsOpenFunction(symbol) : IsConcreteGenericFunction(symbol))) return false;
+                if (symbol.IsErasedPartial || bound.Contains(symbol) || (concrete ? IsOpenFunction(symbol) : IsConcreteGenericFunction(symbol))) return false;
                 bound.Add(symbol); return true;
             }
         }
@@ -546,6 +546,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
     private void CollectMethod(MethodDeclarationSyntax method, NamedTypeSymbol declaringType, GenericBinding? genericBinding = null)
     {
+        if (method.Modifiers.Any(SyntaxKind.PartialKeyword))
+        {
+            PreparePartialMethods(declaringType);
+            if (partialImplementations.Contains(method)) return;
+        }
         if (method.TypeParameterList is not null && genericBinding is null)
         {
             CollectGenericMethod(method, declaringType);
@@ -556,6 +561,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         var container = declaringType.FullName;
         var isStatic = method.Modifiers.Any(SyntaxKind.StaticKeyword);
         var (receiverReadOnly, noInlining) = BindMemberAttributes(method, isStatic);
+        if (partialMethodBodies.GetValueOrDefault(method) is { } implementation)
+        {
+            var attributes = BindMemberAttributes(implementation, isStatic);
+            if (receiverReadOnly && attributes.ReadOnly || noInlining && attributes.NoInlining)
+                Unsupported(implementation, "partial 方法的同一受支持属性不能在定义与实现中重复声明");
+            receiverReadOnly |= attributes.ReadOnly;
+            noInlining |= attributes.NoInlining;
+        }
         var explicitReadOnly = method.Modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         if (explicitReadOnly && (isStatic || !declaringType.IsStruct)) Unsupported(method, "readonly 方法仅用于 struct 实例");
         var readOnly = receiverReadOnly || explicitReadOnly || declaringType.IsReadOnly && !isStatic;
@@ -566,7 +579,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         CheckModifiers(method.Modifiers, method, declaringType.IsInterface ? [SyntaxKind.PublicKeyword, SyntaxKind.AbstractKeyword, SyntaxKind.StaticKeyword, SyntaxKind.NewKeyword] : IsRecordToString(method) && declaringType.IsReadOnlyRecord
             ? [SyntaxKind.PublicKeyword, SyntaxKind.OverrideKeyword]
             : [SyntaxKind.PublicKeyword, SyntaxKind.PrivateKeyword, SyntaxKind.InternalKeyword, SyntaxKind.StaticKeyword, SyntaxKind.ReadOnlyKeyword]);
-        if ((declaringType.IsInterface ? method.Body is not null || method.ExpressionBody is not null : method.Body is null && method.ExpressionBody is null) || method.ExplicitInterfaceSpecifier is not null)
+        if ((declaringType.IsInterface ? method.Body is not null || method.ExpressionBody is not null : method.Body is null && method.ExpressionBody is null && !partialMethodBodies.ContainsKey(method)) || method.ExplicitInterfaceSpecifier is not null)
         {
             Unsupported(method, "泛型、属性、外部方法或显式接口实现");
             return;
@@ -646,7 +659,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             resultType, parameters, SourceLocation.At(method),
             method.Modifiers.Any(SyntaxKind.PublicKeyword) || method.Modifiers.Any(SyntaxKind.InternalKeyword), returnMode)
             { Receiver = receiver, NoInlining = noInlining, SourceName = sourceName,
-                TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol };
+                TypeArguments = genericBinding?.Arguments ?? [], GenericTemplate = genericBinding?.Definition?.Symbol, IsErasedPartial = IsErasedPartial(method) };
         if (declaringType.IsInterface)
         {
             interfaceMethods.Add(symbol);
@@ -672,7 +685,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         foreach (var modifier in modifiers)
             if (!allowed.Contains(modifier.Kind()) && !(modifier.IsKind(SyntaxKind.UnsafeKeyword) &&
                 node is TypeDeclarationSyntax or BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax) &&
-                !(modifier.IsKind(SyntaxKind.PartialKeyword) && node is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax or RecordDeclarationSyntax))
+                !(modifier.IsKind(SyntaxKind.PartialKeyword) && node is ClassDeclarationSyntax or StructDeclarationSyntax or InterfaceDeclarationSyntax or RecordDeclarationSyntax or MethodDeclarationSyntax))
                 Unsupported(node, $"修饰符 {modifier.ValueText}");
     }
 

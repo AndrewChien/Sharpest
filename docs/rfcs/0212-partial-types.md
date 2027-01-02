@@ -52,4 +52,4 @@ public partial struct Packet<T>
 
 共同 C# 子集通过固定 Roslyn 的多语法树实际执行验证，各测试同时交换输入顺序以检查类型身份及词法上下文。独立 HIR 执行核对结果与拥有字段资源；少量原生执行覆盖跨文件泛型字段、构造、方法及 sizeof 布局。次数、中间失败和命令写入[进度](../进度.md)，可运行输入见 [partial-types](../../examples/partial-types/README.md)。
 
-现有只读位置记录的 partial 支持由 [RFC 0213](0213-partial-records.md) 接续；partial 方法及当前不支持的嵌套 class／struct 尚未开放，声明属性、继承和成员形态仍受原有能力限制。本 RFC 不扩大动态接口值或直接 C 导出 ABI，也不以功能和布局验证替代 Rust 性能／内存验收。
+现有只读位置记录的 partial 支持由 [RFC 0213](0213-partial-records.md) 接续；partial方法由[RFC 0319](0319-partial-methods.md)接续；接口内部partial方法及当前不支持的嵌套class／struct尚未开放，声明属性、继承和成员形态仍受原有能力限制。本 RFC 不扩大动态接口值或直接 C 导出 ABI，也不以功能和布局验证替代 Rust 性能／内存验收。
