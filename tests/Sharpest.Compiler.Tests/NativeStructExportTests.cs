@@ -218,11 +218,8 @@ public sealed class NativeStructExportTests
     }
 
     [Theory]
-    [InlineData("void Read(in S value)")]
-    [InlineData("void Read(out S value)")]
-    [InlineData("void Read(ReadOnlySpan<S> values)")]
     [InlineData("S Read()")]
-    public void Imports_still_require_their_own_struct_bridge(string declaration)
+    public void Struct_return_imports_still_require_a_byvalue_abi(string declaration)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", Imports + $$"""
             [StructLayout(LayoutKind.Sequential)]struct S{public int Value;}

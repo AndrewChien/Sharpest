@@ -13,6 +13,8 @@ public sealed partial class Interpreter
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("原生导入解释执行当前需要 Windows x64。");
         var hasBuffers = function.Parameters.Any(parameter => parameter.Type is SpanTypeSymbol);
+        var hasStructs = function.Parameters.Any(parameter => parameter.Type is NamedTypeSymbol { HasSequentialNativeLayout: true } ||
+            parameter.Type is SpanTypeSymbol { ElementType: NamedTypeSymbol { HasSequentialNativeLayout: true } });
         if (!nativeCalls.TryGetValue(function.Id, out var call))
         {
             var import = function.NativeImport!;
@@ -27,7 +29,7 @@ public sealed partial class Interpreter
             var inputs = function.Parameters.SelectMany(parameter => parameter.Type is SpanTypeSymbol
                 ? new[] { typeof(nint), typeof(int) }
                 : new[] { parameter.Mode == ParameterMode.Value ? NativeScalarType(parameter.Type)
-                    : hasBuffers ? typeof(nint) : NativeScalarType(parameter.Type).MakeByRefType() }).ToArray();
+                    : hasBuffers || hasStructs ? typeof(nint) : NativeScalarType(parameter.Type).MakeByRefType() }).ToArray();
             var result = function.ReturnType == TypeSymbol.Void ? typeof(void) : NativeScalarType(function.ReturnType);
             var bridge = new DynamicMethod("SharpestNativeImport", typeof(object), [typeof(object[])]);
             var il = bridge.GetILGenerator();
@@ -55,6 +57,7 @@ public sealed partial class Interpreter
             call = bridge.CreateDelegate<Func<object?[], object?>>();
             nativeCalls.Add(function.Id, call);
         }
+        if (hasStructs) return InvokeNativeStructImport(function, arguments, call);
         if (hasBuffers) return InvokeNativeBufferImport(function, arguments, call);
         var values = new object?[arguments.Length];
         var borrowed = new Dictionary<(object Root, string Fields), object>();

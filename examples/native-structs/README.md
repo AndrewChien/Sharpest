@@ -20,4 +20,4 @@ DLL、导入库及消费者存于忽略的artifacts目录，运行时DLL与消�
 
 in/ref进入时必须已初始化全部字段并保持地址有效，对齐使用实际结构对齐；ref与其他活跃输入范围不能重叠，只读输入可共享。out使用独立槽，正常返回后才顺序复制，可覆盖原本可写的输入。填充字节内容不作保证，消费者只观察真实字段。此例的非法模式参数供短进程测试使用，描述符违规以panic 70结束进程。
 
-完整字段范围、partial规则、同步借用及未开放ABI见[RFC 0325](../../docs/rfcs/0325-sequential-native-struct-exports.md)。结构按值参数／返回、结构导入、Pack／Size／Explicit及隐藏布局尚未开放。本例用于功能验证，不是性能或内存基准。
+完整字段范围、partial规则、同步借用及未开放ABI见[RFC 0325](../../docs/rfcs/0325-sequential-native-struct-exports.md)。结构引用／视图导入另见[native-struct-imports](../native-struct-imports/README.md)；结构按值参数／返回、Pack／Size／Explicit及隐藏布局尚未开放。本例用于功能验证，不是性能或内存基准。

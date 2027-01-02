@@ -79,9 +79,10 @@ internal sealed partial class Frontend
                 : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.RefKeyword) ? ParameterMode.Ref
                 : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword) ? ParameterMode.Out : ParameterMode.Value;
             var element = type is SpanTypeSymbol span ? span.ElementType : type;
-            if (!NativeAbi.IsScalar(element) || modifiers.Length != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0 ||
-                type is SpanTypeSymbol && (mode != ParameterMode.Value || parameter.Default is not null) || element == TypeSymbol.Char && !unicode)
-                diagnostics.Report("SHP3072", "原生导入只支持数值／枚举标量及其按值 Span/ReadOnlySpan；视图不能带默认值，char 须显式 CharSet.Unicode。", parameter);
+            var supported = type is SpanTypeSymbol || mode != ParameterMode.Value ? NativeAbi.IsStorage(element) : NativeAbi.IsScalar(element);
+            if (!supported || modifiers.Length != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0 ||
+                type is SpanTypeSymbol && (mode != ParameterMode.Value || parameter.Default is not null) || NativeAbi.ContainsChar(element) && !unicode)
+                diagnostics.Report("SHP3072", "原生导入只支持数值／枚举按值，以及数值／枚举／Sequential 原生结构的 in/ref/out 和按值 Span/ReadOnlySpan；视图不能带默认值，含 char 须显式 CharSet.Unicode。", parameter);
             var scoped = BindScopedModifier(parameter, type, mode);
             if (parameters.Any(input => input.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "参数名称重复。", parameter);
             if (parameter.Default is not null)
