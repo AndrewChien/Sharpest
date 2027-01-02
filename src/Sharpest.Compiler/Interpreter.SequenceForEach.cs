@@ -2,7 +2,7 @@ namespace Sharpest.Compiler;
 
 public sealed partial class Interpreter
 {
-    private RuntimeValue ForEachArray(HirArrayForEach traversal, Frame frame)
+    private RuntimeValue ForEachSequence(HirSequenceForEach traversal, Frame frame)
     {
         RuntimeValue source = null!, action = null!;
         foreach (var position in traversal.ArgumentEvaluationOrder)

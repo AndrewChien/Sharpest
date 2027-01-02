@@ -28,7 +28,7 @@ array 与 action 按源码顺序各求一次，action: 可以写在 array: 之�
 
 ## 实现与存储
 
-Array.sp 保留真实泛型 for 循环。内嵌门面绑定产生 HirArrayForEach，以0表示来源、1表示 action，保存源码实参次序；借用返回分析、lowering 与独立 HIR 解释器遵循相同次序。
+Array.sp 保留真实泛型 for 循环。内嵌门面绑定产生与 List 入口共用的 HirSequenceForEach，以0表示来源、1表示 action，保存源码实参次序；借用返回分析、lowering 与独立 HIR 解释器遵循相同次序。
 
 lowering 复用共享借用、来源长度、私有递增游标、经证明的元素下标和 Action 间接调用，结束后释放共享借用；void 调用不创建结果槽。HIR 解释器独立按长度扫描并调用相同委托协议。不新增 LIR 指令、LLVM helper、数组布局、委托包装对象或遍历缓冲区。
 
@@ -38,4 +38,4 @@ lowering 复用共享借用、来源长度、私有递增游标、经证明的�
 
 短检查覆盖按序／逐项回调、Copy 快照、空与零大小效果、委托快照、具名参数顺序、只读泛型、临时来源、嵌套调用、资源清理和拒绝边界；原生仅检查一个有效组合和一个零大小回调 panic，不扩展旧原生矩阵。固定 C# 实执行只核对共同语义，资源计数来自独立 HIR 模型。
 
-示例见 [array-for-each](../../examples/array-for-each/README.md)，实际验证范围记录在[进度](../进度.md)。不运行长性能校准、全仓回归或历史回放。
+示例见 [array-for-each](../../examples/array-for-each/README.md)，List 的有效前缀遍历见 [RFC 0286](0286-list-for-each.md)，实际验证范围记录在[进度](../进度.md)。不运行长性能校准、全仓回归或历史回放。

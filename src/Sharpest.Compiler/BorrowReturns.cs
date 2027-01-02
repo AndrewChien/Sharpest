@@ -289,7 +289,7 @@ internal static class BorrowReturns
                     Expression(reverse.Receiver);
                     foreach (var index in reverse.ArgumentEvaluationOrder) Expression(reverse.Arguments[index]);
                     break;
-                case HirArrayForEach traversal:
+                case HirSequenceForEach traversal:
                     foreach (var index in traversal.ArgumentEvaluationOrder)
                         Expression(index == 0 ? traversal.Receiver : traversal.Action);
                     break;

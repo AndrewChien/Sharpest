@@ -2,7 +2,7 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Lowering
 {
-    private Operand LowerArrayForEach(HirArrayForEach traversal)
+    private Operand LowerSequenceForEach(HirSequenceForEach traversal)
     {
         var location = traversal.Location;
         var reservation = $"forEach{loan++}";
@@ -28,7 +28,7 @@ internal sealed partial class Lowering
         current.Instructions.Add(new LirBinary(more, Operand.From(index), BinaryOperator.Less, count, location));
         current.Terminator = new LirBranch(Operand.From(more), body.Id, after.Id, location);
         current = body;
-        var address = new ReferenceValue(reference++, ((ArrayTypeSymbol)source.Type).ElementType);
+        var address = new ReferenceValue(reference++, ((SequenceTypeSymbol)source.Type).ElementType);
         current.Instructions.Add(new LirElementAddress(address, source, Operand.From(index), location, BoundsProven: true));
         var item = Load(source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count }, location);
         current.Instructions.Add(new LirCall(null, ((DelegateTypeSymbol)traversal.Action.Type).Invoke,

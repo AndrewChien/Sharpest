@@ -142,7 +142,7 @@ public sealed record HirListCopyTo(HirExpression Receiver, IReadOnlyList<HirExpr
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListReverse(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
-public sealed record HirArrayForEach(HirExpression Receiver, HirExpression Action, IReadOnlyList<int> ArgumentEvaluationOrder,
+public sealed record HirSequenceForEach(HirExpression Receiver, HirExpression Action, IReadOnlyList<int> ArgumentEvaluationOrder,
     SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 // Array facade calls preserve 0 (source) / 1 (converter) argument order; List uses receiver first.
 public sealed record HirListConvertAll(HirExpression Receiver, HirExpression Converter, ListTypeSymbol ListType, SourceLocation Location,
