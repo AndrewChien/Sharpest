@@ -152,8 +152,6 @@ public sealed class SpanRangeTests
     [InlineData("return System.ReadOnlySpan<int>.Empty<int>.Length;")]
     [InlineData("var s=Empty();s=Empty();return 0;")]
     [InlineData("ReadOnlySpan<int> s=default;return s.Length;")]
-    [InlineData("var s=Empty();System.Range r=..;return s[r].Length;")]
-    [InlineData("var s=Empty();System.Index i=^1;return s[i];")]
     public void Invalid_permissions_and_unsupported_index_forms_are_rejected(string body)=>Reject(SpanRangeCases.Source(body));
 
     [Theory]

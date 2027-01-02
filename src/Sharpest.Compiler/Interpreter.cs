@@ -562,14 +562,22 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirRange range:
                 var rangeSource = BorrowPlace(range.Receiver, frame).Read().RequireInitialized();
                 var rangeStart = range.Start is null ? 0 : (int)Evaluate(range.Start, frame).Scalar;
-                if (range.Receiver.Type is ArrayTypeSymbol && rangeStart < 0)
+                if (range.Receiver.Type is ArrayTypeSymbol && !range.StartEncoded && rangeStart < 0)
                     throw new SharpestPanicException("数组范围端点不能为负数。");
                 var rangeEnd = range.End is null ? SequenceLength(rangeSource) : (int)Evaluate(range.End, frame).Scalar;
-                if (range.Receiver.Type is ArrayTypeSymbol && rangeEnd < 0)
+                if (range.Receiver.Type is ArrayTypeSymbol && !range.EndEncoded && rangeEnd < 0)
                     throw new SharpestPanicException("数组范围端点不能为负数。");
+                if (range.RangeValue is { } argument)
+                {
+                    var value = Evaluate(argument, frame);
+                    rangeStart = (int)value.ReadField(0).ReadField(0).Scalar;
+                    rangeEnd = (int)value.ReadField(1).ReadField(0).Scalar;
+                }
                 var rangeCount = SequenceLength(rangeSource);
                 if (range.StartFromEnd) rangeStart = unchecked(rangeCount - rangeStart);
                 if (range.EndFromEnd) rangeEnd = unchecked(rangeCount - rangeEnd);
+                if (range.StartEncoded || range.RangeValue is not null) rangeStart = IndexOffset(rangeStart, rangeCount);
+                if (range.EndEncoded || range.RangeValue is not null) rangeEnd = IndexOffset(rangeEnd, rangeCount);
                 if ((uint)rangeStart > (uint)rangeCount || (uint)rangeEnd > (uint)rangeCount || rangeEnd < rangeStart)
                     throw new SharpestPanicException("切片范围越界。");
                 return new(range.Type, View: new(rangeSource.View?.Storage ?? rangeSource,
@@ -1138,11 +1146,13 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var offset = (int)Evaluate(index.Index, frame).Scalar;
         var count = SequenceLength(value);
         if (index.FromEnd) offset = unchecked(count - offset);
+        if (index.EncodedIndex) offset = IndexOffset(offset, count);
         if ((uint)offset >= (uint)count) throw new SharpestPanicException("数组索引越界。");
         return value.View is { } view ? new RuntimePlace(new Cell(view.Storage), []).Field(view.Offset + offset) : source.Field(offset);
     }
 
     private static int SequenceLength(RuntimeValue value) => value.View?.Length ?? value.List?.Count ?? value.TextLength ?? value.Object?.Fields.Length ?? value.Fields!.Length;
+    private static int IndexOffset(int encoded, int length) => encoded < 0 ? unchecked(length + encoded + 1) : encoded;
     private sealed class RuntimeList(RuntimeValue buffer)
     {
         public RuntimeValue Buffer { get; set; } = buffer;

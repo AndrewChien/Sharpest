@@ -114,6 +114,23 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Comparable");
                 CollectTypes(roots[^1].Members, "");
             }
+            var usesRangeValues = roots.Any(root => root.DescendantNodes().OfType<RangeExpressionSyntax>().Any(NeedsPositionValue) ||
+                root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Range"));
+            if ((usesRangeValues || roots.Any(root => root.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>()
+                .Any(node => node.IsKind(SyntaxKind.IndexExpression) && NeedsPositionValue(node)) ||
+                root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Index"))) &&
+                !types.ContainsKey("System.Index") && !nameOfNamespaces.Contains("System.Index"))
+            {
+                AddRuntime("Index");
+                CollectTypes(roots[^1].Members, "");
+                indexValueType = (NamedTypeSymbol)types["System.Index"];
+            }
+            if (usesRangeValues && indexValueType is not null && !types.ContainsKey("System.Range") && !nameOfNamespaces.Contains("System.Range"))
+            {
+                AddRuntime("Range");
+                CollectTypes(roots[^1].Members, "");
+                rangeValueType = (NamedTypeSymbol)types["System.Range"];
+            }
             if (!types.ContainsKey("System.IEquatable`1") &&
                 (typeDeclarations.Any(declaration => declaration.Symbol.IsReadOnlyRecord) ||
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "IEquatable"))))
@@ -349,6 +366,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     ArrayPredicateKind(method.Identifier.ValueText) is not null));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+            if (name is "Index" or "Range") indexRangeGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText is "CheckValue" or "CheckLength"));
         }
     }
 
@@ -1115,6 +1134,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var location = SourceLocation.At(expression);
             switch (expression)
             {
+                case RangeExpressionSyntax range:
+                    return BindRangeValue(range);
+                case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.IndexExpression):
+                    return BindIndexValue(prefix.Operand);
                 case CollectionExpressionSyntax collection:
                     return BindCollection(collection, expectedType);
                 case TupleExpressionSyntax tuple:
@@ -1759,27 +1782,46 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 }
                 if (array is not null && !array.ElementType.IsCopy)
                     diagnostics.Report("SHP3035", "数组范围复制仅支持 Copy 元素；拥有元素不能隐式克隆。", syntax);
-                var (start, startFromEnd) = Endpoint(range.LeftOperand);
-                var (end, endFromEnd) = Endpoint(range.RightOperand);
-                var slice = new HirRange(span, receiver, start, end, startFromEnd, endFromEnd, location);
+                var (start, startFromEnd, startEncoded) = Endpoint(range.LeftOperand);
+                var (end, endFromEnd, endEncoded) = Endpoint(range.RightOperand);
+                var slice = new HirRange(span, receiver, start, end, startFromEnd, endFromEnd, location)
+                    { StartEncoded = startEncoded, EndEncoded = endEncoded };
                 return array is null ? slice : new HirSpanToArray(array, slice, location);
             }
-            var (index, fromEnd) = Endpoint(syntax);
-            if (fromEnd && receiver.Type is not (ArrayTypeSymbol or SpanTypeSymbol))
-                diagnostics.Report("SHP3013", "从末尾索引需要数组或 Span/ReadOnlySpan。", syntax);
-            return new HirIndex(receiver, index!, location, fromEnd);
-
-            (HirExpression? Value, bool FromEnd) Endpoint(ExpressionSyntax? endpoint)
+            var (index, fromEnd, encoded) = Endpoint(syntax);
+            if (index?.Type == frontend.rangeValueType)
             {
-                if (endpoint is null) return (null, false);
+                var array = receiver.Type as ArrayTypeSymbol;
+                var span = receiver.Type as SpanTypeSymbol ?? (array is null ? null : frontend.SpanOf(array.ElementType, true));
+                if (span is null)
+                {
+                    diagnostics.Report("SHP3013", "Range 值访问需要数组或 Span/ReadOnlySpan。", syntax);
+                    return new HirConstant(0, TypeSymbol.Int, location);
+                }
+                if (array is not null && !array.ElementType.IsCopy)
+                    diagnostics.Report("SHP3035", "数组范围复制仅支持 Copy 元素；拥有元素不能隐式克隆。", syntax);
+                var slice = new HirRange(span, receiver, null, null, false, false, location) { RangeValue = index };
+                return array is null ? slice : new HirSpanToArray(array, slice, location);
+            }
+            if ((fromEnd || encoded) && receiver.Type is not (ArrayTypeSymbol or SpanTypeSymbol))
+                diagnostics.Report("SHP3013", "从末尾索引需要数组或 Span/ReadOnlySpan。", syntax);
+            return new HirIndex(receiver, index!, location, fromEnd) { EncodedIndex = encoded };
+
+            (HirExpression? Value, bool FromEnd, bool Encoded) Endpoint(ExpressionSyntax? endpoint)
+            {
+                if (endpoint is null) return (null, false, false);
                 while (endpoint is ParenthesizedExpressionSyntax parentheses) endpoint = parentheses.Expression;
                 var fromEnd = endpoint is PrefixUnaryExpressionSyntax prefix && prefix.IsKind(SyntaxKind.IndexExpression);
                 if (fromEnd) endpoint = ((PrefixUnaryExpressionSyntax)endpoint).Operand;
                 var value = PromoteByte(BindExpression(endpoint, TypeSymbol.Int));
+                if (!fromEnd && value.Type == frontend.indexValueType)
+                    return (new HirField(value, frontend.indexValueType!.Fields[0], value.Location), false, true);
+                if (!fromEnd && syntax is not RangeExpressionSyntax && value.Type == frontend.rangeValueType)
+                    return (value, false, false);
                 if (receiver.Type is ArrayTypeSymbol && syntax is not RangeExpressionSyntax && !fromEnd && value.Type == TypeSymbol.UInt)
                     value = ConvertScalar(value, TypeSymbol.Int, value.Location);
                 RequireType(value, TypeSymbol.Int, endpoint);
-                return (value, fromEnd);
+                return (value, fromEnd, false);
             }
         }
 

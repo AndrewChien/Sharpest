@@ -248,7 +248,12 @@ internal static class BorrowReturns
                 case HirBorrowArgument borrowed: Expression(borrowed.Value); break;
                 case HirField field: Expression(field.Receiver); break;
                 case HirIndex index: Expression(index.Receiver); Expression(index.Index); break;
-                case HirRange range: Expression(range.Receiver); if (range.Start is not null) Expression(range.Start); if (range.End is not null) Expression(range.End); break;
+                case HirRange range:
+                    Expression(range.Receiver);
+                    if (range.Start is not null) Expression(range.Start);
+                    if (range.End is not null) Expression(range.End);
+                    if (range.RangeValue is not null) Expression(range.RangeValue);
+                    break;
                 case HirView view: Expression(view.Receiver); if (view.Start is not null) Expression(view.Start); if (view.Length is not null) Expression(view.Length); break;
                 case HirArrayLength length: Expression(length.Receiver); break;
                 case HirNewList list:

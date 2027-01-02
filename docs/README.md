@@ -336,6 +336,7 @@
 | [只读借用聚合](rfcs/0059-readonly-ref-structs.md) | readonly ref struct、只读视图字段、整体来源及复制/返回契约 |
 | [只读借用聚合验证](2026-12-26-只读借用聚合.md) | C#/HIR/native、实际 Rust 代码与堆请求、完整门禁和保留失败 |
 | [空视图与 Span 范围](rfcs/0060-empty-views-span-ranges.md) | 静态空来源、端点求值、边界检查与借用返回 |
+| [Index／Range 值](rfcs/0296-index-range-values.md) | 可保存位置、偏移换算、数组独立复制与Span借用 |
 | [空视图与范围验证](2026-12-26-空视图与Span范围访问.md) | C#/HIR/native、原始 CsvRow 部分路径、Rust 机器码与实际堆请求 |
 | [CsvRow 文本所有权](rfcs/0061-csv-row-owned-text.md) | 实际行构造、元数据、调用者 scratch 视图与独立拥有 UTF-16 文本 |
 | [CsvRow 验证](2026-12-26-CsvRow文本所有权.md) | 原始字段路径、完整码元、资源与 Rust 原生产物、完整门禁及迁移边界 |

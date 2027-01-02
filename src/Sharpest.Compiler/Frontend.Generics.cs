@@ -76,7 +76,7 @@ internal sealed partial class Frontend
 
     private HirFunction BindMethodBody(FunctionSymbol symbol, MethodDeclarationSyntax syntax)
     {
-        if ((BindBitConverterBody(symbol, syntax) ?? BindBitOperationsBody(symbol, syntax)) is { } intrinsic) return intrinsic;
+        if ((BindBitConverterBody(symbol, syntax) ?? BindBitOperationsBody(symbol, syntax) ?? BindIndexRangeGuard(symbol, syntax)) is { } intrinsic) return intrinsic;
         var previous = activeTypeArguments;
         var depth = activeGenericDepth;
         var wasOpen = bindingOpenTemplate;

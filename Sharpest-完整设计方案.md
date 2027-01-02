@@ -347,7 +347,7 @@ RFC 0015 已接通数组转换、视图构造、AsSpan、Slice、Length、索引
 
 RFC 0085 接通可写 Span 的 Copy 与拥有元素 Reverse：在独占访问期间原地交换视图范围内的完整值，接收者只求值一次，不新增拥有存储，不克隆或在交换中释放元素；空／单元素及零大小元素保留求值语义。拥有句柄和字段随元素换位，最终按新顺序清理；只读位置、冲突借用及通过索引移出拥有元素仍拒绝。
 
-RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。RFC 0081 将同一独立复制协议扩展到数组范围 `a[start..^end]` 与 List<T>.ToArray 的 Count 有效前缀，并开放数组从末尾元素索引。数组端点遵守 C# 的逐个 Index 非负检查时机；Span 范围仍只建立借用，first-class Index/Range 尚未开放。
+RFC 0062 接通 Span/ReadOnlySpan 的 Copy 元素 ToArray：接收者求值一次，借用来源并创建独立拥有的连续数组，结果不延长来源寿命；空结果不分配。非空结果完整复制后才发布，允许省去随后必被覆盖的预先清零，普通数组默认初始化不变；拥有元素不能隐式克隆。RFC 0081 将同一独立复制协议扩展到数组范围 `a[start..^end]` 与 List<T>.ToArray 的 Count 有效前缀，并开放数组从末尾元素索引。数组端点遵守 C# 的逐个 Index 非负检查时机；Span 范围仍只建立借用。[RFC 0296](docs/rfcs/0296-index-range-values.md) 接通可保存／传递的Index及Range值、位置属性、工厂、描述相等与偏移／长度换算，可用于数组和Span下标及显式用户索引器；它们不保留集合来源。当前Windows x64以4 B的Index和8 B的Range内嵌存储，位置值不分配堆对象；数组范围仍独立复制Copy元素，Span范围仍借用来源。单独Range构造逐个验证Index端点，直接Span范围保持既有端点求值及检查时机。
 
 RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源只读、目标可写，复制到现有目标前缀；容量不足时不写入，Try 返回 false，CopyTo 沿用 panic。原生复制重叠安全，源码仍须通过原有整段借用规则，不新增拥有存储。RFC 0083 接通 Copy 元素可写 Span 的 Fill(value)/Clear()：接收者与值按源码顺序各求值一次，来源在完整写入期间保持有效；Clear 写入元素实际默认值（含非零 niche），空或零大小元素仍保留参数副作用，不新增分配或改变容器长度。
 

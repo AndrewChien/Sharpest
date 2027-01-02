@@ -221,14 +221,22 @@ public sealed record HirVariantUnwrap(HirExpression Receiver, int Tag, SourceLoc
 public sealed record HirVariantPeek(HirExpression Receiver, int Tag, SourceLocation Location)
     : HirExpression(Tag == 2 ? ((VariantTypeSymbol)Receiver.Type).ErrorType! : ((VariantTypeSymbol)Receiver.Type).ValueType, Location);
 public sealed record HirIndex(HirExpression Receiver, HirExpression Index, SourceLocation Location, bool FromEnd = false)
-    : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location);
+    : HirExpression(((SequenceTypeSymbol)Receiver.Type).ElementType, Location)
+{
+    public bool EncodedIndex { get; init; }
+}
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,
     SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirEmptyView(SpanTypeSymbol ViewType, SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirStaticView(SpanTypeSymbol ViewType, IReadOnlyList<HirExpression> Initializers, byte[] Data,
     SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirRange(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? End,
-    bool StartFromEnd, bool EndFromEnd, SourceLocation Location) : HirExpression(ViewType, Location);
+    bool StartFromEnd, bool EndFromEnd, SourceLocation Location) : HirExpression(ViewType, Location)
+{
+    public bool StartEncoded { get; init; }
+    public bool EndEncoded { get; init; }
+    public HirExpression? RangeValue { get; init; }
+}
 public sealed record HirArrayLength(HirExpression Receiver, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirDefault(TypeSymbol ValueType, SourceLocation Location) : HirExpression(ValueType, Location);
 public sealed record HirFieldInitializer(FieldSymbol Field, HirExpression Value);

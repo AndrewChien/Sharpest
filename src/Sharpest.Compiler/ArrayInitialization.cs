@@ -18,7 +18,7 @@ internal static class ArrayInitialization
                 loop.Condition is not HirBinary { Operator: BinaryOperator.Less } condition ||
                 !Variable(condition.Left, index.Variable) ||
                 Single(loop.Body) is not HirExpressionStatement { Expression: HirAssign { CompoundOperator: null, Previous: null,
-                    Target: HirIndex { FromEnd: false } target } assignment } ||
+                    Target: HirIndex { FromEnd: false, EncodedIndex: false } target } assignment } ||
                 !Variable(target.Receiver, declaration.Variable) || !Variable(target.Index, index.Variable) ||
                 !AdvancesOnce(loop, assignment.Value, index.Variable)) continue;
 
@@ -41,7 +41,7 @@ internal static class ArrayInitialization
             for (var offset = 0; offset < suffix; offset++)
             {
                 if (statements[at + 2 + offset] is not HirExpressionStatement { Expression: HirAssign {
-                        CompoundOperator: null, Previous: null, Target: HirIndex { FromEnd: false } tail } write } ||
+                        CompoundOperator: null, Previous: null, Target: HirIndex { FromEnd: false, EncodedIndex: false } tail } write } ||
                     !Variable(tail.Receiver, declaration.Variable) || !Offset(tail.Index, bound, offset) || !Pure(write.Value))
                 {
                     complete = false;

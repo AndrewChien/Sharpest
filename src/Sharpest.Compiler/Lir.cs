@@ -1664,14 +1664,24 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var rangeLoan = $"range{loan++}";
                 current.Instructions.Add(new LirBorrowStart(rangeLoan, rangeSource, range.Location));
                 var rangeStart = range.Start is null ? Operand.Int(0) : LowerExpression(range.Start);
-                if (range.Receiver.Type is ArrayTypeSymbol && range.Start is not null)
+                if (range.Receiver.Type is ArrayTypeSymbol && range.Start is not null && !range.StartEncoded)
                     current.Instructions.Add(new LirRangeEndpoint(rangeStart, range.Start.Location));
                 var last = range.End is null ? (Operand?)null : LowerExpression(range.End);
-                if (range.Receiver.Type is ArrayTypeSymbol && last is { } endpoint)
+                if (range.Receiver.Type is ArrayTypeSymbol && last is { } endpoint && !range.EndEncoded)
                     current.Instructions.Add(new LirRangeEndpoint(endpoint, range.End!.Location));
+                if (range.RangeValue is { } argument)
+                {
+                    var value = LowerExpression(argument);
+                    var type = (NamedTypeSymbol)argument.Type;
+                    var encodedField = ((NamedTypeSymbol)type.Fields[0].Type).Fields[0];
+                    rangeStart = Load(new Place(value.Slot!, [type.Fields[0], encodedField]), range.Location);
+                    last = Load(new Place(value.Slot!, [type.Fields[1], encodedField]), range.Location);
+                }
                 var count = SequenceLength(rangeSource with { ThroughLoan = rangeLoan }, range.Location);
                 if (range.StartFromEnd) rangeStart = Subtract(count, rangeStart, range.Location);
+                if (range.StartEncoded || range.RangeValue is not null) rangeStart = IndexOffset(rangeStart, count, range.Location);
                 var end = last is null ? count : range.EndFromEnd ? Subtract(count, last.Value, range.Location) : last.Value;
+                if (range.EndEncoded || range.RangeValue is not null) end = IndexOffset(end, count, range.Location);
                 var rangeValue = Temporary(range.Type, range.Location);
                 current.Instructions.Add(new LirNewView(rangeValue, rangeSource with { ThroughLoan = rangeLoan }, rangeStart,
                     Subtract(end, rangeStart, range.Location), range.Location));
@@ -1746,6 +1756,20 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         var root = new Slot(slots.Count, $"$empty{slots.Count}", TypeSymbol.Int, location, IsStaticBorrowRoot: true);
         slots.Add(root);
         return new(root, []);
+    }
+
+    private Operand IndexOffset(Operand encoded, Operand length, SourceLocation location)
+    {
+        Operand Int(Operand left, BinaryOperator operation, Operand right)
+        {
+            var result = Temporary(TypeSymbol.Int, location);
+            current.Instructions.Add(new LirBinary(result, left, operation, right, location));
+            return Operand.From(result);
+        }
+        // A negative encoding ~n maps to length-n. Arithmetic is deliberately unchecked.
+        var sign = Int(encoded, BinaryOperator.ShiftRight, Operand.Int(31));
+        var adjustment = Int(Int(length, BinaryOperator.Add, Operand.Int(1)), BinaryOperator.BitAnd, sign);
+        return Int(encoded, BinaryOperator.Add, adjustment);
     }
 
     private Operand SequenceLength(Place source, SourceLocation location)
@@ -1900,6 +1924,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
         current.Instructions.Add(new LirBorrowStart(reservation, source, index.Location));
         var offset = LowerExpression(index.Index);
         if (index.FromEnd) offset = Subtract(SequenceLength(source with { ThroughLoan = reservation }, index.Location), offset, index.Location);
+        if (index.EncodedIndex) offset = IndexOffset(offset, SequenceLength(source with { ThroughLoan = reservation }, index.Location), index.Location);
         var address = new ReferenceValue(reference++, index.Type);
         current.Instructions.Add(new LirElementAddress(address, source with { ThroughLoan = reservation }, offset, index.Location,
             BoundsProven: boundsProvenIndexes.Contains(index)));

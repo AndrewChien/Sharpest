@@ -12,9 +12,9 @@ static char Last(ReadOnlySpan<char> text) => text[^1];
 
 支持 `Span<T>.Empty` / `ReadOnlySpan<T>.Empty`，以及带 `System.` 的形式。它们是合法、独立且长度为零的视图，不需要局部空数组或拥有者。沿用当前 Span 元素类型限制；不开放视图 default、无参构造、句柄重新赋值、显式 in/ref/out 句柄、stackalloc 或一般引用字段。
 
-范围访问只对 Span / ReadOnlySpan 开放：`s[a..b]`、`s[a..]`、`s[..b]`、`s[..]`；两个端点各自可写为 `^n`。单个元素下标也支持 `s[^n]`。端点接受当前可提升为 int 的整数表达式，保留原可写性和元素类型。支持嵌套取片段、返回、调用与聚合字段来源。
+本节描述 Span / ReadOnlySpan 的范围访问：`s[a..b]`、`s[a..]`、`s[..b]`、`s[..]`；两个端点各自可写为 `^n`。单个元素下标也支持 `s[^n]`。端点接受当前可提升为 int 的整数表达式，保留原可写性和元素类型。支持嵌套取片段、返回、调用与聚合字段来源。
 
-本子集按语法直接降低这些访问，不产生可保存的 System.Index / System.Range 值。数组范围在 C# 中产生复制，当前明确拒绝；数组/List 的从末尾下标与自定义 Index/Range 索引器也尚未开放。需要数组借用时先显式取得 Span。不能把 `a[x..y]` 静默解释为别名。
+直接下标语法仍沿原路径降低；[RFC 0081](0081-array-list-copy.md) 已扩展数组的Copy元素独立范围复制及从末尾下标，[RFC 0296](0296-index-range-values.md) 进一步接通可保存／传递的System.Index／System.Range值、数组／Span应用及显式用户索引器。位置值不保留集合来源，实际Span结果仍借用原存储；List的位置值下标及自动自定义切片模式尚未开放。需要数组借用时先显式取得Span，不能把数组范围静默解释为别名。
 
 ## 求值、检查与表示
 

@@ -12,6 +12,8 @@
     <EmbeddedResource Include="Runtime/Comparison.sp" LogicalName="Sharpest.Compiler.Comparison.sp" />
     <EmbeddedResource Include="Runtime/Comparable.sp" LogicalName="Sharpest.Compiler.Comparable.sp" />
     <EmbeddedResource Include="Runtime/Equality.sp" LogicalName="Sharpest.Compiler.Equality.sp" />
+    <EmbeddedResource Include="Runtime/Index.sp" LogicalName="Sharpest.Compiler.Index.sp" />
+    <EmbeddedResource Include="Runtime/Range.sp" LogicalName="Sharpest.Compiler.Range.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.10" />
