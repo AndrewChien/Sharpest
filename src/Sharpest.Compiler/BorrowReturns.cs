@@ -268,7 +268,7 @@ internal static class BorrowReturns
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListAddRange add: Expression(add.Receiver); Expression(add.Source); break;
-                case HirPatternListAddRange add:
+                case HirPatternListRange add:
                     aliases.Add(add.Target.Id, add.Receiver);
                     // Owning source temporaries survive this entire expression;
                     // only borrowed handles need their underlying input origins.
@@ -277,7 +277,10 @@ internal static class BorrowReturns
                         aliases.Add(add.Input.Id, add.Source);
                         views.Add(new HirDeclare(add.Input, add.Source, add.Source.Location));
                     }
-                    Expression(add.Receiver); Expression(add.Source);
+                    Expression(add.Receiver);
+                    if (add.Index is not null && !add.SourceFirst) Expression(add.Index);
+                    Expression(add.Source);
+                    if (add.Index is not null && add.SourceFirst) Expression(add.Index);
                     Statement(add.Body, returns[visiting.Id]);
                     break;
                 case HirListInsertRange insert:

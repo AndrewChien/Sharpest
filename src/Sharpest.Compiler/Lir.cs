@@ -1147,7 +1147,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 current.Instructions.Add(new LirListTrimExcess(LowerBorrowPlace(trim.Receiver), trim.Location));
                 return new(TypeSymbol.Void, null, 0);
             case HirListAddRange add: return LowerListAddRange(add);
-            case HirPatternListAddRange add: return LowerPatternListAddRange(add);
+            case HirPatternListRange add: return LowerPatternListRange(add);
             case HirListInsertRange insert: return LowerListInsertRange(insert);
             case HirListAdd add:
                 var addedTo = LowerBorrowPlace(add.Receiver);

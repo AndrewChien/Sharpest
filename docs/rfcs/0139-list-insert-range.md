@@ -2,6 +2,8 @@
 
 状态：原型。在既有 List 表示、批次来源和两阶段借用上接通有序批量插入。
 
+本 RFC 保留连续 Copy 批次路径；[RFC 0317](0317-pattern-list-insert-range.md) 另扩展静态用户枚举来源，支持独立拥有结果转交及单次追加后的线性原地调整。
+
 ## 调用与求值
 
 ```csharp
@@ -43,4 +45,4 @@ values.InsertRange(2, values);
 
 独立 HIR 解释器用宿主元素快照和逐槽搬移作为语义对照，不复用原生分段复制算法，也不以解释器宿主分配作为目标内存指标。短测试核对共享 C# 值、独立资源计数、具名顺序、来源保持、带填充聚合和可空 niche，并在 dev／release 原生路径覆盖小规模全部插入位置、增长、强制搬迁、容量足够不分配、空来源非法下标及巨大零大小长度溢出。
 
-可运行[示例](../../examples/list-insert-range/README.md)与 [Rust 代码对照](../../benchmarks/list-insert-range/README.md)采用实际原生结果和目标文件，不运行长时间性能校准，不由局部机器码推导总体性能／峰值内存达标。可恢复 OOM、拥有元素批次消费及任意枚举器继续保留各自独立的设计边界。
+可运行[示例](../../examples/list-insert-range/README.md)与 [Rust 代码对照](../../benchmarks/list-insert-range/README.md)采用实际原生结果和目标文件，不运行长时间性能校准，不由局部机器码推导总体性能／峰值内存达标。可恢复 OOM、连续拥有元素批次消费及动态接口枚举继续保留各自独立的设计边界。

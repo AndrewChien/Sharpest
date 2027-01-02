@@ -6,6 +6,8 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
+    private readonly HashSet<InvocationExpressionSyntax> listPatternInsertions = [];
+
     private sealed partial class BodyBinder
     {
         private HirExpression BindListInsertRange(HirExpression receiver, ListTypeSymbol list, InvocationExpressionSyntax syntax)
@@ -18,7 +20,7 @@ internal sealed partial class Frontend
                 !sourceFirst && args.Where((a, i) => a.NameColon is not null &&
                     a.NameColon.Name.Identifier.ValueText != (i == 0 ? "index" : "collection")).Any())
             {
-                diagnostics.Report("SHP3015", "List.InsertRange 需要按值 int index、collection 连续来源。", syntax);
+                diagnostics.Report("SHP3015", "List.InsertRange 需要按值 int index、collection 来源。", syntax);
                 return new HirConstant(0, TypeSymbol.Int, location);
             }
             if (IsReadOnlyPlace(receiver)) diagnostics.Report("SHP3006", "不能通过只读借用向 List 批量插入元素。", syntax);
@@ -29,6 +31,12 @@ internal sealed partial class Frontend
             var index = sourceFirst ? second : first;
             var source = sourceFirst ? first : second;
             RequireType(index, TypeSymbol.Int, args[sourceFirst ? 1 : 0]);
+            if (frontend.IsConcreteGenericFunction(function) && frontend.listPatternInsertions.Contains(syntax) ||
+                source.Type is not SequenceTypeSymbol && IsPatternIterationType(source.Type))
+            {
+                if (frontend.IsOpenFunction(function)) frontend.listPatternInsertions.Add(syntax);
+                return BindPatternListRange(receiver, list, source, args[sourceFirst ? 0 : 1], location, index, sourceFirst);
+            }
             if (source.Type == TypeSymbol.String)
                 diagnostics.Report("SHP3024", "InsertRange 的 string 来源需要显式选择编码视图。", syntax);
             else if (source.Type is not SequenceTypeSymbol sequence)

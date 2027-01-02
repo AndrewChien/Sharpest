@@ -136,8 +136,9 @@ public sealed record HirListAdd(HirExpression Receiver, HirExpression Value, Sou
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListAddRange(HirExpression Receiver, HirExpression Source, bool Self, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
-public sealed record HirPatternListAddRange(HirExpression Receiver, VariableSymbol Target,
-    HirExpression Source, VariableSymbol Input, HirStatement Body, SourceLocation Location)
+public sealed record HirPatternListRange(HirExpression Receiver, VariableSymbol Target,
+    HirExpression Source, VariableSymbol Input, HirStatement Body, SourceLocation Location,
+    HirExpression? Index = null, bool SourceFirst = false)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListInsertRange(HirExpression Receiver, HirExpression Index, HirExpression Source, bool SourceFirst, bool Self, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
