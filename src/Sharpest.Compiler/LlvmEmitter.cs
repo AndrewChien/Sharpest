@@ -1063,7 +1063,9 @@ internal sealed partial class LlvmEmitter
             case LirBinary binary: EmitBinary(binary); break;
             case LirCall call:
                 var outputIndex = ReturnedOutput(call.Function);
-                var arguments = call.Arguments.SelectMany((a, i) => i == outputIndex ? Array.Empty<string>() : call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
+                var arguments = call.Arguments.SelectMany((a, i) => i == outputIndex ? Array.Empty<string>()
+                    : call.Function.NativeImport is not null && a.Type is SpanTypeSymbol ? NativeBufferParts(a.Value!.Value)
+                    : call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
                     ? ArrayParts(a.Reference!) : new[] { a.Reference is { } reference
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
                         ? Register($"load ptr, ptr {Address(reference)}") : Address(reference))}"
@@ -1102,6 +1104,13 @@ internal sealed partial class LlvmEmitter
                 break;
             default: throw new InvalidOperationException($"Unhandled LIR instruction {instruction.GetType().Name}.");
         }
+    }
+
+    private string[] NativeBufferParts(Operand source)
+    {
+        var handle = Read(source);
+        return [$"ptr {Register($"extractvalue {Type(source.Type)} {handle}, 0")}",
+            $"i32 {Register($"extractvalue {Type(source.Type)} {handle}, 1")}"];
     }
 
     private string[] ArrayParts(Place source)

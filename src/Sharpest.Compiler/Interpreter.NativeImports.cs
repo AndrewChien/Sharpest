@@ -12,6 +12,7 @@ public sealed partial class Interpreter
     {
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("原生导入解释执行当前需要 Windows x64。");
+        var hasBuffers = function.Parameters.Any(parameter => parameter.Type is SpanTypeSymbol);
         if (!nativeCalls.TryGetValue(function.Id, out var call))
         {
             var import = function.NativeImport!;
@@ -23,8 +24,10 @@ public sealed partial class Interpreter
                 nativeLibraries.Add(path, library);
             }
             var address = NativeLibrary.GetExport(library, import.EntryPoint);
-            var inputs = function.Parameters.Select(parameter => parameter.Mode == ParameterMode.Value
-                ? NativeScalarType(parameter.Type) : NativeScalarType(parameter.Type).MakeByRefType()).ToArray();
+            var inputs = function.Parameters.SelectMany(parameter => parameter.Type is SpanTypeSymbol
+                ? new[] { typeof(nint), typeof(int) }
+                : new[] { parameter.Mode == ParameterMode.Value ? NativeScalarType(parameter.Type)
+                    : hasBuffers ? typeof(nint) : NativeScalarType(parameter.Type).MakeByRefType() }).ToArray();
             var result = function.ReturnType == TypeSymbol.Void ? typeof(void) : NativeScalarType(function.ReturnType);
             var bridge = new DynamicMethod("SharpestNativeImport", typeof(object), [typeof(object[])]);
             var il = bridge.GetILGenerator();
@@ -33,7 +36,7 @@ public sealed partial class Interpreter
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldc_I4, index);
                 il.Emit(OpCodes.Ldelem_Ref);
-                if (function.Parameters[index].Mode == ParameterMode.Value) il.Emit(OpCodes.Unbox_Any, inputs[index]);
+                if (!inputs[index].IsByRef) il.Emit(OpCodes.Unbox_Any, inputs[index]);
                 else
                 {
                     // Pin the scalar box while unmanaged code holds its interior address.
@@ -52,6 +55,7 @@ public sealed partial class Interpreter
             call = bridge.CreateDelegate<Func<object?[], object?>>();
             nativeCalls.Add(function.Id, call);
         }
+        if (hasBuffers) return InvokeNativeBufferImport(function, arguments, call);
         var values = new object?[arguments.Length];
         var borrowed = new Dictionary<(object Root, string Fields), object>();
         for (var index = 0; index < arguments.Length; index++)
@@ -88,7 +92,7 @@ public sealed partial class Interpreter
         var value = place.Root.Value;
         foreach (var field in place.Fields)
         {
-            if ((value.Object ?? value.List?.Buffer.Object) is { } storage)
+            if ((value.Object ?? (object?)value.List?.Buffer.Object ?? (value.Type is SpanTypeSymbol ? value.Fields : null)) is { } storage)
             {
                 root = storage;
                 fields.Clear();

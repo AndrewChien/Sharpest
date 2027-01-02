@@ -1093,9 +1093,11 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 沿用 `[DllImport]` 等熟悉的声明外观，Sharpest 自行实现其受支持子集，不依赖 CLR 的 marshaller。首版只自动接受固定宽度标量、明确布局的 blittable 结构、原始指针、长度和显式句柄。
 
-[RFC 0320](docs/rfcs/0320-native-scalar-imports.md)开放首批Windows x64标量导入：非泛型static extern方法使用DllImport声明文件名／精确入口，支持按值既有数值与void，调用点要求unsafe，char须显式Unicode。check只验证声明，解释器可加载真实DLL；EXE／DLL构建由实际调用生成IAT导入库，目标程序不引入托管marshaller。参数先按源码顺序求值，支持已有重载／具名／可选实参，直接方法组及非标量签名拒绝。自有DLL和依赖由使用者部署，不隐式执行Cargo或获得未检查的外部借用能力。
+[RFC 0320](docs/rfcs/0320-native-scalar-imports.md)开放首批Windows x64标量导入：非泛型static extern方法使用DllImport声明文件名／精确入口，支持按值既有数值与void，调用点要求unsafe，char须显式Unicode。check只验证声明，解释器可加载真实DLL；EXE／DLL构建由实际调用生成IAT导入库，目标程序不引入托管marshaller。参数先按源码顺序求值，支持已有重载／具名／可选实参，直接方法组、聚合及其他未开放签名拒绝。自有DLL和依赖由使用者部署，不隐式执行Cargo或获得未检查的外部借用能力。
 
 [RFC 0321](docs/rfcs/0321-native-scalar-borrows.md)支持上述数值的in/ref/out参数，可选显式scoped。原生调用直接传递单个标量存储地址，沿用初始化、独占、只读权限及具名求值顺序；外部函数只能同步使用地址，in不得修改，out须在正常返回前初始化，不得保留、返回、释放或以整数泄漏借用地址。解释器通过调用期间固定的数值盒子桥接并写回ref/out，成本属于宿主；共享只读位置在同一调用中保留地址身份，不承诺跨调用地址稳定。
+
+[RFC 0322](docs/rfcs/0322-native-buffer-imports.md)开放按值ReadOnlySpan<T>／Span<T>数值缓冲区导入：每个视图按形参位置展开为数据指针及有符号32位元素数量，支持已有13种数值元素，char须显式Unicode。原生调用保留切片偏移和权限，传递视图不产生额外元素复制或分配；解释器临时固定共享数值数组，保留重叠只读视图及同源标量引用的地址关系，正常返回后回写可写范围。空视图允许空指针及0数量；外部函数只能同步访问给定范围，不得保留、返回、释放或以整数泄漏地址。
 
 一个完整 FFI 契约必须说明：谁分配、谁释放、指针有效期、可空性、编码、可重入性、线程约束、回调存活期、错误表示。函数名相同与结构字段相同都不足以证明 ABI 兼容。
 

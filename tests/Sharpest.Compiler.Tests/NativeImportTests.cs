@@ -35,7 +35,6 @@ public sealed class NativeImportTests
     [InlineData("[DllImport(\"x.dll\")]static extern int Read(bool value);")]
     [InlineData("[DllImport(\"x.dll\")]static extern string Read(int value);")]
     [InlineData("[DllImport(\"x.dll\")]static extern int Read(int[] value);")]
-    [InlineData("[DllImport(\"x.dll\")]static extern int Read(System.ReadOnlySpan<int> value);")]
     [InlineData("[DllImport(\"x.dll\")]static extern ref int Read(int value);")]
     [InlineData("[DllImport(\"x.dll\")]static extern T Read<T>(T value);")]
     [InlineData("[DllImport(\"x.dll\")]static extern int Read(int first=1,int second);")]

@@ -23,7 +23,7 @@ static class Program
 }
 ~~~
 
-支持原有13种数值类型的in/ref/out参数，可与按值参数混用；char仍须显式CharSet.Unicode。返回继续限按值数值或void，不接受引用返回、bool、枚举、字符串、聚合、数组、视图、指针类型、回调、参数属性、params或varargs。
+支持原有13种数值类型的in/ref/out参数，可与按值参数混用；char仍须显式CharSet.Unicode。返回继续限按值数值或void，按值数值视图导入见[RFC 0322](0322-native-buffer-imports.md)；不接受引用返回、bool、枚举、字符串、聚合、拥有数组形参、指针类型、回调、参数属性、params或varargs。
 
 scoped可显式写在引用修饰符之前，合法性沿现有参数检查；原生引用参数无论是否写scoped，内部都按调用期间不逃逸的借用契约处理。scoped不改变ABI，也不能证明外部机器码的行为。in支持省略实参in、临时值、隐式数值转换及已有可选默认值；显式in/ref/out要求现有可借用位置及精确类型。ref/out不可声明默认值。非法声明、参数模式冲突及引用权限沿已有诊断，不把语法错误伪称为特定语义拒绝。
 
