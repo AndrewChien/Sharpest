@@ -27,13 +27,15 @@ static class Program
 
 ## 数值与外部契约
 
-参数支持按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void；这些数值的同步in/ref/out借用见RFC0321。按值数值Span／ReadOnlySpan的指针／数量ABI见RFC0322；整数底层枚举扩展见[RFC 0323](0323-native-enum-abi.md)；显式Sequential结构的引用／视图导入见[RFC 0326](0326-sequential-native-struct-imports.md)；结构按值／返回另见[RFC 0327](0327-native-struct-values.md)；不接受bool、字符串、拥有数组形参、未满足显式原生布局的聚合、委托、params、__arglist或参数属性；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
+参数支持按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void；这些数值的同步in/ref/out借用见RFC0321。按值数值Span／ReadOnlySpan的指针／数量ABI见RFC0322；整数底层枚举扩展见[RFC 0323](0323-native-enum-abi.md)；显式Sequential结构的引用／视图导入见[RFC 0326](0326-sequential-native-struct-imports.md)；结构按值／返回另见[RFC 0327](0327-native-struct-values.md)；不接受bool、字符串、拥有数组形参、未满足显式原生布局的聚合、委托、params、__arglist或未开放的参数属性；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
 
 每个实际导入调用需要unsafe词法范围。声明作者和调用者保证真实DLL的函数签名、调用约定、外部状态及线程要求与声明一致；错误ABI可破坏进程，编译器只检查源码契约，不能从一个入口名证明外部实现。不得让Rust panic、C++异常或其他未约定展开穿过边界。nint／nuint可作为显式整数句柄，不因此获得safe指针解引用或托管对象固定能力。
 
 本阶段只支持直接调用。导入方法不能直接形成显式或自然委托；可自行编写显式unsafe普通包装方法，再按现有规则取得该包装方法的委托。回调、可保留外部借用、结构布局和失败／释放协议仍须独立设计。
 
 同一进程链接符号名在本阶段只对应一个DLL及完全相同的签名；同DLL可有多个名称不同、参数名／默认值不同的相同声明，合并同一IAT符号。跨DLL同入口或签名不一致拒绝。Sharpest现有系统运行库使用的入口不能改绑到其他DLL，以免链接器把运行时调用绑定到错误来源。
+
+仅传地址的Span参数按[RFC 0329](0329-native-pointer-buffers.md)显式使用[MarshalAs(UnmanagedType.LPArray)]，保留已有同步借用和unsafe规则；未标注Span仍传指针和数量。
 
 ## 代码生成、链接和部署
 

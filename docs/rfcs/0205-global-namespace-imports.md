@@ -23,7 +23,7 @@ static class Program
 
 `global using Namespace;` 只允许出现在编译单元，且必须早于同文件的普通 `using`，不能放在块状或文件作用域命名空间内部。同一次 `Compilation` 的全部输入共享全局导入，不受输入文件顺序影响；不同编译之间不共享状态。重复全局导入或全局／普通重复导入去重，不制造额外歧义；重复导入的 C# 警告当前不复现。
 
-目标必须是本次源码声明或编译器已有的内建命名空间。内建集合包含 `System`、`System.Collections`、`System.Collections.Generic`、`System.Buffers`、`System.Buffers.Binary`、`System.Runtime`、`System.Runtime.CompilerServices`、`System.Runtime.InteropServices`、`Sharpest`、`Sharpest.Collections` 和 `Sharpest.CompilerServices`。接受命名空间不表示其中任意 BCL 类型或成员都可用。全局导入不自动读取文件、加载程序集、引用包或创建运行时依赖。`global::` 显式从根解析；全局导入彼此不影响各条 `using` 指令目标的解析。
+目标必须是本次源码声明或编译器已有的内建命名空间。内建集合包含 `System`、`System.Collections`、`System.Collections.Generic`、`System.IO`、`System.Buffers`、`System.Buffers.Binary`、`System.Runtime`、`System.Runtime.CompilerServices`、`System.Runtime.InteropServices`、`Sharpest`、`Sharpest.Collections` 和 `Sharpest.CompilerServices`。接受命名空间不表示其中任意 BCL 类型或成员都可用。全局导入不自动读取文件、加载程序集、引用包或创建运行时依赖。`global::` 显式从根解析；全局导入彼此不影响各条 `using` 指令目标的解析。
 
 命名空间内声明或全局／普通顺序错误报 `SHP1004`。类型目标报 `SHP1004`，未知命名空间报 `SHP1002`；诊断保留指令所在文件路径。全局及普通形式的命名空间／类型别名按 [RFC 0206](0206-using-aliases.md) 接续；静态导入按 [RFC 0207](0207-using-static.md) 接续；`using unsafe` 继续报 `SHP0002`。
 

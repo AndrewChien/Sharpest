@@ -14,6 +14,7 @@ public sealed record VariableSymbol(int Id, string Name, TypeSymbol Type, Source
 {
     internal bool IsUsingVariable { get; init; }
     internal bool IsParams { get; init; }
+    internal bool NativePointerOnly { get; init; }
     internal bool IsScoped { get; init; } = Mode == ParameterMode.Out;
 }
 

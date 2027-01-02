@@ -37,7 +37,7 @@ public sealed partial class Interpreter
                     var view = arguments[index].Value!.View!;
                     var buffer = buffers[NativeBufferIdentity(view.Storage)];
                     inputs.Add(buffer.Address + (nint)view.Offset * TargetLayout.Get(buffer.Element).Size);
-                    inputs.Add(view.Length);
+                    if (!parameter.NativePointerOnly) inputs.Add(view.Length);
                 }
                 else if (parameter.Mode == ParameterMode.Value) inputs.Add(NativeScalarValue(arguments[index].Value!, parameter.Type));
                 else

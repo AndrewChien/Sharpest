@@ -783,6 +783,8 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 基础标准输出按[RFC 0301](docs/rfcs/0301-console-output.md)提供System.Console.Write／WriteLine的字符串与空行入口，沿普通in string只读借用和显式IO效果降低。Windows原生重定向写无BOM UTF-8，控制台以固定栈窗口严格转码后调用WriteConsoleW，均处理部分写入，失败按致命panic处理；不新增字符串堆副本或CLR依赖。解释器可流式输出及捕获，驱动和进程文本边界统一UTF-8。整数／bool／char重载按[RFC 0302](docs/rfcs/0302-console-scalar-output.md)直接格式化到固定栈字节区，复用既有十进制和字符编码，不构造临时拥有字符串。整数文化无关，孤立代理char在输出前panic。Console.Out／Error按[RFC 0303](docs/rfcs/0303-console-error-streams.md)返回可复制的Sharpest.IO.ConsoleWriter值句柄，两条流共用输出助手并可独立捕获；当前不实现完整BCL TextWriter协议，不承诺跨流观察顺序。Console.ReadLine按[RFC 0304](docs/rfcs/0304-console-line-input.md)返回拥有型string?，区分空行与EOF；原生以固定输入窗口处理严格UTF-8重定向或控制台UTF-16，返回行缓冲区交由普通所有权清理，解释器支持显式TextReader输入。浮点／对象等其他重载、完整输入流、流重设、异步及可恢复IO仍待后续接入。
 
+同步文件字节读写按[RFC 0330](docs/rfcs/0330-file-bytes.md)提供System.IO.File.ReadAllBytes／WriteAllBytes及Sharpest扩展TryReadAllBytes／TryWriteAllBytes。路径与写入输入只读借用，读取返回独立拥有byte[]；Windows x64以严格UTF-16路径调用原生磁盘文件接口，读取初始长度上限为2147483647字节，写入创建或截断并处理部分进展。Try将预期IO失败正常返回，读取失败输出空数组；非Try失败沿既有panic。有效句柄在已检查的成功／失败返回前尝试关闭，写入不承诺回滚或持久化事务；OOM、流式／文本／异步、完整错误分类和其他平台沿独立边界。
+
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 
 ### 8.5 分配器
@@ -1100,6 +1102,8 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 [RFC 0321](docs/rfcs/0321-native-scalar-borrows.md)支持上述数值的in/ref/out参数，可选显式scoped。原生调用直接传递单个标量存储地址，沿用初始化、独占、只读权限及具名求值顺序；外部函数只能同步使用地址，in不得修改，out须在正常返回前初始化，不得保留、返回、释放或以整数泄漏借用地址。解释器通过调用期间固定的数值盒子桥接并写回ref/out，成本属于宿主；共享只读位置在同一调用中保留地址身份，不承诺跨调用地址稳定。
 
 [RFC 0322](docs/rfcs/0322-native-buffer-imports.md)开放按值ReadOnlySpan<T>／Span<T>数值缓冲区导入：每个视图按形参位置展开为数据指针及有符号32位元素数量，支持已有13种数值元素，char须显式Unicode。原生调用保留切片偏移和权限，传递视图不产生额外元素复制或分配；解释器临时固定共享数值数组，保留重叠只读视图及同源标量引用的地址关系，正常返回后回写可写范围。空视图允许空指针及0数量；外部函数只能同步访问给定范围，不得保留、返回、释放或以整数泄漏地址。
+
+[RFC 0329](docs/rfcs/0329-native-pointer-buffers.md)允许对既有按值Span／ReadOnlySpan使用[MarshalAs(UnmanagedType.LPArray)]，在实际导入处只传数据地址，未标注视图仍传指针及i32数量。该显式ABI标记可与标量、引用和按值结构组合，保留原借用权限及同步不逃逸契约；外部计数和终止符由unsafe声明／调用者保证，不自动封送、补长度或取得持久指针。
 
 [RFC 0323](docs/rfcs/0323-native-enum-abi.md)将已有八种整数底层枚举接入导入／导出的标量、返回、输出及视图ABI，直接使用底层大小和位模式，保留未命名值及语言内的名义类型。导入支持in/ref/out，导出支持out复制输出及[RFC 0324](docs/rfcs/0324-native-reference-exports.md)的in/ref同步借用；Rust绑定使用对应固定宽度整数，不把开放值域作为封闭判别枚举。
 

@@ -69,7 +69,7 @@ public sealed partial class Interpreter
                     var view = arguments[index].Value!.View!;
                     var region = regions.Single(region => ReferenceEquals(region.Root, NativeBufferIdentity(view.Storage)));
                     inputs.Add(region.Address + checked((nint)view.Offset * TargetLayout.Get(span.ElementType).Size));
-                    inputs.Add(view.Length);
+                    if (!parameter.NativePointerOnly) inputs.Add(view.Length);
                 }
                 else if (valueRegions[index] is { } valueRegion)
                 {

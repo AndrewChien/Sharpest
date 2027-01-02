@@ -18,7 +18,9 @@ ReadOnlySpan<T>／Span<T>按值参数支持byte／sbyte／short／ushort／char�
 
 上例的C ABI为(source指针, int32长度, destination指针, int32长度, int32 delta)，返回int64。数量按元素计，不是字节数，不是Rust usize；Rust可用*const T／*mut T配i32定义extern "C"函数。没有传递CLR Span对象或把Rust slice内部布局当ABI。相同C#声明的外观不构成CLR P/Invoke封送兼容承诺。
 
-已有数组到视图转换、切片和栈缓冲区可作为输入，拥有数组本身不成为外部形参类型。视图内部均按同步不逃逸契约处理，显式scoped可选。视图参数没有默认值，显式Sequential结构元素扩展见[RFC 0326](0326-sequential-native-struct-imports.md)；不接受in/ref/out视图句柄、视图返回、未满足原生存储契约的元素、字符串、未满足显式原生布局的聚合、自动编码、参数属性、回调、params或varargs。入口重复声明继续核对精确类型、元素与只读／可写权限。
+已有数组到视图转换、切片和栈缓冲区可作为输入，拥有数组本身不成为外部形参类型。视图内部均按同步不逃逸契约处理，显式scoped可选。视图参数没有默认值，显式Sequential结构元素扩展见[RFC 0326](0326-sequential-native-struct-imports.md)；不接受in/ref/out视图句柄、视图返回、未满足原生存储契约的元素、字符串、未满足显式原生布局的聚合、自动编码、未开放的参数属性、回调、params或varargs。入口重复声明继续核对精确类型、元素与只读／可写权限。
+
+按[RFC 0329](0329-native-pointer-buffers.md)，Span参数可显式使用[MarshalAs(UnmanagedType.LPArray)]，仅传地址；未标注视图仍按本RFC传递指针和数量。外部计数、终止符及实际访问范围由unsafe声明／调用者保证，不引入CLR封送。
 
 ## 借用和外部责任
 

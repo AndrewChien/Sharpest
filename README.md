@@ -32,9 +32,11 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 集合也支持[显式消费迭代器来源](docs/rfcs/0318-consuming-collection-sources.md)：数组／List的展开，以及List构造、AddRange、InsertRange可直接消费OwnedIterator<T>。使用IntoIter明确转交已有拥有元素，按已知剩余长度预留目标容量，耗尽后释放来源缓冲区，见[消费示例](examples/consuming-collections/README.md)。
 
+支持[同步文件字节读写](docs/rfcs/0330-file-bytes.md)：File.ReadAllBytes／WriteAllBytes可直接处理原生磁盘文件，TryReadAllBytes／TryWriteAllBytes支持正常失败返回，路径及输入只读借用；见[文件复制示例](examples/file-bytes/README.md)。
+
 支持[BinaryPrimitives字节序操作](docs/rfcs/0328-binary-primitives.md)：现有整数、原生整数和浮点类型可在byte视图上进行大小端读写、Try读写及标量字节反转，保持浮点原始位模式与窗口范围，见[协议字节示例](examples/binary-primitives/README.md)。
 
-支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。另支持[标量in/ref/out借用](docs/rfcs/0321-native-scalar-borrows.md)，在同步调用期间直接读取／修改调用者的数值位置，见[Rust引用示例](examples/native-references/README.md)。另支持[数值缓冲区导入](docs/rfcs/0322-native-buffer-imports.md)，Span按数据指针和元素数量直接批量调用，见[Rust缓冲区示例](examples/native-buffers/README.md)。
+支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。另支持[标量in/ref/out借用](docs/rfcs/0321-native-scalar-borrows.md)，在同步调用期间直接读取／修改调用者的数值位置，见[Rust引用示例](examples/native-references/README.md)。另支持[数值缓冲区导入](docs/rfcs/0322-native-buffer-imports.md)，Span默认按数据指针和元素数量直接批量调用，也可用[显式LPArray属性仅传地址](docs/rfcs/0329-native-pointer-buffers.md)，见[Rust缓冲区示例](examples/native-buffers/README.md)。
 
 原生边界也支持[整数底层枚举](docs/rfcs/0323-native-enum-abi.md)的按值、输出及视图，保持底层宽度和未命名值，见[Rust枚举示例](examples/native-enums/README.md)。数值／枚举也支持[原生in/ref导出](docs/rfcs/0324-native-reference-exports.md)，同步直接借用宿主存储，统一检查地址、对齐与字节重叠；out保持顺序复制，见[Rust宿主示例](examples/reference-exports/README.md)。[显式Sequential结构](docs/rfcs/0325-sequential-native-struct-exports.md)可通过in/ref/out及Span导出，支持自然对齐的数值／枚举字段与嵌套结构，见[结构互操作示例](examples/native-structs/README.md)。也支持[结构引用与缓冲区导入](docs/rfcs/0326-sequential-native-struct-imports.md)，保持嵌套字段及切片地址关系，见[Rust结构导入示例](examples/native-struct-imports/README.md)。另支持[结构按值参数与返回](docs/rfcs/0327-native-struct-values.md)，按Windows x64 ABI区分整数载体、独立调用方副本及隐藏结果缓冲区，见[按值互操作示例](examples/native-struct-values/README.md)。
 

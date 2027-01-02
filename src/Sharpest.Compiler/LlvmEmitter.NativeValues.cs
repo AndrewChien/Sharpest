@@ -28,9 +28,12 @@ internal sealed partial class LlvmEmitter
             else if (parameter.Type is SpanTypeSymbol)
             {
                 Line($"  %a{index}_data = extractvalue {type} %a{index}, 0");
-                Line($"  %a{index}_length = extractvalue {type} %a{index}, 1");
                 inputs.Add($"ptr %a{index}_data");
-                inputs.Add($"i32 %a{index}_length");
+                if (!parameter.NativePointerOnly)
+                {
+                    Line($"  %a{index}_length = extractvalue {type} %a{index}, 1");
+                    inputs.Add($"i32 %a{index}_length");
+                }
             }
             else if (NativeAbi.IsStruct(parameter.Type))
             {

@@ -25,9 +25,9 @@ internal sealed partial class Frontend
         // Resolve enclosing namespace/type prefixes before accepting a short name.
         for (var scope = method.Parent is TypeDeclarationSyntax owner ? Join(current, owner.Identifier.ValueText) : current;
             !global && scope.Length > 0; scope = scope.Contains('.') ? scope[..scope.LastIndexOf('.')] : "")
-            if (types.ContainsKey(Join(scope, name)) || expected is "MethodImpl" or "DllImport" or "StructLayout" && types.ContainsKey(Join(scope, name + "Attribute")))
+            if (types.ContainsKey(Join(scope, name)) || expected is "MethodImpl" or "DllImport" or "StructLayout" or "MarshalAs" && types.ContainsKey(Join(scope, name + "Attribute")))
                 return false;
-        if (types.ContainsKey(name) || expected is "MethodImpl" or "DllImport" or "StructLayout" && types.ContainsKey(name + "Attribute")) return false;
+        if (types.ContainsKey(name) || expected is "MethodImpl" or "DllImport" or "StructLayout" or "MarshalAs" && types.ContainsKey(name + "Attribute")) return false;
         if (name == ns + "." + expected) return true;
         if (global || name != expected) return false;
         return current == ns || ImportsNamespace(method, ns);

@@ -27,7 +27,7 @@ public sealed partial class Interpreter
             }
             var address = NativeLibrary.GetExport(library, import.EntryPoint);
             var inputs = function.Parameters.SelectMany(parameter => parameter.Type is SpanTypeSymbol
-                ? new[] { typeof(nint), typeof(int) }
+                ? parameter.NativePointerOnly ? new[] { typeof(nint) } : new[] { typeof(nint), typeof(int) }
                 : new[] { parameter.Mode == ParameterMode.Value
                     ? NativeAbi.IsIndirectValue(parameter.Type) ? typeof(nint) : NativeScalarType(NativeAbi.RegisterType(parameter.Type))
                     : hasBuffers || hasStructs ? typeof(nint) : NativeScalarType(parameter.Type).MakeByRefType() }).ToArray();

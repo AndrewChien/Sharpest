@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>file-bytes</AssemblyName>
+  </PropertyGroup>
+</Project>

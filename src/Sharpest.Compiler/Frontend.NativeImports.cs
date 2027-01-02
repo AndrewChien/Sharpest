@@ -80,7 +80,9 @@ internal sealed partial class Frontend
                 : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword) ? ParameterMode.Out : ParameterMode.Value;
             var element = type is SpanTypeSymbol span ? span.ElementType : type;
             var supported = NativeAbi.IsStorage(element);
-            if (!supported || modifiers.Length != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0 ||
+            var pointerOnly = BindNativePointerOnly(method, parameter);
+            if (!supported || modifiers.Length != 0 && mode == ParameterMode.Value ||
+                pointerOnly && type is not SpanTypeSymbol ||
                 type is SpanTypeSymbol && (mode != ParameterMode.Value || parameter.Default is not null) || NativeAbi.ContainsChar(element) && !unicode)
                 diagnostics.Report("SHP3072", "原生导入只支持数值／枚举／Sequential 原生结构的按值、in/ref/out 和按值 Span/ReadOnlySpan；视图不能带默认值，含 char 须显式 CharSet.Unicode。", parameter);
             var scoped = BindScopedModifier(parameter, type, mode);
@@ -93,7 +95,7 @@ internal sealed partial class Frontend
             }
             else if (optionalSeen) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), mode)
-                { IsScoped = scoped || mode != ParameterMode.Value || type is SpanTypeSymbol });
+                { IsScoped = scoped || mode != ParameterMode.Value || type is SpanTypeSymbol, NativePointerOnly = pointerOnly });
         }
         if (result != TypeSymbol.Void && !NativeAbi.IsStorage(result) || NativeAbi.ContainsChar(result) && !unicode)
             diagnostics.Report("SHP3072", "原生导入返回需要数值／枚举／Sequential 原生结构或 void；含 char 须显式 CharSet.Unicode。", method.ReturnType);
@@ -111,7 +113,7 @@ internal sealed partial class Frontend
         if (nativeEntryPoints.TryGetValue(entry, out var previous))
         {
             if (!library.Equals(previous.NativeImport!.Library, StringComparison.OrdinalIgnoreCase) || result != previous.ReturnType ||
-                !parameters.Select(parameter => (parameter.Type, parameter.Mode)).SequenceEqual(previous.Parameters.Select(parameter => (parameter.Type, parameter.Mode))))
+                !parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.NativePointerOnly)).SequenceEqual(previous.Parameters.Select(parameter => (parameter.Type, parameter.Mode, parameter.NativePointerOnly))))
                 diagnostics.Report("SHP3072", "同一原生入口必须来自同一 DLL 并使用相同 ABI 签名。", method);
         }
         else nativeEntryPoints.Add(entry, symbol);
@@ -125,6 +127,20 @@ internal sealed partial class Frontend
         }
 
         void InvalidOption(SyntaxNode syntax) => diagnostics.Report("SHP3072", "DllImport 选项不受支持或重复；允许 EntryPoint、ExactSpelling=true、PreserveSig=true、SetLastError=false、Unicode 与 x64 Winapi/Cdecl/StdCall。", syntax);
+    }
+
+    private bool BindNativePointerOnly(MethodDeclarationSyntax method, ParameterSyntax parameter)
+    {
+        var attributes = parameter.AttributeLists.SelectMany(list => list.Attributes).ToArray();
+        if (attributes.Length == 0) return false;
+        if (attributes.Length == 1 && parameter.AttributeLists.All(list => list.Target is null) &&
+            (IsFrameworkName(method, attributes[0].Name.ToString(), InteropNamespace, "MarshalAs") ||
+             IsFrameworkName(method, attributes[0].Name.ToString(), InteropNamespace, "MarshalAsAttribute")) &&
+            attributes[0].ArgumentList?.Arguments is [{ NameEquals: null, NameColon: null, Expression: MemberAccessExpressionSyntax value }] &&
+            value.Name.Identifier.ValueText == "LPArray" && IsFrameworkName(method, value.Expression.ToString(), InteropNamespace, "UnmanagedType"))
+            return true;
+        diagnostics.Report("SHP3072", "原生参数属性仅支持按值 Span/ReadOnlySpan 的 [MarshalAs(UnmanagedType.LPArray)]，显式只传地址、不传长度；不支持其他封送选项。", parameter);
+        return false;
     }
 
     private static bool AsciiIdentifierCharacter(char value) => value is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_';
