@@ -4,6 +4,12 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static void ForEach<T>(T[] array, Action<T> action)
+        {
+            for (int i = 0; i < array.Length; i++)
+                action(array[i]);
+        }
+
         public static T[] FindAll<T>(T[] array, Predicate<T> match)
         {
             System.Collections.Generic.List<T> result = new();

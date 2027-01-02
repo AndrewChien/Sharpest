@@ -35,7 +35,7 @@ internal sealed partial class Frontend
                     WithoutParentheses(argument.Expression) is TupleExpressionSyntax or CollectionExpressionSyntax)
                     input = BindConstructorTupleExpression(argument.Expression, parameter.Type, tupleElements);
                 var value = BindCallArgument(argument, parameter, input);
-                if (position == 0 && name is not ("BinarySearch" or "IndexOf" or "LastIndexOf" or "ConvertAll") && ArrayPredicateKind(name) is null && IsReadOnlyPlace(value))
+                if (position == 0 && name is not ("BinarySearch" or "IndexOf" or "LastIndexOf" or "ConvertAll" or "ForEach") && ArrayPredicateKind(name) is null && IsReadOnlyPlace(value))
                     diagnostics.Report("SHP3006", $"Array.{name} 的目标数组必须可写。", supplied[index]);
                 arguments[position] = value;
             }
@@ -46,6 +46,7 @@ internal sealed partial class Frontend
                 "Fill" => BindArrayFill(arguments, order, syntax),
                 "Clear" => BindArrayClear(arguments, order, syntax),
                 "ConvertAll" => BindArrayConvertAll(arguments, order, (ArrayTypeSymbol)target.ReturnType, syntax),
+                "ForEach" => BindArrayForEach(arguments, order, syntax),
                 "IndexOf" or "LastIndexOf" => BindArrayIndexSearch(arguments, order, syntax, name == "LastIndexOf"),
                 _ when ArrayPredicateKind(name) is { } kind => BindArrayPredicateQuery(arguments, order, syntax, kind),
                 _ => new HirArrayReverse(arguments, order, SourceLocation.At(syntax))

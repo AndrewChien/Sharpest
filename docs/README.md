@@ -415,6 +415,7 @@
 | [Array 只读谓词查询](rfcs/0282-array-predicate-queries.md) | 存在／全称、首末匹配值、范围绝对下标、源码顺序与共享借用 |
 | [Array.ConvertAll 保序转换](rfcs/0283-array-convert-all.md) | Copy输入、任意合法输出、精确结果存储、拥有负载与缓冲区转交 |
 | [Array.FindAll 保序筛选](rfcs/0284-array-find-all.md) | 单次谓词、Copy快照、按命中增长、精确收缩与独立拥有数组 |
+| [Array.ForEach 按序遍历](rfcs/0285-array-for-each.md) | Action回调、Copy参数、源码实参顺序、共享借用与无遍历缓冲区 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

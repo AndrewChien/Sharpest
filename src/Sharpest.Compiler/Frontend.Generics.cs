@@ -54,7 +54,7 @@ internal sealed partial class Frontend
                 parameter.HasRuntimeCopyProof = true;
                 parameter.HasRuntimeDefaultValueProof = queryKind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast;
             }
-        if (arrayAlgorithmDeclarations.Contains(syntax) && syntax.Identifier.ValueText == "ConvertAll")
+        if (arrayAlgorithmDeclarations.Contains(syntax) && syntax.Identifier.ValueText is "ConvertAll" or "ForEach")
             parameters[0].HasRuntimeCopyProof = true;
         if (diagnostics.HasErrors) return;
         var previous = activeTypeArguments;

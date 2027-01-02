@@ -1070,6 +1070,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return new(TypeSymbol.Void, null, 0);
             case HirListCopyTo copy: return LowerListCopyTo(copy);
             case HirArrayReverse reverse: return LowerArrayReverse(reverse);
+            case HirArrayForEach traversal: return LowerArrayForEach(traversal);
             case HirListReverse reverse: return LowerListReverse(reverse);
             case HirListConvertAll conversion: return LowerListConvertAll(conversion);
             case HirListPredicateQuery query: return LowerListPredicateQuery(query);
