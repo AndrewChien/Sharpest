@@ -568,7 +568,7 @@ Ownership IR 跟踪每个位置的 `Uninitialized / Initialized / Moved / MaybeI
 
 现有 `IDisposable` 实现不能仅因接口同名就认定完全兼容；迁移器必须检查重复调用、字段手工释放和异常路径。
 
-当前原型按 [RFC 0237](docs/rfcs/0237-class-disposal-and-using.md) 接通原生 System.IDisposable 的唯一拥有 class 钩子、自动 drop、消费式 Dispose、using 声明／语句及泛型约束。钩子先于拥有字段清理；已移动或空句柄跳过，不增加对象状态或接口表。带钩子对象的拥有字段禁止直接移出，using 绑定禁止重新赋值及可写 ref 替换；移动和显式消费沿所有权契约。直接 resource?.Dispose() 按 [RFC 0238](docs/rfcs/0238-conditional-disposal.md) 消费整个原始拥有值，空值跳过钩子；普通条件访问保留借用语义。struct 释放钩子、异步释放与可恢复失败构造仍未开放，不能把 class 的空句柄状态直接套用于 struct。
+当前原型按 [RFC 0237](docs/rfcs/0237-class-disposal-and-using.md) 接通原生 System.IDisposable 的唯一拥有 class 钩子、自动 drop、消费式 Dispose、using 声明／语句及泛型约束；顶层using声明按[RFC 0306](docs/rfcs/0306-top-level-statements.md)以隐式入口作用域为边界。钩子先于拥有字段清理；已移动或空句柄跳过，不增加对象状态或接口表。带钩子对象的拥有字段禁止直接移出，using 绑定禁止重新赋值及可写 ref 替换；移动和显式消费沿所有权契约。直接 resource?.Dispose() 按 [RFC 0238](docs/rfcs/0238-conditional-disposal.md) 消费整个原始拥有值，空值跳过钩子；普通条件访问保留借用语义。struct 释放钩子、异步释放与可恢复失败构造仍未开放，不能把 class 的空句柄状态直接套用于 struct。
 
 ### 6.8 引用计数和图结构
 
@@ -1143,7 +1143,7 @@ sharpest migrate apply --review
 sharpest build --timings --explain-cache
 ```
 
-可执行入口按[RFC 0300](docs/rfcs/0300-command-line-arguments.md)支持static int／void Main()及Main(string[] args)，限定唯一非泛型静态入口。参数不含可执行文件路径，沿既有拥有string[]与UTF-8字符串语义管理；正常返回自动清理。run／interpret用--隔离驱动选项并原样透传后续参数，支持.sp及.spproj。当前Windows x64通过系统拆分及严格转码建立拥有参数，非法UTF-16按致命panic处理；无参程序与DLL不引入此启动路径。
+可执行入口按[RFC 0300](docs/rfcs/0300-command-line-arguments.md)支持static int／void Main()及Main(string[] args)；没有顶层语句时限定唯一非泛型静态入口。另按[RFC 0306](docs/rfcs/0306-top-level-statements.md)支持单文件同步顶层程序，提供拥有string[] args与全局partial Program合并，优先使用隐式入口；有值return须覆盖全部正常路径，否则为可自然结束的void入口。直接绑定原始节点，保留文件导入、诊断位置、局部函数及统一清理，异步与Library顶层语句拒绝。参数不含可执行文件路径，沿既有拥有string[]与UTF-8字符串语义管理；正常返回自动清理。run／interpret用--隔离驱动选项并原样透传后续参数，支持.sp及.spproj。当前Windows x64通过系统拆分及严格转码建立拥有参数，非法UTF-16按致命panic处理；无参程序与DLL不引入此启动路径。
 
 初期可以作为 `dotnet` 工具分发驱动，但目标程序不依赖 `dotnet`。包管理和项目结构应保持 .NET 开发习惯，避免同时发明与语言价值无关的新格式。
 

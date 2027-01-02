@@ -44,8 +44,8 @@ internal sealed partial class Frontend
         private HirStatement BindUsingDeclaration(VariableDeclarationSyntax declaration)
         {
             if (declaration.Parent is LocalDeclarationStatementSyntax local &&
-                (local.Parent is not BlockSyntax || local.Modifiers.Count != 0))
-                diagnostics.Report("SHP3070", "using 声明需要显式块，且不能带 const 或其他局部修饰符。", declaration);
+                (local.Parent is not BlockSyntax && !IsTopLevelStatement(local) || local.Modifiers.Count != 0))
+                diagnostics.Report("SHP3070", "using 声明需要显式块或顶层程序，且不能带 const 或其他局部修饰符。", declaration);
             var statement = BindDeclaration(declaration);
             foreach (var variable in declaration.Variables)
             {

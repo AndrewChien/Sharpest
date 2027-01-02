@@ -14,7 +14,7 @@ static int Main()
 }
 ```
 
-显式块内支持普通及static局部函数的表达式体和块体。签名在进入块时预登记，允许声明前调用、递归、互递归、嵌套，以及在词法范围内调用普通或static兄弟函数。声明本身不执行。名称冲突、块外不可见、最近变量遮蔽与未调用体检查沿原有规则；params 数组见 [RFC 0257](0257-parameter-arrays.md)；局部重载、async、extern和属性仍未开放。
+显式块内支持普通及static局部函数的表达式体和块体；[RFC 0306](0306-top-level-statements.md)另允许在同步顶层程序中声明，保留相同无捕获契约。签名在进入块时预登记，允许声明前调用、递归、互递归、嵌套，以及在词法范围内调用普通或static兄弟函数。声明本身不执行。名称冲突、块外不可见、最近变量遮蔽与未调用体检查沿原有规则；params 数组见 [RFC 0257](0257-parameter-arrays.md)；局部重载、async、extern和属性仍未开放。
 
 普通声明支持已有具名／可选实参、按值及in／ref／out参数、拥有返回和可证明来源的借用返回。自身及外层泛型参数、接口与new()约束复用[泛型局部函数](0143-generic-local-functions.md)和[局部默认值](0147-local-function-optional-arguments.md)规则；未调用模板仍检查移动和确定赋值。
 

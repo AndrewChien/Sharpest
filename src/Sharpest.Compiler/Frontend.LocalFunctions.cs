@@ -44,10 +44,10 @@ internal sealed partial class Frontend
         private Scope? captureScope;
         private LocalFunctionContext? declarationContext;
 
-        private List<(FunctionSymbol Symbol, LocalFunctionStatementSyntax Syntax)> CollectLocalFunctions(BlockSyntax block)
+        private List<(FunctionSymbol Symbol, LocalFunctionStatementSyntax Syntax)> CollectLocalFunctions(IEnumerable<StatementSyntax> statements)
         {
             var result = new List<(FunctionSymbol, LocalFunctionStatementSyntax)>();
-            foreach (var syntax in block.Statements.OfType<LocalFunctionStatementSyntax>())
+            foreach (var syntax in statements.OfType<LocalFunctionStatementSyntax>())
             {
                 var name = syntax.Identifier.ValueText;
                 if (syntax.Modifiers.Any(modifier => !modifier.IsKind(SyntaxKind.StaticKeyword) && !modifier.IsKind(SyntaxKind.UnsafeKeyword)) ||
@@ -149,16 +149,18 @@ internal sealed partial class Frontend
                 foreach (var (variable, value) in source.localConstants)
                     if (variable.Location.Line < location.Line || variable.Location.Line == location.Line && variable.Location.Column < location.Column)
                         binder.localConstants.TryAdd(variable, value);
-            var block = (BlockSyntax)context.Syntax.Parent!;
-            var declarations = block.Statements.OfType<LocalDeclarationStatementSyntax>().ToArray();
-            foreach (var local in block.Statements.OfType<LocalFunctionStatementSyntax>())
+            var block = context.Syntax.Parent is GlobalStatementSyntax global ? global.Parent! : context.Syntax.Parent!;
+            var statements = block is BlockSyntax body ? body.Statements.ToArray()
+                : ((CompilationUnitSyntax)block).Members.OfType<GlobalStatementSyntax>().Select(global => global.Statement).ToArray();
+            var declarations = statements.OfType<LocalDeclarationStatementSyntax>().ToArray();
+            foreach (var local in statements.OfType<LocalFunctionStatementSyntax>())
                 binder.scope.Locals.TryAdd(local.Identifier.ValueText, new(frontend.nextVariable++, local.Identifier.ValueText,
                     TypeSymbol.Int, SourceLocation.At(local)));
             foreach (var declaration in declarations)
                 foreach (var item in declaration.Declaration.Variables)
                     binder.scope.Locals.TryAdd(item.Identifier.ValueText, new(frontend.nextVariable++, item.Identifier.ValueText,
                         TypeSymbol.Int, SourceLocation.At(item)));
-            foreach (var designation in block.DescendantNodes(node => node is not BlockSyntax and not LocalFunctionStatementSyntax and not AnonymousFunctionExpressionSyntax)
+            foreach (var designation in statements.SelectMany(statement => statement.DescendantNodesAndSelf(node => node is not BlockSyntax and not LocalFunctionStatementSyntax and not AnonymousFunctionExpressionSyntax))
                 .OfType<SingleVariableDesignationSyntax>().Where(node => !node.Ancestors().TakeWhile(parent => parent != block)
                     .Any(parent => parent is ForStatementSyntax or ForEachStatementSyntax or ForEachVariableStatementSyntax or WhileStatementSyntax or DoStatementSyntax or
                         SwitchExpressionArmSyntax or SwitchSectionSyntax or UsingStatementSyntax)))

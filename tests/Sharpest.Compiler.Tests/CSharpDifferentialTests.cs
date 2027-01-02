@@ -90,7 +90,7 @@ public sealed class CSharpDifferentialTests
     }
 
     internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null, TextWriter? output = null, TextWriter? error = null, TextReader? input = null, bool topLevel = false)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
@@ -104,7 +104,7 @@ public sealed class CSharpDifferentialTests
         }
         var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), trees,
             references,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,
+            new CSharpCompilationOptions(topLevel ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,
                 optimizationLevel: optimizationLevel, allowUnsafe: allowUnsafe));
         using var buffer = new MemoryStream();
         var emit = compiler.Emit(buffer);
@@ -120,9 +120,9 @@ public sealed class CSharpDifferentialTests
         try
         {
             var assembly = context.LoadFromStream(buffer);
-            var entry = assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
+            var entry = topLevel ? assembly.EntryPoint! : assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public))
                 .Single(m => m.Name == "Main" && m.GetParameters().Length == (programArguments is null ? 0 : 1));
-            return entry.Invoke(null, programArguments is null ? null : [programArguments]) is int result ? result : 0;
+            return entry.Invoke(null, topLevel ? [programArguments ?? []] : programArguments is null ? null : [programArguments]) is int result ? result : 0;
         }
         finally
         {

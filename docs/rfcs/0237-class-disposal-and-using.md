@@ -46,11 +46,11 @@ using (Resource nested = new())
 }
 ```
 
-`using var`／显式类型的 using 声明需要初始化值，边界为所在显式块；同一声明可依现有规则声明多个资源。`using (T value = expression) statement` 形成独立作用域，声明资源后执行主体，正常退出时清理。`using (expression)` 将表达式移动到不可见的私有拥有者，在主体退出时清理；如果表达式是已有拥有局部，原局部立即失效。
+`using var`／显式类型的 using 声明需要初始化值，边界为所在显式块；[RFC 0306](0306-top-level-statements.md)的顶层using声明以隐式入口为边界；同一声明可依现有规则声明多个资源。`using (T value = expression) statement` 形成独立作用域，声明资源后执行主体，正常退出时清理。`using (expression)` 将表达式移动到不可见的私有拥有者，在主体退出时清理；如果表达式是已有拥有局部，原局部立即失效。
 
 using 使用统一 drop，不插入另一次普通 Dispose 调用。绑定不能重新赋值，也不能取其可写 ref、传给显式 ref/out 或 ref 扩展方法来替换句柄；对象负载仍按现有权限可写。显式 Dispose、按值移动和返回资源都沿 Sharpest 的消费规则执行，原 using 位置随后失效，退出时跳过；这是相对 C# 的明确迁移差异。
 
-允许 `T?` class 资源：null 分支无钩子，非空分支正常清理。支持受原生 IDisposable 约束的开放泛型 using；具体化后直接使用实际类型 drop。普通 int、未实现原生契约的同名方法类型、无初值、ref 绑定、await using 和无显式块的 using 声明均不获得支持。
+允许 `T?` class 资源：null 分支无钩子，非空分支正常清理。支持受原生 IDisposable 约束的开放泛型 using；具体化后直接使用实际类型 drop。普通 int、未实现原生契约的同名方法类型、无初值、ref 绑定、await using 及显式块／同步顶层程序之外的 using 声明均不获得支持。
 
 ## 实现与成本
 

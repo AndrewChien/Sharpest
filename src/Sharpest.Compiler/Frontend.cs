@@ -44,6 +44,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
         }
 
+        CollectTopLevelStatements(roots, requireEntryPoint);
         CollectGlobalImports(roots);
         CollectUsingAliases(roots);
         CollectStaticImports(roots);
@@ -61,11 +62,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
                 m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
             var mentionsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "Console" or "ConsoleWriter"));
-            if (usesStrings || mentionsConsole) AddRuntime("Text");
+            if (usesStrings || mentionsConsole || topLevelRoot is not null) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             CollectTypeParts(roots);
             if (diagnostics.HasErrors) return null;
             foreach (var root in roots) CollectTypes(root.Members, "");
+            CollectTopLevelType();
             // Source declarations shadow the built-in facade just as they shadow metadata types.
             if (mentionsConsole && !types.ContainsKey("System.Console") && !nameOfNamespaces.Contains("System.Console"))
             {
@@ -224,6 +226,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             entries = functions.Values.Where(f => !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
                 (f.Parameters.Count == 0 || f.Parameters is [{ Mode: ParameterMode.Value, Type: ArrayTypeSymbol { ElementType: StringTypeSymbol } }]) &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
+            if (topLevelRoot is not null) entries = [DeclareTopLevelEntry()];
             if (requireEntryPoint && entries.Length != 1)
             {
                 diagnostics.Report("SHP1001", "程序必须且只能包含一个 static int/void Main() 或 Main(string[] args)，入口不能为泛型。",
@@ -235,6 +238,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         using var bodyTiming = timings?.Measure("frontend.bodies");
         var bodies = new List<HirFunction>();
         var bound = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+        if (topLevelEntry is not null)
+        {
+            bodies.Add(new(topLevelEntry, new BodyBinder(this, diagnostics, topLevelEntry).BindTopLevel()));
+            bound.Add(topLevelEntry);
+        }
         BindPending(concrete: false);
         if (!diagnostics.HasErrors && (genericMethods.Count != 0 || genericTypes.Count != 0))
         {
@@ -425,6 +433,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         {
             switch (member)
             {
+                case GlobalStatementSyntax: break;
                 case DelegateDeclarationSyntax callable:
                     CollectDelegate(callable, prefix);
                     break;
@@ -859,7 +868,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         public HirBlock BindBlock(BlockSyntax block, bool newScope = true)
         {
             if (newScope) scope = new(scope);
-            var localFunctions = CollectLocalFunctions(block);
+            var localFunctions = CollectLocalFunctions(block.Statements);
             var result = new HirBlock(block.Statements.Select(BindStatement).ToArray(), SourceLocation.At(block),
                 SourceLocation.At(block.CloseBraceToken.GetLocation()));
             foreach (var (symbol, syntax) in localFunctions) BindLocalFunction(symbol, syntax);
@@ -891,8 +900,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             {
                 case BlockSyntax block: return BindBlock(block);
                 case LocalFunctionStatementSyntax localFunction:
-                    if (localFunction.Parent is not BlockSyntax)
-                        diagnostics.Report("SHP3059", "局部函数需要声明在显式块内。", localFunction);
+                    if (localFunction.Parent is not BlockSyntax && !IsTopLevelStatement(localFunction))
+                        diagnostics.Report("SHP3059", "局部函数需要声明在显式块或顶层程序内。", localFunction);
                     return new HirEmpty(location);
                 case LocalDeclarationStatementSyntax local:
                     var isConstant = local.Modifiers.Any(SyntaxKind.ConstKeyword);
