@@ -3,7 +3,7 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     private readonly Dictionary<ListTypeSymbol, FunctionSymbol> listCapacitySetters = [];
-    private readonly List<HirFunction> listCapacityFunctions = [];
+    private readonly List<HirFunction> listAccessorFunctions = [];
 
     private FunctionSymbol ListCapacitySetter(ListTypeSymbol list, SourceLocation location)
     {
@@ -22,10 +22,10 @@ internal sealed partial class Frontend
         // Open callers check the signatures; concrete rebinding requests concrete bodies.
         if (!ContainsTypeParameter(list))
         {
-            listCapacityFunctions.Add(new(getter, new HirBlock([
+            listAccessorFunctions.Add(new(getter, new HirBlock([
                 new HirReturn(new HirListCapacity(new HirVariable(read, location), location), location)
             ], location)));
-            listCapacityFunctions.Add(new(setter, new HirBlock([
+            listAccessorFunctions.Add(new(setter, new HirBlock([
                 new HirExpressionStatement(new HirListSetCapacity(new HirVariable(write, location), new HirVariable(value, location), location), location),
                 new HirReturn(null, location)
             ], location)));

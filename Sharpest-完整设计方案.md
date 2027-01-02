@@ -745,6 +745,8 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 [RFC 0139](docs/rfcs/0139-list-insert-range.md) 接通 List.InsertRange(index,collection)：同类型 Copy 连续来源按源码顺序求值，验证下标和总长度后整批预留，一次搬移后缀并复制来源。稳定自身来源在增长后用原前缀和已搬移后缀分段复制，不创建临时元素缓冲区；空来源仍检查下标，借用保护及容量策略保持。
 
+[RFC 0291](docs/rfcs/0291-list-construction.md) 接通List的capacity:／collection:构造参数、连续Copy来源精确复制，以及Capacity／单int下标对象初始化。来源包括数组、List及显式视图，复制有效长度后即解除来源借用，结果独立拥有且Count／Capacity精确等于来源长度；拥有元素不隐式克隆。构造完成后再按源码顺序添加或设置成员，追加保持既有增长，下标与右值完成后才检查Count并写入。对象成员设置不创建元素，不与集合Add混写；通用枚举器、隐式数值元素转换及无类型构造歧义不在此范围。
+
 内建 List 的集合初始化器 `new List<T>(capacity) { first, second }` 与目标类型形式 `new() { ... }` 按容量表达式、各元素的源码顺序求值，各元素求值后立即按 Add 规则加入；不按元素个数隐式预留容量。拥有元素逐项转交，后续求值保持已初始化前缀的所有权，正常清理只处理有效 Count 项；详见 [RFC 0105](docs/rfcs/0105-list-initializers.md)。
 
 集合表达式 [first, ..source, last] 以明确目标类型构造数组、List 或 unmanaged 栈视图；展开仅复制连续来源的 Copy 元素，按源码顺序保存值和只读来源，检查完整长度后创建独立目标。数组和 List 使用精确长度／容量，不产生中间集合；Span 及动态 ReadOnlySpan 使用新的函数内栈存储，不能返回非空栈结果；无展开且可编码的纯常量 ReadOnlySpan 使用独立静态只读区，支持返回与切片，沿用借用权限检查，详见 [RFC 0136](docs/rfcs/0136-static-readonly-span-data.md)。List 的精确容量约定与原集合初始化器的 Add 增长分别定义，详见 [RFC 0135](docs/rfcs/0135-collection-expressions.md)。

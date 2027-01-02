@@ -63,7 +63,7 @@ public sealed class ListInitializerTests
     [InlineData("Leaf value=Make(1); List<Leaf> a=new(){value,value}; return 0;", "OWN2001")]
     [InlineData("Leaf value=Make(1); List<Leaf> a=new(){value}; return value.Value;", "OWN2001")]
     [InlineData("Leaf value=Make(1); ref Leaf alias=ref value; List<Leaf> a=new(){value}; return alias.Value;", "OWN2002")]
-    [InlineData("List<int> a=new(){Capacity=3}; return 0;", "SHP3015")]
+    [InlineData("List<int> a=new(){Count=3}; return 0;", "SHP3015")]
     [InlineData("List<int> a=new List<int>{{1,2}}; return 0;", "SHP3015")]
     [InlineData("int value; List<int> a=new(){value}; return 0;", "SHP2001")]
     [InlineData("List<Leaf> a=new(){default}; return 0;", "SHP3005")]

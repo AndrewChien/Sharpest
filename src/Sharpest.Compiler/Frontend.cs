@@ -282,9 +282,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
-                for (var index = 0; index < listCapacityFunctions.Count; index++)
+                for (var index = 0; index < listAccessorFunctions.Count; index++)
                 {
-                    var body = listCapacityFunctions[index];
+                    var body = listAccessorFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
                 for (var index = 0; index < nestedFunctions.Count; index++)
@@ -1835,37 +1835,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return new HirDefault(type, SourceLocation.At(syntax));
             }
             if (type is DelegateTypeSymbol callable) return BindDelegateCreation(callable, arguments, initializer, syntax);
-            if (type is ListTypeSymbol list)
-            {
-                var args = arguments?.Arguments ?? default;
-                if (args.Count > 1 || args.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
-                    diagnostics.Report("SHP3015", "List 构造只接受可选的按值 int 容量。", syntax);
-                var capacity = args.Count == 0 ? new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax)) : BindExpression(args[0].Expression, TypeSymbol.Int);
-                RequireType(capacity, TypeSymbol.Int, syntax);
-                var values = new List<HirExpression>();
-                if (initializer is not null)
-                {
-                    if (initializer.Expressions.Count != 0 && !initializer.IsKind(SyntaxKind.CollectionInitializerExpression))
-                        diagnostics.Report("SHP3015", "List 初始化器需要按值元素，不能设置集合成员。", initializer);
-                    else foreach (var item in initializer.Expressions)
-                    {
-                        var element = item;
-                        if (item is InitializerExpressionSyntax complex)
-                        {
-                            if (complex.Expressions.Count != 1)
-                            {
-                                diagnostics.Report("SHP3015", "List 初始化器的每项需要一个元素。", item);
-                                continue;
-                            }
-                            element = complex.Expressions[0];
-                        }
-                        var value = BindExpression(element, list.ElementType);
-                        RequireType(value, list.ElementType, element);
-                        values.Add(value);
-                    }
-                }
-                return new HirNewList(list, capacity, SourceLocation.At(syntax)) { Initializers=values };
-            }
+            if (type is ListTypeSymbol list) return BindListConstruction(list, arguments, initializer, syntax);
             if (type is SpanTypeSymbol span)
             {
                 var values = arguments?.Arguments.Select(a => BindExpression(a.Expression)).ToArray() ?? [];
