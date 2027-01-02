@@ -18,7 +18,7 @@ public sealed partial class Interpreter
         var size = SequenceLength(array!);
         if (fill.Count is null) count = size;
         if ((uint)start > (uint)size || (uint)count > (uint)(size - start))
-            throw new SharpestPanicException("Array.Fill 范围越界。");
+            throw new SharpestPanicException("数组填充／清空范围越界。");
         for (var offset = 0; offset < count; offset++)
         {
             Step();

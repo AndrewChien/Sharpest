@@ -320,7 +320,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill"));
+                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill" or "Clear"));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }
@@ -2292,7 +2292,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 {
                     var args = invocation.ArgumentList.Arguments;
                     var clear = fillName.Identifier.ValueText == "Clear";
-                    var arrayTemplate = !clear && frontend.bindingOpenTemplate && span.ElementType is TypeParameterSymbol && frontend.IsArrayAlgorithm(function, "Fill");
+                    var arrayTemplate = frontend.bindingOpenTemplate && span.ElementType is TypeParameterSymbol &&
+                        frontend.IsArrayAlgorithm(function, clear ? "Clear" : "Fill");
                     if (!arrayTemplate && !span.ElementType.IsCopy || args.Count != (clear ? 0 : 1) || args.Any(a =>
                         a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "value" || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     {
@@ -2301,6 +2302,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     }
                     if (span.ReadOnly || IsReadOnlyPlace(receiver))
                         diagnostics.Report("OWN2006", "不能通过只读视图或只读位置填充底层元素。", invocation);
+                    if (clear && !arrayTemplate && !span.ElementType.HasDefaultValue)
+                    {
+                        diagnostics.Report("SHP3005", "Span.Clear 需要元素具有合法默认值，不能生成空的非空委托或必需字段。", invocation);
+                        return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
+                    }
                     var value = clear ? new HirDefault(span.ElementType, SourceLocation.At(invocation))
                         : BindExpression(args[0].Expression, span.ElementType);
                     RequireType(value, span.ElementType, invocation);

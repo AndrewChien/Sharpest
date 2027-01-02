@@ -4,6 +4,18 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static void Clear<T>(T[] array)
+        {
+            Span<T> view = array;
+            view.Clear();
+        }
+
+        public static void Clear<T>(T[] array, int index, int length)
+        {
+            Span<T> view = array;
+            view.Slice(index, length).Clear();
+        }
+
         public static void Fill<T>(T[] array, T value)
         {
             Span<T> view = array;
