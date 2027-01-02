@@ -320,7 +320,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill" or "Clear" ||
+                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill" or "Clear" or "ConvertAll" ||
                     ArrayPredicateKind(method.Identifier.ValueText) is not null));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());

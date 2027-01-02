@@ -4,6 +4,14 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static TOutput[] ConvertAll<TInput, TOutput>(TInput[] array, Converter<TInput, TOutput> converter)
+        {
+            System.Collections.Generic.List<TOutput> result = new(array.Length);
+            for (int i = 0; i < array.Length; i++)
+                result.Add(converter(array[i]));
+            return result.IntoArray();
+        }
+
         public static bool Exists<T>(T[] array, Predicate<T> match)
         {
             return FindIndex(array, match) >= 0;

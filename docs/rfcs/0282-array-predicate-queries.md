@@ -53,7 +53,7 @@ Find／FindLast 另要求合法默认值，没有默认值的非空委托及含�
 
 复用 HirListPredicateQuery，数组来源在源码参数次序中使用 -1 标记，其他参数按正式位置保存；借用返回分析、HIR 解释器和 lowering 均在该位置处理来源。List 保持先处理实例接收者的规则。独立解释器自行检查范围并按方向扫描。
 
-Lowering 通过既有 LirNewView 建立经验证的只读窗口，复用共享借用、内部元素地址、间接 Predicate 调用、短路分支及默认值槽；逆向窗口不反转实际存储。不新增 LIR 指令、LLVM helper、数组布局或委托包装，也不开放方法组转换（SHP3058）。Array.FindAll／ConvertAll／ForEach 及拥有元素按值查询不在此范围。
+Lowering 通过既有 LirNewView 建立经验证的只读窗口，复用共享借用、内部元素地址、间接 Predicate 调用、短路分支及默认值槽；逆向窗口不反转实际存储。不新增 LIR 指令、LLVM helper、数组布局或委托包装，也不开放方法组转换（SHP3058）。Array.FindAll／ForEach 及拥有元素按值查询不在此范围；同长度数组映射另见 [RFC 0283](0283-array-convert-all.md)。
 
 查询算法最坏扫描 O(n)，另加回调成本，辅助存储为固定数量的句柄、游标、委托与 Copy 值；不新增查询堆分配或重分配。输入表达式、谓词工厂及回调自己的分配另计。Rust 仍为性能、内存与生成代码质量主对照，上述资源契约与短功能检查不构成总体性能或相对 GC 速度验收。
 

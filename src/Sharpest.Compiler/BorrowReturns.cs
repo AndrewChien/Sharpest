@@ -289,7 +289,10 @@ internal static class BorrowReturns
                     Expression(reverse.Receiver);
                     foreach (var index in reverse.ArgumentEvaluationOrder) Expression(reverse.Arguments[index]);
                     break;
-                case HirListConvertAll conversion: Expression(conversion.Receiver); Expression(conversion.Converter); break;
+                case HirListConvertAll conversion:
+                    foreach (var index in conversion.ArgumentEvaluationOrder ?? [0, 1])
+                        Expression(index == 0 ? conversion.Receiver : conversion.Converter);
+                    break;
                 case HirListPredicateQuery query:
                     if (query.Receiver.Type is not ArrayTypeSymbol) Expression(query.Receiver);
                     foreach (var index in query.ArgumentEvaluationOrder) Expression(index == -1 ? query.Receiver : query.Arguments[index]);

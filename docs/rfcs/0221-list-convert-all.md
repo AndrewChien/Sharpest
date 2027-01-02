@@ -39,4 +39,4 @@ Lowering 保存来源、函数地址与原 Count，建立共享借用，以 LirN
 
 ## 验证与入口
 
-固定 Roslyn4.14.0／C#12 实执行只用于共同 C# 语义差分；独立 HIR 检查结果顺序、来源独立性、求值次数、分配／重分配／drop 与 panic 次序。短测覆盖拥有 class／struct／string／数组结果、无默认值委托元素、泛型替换与推断、零大小与空结果、来源保护及拒绝边界；少量 release 原生组合检查实际映射及结果使用。不展开全量回归、配置矩阵或长性能校准，实际验证范围及失败修正见[进度](../进度.md)。可运行示例见 [list-convert-all](../../examples/list-convert-all/README.md)。
+固定 Roslyn4.14.0／C#12 实执行只用于共同 C# 语义差分；独立 HIR 检查结果顺序、来源独立性、求值次数、分配／重分配／drop 与 panic 次序。短测覆盖拥有 class／struct／string／数组结果、无默认值委托元素、泛型替换与推断、零大小与空结果、来源保护及拒绝边界；少量 release 原生组合检查实际映射及结果使用。不展开全量回归、配置矩阵或长性能校准，实际验证范围及失败修正见[进度](../进度.md)。可运行示例见 [list-convert-all](../../examples/list-convert-all/README.md)。数组来源与同长度数组结果入口见 [RFC 0283](0283-array-convert-all.md)。

@@ -142,7 +142,9 @@ public sealed record HirListCopyTo(HirExpression Receiver, IReadOnlyList<HirExpr
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirListReverse(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
-public sealed record HirListConvertAll(HirExpression Receiver, HirExpression Converter, ListTypeSymbol ListType, SourceLocation Location)
+// Array facade calls preserve 0 (source) / 1 (converter) argument order; List uses receiver first.
+public sealed record HirListConvertAll(HirExpression Receiver, HirExpression Converter, ListTypeSymbol ListType, SourceLocation Location,
+    IReadOnlyList<int>? ArgumentEvaluationOrder = null)
     : HirExpression(ListType, Location);
 public enum ListPredicateQueryKind { FindIndex, Exists, TrueForAll, Find, FindLast, FindLastIndex, FindAll }
 // Array facade calls include -1 for the source in argument evaluation order.

@@ -5,11 +5,17 @@ internal sealed partial class Lowering
     private Operand LowerListConvertAll(HirListConvertAll conversion)
     {
         var location = conversion.Location;
-        var source = LowerBorrowPlace(conversion.Receiver);
         var reservation = $"convertAll{loan++}";
-        current.Instructions.Add(new LirBorrowStart(reservation, source, location));
-        source = source with { ThroughLoan = reservation };
-        var converter = LowerExpression(conversion.Converter);
+        Place source = null!;
+        Operand converter = default;
+        foreach (var position in conversion.ArgumentEvaluationOrder ?? [0, 1])
+            if (position == 0)
+            {
+                source = LowerBorrowPlace(conversion.Receiver);
+                current.Instructions.Add(new LirBorrowStart(reservation, source, location));
+                source = source with { ThroughLoan = reservation };
+            }
+            else converter = LowerExpression(conversion.Converter);
         var count = SequenceLength(source, location);
         var result = Temporary(conversion.Type, location);
         current.Instructions.Add(new LirNewList(result, count, location));
@@ -24,7 +30,7 @@ internal sealed partial class Lowering
         current.Instructions.Add(new LirBinary(more, Operand.From(index), BinaryOperator.Less, count, location));
         current.Terminator = new LirBranch(Operand.From(more), body.Id, after.Id, location);
         current = body;
-        var element = ((ListTypeSymbol)source.Type).ElementType;
+        var element = ((SequenceTypeSymbol)source.Type).ElementType;
         var address = new ReferenceValue(reference++, element);
         current.Instructions.Add(new LirElementAddress(address, source, Operand.From(index), location, BoundsProven: true));
         var item = Load(source with { AddressReference = address, ReferenceDepth = source.Fields.Count, ElementDepth = source.Fields.Count }, location);
