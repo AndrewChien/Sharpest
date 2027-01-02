@@ -291,8 +291,8 @@ internal static class BorrowReturns
                     break;
                 case HirListConvertAll conversion: Expression(conversion.Receiver); Expression(conversion.Converter); break;
                 case HirListPredicateQuery query:
-                    Expression(query.Receiver);
-                    foreach (var index in query.ArgumentEvaluationOrder) Expression(query.Arguments[index]);
+                    if (query.Receiver.Type is not ArrayTypeSymbol) Expression(query.Receiver);
+                    foreach (var index in query.ArgumentEvaluationOrder) Expression(index == -1 ? query.Receiver : query.Arguments[index]);
                     break;
                 case HirListIndexSearch search:
                     if (search.Receiver.Type is not ArrayTypeSymbol) Expression(search.Receiver);

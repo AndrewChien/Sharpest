@@ -6,19 +6,26 @@ internal sealed partial class Lowering
     {
         if (query.Kind == ListPredicateQueryKind.FindAll) return LowerListFindAll(query);
         var location = query.Location;
-        var target = LowerBorrowPlace(query.Receiver);
         var reservation = $"query{loan++}";
-        current.Instructions.Add(new LirBorrowStart(reservation, target, location));
-        target = target with { ThroughLoan = reservation };
+        Place target = null!;
+        void BorrowSource()
+        {
+            target = LowerBorrowPlace(query.Receiver);
+            current.Instructions.Add(new LirBorrowStart(reservation, target, location));
+            target = target with { ThroughLoan = reservation };
+        }
+        if (query.Receiver.Type is not ArrayTypeSymbol) BorrowSource();
         var arguments = new Operand[query.Arguments.Count];
-        foreach (var position in query.ArgumentEvaluationOrder) arguments[position] = LowerExpression(query.Arguments[position]);
+        foreach (var position in query.ArgumentEvaluationOrder)
+            if (position == -1) BorrowSource();
+            else arguments[position] = LowerExpression(query.Arguments[position]);
         var reverse = query.Kind is ListPredicateQueryKind.FindLast or ListPredicateQueryKind.FindLastIndex;
         var returnsValue = query.Kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast;
         var returnsIndex = query.Kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex;
         var start = arguments.Length > 1 ? arguments[0] : reverse
             ? Subtract(SequenceLength(target, location), Operand.Int(1), location) : Operand.Int(0);
         Operand? requestedCount = arguments.Length > 2 ? arguments[1] : null;
-        var element = ((ListTypeSymbol)target.Type).ElementType;
+        var element = ((SequenceTypeSymbol)target.Type).ElementType;
         var view = Temporary(new SpanTypeSymbol(element, true), location);
         // Reverse ranges use an inclusive end; view storage remains in forward element order.
         current.Instructions.Add(new LirNewView(view, target, start, requestedCount, location, ReverseRange: reverse));

@@ -48,6 +48,12 @@ internal sealed partial class Frontend
     private void CollectGenericMethod(MethodDeclarationSyntax syntax, NamedTypeSymbol owner)
     {
         var parameters = CollectTypeParameters(syntax.TypeParameterList!, syntax.ConstraintClauses);
+        if (arrayAlgorithmDeclarations.Contains(syntax) && ArrayPredicateKind(syntax.Identifier.ValueText) is { } queryKind)
+            foreach (var parameter in parameters)
+            {
+                parameter.HasRuntimeCopyProof = true;
+                parameter.HasRuntimeDefaultValueProof = queryKind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast;
+            }
         if (diagnostics.HasErrors) return;
         var previous = activeTypeArguments;
         activeTypeArguments = previous is null ? [] : new Dictionary<string, TypeSymbol>(previous);

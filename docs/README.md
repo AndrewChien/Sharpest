@@ -412,6 +412,7 @@
 | [只读记录自动相等契约](rfcs/0279-record-equatable-contract.md) | 闭合 Copy 记录、名义 IEquatable、自身接口去重与静态分派 |
 | [Array.Fill 原地填充](rfcs/0280-array-fill.md) | Copy 值快照、完整／范围重载、源码参数顺序与临时可写借用 |
 | [Array.Clear 默认值清空](rfcs/0281-array-clear.md) | 完整／范围清空、合法默认值、非零null表示与借用保护 |
+| [Array 只读谓词查询](rfcs/0282-array-predicate-queries.md) | 存在／全称、首末匹配值、范围绝对下标、源码顺序与共享借用 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

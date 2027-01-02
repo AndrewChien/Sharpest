@@ -145,10 +145,11 @@ public sealed record HirListReverse(HirExpression Receiver, IReadOnlyList<HirExp
 public sealed record HirListConvertAll(HirExpression Receiver, HirExpression Converter, ListTypeSymbol ListType, SourceLocation Location)
     : HirExpression(ListType, Location);
 public enum ListPredicateQueryKind { FindIndex, Exists, TrueForAll, Find, FindLast, FindLastIndex, FindAll }
+// Array facade calls include -1 for the source in argument evaluation order.
 public sealed record HirListPredicateQuery(HirExpression Receiver, ListPredicateQueryKind Kind,
     IReadOnlyList<HirExpression> Arguments, IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location)
     : HirExpression(Kind == ListPredicateQueryKind.FindAll ? Receiver.Type : Kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast
-        ? ((ListTypeSymbol)Receiver.Type).ElementType
+        ? ((SequenceTypeSymbol)Receiver.Type).ElementType
         : Kind is ListPredicateQueryKind.FindIndex or ListPredicateQueryKind.FindLastIndex ? TypeSymbol.Int : TypeSymbol.Bool, Location);
 // Array facade calls include -1 in evaluation order for the source argument.
 public sealed record HirListIndexSearch(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,

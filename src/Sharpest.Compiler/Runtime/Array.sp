@@ -4,6 +4,74 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static bool Exists<T>(T[] array, Predicate<T> match)
+        {
+            return FindIndex(array, match) >= 0;
+        }
+
+        public static bool TrueForAll<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (!match(array[i])) return false;
+            return true;
+        }
+
+        public static T Find<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = 0; i < array.Length; i++)
+                if (match(array[i])) return array[i];
+            return default;
+        }
+
+        public static T FindLast<T>(T[] array, Predicate<T> match)
+        {
+            for (int i = array.Length - 1; i >= 0; i--)
+                if (match(array[i])) return array[i];
+            return default;
+        }
+
+        public static int FindIndex<T>(T[] array, Predicate<T> match)
+        {
+            return FindIndex(array, 0, array.Length, match);
+        }
+
+        public static int FindIndex<T>(T[] array, int startIndex, Predicate<T> match)
+        {
+            ReadOnlySpan<T> view = array;
+            return FindIndex(array, startIndex, view.Slice(startIndex).Length, match);
+        }
+
+        public static int FindIndex<T>(T[] array, int startIndex, int count, Predicate<T> match)
+        {
+            ReadOnlySpan<T> view = array;
+            ReadOnlySpan<T> window = view.Slice(startIndex, count);
+            for (int i = 0; i < window.Length; i++)
+                if (match(window[i])) return startIndex + i;
+            return -1;
+        }
+
+        public static int FindLastIndex<T>(T[] array, Predicate<T> match)
+        {
+            return FindLastIndex(array, array.Length - 1, array.Length, match);
+        }
+
+        public static int FindLastIndex<T>(T[] array, int startIndex, Predicate<T> match)
+        {
+            return FindLastIndex(array, startIndex, startIndex + 1, match);
+        }
+
+        public static int FindLastIndex<T>(T[] array, int startIndex, int count, Predicate<T> match)
+        {
+            ReadOnlySpan<T> view = array;
+            if (array.Length == 0 && startIndex == -1 && count == 0) return -1;
+            int end = startIndex + view.Slice(startIndex, 1).Length;
+            int first = end - count;
+            ReadOnlySpan<T> window = view.Slice(first, count);
+            for (int i = window.Length - 1; i >= 0; i--)
+                if (match(window[i])) return first + i;
+            return -1;
+        }
+
         public static void Clear<T>(T[] array)
         {
             Span<T> view = array;

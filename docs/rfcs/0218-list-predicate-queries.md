@@ -38,4 +38,4 @@ Lowering 先共享借用来源并保存参数，复用 LirNewView 建立经验�
 
 Rust 仍为速度、内存与生成代码质量主对照；上述实现和资源性质不表示已完成 Rust 性能验收，也不能证明所有工作负载快于 GC 实现。本功能只安排有针对性的短验证，固定 Roslyn4.14.0／C#12 执行用于共同 C# 语义差分，具体通过范围和失败原因见[进度](../进度.md)。
 
-示例见 [list-predicate-queries](../../examples/list-predicate-queries/README.md)。
+示例见 [list-predicate-queries](../../examples/list-predicate-queries/README.md)。相同查询的 Array 静态入口与数组实参借用次序见 [RFC 0282](0282-array-predicate-queries.md)。

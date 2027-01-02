@@ -34,10 +34,13 @@ internal sealed class TypeParameterSymbol(string name, TypeParameterConstraint c
 {
     public TypeParameterConstraint Constraint { get; } = constraint;
     public bool HasConstructorConstraint { get; init; }
+    // Embedded array query bodies get these proofs; the call binder checks actual elements.
+    internal bool HasRuntimeCopyProof { get; set; }
+    internal bool HasRuntimeDefaultValueProof { get; set; }
     public bool CanConstruct => HasConstructorConstraint || Constraint is TypeParameterConstraint.Struct or TypeParameterConstraint.Unmanaged;
     public IReadOnlyList<NamedTypeSymbol> Interfaces { get; set; } = [];
-    public override bool IsCopy => Constraint == TypeParameterConstraint.Unmanaged;
-    public override bool HasDefaultValue => Constraint == TypeParameterConstraint.Unmanaged;
+    public override bool IsCopy => HasRuntimeCopyProof || Constraint == TypeParameterConstraint.Unmanaged;
+    public override bool HasDefaultValue => HasRuntimeDefaultValueProof || Constraint == TypeParameterConstraint.Unmanaged;
 }
 
 public sealed class NamedTypeSymbol(int id, string name, string fullName, bool isStruct, bool isStatic,
