@@ -50,6 +50,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         CollectStaticImports(roots);
         if (diagnostics.HasErrors) return null;
         var readsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "ReadLine"));
+        var readsFileText = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "ReadAllText" or "TryReadAllText"));
+        var writesFileText = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "WriteAllText" or "TryWriteAllText"));
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
         {
@@ -85,6 +87,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             }
             if (mentionsFile && !types.ContainsKey("System.IO.File") && !nameOfNamespaces.Contains("System.IO.File"))
             {
+                if (readsFileText && !constructsUtf8)
+                {
+                    AddRuntime("Utf8");
+                    CollectTypes(roots[^1].Members, "");
+                }
                 AddRuntime("File");
                 CollectTypes(roots[^1].Members, "");
             }
@@ -443,6 +450,15 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     .Where(method => method.Identifier.ValueText == "Write"));
                 consoleReadDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .Where(method => method.Identifier.ValueText == "ReadLine"));
+            }
+            if (name == "File")
+            {
+                root = root.RemoveNodes(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                    .Where(method => !readsFileText && method.Identifier.ValueText is ("ReadAllText" or "TryReadAllText") ||
+                        !writesFileText && method.Identifier.ValueText is ("WriteAllText" or "TryWriteAllText")), SyntaxRemoveOptions.KeepNoTrivia)!;
+                root = CSharpSyntaxTree.Create(root, new CSharpParseOptions(LanguageVersion.CSharp12),
+                    "<sharpest-runtime>/File.sp").GetCompilationUnitRoot();
+                roots[^1] = root;
             }
             if (name is "File" or "FileStream") fileGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText == "Check"));

@@ -45,7 +45,7 @@ Runtime/File.sp通过普通函数、out、循环、数组和Span实现。只有�
 
 实际导入为CreateFileW、GetFileType、GetFileSizeEx、ReadFile、WriteFile、CloseHandle及MultiByteToWideChar，沿已有IAT链接。ReadFile／WriteFile和字符转换正好复用默认Span指针／长度ABI；CreateFileW的UTF-16路径显式只传地址。解释器通过同一原生导入调用真实Win32，借用缓冲区的复制／固定成本仍只属于宿主，不以System.IO.File替代目标操作。
 
-流式读写、定位及追加另见[RFC 0331](0331-synchronous-file-streams.md)的独立FileStream。File门面尚未提供文本编码／ReadAllText、目录、元数据、追加、异步、原子替换、可恢复分配、完整错误分类或Linux后端。非磁盘句柄拒绝；接口不承诺命名管道、设备及通用流语义。当前能力不构成完整标准库或总体性能验收。
+流式读写、定位及追加另见[RFC 0331](0331-synchronous-file-streams.md)的独立FileStream。严格UTF-8的ReadAllText／WriteAllText另见[RFC 0332](0332-utf8-file-text.md)。File门面尚未提供其他编码／按行文本、目录、元数据、追加、异步、原子替换、可恢复分配、完整错误分类或Linux后端。非磁盘句柄拒绝；接口不承诺命名管道、设备及通用流语义。当前能力不构成完整标准库或总体性能验收。
 
 ## 验证与使用
 

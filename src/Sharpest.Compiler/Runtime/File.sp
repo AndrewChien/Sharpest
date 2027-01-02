@@ -18,11 +18,44 @@ namespace System.IO
             Check(!success);
         }
 
+        public static string ReadAllText(in string path)
+        {
+            bool success = TryReadAllText(path, out string contents);
+            Check(!success);
+            return contents;
+        }
+
+        public static void WriteAllText(in string path, in string contents)
+        {
+            bool success = TryWriteAllText(path, contents);
+            Check(!success);
+        }
+
+        public static bool TryReadAllText(in string path, out string contents)
+        {
+            contents = "";
+            if (!TryReadAll(path, true, out byte[] bytes)) return false;
+            var decoded = string.FromUtf8(bytes);
+            if (decoded.IsErr) return false;
+            contents = decoded.Unwrap();
+            return true;
+        }
+
+        public static bool TryWriteAllText(in string path, in string contents)
+        {
+            return TryWriteAllBytes(path, contents.AsBytes());
+        }
+
         public static bool TryReadAllBytes(in string path, out byte[] bytes)
+        {
+            return TryReadAll(path, false, out bytes);
+        }
+
+        private static bool TryReadAll(in string path, bool text, out byte[] bytes)
         {
             bytes = new byte[0];
             if (!TryOpen(path, 0x80000000u, 3, out nint handle)) return false;
-            bool success = TryRead(handle, out byte[] result);
+            bool success = TryRead(handle, text, out byte[] result);
             int closed = CloseHandle(handle);
             if (!success || closed == 0) return false;
             bytes = result;
@@ -61,14 +94,31 @@ namespace System.IO
             return true;
         }
 
-        private static bool TryRead(nint handle, out byte[] bytes)
+        private static bool TryRead(nint handle, bool text, out byte[] bytes)
         {
             bytes = new byte[0];
             if (GetFileType(handle) != 1) return false;
             if (GetFileSizeEx(handle, out long length) == 0) return false;
             if (length < 0 || length > 2147483647L) return false;
+            Span<byte> prefix = stackalloc byte[3];
+            int prefixLength = 0;
+            if (text && length >= 3)
+            {
+                while (prefixLength < 3)
+                {
+                    if (ReadFile(handle, prefix.Slice(prefixLength), out uint read, (nint)0) == 0) return false;
+                    if (read == 0) return false;
+                    prefixLength += (int)read;
+                }
+                if (prefix[0] == 239 && prefix[1] == 187 && prefix[2] == 191)
+                {
+                    length -= 3;
+                    prefixLength = 0;
+                }
+            }
             byte[] result = new byte[(int)length];
-            int offset = 0;
+            int offset = prefixLength;
+            for (int i = 0; i < prefixLength; i++) result[i] = prefix[i];
             while (offset < result.Length)
             {
                 var remaining = result.AsSpan(offset);

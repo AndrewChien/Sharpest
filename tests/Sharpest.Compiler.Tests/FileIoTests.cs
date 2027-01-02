@@ -58,7 +58,7 @@ public sealed class FileIoTests
     [InlineData("File.ReadAllBytes(7);")]
     [InlineData("File.WriteAllBytes(\"unused\",new int[0]);")]
     [InlineData("File.WriteAllBytes(\"unused\",null);")]
-    [InlineData("File.ReadAllText(\"unused\");")]
+    [InlineData("File.ReadAllLines(\"unused\");")]
     [InlineData("File.Check(true);")]
     public void Invalid_and_unopened_apis_are_rejected(string body)
     {
