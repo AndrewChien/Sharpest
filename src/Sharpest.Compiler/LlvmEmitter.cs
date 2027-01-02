@@ -32,18 +32,26 @@ internal sealed partial class LlvmEmitter
         {
             var function = functions[i];
             var type = Type(function.ReturnType);
+            var indirectResult = NativeAbi.IsIndirectValue(function.ReturnType);
+            var nativeResult = indirectResult ? "void" : NativeValueType(function.ReturnType);
             var parameters = function.Parameters.SelectMany((p, index) => p.Type is SpanTypeSymbol
                 ? new[] { $"ptr %a{index}_data", $"i32 %a{index}_length" }
-                : new[] { $"{(p.Mode != ParameterMode.Value ? "ptr" : Type(p.Type))} %a{index}" }).ToArray();
+                : new[] { $"{(p.Mode != ParameterMode.Value ? "ptr" : NativeValueType(p.Type))} %a{index}" }).ToList();
+            if (indirectResult) parameters.Insert(0, $"ptr sret({type}) align {TargetLayout.Get(function.ReturnType).Alignment} %return");
             var args = string.Join(", ", parameters);
             var calls = string.Join(", ", function.Parameters.Select((p, index) => p.Type is SpanTypeSymbol
-                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : p.Mode != ParameterMode.Value ? $"ptr %a{index}" : $"{Type(p.Type)} %a{index}"));
-            emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
+                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : p.Mode != ParameterMode.Value ? $"ptr %a{index}" : NativeAbi.IsStruct(p.Type) ? $"{Type(p.Type)} %a{index}_value" : $"{Type(p.Type)} %a{index}"));
+            emitter.Line($"define {nativeResult} @sharpest_export_{exports[i].Name}({args}) {{");
+            if (NativeAbi.IsStruct(function.ReturnType) && !indirectResult)
+                emitter.Line($"  %return_bits = alloca {type}, align 16");
             for (var index = 0; index < function.Parameters.Count; index++)
             {
                 // Entry-block allocas are fixed stack slots, including in unoptimized builds.
-                if (function.Parameters[index].Mode == ParameterMode.Out)
-                    emitter.Line($"  %a{index}_output = alloca {Type(function.Parameters[index].Type)}, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
+                var parameter = function.Parameters[index];
+                if (parameter.Mode == ParameterMode.Out)
+                    emitter.Line($"  %a{index}_output = alloca {Type(parameter.Type)}, align {TargetLayout.Get(parameter.Type).Alignment}");
+                else if (parameter.Mode == ParameterMode.Value && NativeAbi.IsStruct(parameter.Type) && !NativeAbi.IsIndirectValue(parameter.Type))
+                    emitter.Line($"  %a{index}_copy = alloca {Type(parameter.Type)}, align 16");
             }
             string? invalid = null;
             for (var index = 0; index < function.Parameters.Count; index++)
@@ -97,6 +105,18 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_view = insertvalue %sharpest.array %a{index}_pointer, i32 %a{index}_length, 1");
                 }
             }
+            for (var index = 0; index < function.Parameters.Count; index++)
+            {
+                var parameter = function.Parameters[index];
+                if (parameter.Mode != ParameterMode.Value || !NativeAbi.IsStruct(parameter.Type)) continue;
+                var address = $"%a{index}";
+                if (!NativeAbi.IsIndirectValue(parameter.Type))
+                {
+                    address += "_copy";
+                    emitter.Line($"  store {NativeValueType(parameter.Type)} %a{index}, ptr {address}, align 16");
+                }
+                emitter.Line($"  %a{index}_value = load {Type(parameter.Type)}, ptr {address}, align 16");
+            }
             emitter.Line($"  {(function.ReturnType == TypeSymbol.Void ? "" : "%result = ")}call {type} @s{function.Id}({calls})");
             for (var index = 0; index < function.Parameters.Count; index++)
             {
@@ -104,7 +124,22 @@ internal sealed partial class LlvmEmitter
                 emitter.Line($"  %a{index}_value = load {Type(function.Parameters[index].Type)}, ptr %a{index}_output, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
                 emitter.Line($"  store {Type(function.Parameters[index].Type)} %a{index}_value, ptr %a{index}, align {TargetLayout.Get(function.Parameters[index].Type).Alignment}");
             }
-            emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : $"  ret {type} %result");
+            if (NativeAbi.IsStruct(function.ReturnType))
+            {
+                if (indirectResult)
+                {
+                    emitter.Line($"  store {type} %result, ptr %return, align {TargetLayout.Get(function.ReturnType).Alignment}");
+                    emitter.Line("  ret void");
+                }
+                else
+                {
+                    emitter.Line($"  store {nativeResult} 0, ptr %return_bits, align 16");
+                    emitter.Line($"  store {type} %result, ptr %return_bits, align 16");
+                    emitter.Line($"  %bits = load {nativeResult}, ptr %return_bits, align 16");
+                    emitter.Line($"  ret {nativeResult} %bits");
+                }
+            }
+            else emitter.Line(function.ReturnType == TypeSymbol.Void ? "  ret void" : $"  ret {type} %result");
             emitter.Line("}");
         }
         return emitter.text.ToString();
@@ -234,6 +269,8 @@ internal sealed partial class LlvmEmitter
             emitter.EmitVariantDropHelpers(valueTypes.OfType<VariantTypeSymbol>().Where(v => !v.IsCopy));
             emitter.EmitOwnedDropHelpers(program.Types.Where(t => !t.IsStatic && !t.IsCopy).ToArray());
         }
+        foreach (var import in NativeImport.Functions(program).Where(NativeAbi.HasValueStructs))
+            emitter.EmitNativeValueImport(import);
         emitter.EmitEquatableHelpers(program);
         emitter.EmitIndexOfAnyHelpers(program);
         emitter.EmitBinarySearchHelpers(program);
@@ -1078,7 +1115,7 @@ internal sealed partial class LlvmEmitter
             case LirCall call:
                 var outputIndex = ReturnedOutput(call.Function);
                 var arguments = call.Arguments.SelectMany((a, i) => i == outputIndex ? Array.Empty<string>()
-                    : call.Function.NativeImport is not null && a.Type is SpanTypeSymbol ? NativeBufferParts(a.Value!.Value)
+                    : call.Function.NativeImport is not null && !NativeAbi.HasValueStructs(call.Function) && a.Type is SpanTypeSymbol ? NativeBufferParts(a.Value!.Value)
                     : call.Function.PassesArrayParts(i) || call.Function.PassesListParts(i)
                     ? ArrayParts(a.Reference!) : new[] { a.Reference is { } reference
                     ? $"ptr {(call.Function.PassesObjectPayload(i)
@@ -1101,7 +1138,7 @@ internal sealed partial class LlvmEmitter
                 if (UsesIndirectVariantReturn(call.Function))
                     arguments = arguments.Prepend($"ptr sret({Type(call.Function.ReturnType)}) %v{call.Target!.Id}").ToArray();
                 var callee = call.Callable is { } callable ? Read(callable) : call.Function.NativeImport is { } import
-                    ? Register($"load ptr, ptr @__imp_{import.EntryPoint}") : $"@s{call.Function.Id}";
+                    ? NativeAbi.HasValueStructs(call.Function) ? $"@sharpest_import_{call.Function.Id}" : Register($"load ptr, ptr @__imp_{import.EntryPoint}") : $"@s{call.Function.Id}";
                 var invocation = $"call {ReturnType(call.Function)} {callee}({string.Join(", ", arguments)})";
                 if (UsesIndirectVariantReturn(call.Function)) { Line($"  {invocation}"); break; }
                 if (outputIndex >= 0)

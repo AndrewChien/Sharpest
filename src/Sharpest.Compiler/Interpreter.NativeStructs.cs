@@ -50,7 +50,17 @@ public sealed partial class Interpreter
                     var (region, offset) = Locate(input.Root, input.Fields);
                     WriteNativeStorage(region.Bytes.AsSpan(region.Start + offset), arguments[input.Index].Reference!.Read().RequireInitialized());
                 }
+            var valueRegions = new NativeStorageRegion?[arguments.Length];
+            for (var index = 0; index < arguments.Length; index++)
+                if (function.Parameters[index] is { Mode: ParameterMode.Value } parameter && NativeAbi.IsStruct(parameter.Type))
+                {
+                    var region = AddRegion(new object(), [], parameter.Type, false, 1);
+                    valueRegions[index] = region;
+                    WriteNativeStorage(region.Bytes.AsSpan(region.Start), arguments[index].Value!.RequireInitialized());
+                }
+            var resultRegion = NativeAbi.IsStruct(function.ReturnType) ? AddRegion(new object(), [], function.ReturnType, false, 1) : null;
             var inputs = new List<object?>();
+            if (NativeAbi.IsIndirectValue(function.ReturnType)) inputs.Add(resultRegion!.Address);
             for (var index = 0; index < arguments.Length; index++)
             {
                 var parameter = function.Parameters[index];
@@ -60,6 +70,15 @@ public sealed partial class Interpreter
                     var region = regions.Single(region => ReferenceEquals(region.Root, NativeBufferIdentity(view.Storage)));
                     inputs.Add(region.Address + checked((nint)view.Offset * TargetLayout.Get(span.ElementType).Size));
                     inputs.Add(view.Length);
+                }
+                else if (valueRegions[index] is { } valueRegion)
+                {
+                    if (NativeAbi.IsIndirectValue(parameter.Type)) inputs.Add(valueRegion.Address);
+                    else
+                    {
+                        var carrier = NativeAbi.RegisterType(parameter.Type);
+                        inputs.Add(NativeScalarValue(ReadNativeStorage(valueRegion.Bytes.AsSpan(valueRegion.Start), carrier), carrier));
+                    }
                 }
                 else if (parameter.Mode == ParameterMode.Value) inputs.Add(NativeScalarValue(arguments[index].Value!, parameter.Type));
                 else
@@ -85,6 +104,15 @@ public sealed partial class Interpreter
                     var (region, offset) = Locate(input.Root, input.Fields);
                     arguments[input.Index].Reference!.Write(ReadNativeStorage(region.Bytes.AsSpan(region.Start + offset), input.Parameter.Type));
                 }
+            if (resultRegion is not null)
+            {
+                if (!NativeAbi.IsIndirectValue(function.ReturnType))
+                {
+                    var carrier = NativeAbi.RegisterType(function.ReturnType);
+                    WriteNativeStorage(resultRegion.Bytes.AsSpan(resultRegion.Start), new(carrier, NativeScalarBits(returned, carrier)));
+                }
+                return ReadNativeStorage(resultRegion.Bytes.AsSpan(resultRegion.Start), function.ReturnType);
+            }
             return new(function.ReturnType, NativeScalarBits(returned, function.ReturnType));
         }
         finally
@@ -92,10 +120,10 @@ public sealed partial class Interpreter
             foreach (var pin in pins) pin.Free();
         }
 
-        void AddRegion(object root, int[] fields, TypeSymbol element, bool sequence, int count)
+        NativeStorageRegion AddRegion(object root, int[] fields, TypeSymbol element, bool sequence, int count)
         {
             var size = checked(TargetLayout.Get(element).Size * count);
-            var bytes = new byte[checked(size + 7)];
+            var bytes = new byte[checked(size + 15)];
             var start = 0;
             nint address = 0;
             if (size != 0)
@@ -103,10 +131,12 @@ public sealed partial class Interpreter
                 var pin = GCHandle.Alloc(bytes, GCHandleType.Pinned);
                 pins.Add(pin);
                 var raw = pin.AddrOfPinnedObject();
-                start = (int)((8 - ((long)raw & 7)) & 7);
+                start = (int)((16 - ((long)raw & 15)) & 15);
                 address = raw + start;
             }
-            regions.Add(new(root, fields, element, sequence, bytes, start, address));
+            var region = new NativeStorageRegion(root, fields, element, sequence, bytes, start, address);
+            regions.Add(region);
+            return region;
         }
 
         static bool Covers(NativeStorageRegion region, object root, int[] fields) =>

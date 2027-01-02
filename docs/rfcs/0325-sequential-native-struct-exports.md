@@ -1,6 +1,6 @@
 # RFC 0325：显式顺序布局结构的原生引用与缓冲区导出
 
-状态：原型，目标为Windows x64。落实根设计第14.1–14.3节的明确布局blittable结构，接续[RFC 0324](0324-native-reference-exports.md)的in/ref同步借用、[RFC 0252](0252-numeric-copyout-exports.md)的out顺序复制，以及[RFC 0251](0251-numeric-buffer-exports.md)的视图边界。原生结构的引用／视图导入扩展见[RFC 0326](0326-sequential-native-struct-imports.md)，结构按值传参与返回仍需独立ABI实现。
+状态：原型，目标为Windows x64。落实根设计第14.1–14.3节的明确布局blittable结构，接续[RFC 0324](0324-native-reference-exports.md)的in/ref同步借用、[RFC 0252](0252-numeric-copyout-exports.md)的out顺序复制，以及[RFC 0251](0251-numeric-buffer-exports.md)的视图边界。原生结构的引用／视图导入扩展见[RFC 0326](0326-sequential-native-struct-imports.md)，结构按值传参与返回扩展见[RFC 0327](0327-native-struct-values.md)。
 
 ## 显式声明
 
@@ -40,7 +40,7 @@ partial结构的全部实例字段须集中在同一个部分，避免输入文�
 
 ## 导出与借用
 
-支持in S／ref S／out S以及按值ReadOnlySpan<S>／Span<S>，可与原有标量、引用和视图混用；返回仍为数值／枚举标量或void。结构按值参数、结构／引用返回、可空结构引用、拥有结构数组形参及视图句柄的in/ref/out仍拒绝。原生导入沿[RFC 0326](0326-sequential-native-struct-imports.md)接受同样的结构引用／视图，并提供解释器临时目标布局桥；结构按值导入／返回仍拒绝。
+支持in S／ref S／out S以及按值ReadOnlySpan<S>／Span<S>，可与原有标量、引用和视图混用；返回仍为数值／枚举标量或void。结构按值参数与返回沿RFC0327；引用返回、可空结构引用、拥有结构数组形参及视图句柄的in/ref/out仍拒绝。原生导入沿[RFC 0326](0326-sequential-native-struct-imports.md)接受同样的结构引用／视图，并提供解释器临时目标布局桥；结构按值导入／返回沿RFC0327。
 
 in/ref直接传递宿主原地址，不生成输入复制或ref回写包装；out保持独立结构槽，正常返回后按形参顺序用实际结构类型和对齐复制。结构视图仍展开为数据指针和有符号32位元素数量，数据直接访问，数量不是字节数或Rust usize。不增加托管marshaller、结构对象或拥有分配。
 

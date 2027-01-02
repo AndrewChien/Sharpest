@@ -13,7 +13,7 @@ public sealed partial class Interpreter
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("原生导入解释执行当前需要 Windows x64。");
         var hasBuffers = function.Parameters.Any(parameter => parameter.Type is SpanTypeSymbol);
-        var hasStructs = function.Parameters.Any(parameter => parameter.Type is NamedTypeSymbol { HasSequentialNativeLayout: true } ||
+        var hasStructs = NativeAbi.IsStruct(function.ReturnType) || function.Parameters.Any(parameter => NativeAbi.IsStruct(parameter.Type) ||
             parameter.Type is SpanTypeSymbol { ElementType: NamedTypeSymbol { HasSequentialNativeLayout: true } });
         if (!nativeCalls.TryGetValue(function.Id, out var call))
         {
@@ -28,9 +28,14 @@ public sealed partial class Interpreter
             var address = NativeLibrary.GetExport(library, import.EntryPoint);
             var inputs = function.Parameters.SelectMany(parameter => parameter.Type is SpanTypeSymbol
                 ? new[] { typeof(nint), typeof(int) }
-                : new[] { parameter.Mode == ParameterMode.Value ? NativeScalarType(parameter.Type)
+                : new[] { parameter.Mode == ParameterMode.Value
+                    ? NativeAbi.IsIndirectValue(parameter.Type) ? typeof(nint) : NativeScalarType(NativeAbi.RegisterType(parameter.Type))
                     : hasBuffers || hasStructs ? typeof(nint) : NativeScalarType(parameter.Type).MakeByRefType() }).ToArray();
-            var result = function.ReturnType == TypeSymbol.Void ? typeof(void) : NativeScalarType(function.ReturnType);
+            var indirectResult = NativeAbi.IsIndirectValue(function.ReturnType);
+            if (indirectResult) inputs = inputs.Prepend(typeof(nint)).ToArray();
+            // Win64 returns the hidden result buffer address in RAX.
+            var result = indirectResult ? typeof(nint) : function.ReturnType == TypeSymbol.Void
+                ? typeof(void) : NativeScalarType(NativeAbi.RegisterType(function.ReturnType));
             var bridge = new DynamicMethod("SharpestNativeImport", typeof(object), [typeof(object[])]);
             var il = bridge.GetILGenerator();
             for (var index = 0; index < inputs.Length; index++)

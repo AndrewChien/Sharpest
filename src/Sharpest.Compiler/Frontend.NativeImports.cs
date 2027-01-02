@@ -79,10 +79,10 @@ internal sealed partial class Frontend
                 : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.RefKeyword) ? ParameterMode.Ref
                 : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword) ? ParameterMode.Out : ParameterMode.Value;
             var element = type is SpanTypeSymbol span ? span.ElementType : type;
-            var supported = type is SpanTypeSymbol || mode != ParameterMode.Value ? NativeAbi.IsStorage(element) : NativeAbi.IsScalar(element);
+            var supported = NativeAbi.IsStorage(element);
             if (!supported || modifiers.Length != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0 ||
                 type is SpanTypeSymbol && (mode != ParameterMode.Value || parameter.Default is not null) || NativeAbi.ContainsChar(element) && !unicode)
-                diagnostics.Report("SHP3072", "原生导入只支持数值／枚举按值，以及数值／枚举／Sequential 原生结构的 in/ref/out 和按值 Span/ReadOnlySpan；视图不能带默认值，含 char 须显式 CharSet.Unicode。", parameter);
+                diagnostics.Report("SHP3072", "原生导入只支持数值／枚举／Sequential 原生结构的按值、in/ref/out 和按值 Span/ReadOnlySpan；视图不能带默认值，含 char 须显式 CharSet.Unicode。", parameter);
             var scoped = BindScopedModifier(parameter, type, mode);
             if (parameters.Any(input => input.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "参数名称重复。", parameter);
             if (parameter.Default is not null)
@@ -95,8 +95,8 @@ internal sealed partial class Frontend
             parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), mode)
                 { IsScoped = scoped || mode != ParameterMode.Value || type is SpanTypeSymbol });
         }
-        if (result != TypeSymbol.Void && !NativeAbi.IsScalar(result) || result == TypeSymbol.Char && !unicode)
-            diagnostics.Report("SHP3072", "原生导入返回需要数值／枚举标量或 void；char 须显式 CharSet.Unicode。", method.ReturnType);
+        if (result != TypeSymbol.Void && !NativeAbi.IsStorage(result) || NativeAbi.ContainsChar(result) && !unicode)
+            diagnostics.Report("SHP3072", "原生导入返回需要数值／枚举／Sequential 原生结构或 void；含 char 须显式 CharSet.Unicode。", method.ReturnType);
         var nameKey = Join(owner.FullName, method.Identifier.ValueText);
         if (!methodGroups.TryGetValue(nameKey, out var group)) methodGroups.Add(nameKey, group = []);
         if (group.Any(existing => SameMethodSignature(existing, parameters, 0, [])))

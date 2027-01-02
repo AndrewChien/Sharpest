@@ -204,28 +204,15 @@ public sealed class NativeStructExportTests
     }
 
     [Theory]
-    [InlineData("public static S Run(S value)=>value;")]
-    [InlineData("public static S Run(in S value)=>value;")]
     [InlineData("public static ref S Run(ref S value)=>ref value;")]
     [InlineData("public static void Run(S[] values){}")]
     [InlineData("public static void Run(in S? value){}")]
-    public void Annotated_structs_do_not_gain_unimplemented_byvalue_return_or_owned_abis(string method)
+    public void Annotated_structs_do_not_gain_reference_returns_nullable_or_owned_abis(string method)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", Imports +
             "[StructLayout(LayoutKind.Sequential)]struct S{public int Value;}static class Api{" + method + "}"));
         Assert.True(compilation.Success, string.Join(Environment.NewLine, compilation.Diagnostics));
         Assert.Throws<ArgumentException>(() => compilation.EmitLibraryLlvm([new("run", "Api.Run")]));
-    }
-
-    [Theory]
-    [InlineData("S Read()")]
-    public void Struct_return_imports_still_require_a_byvalue_abi(string declaration)
-    {
-        var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", Imports + $$"""
-            [StructLayout(LayoutKind.Sequential)]struct S{public int Value;}
-            static class Api{[DllImport("fixture.dll")]public static extern {{declaration}};}
-            """));
-        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "SHP3072");
     }
 
     [WindowsTheory]

@@ -27,7 +27,7 @@ static class Program
 
 ## 数值与外部契约
 
-参数支持按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void；这些数值的同步in/ref/out借用见RFC0321。按值数值Span／ReadOnlySpan的指针／数量ABI见RFC0322；整数底层枚举扩展见[RFC 0323](0323-native-enum-abi.md)；显式Sequential结构的引用／视图导入见[RFC 0326](0326-sequential-native-struct-imports.md)；不接受bool、字符串、拥有数组形参、按值聚合、委托、params、__arglist或参数属性；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
+参数支持按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void；这些数值的同步in/ref/out借用见RFC0321。按值数值Span／ReadOnlySpan的指针／数量ABI见RFC0322；整数底层枚举扩展见[RFC 0323](0323-native-enum-abi.md)；显式Sequential结构的引用／视图导入见[RFC 0326](0326-sequential-native-struct-imports.md)；结构按值／返回另见[RFC 0327](0327-native-struct-values.md)；不接受bool、字符串、拥有数组形参、未满足显式原生布局的聚合、委托、params、__arglist或参数属性；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
 
 每个实际导入调用需要unsafe词法范围。声明作者和调用者保证真实DLL的函数签名、调用约定、外部状态及线程要求与声明一致；错误ABI可破坏进程，编译器只检查源码契约，不能从一个入口名证明外部实现。不得让Rust panic、C++异常或其他未约定展开穿过边界。nint／nuint可作为显式整数句柄，不因此获得safe指针解引用或托管对象固定能力。
 
@@ -37,7 +37,7 @@ static class Program
 
 ## 代码生成、链接和部署
 
-已绑定调用保留NativeImport元数据，不伪造空函数体。LLVM模块为实际LIR调用声明外部IAT指针，求完实参后加载并调用；没有托管marshaller、自动编码、隐式结果分配或额外的Sharpest包装函数。外部调用不添加纯函数／只读内存等未经证明的优化属性。数值位宽与寄存器／栈传递由目标LLVM后端处理。
+已绑定调用保留NativeImport元数据，不伪造空函数体。LLVM模块为实际LIR调用声明外部IAT指针，求完实参后加载并调用；这些标量调用没有托管marshaller、自动编码、隐式结果分配或额外的Sharpest包装函数；结构按值／返回的internal ABI转换包装另见RFC0327。外部调用不添加纯函数／只读内存等未经证明的优化属性。数值位宽与寄存器／栈传递由目标LLVM后端处理。
 
 EXE及DLL构建从实际LIR调用按DLL分组生成.importN.def，再使用链接器同目录的MSVC lib.exe生成导入库并参与既有链接。无需第三方DLL在构建时存在，也不加载该DLL来做check、LLVM生成或链接；库是否存在、导出是否正确属于运行时契约。导入库生成限时20秒，计入可选native.imports计时阶段；过程文件沿输出目录保存并忽略入库。
 

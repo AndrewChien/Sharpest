@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>values</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeExport Include="sharp_tiny" Method="Sharpest.NativeValues.Api.EchoTiny" />
+    <NativeExport Include="sharp_packet" Method="Sharpest.NativeValues.Api.EchoPacket" />
+    <NativeExport Include="snapshot" Method="Sharpest.NativeValues.Api.Snapshot" />
+    <NativeExport Include="sharp_mix" Method="Sharpest.NativeValues.Api.Mix" />
+    <NativeExport Include="run" Method="Sharpest.NativeValues.Api.Run" />
+  </ItemGroup>
+</Project>

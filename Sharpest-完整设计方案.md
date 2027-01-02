@@ -1101,7 +1101,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 [RFC 0323](docs/rfcs/0323-native-enum-abi.md)将已有八种整数底层枚举接入导入／导出的标量、返回、输出及视图ABI，直接使用底层大小和位模式，保留未命名值及语言内的名义类型。导入支持in/ref/out，导出支持out复制输出及[RFC 0324](docs/rfcs/0324-native-reference-exports.md)的in/ref同步借用；Rust绑定使用对应固定宽度整数，不把开放值域作为封闭判别枚举。
 
-[RFC 0325](docs/rfcs/0325-sequential-native-struct-exports.md)开放显式StructLayout(LayoutKind.Sequential)的非泛型普通结构导出：字段限数值、整数底层枚举及同样标注的嵌套结构，固定源码顺序、自然对齐、尾部填充及数组步长，填充内容不作保证。支持in/ref/out及按值结构Span，复用同步借用、统一范围检查和out复制协议；partial字段须集中在一个部分。结构导入按[RFC 0326](docs/rfcs/0326-sequential-native-struct-imports.md)支持同样的in/ref/out及按值结构Span，含char字段须显式DllImport CharSet.Unicode。原生调用直接传址，解释器以临时目标布局缓冲区桥接，保持同次调用的结构／字段／视图共享地址关系，宿主转换成本独立。结构按值参数／返回、Pack／Size／Explicit及隐藏布局仍未开放。
+[RFC 0325](docs/rfcs/0325-sequential-native-struct-exports.md)开放显式StructLayout(LayoutKind.Sequential)的非泛型普通结构导出：字段限数值、整数底层枚举及同样标注的嵌套结构，固定源码顺序、自然对齐、尾部填充及数组步长，填充内容不作保证。支持in/ref/out及按值结构Span，复用同步借用、统一范围检查和out复制协议；partial字段须集中在一个部分。结构导入按[RFC 0326](docs/rfcs/0326-sequential-native-struct-imports.md)支持同样的in/ref/out及按值结构Span，含char字段须显式DllImport CharSet.Unicode。原生调用直接传址，解释器以临时目标布局缓冲区桥接，保持同次调用的结构／字段／视图共享地址关系，宿主转换成本独立。结构按值参数与返回按[RFC 0327](docs/rfcs/0327-native-struct-values.md)双向开放：1／2／4／8 B按同宽整数载体传递／返回，其他大小使用16 B对齐的调用方独立副本及隐藏结果地址；保留按值快照、名义类型与字段位模式，不新增原生堆分配。Pack／Size／Explicit及隐藏布局仍未开放。
 
 一个完整 FFI 契约必须说明：谁分配、谁释放、指针有效期、可空性、编码、可重入性、线程约束、回调存活期、错误表示。函数名相同与结构字段相同都不足以证明 ABI 兼容。
 

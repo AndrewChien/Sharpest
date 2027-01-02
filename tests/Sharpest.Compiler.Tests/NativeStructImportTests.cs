@@ -104,13 +104,11 @@ public sealed class NativeStructImportTests
     }
 
     [Theory]
-    [InlineData("void Read(S value)")]
-    [InlineData("S Read()")]
     [InlineData("void Read(in S? value)")]
     [InlineData("void Read(S[] values)")]
     [InlineData("void Read(ref Span<S> values)")]
     [InlineData("void Read(Span<S> values=default)")]
-    public void Byvalue_return_nullable_owned_and_handle_reference_shapes_remain_rejected(string declaration)
+    public void Nullable_owned_and_handle_reference_shapes_remain_rejected(string declaration)
     {
         Assert.Contains(Compile("[DllImport(\"fixture.dll\")]static extern " + declaration + ";").Diagnostics,
             diagnostic => diagnostic.Code == "SHP3072");
