@@ -2,6 +2,8 @@
 
 状态：原型。扩展 [集合初始化器](0105-list-initializers.md) 和 [Capacity setter](0290-list-capacity-setter.md)，复用 [集合表达式](0135-collection-expressions.md) 的精确预留与批量复制。
 
+静态用户枚举来源构造另见 [RFC 0315](0315-pattern-list-construction.md)；本RFC的精确长度、Copy复制及一次预留约定适用于原连续来源路径。
+
 ## 构造来源与容量
 
 ~~~csharp

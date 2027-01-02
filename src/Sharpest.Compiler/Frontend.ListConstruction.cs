@@ -7,6 +7,8 @@ namespace Sharpest.Compiler;
 internal sealed partial class Frontend
 {
     private readonly Dictionary<ListTypeSymbol, FunctionSymbol> listIndexSetters = [];
+    // Keep checked generic enumeration when concrete types also have intrinsic shapes.
+    private readonly HashSet<SyntaxNode> listPatternConstructions = [];
 
     private FunctionSymbol ListIndexSetter(ListTypeSymbol list, SourceLocation location)
     {
@@ -49,18 +51,26 @@ internal sealed partial class Frontend
                 while (expression is ParenthesizedExpressionSyntax parent) expression = parent.Expression;
                 if (name is null && (expression.IsKind(SyntaxKind.DefaultLiteralExpression) || expression is ImplicitObjectCreationExpressionSyntax))
                 {
-                    diagnostics.Report("SHP3054", "List 构造参数缺少唯一目标类型；请显式选择容量或连续来源类型。", argument);
+                    diagnostics.Report("SHP3054", "List 构造参数缺少唯一目标类型；请显式选择容量或来源类型。", argument);
                     return new HirConstant(0, TypeSymbol.Int, location);
                 }
                 if (IsNull(expression) || name == "collection" && expression.IsKind(SyntaxKind.DefaultLiteralExpression))
                 {
-                    diagnostics.Report("SHP3005", "List 连续构造来源不能为隐式空值；请提供有效集合或显式空视图。", argument);
+                    diagnostics.Report("SHP3005", "List 构造来源不能为隐式空值；请提供有效集合或显式空视图。", argument);
                     return new HirConstant(0, TypeSymbol.Int, location);
                 }
                 TypeSymbol? inputContext = name == "capacity" ? TypeSymbol.Int
                     : expression is CollectionExpressionSyntax ? frontend.SpanOf(list.ElementType, true) : null;
                 var input = BindExpressionCore(argument.Expression, inputContext);
-                if (name != "capacity" && input.Type is SequenceTypeSymbol sequence)
+                var preserved = frontend.IsConcreteGenericFunction(function) && frontend.listPatternConstructions.Contains(syntax);
+                if (name != "capacity" && (preserved || input.Type is not SequenceTypeSymbol && input.Type != TypeSymbol.String &&
+                    (name == "collection" || IsPatternIterationType(input.Type) &&
+                        !HasConstructorArgumentConversion(input.Type, TypeSymbol.Int, argument.Expression))))
+                {
+                    if (frontend.IsOpenFunction(function)) frontend.listPatternConstructions.Add(syntax);
+                    creation = BindPatternListConstruction(list, input, argument, location);
+                }
+                else if (name != "capacity" && input.Type is SequenceTypeSymbol sequence)
                 {
                     if (!TupleArrayIdentity.SameElement(sequence.ElementType, list.ElementType))
                         diagnostics.Report("SHP1004", "List 构造来源与目标元素类型必须相同。", argument);
@@ -72,7 +82,7 @@ internal sealed partial class Frontend
                 else if (name == "collection" || input.Type == TypeSymbol.String)
                 {
                     diagnostics.Report(input.Type == TypeSymbol.String ? "SHP3024" : "SHP3015",
-                        "List 连续构造来源需要数组、List 或显式视图；string 需要选择编码视图。", argument);
+                        "List 构造来源需要连续存储或静态用户枚举模式；string 需要选择编码视图。", argument);
                 }
                 else
                 {
@@ -138,6 +148,34 @@ internal sealed partial class Frontend
                 }
             }
             return new HirObjectInitialization(creation, receiver, operations, location);
+        }
+
+        private HirExpression BindPatternListConstruction(ListTypeSymbol list, HirExpression source,
+            ArgumentSyntax argument, SourceLocation location)
+        {
+            var receiver = new VariableSymbol(frontend.nextVariable++, "<enumerated-list>", list, location);
+            var target = new HirVariable(receiver, location);
+            var iteration = BindPatternIteration(argument, argument.Expression, source, current =>
+            {
+                var site = current.Location;
+                if (!TupleArrayIdentity.SameElement(current.Type, list.ElementType))
+                {
+                    diagnostics.Report("SHP1004", "List 枚举构造来源的 Current 与目标元素类型必须相同；需要元素转换时请使用集合表达式展开。", argument);
+                    return new HirEmpty(site);
+                }
+                var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
+                var mode = returnedMode != ParameterMode.Value && !current.Type.IsCopy ? ParameterMode.In : ParameterMode.Value;
+                var item = new VariableSymbol(frontend.nextVariable++, "<current>", current.Type, site, mode);
+                var initial = mode == ParameterMode.Value ? current : new HirBorrowArgument(current, mode, site);
+                var value = ConvertExpression(new HirVariable(item, site), argument.Expression, list.ElementType, userConversions:false);
+                RequireType(value, list.ElementType, argument);
+                return new HirBlock([
+                    new HirDeclare(item, initial, site),
+                    new HirExpressionStatement(new HirListAdd(target, value, site), site)
+                ], site);
+            });
+            return new HirObjectInitialization(new HirNewList(list, new HirConstant(0, TypeSymbol.Int, location), location),
+                receiver, [iteration], location);
         }
     }
 }
