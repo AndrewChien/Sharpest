@@ -584,8 +584,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     (rangeSource.View?.Offset ?? 0) + rangeStart, rangeEnd - rangeStart));
             case HirView view:
                 var source = BorrowPlace(view.Receiver, frame).Read().RequireInitialized();
+                var viewLength = view.LengthFirst ? (int)Evaluate(view.Length!, frame).Scalar : 0;
                 var start = view.Start is null ? 0 : (int)Evaluate(view.Start, frame).Scalar;
-                var viewLength = view.Length is null ? SequenceLength(source) - start : (int)Evaluate(view.Length, frame).Scalar;
+                if (!view.LengthFirst)
+                    viewLength = view.Length is null ? SequenceLength(source) - start : (int)Evaluate(view.Length, frame).Scalar;
                 if ((uint)start > (uint)SequenceLength(source) || (uint)viewLength > (uint)(SequenceLength(source) - start))
                     throw new SharpestPanicException("切片范围越界。");
                 var storage = source.View?.Storage ?? source;

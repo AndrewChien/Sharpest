@@ -117,9 +117,14 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var usesSpanSplit = roots.Any(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Any(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Split" or "SplitAny" } or
                     MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Split" or "SplitAny" }));
-            var usesRangeValues = usesSpanSplit || roots.Any(root => root.DescendantNodes().OfType<RangeExpressionSyntax>().Any(NeedsPositionValue) ||
+            var positionViewArguments = roots.SelectMany(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                .Where(call => call.ArgumentList.Arguments.Count == 1 && call.Expression is
+                    (MemberAccessExpressionSyntax { Name.Identifier.ValueText: "AsSpan" } or MemberBindingExpressionSyntax { Name.Identifier.ValueText: "AsSpan" }))
+                .Select(call => call.ArgumentList.Arguments[0].NameColon?.Name.Identifier.ValueText).ToArray();
+            var usesRangeValues = usesSpanSplit || positionViewArguments.Any(name => name is null or "range") ||
+                roots.Any(root => root.DescendantNodes().OfType<RangeExpressionSyntax>().Any(NeedsPositionValue) ||
                 root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Range"));
-            if ((usesRangeValues || roots.Any(root => root.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>()
+            if ((usesRangeValues || positionViewArguments.Any(name => name is null or "startIndex") || roots.Any(root => root.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>()
                 .Any(node => node.IsKind(SyntaxKind.IndexExpression) && NeedsPositionValue(node)) ||
                 root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Index"))) &&
                 !types.ContainsKey("System.Index") && !nameOfNamespaces.Contains("System.Index"))
@@ -908,6 +913,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         private HirExpressionStatement BindStatementExpression(ExpressionSyntax expression)
         {
             var expr = BindExpression(expression);
+            if (expression is InvocationExpressionSyntax && expr is (HirView or HirRange))
+                return new HirExpressionStatement(expr, SourceLocation.At(expression));
             if (expr is HirConditionalAccess && !IsConditionalInvocation(expression))
                 diagnostics.Report("SHP1004", "独立条件访问语句必须以调用结束。", expression);
             if (expr is not HirVariant { Payload: not null } and not HirVariantUnwrap and not HirIntoIterator and not HirIntoArray and not HirSpanToArray and not HirSpanCopy and not HirSpanReverse and not HirArrayReverse and not HirArrayCopy and not HirSequenceForEach and not HirSpanFill and not HirSequenceEqual and not HirIndexOfAny and not HirIndexOfAnyValues and not HirBinarySearch and not HirSort and not HirListAdd and not HirListAddRange and not HirListInsertRange and not HirListInsert and not HirListClear and not HirListCopyTo and not HirListGetRange and not HirListReverse and not HirListConvertAll and not HirListPredicateQuery and not HirListIndexSearch and not HirListRemoveAll and not HirListRemove and not HirListRemoveAt and not HirListRemoveRange and not HirListEnsureCapacity and not HirListTrimExcess and not HirNewList and not HirCall and not HirAssign and not HirPropertyWrite and not HirPropertyUpdate and not HirDispose and not HirObjectInitialization and not HirDiscardAssignment and not HirTupleAssignment and not HirCoalesceAssign and not HirConditionalAccess and not HirIncrement and not HirNullableUpdate and not HirNullableDefault and not HirNewStruct and not HirNewObject)
@@ -2548,20 +2555,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
             if (calledMember is IdentifierNameSyntax method && method.Identifier.ValueText is "Slice" or "AsSpan" && instanceReceiver is not null)
-            {
-                var receiver = instanceReceiver;
-                var values = invocation.ArgumentList.Arguments.Select(a => BindExpression(a.Expression)).ToArray();
-                var valid = method.Identifier.ValueText == "Slice" ? receiver.Type is SpanTypeSymbol && values.Length is 1 or 2
-                    : receiver.Type is ArrayTypeSymbol && values.Length is 0 or 1 or 2;
-                if (!valid || invocation.ArgumentList.Arguments.Any(a => a.NameColon is not null || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
-                {
-                    diagnostics.Report("SHP3013", "Slice 需要视图和 start[,length]；AsSpan 需要数组和可选 start[,length]。", invocation);
-                    return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
-                }
-                var sequence = (SequenceTypeSymbol)receiver.Type;
-                return MakeView(frontend.SpanOf(sequence.ElementType, receiver.Type is SpanTypeSymbol { ReadOnly: true }), receiver,
-                    values.Length > 0 ? values[0] : null, values.Length > 1 ? values[1] : null, invocation);
-            }
+                return BindSequenceView(invocation, instanceReceiver, method.Identifier.ValueText);
             return BindUserCall(invocation, instanceReceiver);
         }
 
@@ -2609,7 +2603,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return value;
         }
 
-        private HirExpression MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
+        private HirView MakeView(SpanTypeSymbol type, HirExpression receiver, HirExpression? start, HirExpression? length, SyntaxNode context)
         {
             if (start is not null) start = PromoteByte(start);
             if (length is not null) length = PromoteByte(length);

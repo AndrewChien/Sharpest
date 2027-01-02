@@ -1691,8 +1691,9 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var source = LowerBorrowPlace(slice.Receiver);
                 var reservation = $"slice{loan++}";
                 current.Instructions.Add(new LirBorrowStart(reservation, source, slice.Location));
+                var length = slice.LengthFirst ? LowerExpression(slice.Length!) : (Operand?)null;
                 var start = slice.Start is null ? Operand.Int(0) : LowerExpression(slice.Start);
-                var length = slice.Length is null ? (Operand?)null : LowerExpression(slice.Length);
+                if (!slice.LengthFirst && slice.Length is not null) length = LowerExpression(slice.Length);
                 var target = Temporary(slice.Type, slice.Location);
                 current.Instructions.Add(new LirNewView(target, source with { ThroughLoan = reservation }, start, length, slice.Location));
                 current.Instructions.Add(new LirBorrowEnd(reservation, slice.Location));

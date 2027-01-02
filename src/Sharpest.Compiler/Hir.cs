@@ -226,7 +226,10 @@ public sealed record HirIndex(HirExpression Receiver, HirExpression Index, Sourc
     public bool EncodedIndex { get; init; }
 }
 public sealed record HirView(SpanTypeSymbol ViewType, HirExpression Receiver, HirExpression? Start, HirExpression? Length,
-    SourceLocation Location) : HirExpression(ViewType, Location);
+    SourceLocation Location) : HirExpression(ViewType, Location)
+{
+    public bool LengthFirst { get; init; }
+}
 public sealed record HirEmptyView(SpanTypeSymbol ViewType, SourceLocation Location) : HirExpression(ViewType, Location);
 public sealed record HirStaticView(SpanTypeSymbol ViewType, IReadOnlyList<HirExpression> Initializers, byte[] Data,
     SourceLocation Location) : HirExpression(ViewType, Location);

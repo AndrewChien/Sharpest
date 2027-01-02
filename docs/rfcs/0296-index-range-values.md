@@ -50,7 +50,7 @@ Index构造及隐式转换要求value非负，不要求它已经落在某个来�
 
 HIR在既有索引／范围上保留编码及单次Range值实参，来源分析继续遍历实参效果。LIR沿现有借用预留、字段加载、整数运算、边界检查和切片构造降低，不新增LIR指令或原生运行时对象。动态方向用unchecked的32位整数运算解析；实际访问仍须通过原边界检查。只有直接`^`／`..`下标、没有位置值需求的程序不加载新增库类型，保留原降低路径。
 
-本轮未增加List的Index／Range下标、AsSpan(Range)重载、隐式Index到int转换、完整自定义切片模式或其他BCL成员；显式用户Index／Range索引器沿已有普通绑定。
+本RFC不定义List的Index／Range下标、隐式Index到int转换、完整自定义切片模式或其他BCL成员；显式用户Index／Range索引器沿已有普通绑定。数组AsSpan的Index／Range入口及具名切片参数另见[RFC 0298](0298-array-span-windows.md)。
 
 字符文本可按[RFC 0297](0297-span-split-ranges.md)将Split／SplitAny结果写入调用者的Span<Range>。这些结果只保存位置，分割完成后不保留文本借用；随后应用到文本时才建立对应切片的来源关系。
 
