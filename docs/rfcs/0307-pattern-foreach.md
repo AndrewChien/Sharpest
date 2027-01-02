@@ -10,7 +10,7 @@ GetEnumerator和MoveNext须各有唯一匹配形状，返回模式须为按值�
 
 支持普通及泛型拥有者，包括开放函数中形状已确定的Range<T>等命名类型；成员仍直接绑定到相应类型。类型参数自身的接口约束枚举由[RFC 0308](0308-constrained-pattern-foreach.md)接通；扩展GetEnumerator由[RFC 0310](0310-extension-pattern-foreach.md)接通；ref struct枚举器由[RFC 0311](0311-borrowed-pattern-foreach.md)接通；接口值枚举、继承查找、记录位置参数合成的Current、异步枚举留待后续；ref／ref readonly foreach见RFC0309；不转换到IEnumerable，也不装箱。无可用模式或不支持的结果形状报SHP3017；await沿原SHP0002拒绝，既有类型、访问权限、只读接收者和所有权诊断仍有效。
 
-普通foreach的显式变量类型仍须与Current类型相同，var采用Current类型；本功能不扩大既有元素转换规则。声明解构复用已有元组／Deconstruct、显式叶转换、嵌套和丢弃。数组、List、Span／ReadOnlySpan和OwnedIterator继续走既有内建遍历，其隐式借用／消费契约保持。
+普通foreach的显式变量类型按[RFC 0313](0313-foreach-value-conversions.md)复用既有cast转换，var采用Current类型；ref／ref readonly头部仍须精确匹配。声明解构复用已有元组／Deconstruct、显式叶转换、嵌套和丢弃。数组、List、Span／ReadOnlySpan和OwnedIterator继续走既有内建遍历，其隐式借用／消费契约保持。
 
 ## 单次求值与真实存储
 

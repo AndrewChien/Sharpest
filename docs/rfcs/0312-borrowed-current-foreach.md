@@ -4,7 +4,7 @@
 
 ## 结果与循环头
 
-public可读实例Current可按值返回既有Span、ReadOnlySpan或受支持的借用ref struct。普通var头部直接使用结果类型，显式类型仍须与Current类型相同。readonly借用字段的Copy自动属性沿现有字段投影读取；不允许借助自动属性移出拥有字段。
+public可读实例Current可按值返回既有Span、ReadOnlySpan或受支持的借用ref struct。普通var头部直接使用结果类型；普通显式类型头部可按[RFC 0313](0313-foreach-value-conversions.md)进行已有cast转换，仍检查借用来源与寿命。readonly借用字段的Copy自动属性沿现有字段投影读取；不允许借助自动属性移出拥有字段。
 
 ~~~csharp
 public readonly ReadOnlySpan<int> Current => data.Slice(start, length);

@@ -1114,18 +1114,29 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var reference = loop.Type as RefTypeSyntax;
             var typeSyntax = reference?.Type ?? loop.Type;
             var type = typeSyntax.IsVar ? element : frontend.BindType(typeSyntax, false, function.Container);
-            if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与元素类型相同。", loop.Type);
+            var convert = reference is null && !typeSyntax.IsVar && (type != element ||
+                frontend.conversionBindings.ContainsKey((typeSyntax, "", true)));
+            if (reference is not null && type != element)
+                diagnostics.Report("SHP1004", "ref foreach 变量类型必须与元素类型相同。", loop.Type);
             var name = loop.Identifier.ValueText;
             scope = new(scope);
             if (scope.Declares(name) || scope.Descendants.Contains(name))
                 diagnostics.Report("SHP1003", $"迭代变量 {name} 与当前或嵌套声明空间冲突。", loop);
-            var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop), Mode: mode, IsIterationVariable: mode != ParameterMode.Ref);
+            var variable = new VariableSymbol(frontend.nextVariable++, name, type, SourceLocation.At(loop),
+                Mode: convert ? ParameterMode.Value : mode, IsIterationVariable: mode != ParameterMode.Ref);
             scope.Locals.TryAdd(name, variable);
+            // Keep the actual element type and permission on the loop's storage.
+            // Only the user binding contains the converted value.
+            var storage = convert ? new VariableSymbol(frontend.nextVariable++, "<each>", element,
+                SourceLocation.At(loop), Mode: mode, IsIterationVariable: true) : variable;
+            var initializer = convert ? BindForEachConversion(new HirVariable(storage, SourceLocation.At(loop)), type, typeSyntax) : null;
             loopDepth++;
             var body = BindEmbedded(loop.Statement);
             loopDepth--;
             PopScope();
-            return (variable, body);
+            if (initializer is not null)
+                body = new HirBlock([new HirDeclare(variable, initializer, SourceLocation.At(loop)), body], SourceLocation.At(loop));
+            return (storage, body);
         }
 
         private void PopScope()

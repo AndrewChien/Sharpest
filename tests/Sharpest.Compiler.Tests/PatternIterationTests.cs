@@ -103,7 +103,7 @@ public sealed class PatternIterationTests
     [InlineData("foreach(var n in new Range{Count=3})n++;return 0;", "SHP3006")]
     [InlineData("foreach(var n in new Range{Count=3}){ref int r=ref n;}return 0;", "SHP3006")]
     [InlineData("foreach(ref var n in new Range{Count=3}){}return 0;", "SHP3017")]
-    [InlineData("foreach(long n in new Range{Count=3}){}return 0;", "SHP1004")]
+    [InlineData("foreach(bool n in new Range{Count=3}){}return 0;", "SHP1004")]
     [InlineData("int n=0;foreach(var n in new Range()){}return 0;", "SHP1003")]
     [InlineData("foreach(var n in new Range()){}return n;", "SHP1002")]
     [InlineData("Range r=new();foreach(var n in Out(out int calls)){}return calls;", "SHP1002")]

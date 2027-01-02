@@ -4,7 +4,7 @@
 
 ## Current结果与循环头
 
-用户枚举器的Current可声明为按值、ref T或ref readonly T。普通、泛型拥有者及接口约束类型参数均可使用引用结果；显式循环变量类型仍须与元素类型相同，var沿用元素类型，不扩大原有转换规则。
+用户枚举器的Current可声明为按值、ref T或ref readonly T。普通、泛型拥有者及接口约束类型参数均可使用引用结果；普通显式循环变量类型按[RFC 0313](0313-foreach-value-conversions.md)使用已有cast规则，var沿用元素类型；ref／ref readonly头部仍须精确匹配。
 
 | Current返回模式 | 普通foreach | ref foreach | ref readonly foreach |
 | --- | --- | --- | --- |

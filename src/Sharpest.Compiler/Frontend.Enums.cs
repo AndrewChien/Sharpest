@@ -128,7 +128,10 @@ internal sealed partial class Frontend
 
     private sealed partial class BodyBinder
     {
-        private HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true) => ScalarPatterns.Constant(syntax, checkOverflow,
+        // An implicit foreach cast uses its original type node as the binding site.
+        // A same-named local constant must never turn that type into an operand.
+        private HirConstant? Constant(ExpressionSyntax syntax, bool checkOverflow = true) =>
+            syntax.Parent is ForEachStatementSyntax loop && loop.Type == syntax ? null : ScalarPatterns.Constant(syntax, checkOverflow,
             ResolveConstant,
             type => frontend.ResolveConstantType(type, function.Container));
 
