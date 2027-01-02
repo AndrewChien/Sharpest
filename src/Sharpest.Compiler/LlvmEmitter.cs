@@ -34,10 +34,10 @@ internal sealed partial class LlvmEmitter
             var type = Type(function.ReturnType);
             var parameters = function.Parameters.SelectMany((p, index) => p.Type is SpanTypeSymbol
                 ? new[] { $"ptr %a{index}_data", $"i32 %a{index}_length" }
-                : new[] { $"{(p.Mode == ParameterMode.Out ? "ptr" : Type(p.Type))} %a{index}" }).ToArray();
+                : new[] { $"{(p.Mode != ParameterMode.Value ? "ptr" : Type(p.Type))} %a{index}" }).ToArray();
             var args = string.Join(", ", parameters);
             var calls = string.Join(", ", function.Parameters.Select((p, index) => p.Type is SpanTypeSymbol
-                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : $"{Type(p.Type)} %a{index}"));
+                ? $"%sharpest.array %a{index}_view" : p.Mode == ParameterMode.Out ? $"ptr %a{index}_output" : p.Mode != ParameterMode.Value ? $"ptr %a{index}" : $"{Type(p.Type)} %a{index}"));
             emitter.Line($"define {type} @sharpest_export_{exports[i].Name}({args}) {{");
             for (var index = 0; index < function.Parameters.Count; index++)
             {
@@ -49,7 +49,7 @@ internal sealed partial class LlvmEmitter
             for (var index = 0; index < function.Parameters.Count; index++)
             {
                 var parameter = function.Parameters[index];
-                if (parameter.Mode == ParameterMode.Out)
+                if (parameter.Mode != ParameterMode.Value)
                 {
                     emitter.Line($"  %a{index}_address = ptrtoint ptr %a{index} to i64");
                     emitter.Line($"  %a{index}_lowbits = and i64 %a{index}_address, {TargetLayout.Get(parameter.Type).Alignment - 1}");
@@ -80,7 +80,8 @@ internal sealed partial class LlvmEmitter
                     emitter.Line($"  %a{index}_anyinvalid = or i1 {invalid}, {shape}");
                 invalid = invalid is null ? shape : $"%a{index}_anyinvalid";
             }
-            if (function.Parameters.Any(p => p.Type is SpanTypeSymbol span && (!span.ReadOnly || span.ElementType != TypeSymbol.Byte && span.ElementType != TypeSymbol.Char)))
+            if (function.Parameters.Any(p => p.Mode is ParameterMode.In or ParameterMode.Ref ||
+                p.Type is SpanTypeSymbol span && (!span.ReadOnly || span.ElementType != TypeSymbol.Byte && span.ElementType != TypeSymbol.Char)))
                 emitter.EmitWritableExportChecks(function, ref invalid);
             if (invalid is not null)
             {
@@ -111,35 +112,48 @@ internal sealed partial class LlvmEmitter
 
     private void EmitWritableExportChecks(FunctionSymbol function, ref string? invalid)
     {
-        var spans = function.Parameters.Select((p, index) => (p.Type, Index: index))
-            .Where(p => p.Type is SpanTypeSymbol).ToArray();
-        foreach (var (type, index) in spans)
+        var regions = function.Parameters.Select((p, index) => (Parameter: p, Index: index))
+            .Where(p => p.Parameter.Type is SpanTypeSymbol || p.Parameter.Mode is ParameterMode.In or ParameterMode.Ref).ToArray();
+        foreach (var (parameter, index) in regions)
         {
             // Integer ranges avoid dereferencing foreign memory or assuming inbounds pointers.
-            Line($"  %a{index}_range_start = ptrtoint ptr %a{index}_data to i64");
-            Line($"  %a{index}_range_length = zext i32 %a{index}_length to i64");
-            Line($"  %a{index}_range_bytes = mul i64 %a{index}_range_length, {TargetLayout.Get(((SpanTypeSymbol)type).ElementType).Size}");
+            if (parameter.Type is SpanTypeSymbol span)
+            {
+                Line($"  %a{index}_range_start = ptrtoint ptr %a{index}_data to i64");
+                Line($"  %a{index}_range_length = zext i32 %a{index}_length to i64");
+                Line($"  %a{index}_range_bytes = mul i64 %a{index}_range_length, {TargetLayout.Get(span.ElementType).Size}");
+            }
+            else
+            {
+                Line($"  %a{index}_range_start = ptrtoint ptr %a{index} to i64");
+                Line($"  %a{index}_range_bytes = add i64 0, {TargetLayout.Get(parameter.Type).Size}");
+            }
             Line($"  %a{index}_range_end = add i64 %a{index}_range_start, %a{index}_range_bytes");
             Line($"  %a{index}_range_wraps = icmp ult i64 %a{index}_range_end, %a{index}_range_start");
             Line($"  %a{index}_range_invalid = or i1 {invalid}, %a{index}_range_wraps");
             invalid = $"%a{index}_range_invalid";
         }
-        for (var left = 0; left < spans.Length; left++)
-        for (var right = left + 1; right < spans.Length; right++)
+        for (var left = 0; left < regions.Length; left++)
+        for (var right = left + 1; right < regions.Length; right++)
         {
-            var a = spans[left];
-            var b = spans[right];
-            if (((SpanTypeSymbol)a.Type).ReadOnly && ((SpanTypeSymbol)b.Type).ReadOnly) continue;
+            var a = regions[left];
+            var b = regions[right];
+            if (ReadOnly(a.Parameter) && ReadOnly(b.Parameter)) continue;
             var name = $"%a{a.Index}_a{b.Index}";
             Line($"  {name}_left = icmp ult i64 %a{a.Index}_range_start, %a{b.Index}_range_end");
             Line($"  {name}_right = icmp ult i64 %a{b.Index}_range_start, %a{a.Index}_range_end");
             Line($"  {name}_intersects = and i1 {name}_left, {name}_right");
-            Line($"  {name}_nonempty = and i1 %a{a.Index}_nonempty, %a{b.Index}_nonempty");
+            var nonemptyA = a.Parameter.Type is SpanTypeSymbol ? $"%a{a.Index}_nonempty" : "true";
+            var nonemptyB = b.Parameter.Type is SpanTypeSymbol ? $"%a{b.Index}_nonempty" : "true";
+            Line($"  {name}_nonempty = and i1 {nonemptyA}, {nonemptyB}");
             Line($"  {name}_overlap = and i1 {name}_intersects, {name}_nonempty");
             Line($"  {name}_invalid = or i1 {invalid}, {name}_overlap");
             invalid = $"{name}_invalid";
         }
         // Numeric out parameters use private slots during the call, so external copyback may still alias.
+
+        static bool ReadOnly(VariableSymbol parameter) => parameter.Mode == ParameterMode.In ||
+            parameter.Type is SpanTypeSymbol { ReadOnly: true };
     }
 
     private static LlvmEmitter EmitModule(LirProgram program)

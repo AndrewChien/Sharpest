@@ -42,9 +42,7 @@ public sealed class NumericOutExportTests
     [InlineData("out Pair", "value = default;")]
     [InlineData("out double[]", "value = new double[0];")]
     [InlineData("out string", "value = \"\";")]
-    [InlineData("ref double", "")]
-    [InlineData("in long", "")]
-    public void Non_numeric_outputs_and_other_reference_modes_remain_rejected(string parameter, string body)
+    public void Non_numeric_outputs_remain_rejected(string parameter, string body)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""
             struct Pair { public double Value; }

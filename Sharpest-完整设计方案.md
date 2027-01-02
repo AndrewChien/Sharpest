@@ -1099,7 +1099,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 [RFC 0322](docs/rfcs/0322-native-buffer-imports.md)开放按值ReadOnlySpan<T>／Span<T>数值缓冲区导入：每个视图按形参位置展开为数据指针及有符号32位元素数量，支持已有13种数值元素，char须显式Unicode。原生调用保留切片偏移和权限，传递视图不产生额外元素复制或分配；解释器临时固定共享数值数组，保留重叠只读视图及同源标量引用的地址关系，正常返回后回写可写范围。空视图允许空指针及0数量；外部函数只能同步访问给定范围，不得保留、返回、释放或以整数泄漏地址。
 
-[RFC 0323](docs/rfcs/0323-native-enum-abi.md)将已有八种整数底层枚举接入导入／导出的标量、返回、输出及视图ABI，直接使用底层大小和位模式，保留未命名值及语言内的名义类型。导入支持in/ref/out，导出仍只支持既有out复制输出；Rust绑定使用对应固定宽度整数，不把开放值域作为封闭判别枚举。
+[RFC 0323](docs/rfcs/0323-native-enum-abi.md)将已有八种整数底层枚举接入导入／导出的标量、返回、输出及视图ABI，直接使用底层大小和位模式，保留未命名值及语言内的名义类型。导入支持in/ref/out，导出支持out复制输出及[RFC 0324](docs/rfcs/0324-native-reference-exports.md)的in/ref同步借用；Rust绑定使用对应固定宽度整数，不把开放值域作为封闭判别枚举。
 
 一个完整 FFI 契约必须说明：谁分配、谁释放、指针有效期、可空性、编码、可重入性、线程约束、回调存活期、错误表示。函数名相同与结构字段相同都不足以证明 ABI 兼容。
 
@@ -1117,7 +1117,9 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 适合迁移计算内核、解析器和批量处理模块。边界以批量缓冲区而非逐元素调用设计，并实测 marshaling、pinning、转码和所有权交接成本。零拷贝必须证明两侧寿命和移动约束，不能只因有指针就宣称成立。
 
-当前导出契约接受按值 byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double 及这些数值元素类型的 ReadOnlySpan<T>／Span<T>，另接受上述数值标量的 out 复制输出，返回上述数值标量或 void。数值映射与固定参数的 Windows x64 调用约定见 [RFC 0250](docs/rfcs/0250-numeric-scalar-exports.md)和[宿主示例](examples/numeric-exports/README.md)。数值视图按 [RFC 0251](docs/rfcs/0251-numeric-buffer-exports.md) 展开为指针和有符号 32 位元素数量，存储采用目标小端表示，char 按 UTF-16 码元计量；非空指针即使零长度也须满足元素的 1／2／4／8 B 对齐，全部输入/输出形状先于任何外部存储访问统一检查。除全部为只读 byte／char 的既有接口外，导出另以 64 位整数检查全部视图字节范围不回绕；非空可写范围必须与其他视图不重叠，跨元素类型亦按字节检查，允许相邻区域、空视图及只读视图间重叠。宿主提供已初始化的有效存储，保持同步借用期间地址和访问权限；Span 直接修改存储，任意函数失败不自动回滚。数值 out 按 [RFC 0252](docs/rfcs/0252-numeric-copyout-exports.md) 要求非空指针及目标类型的 1／2／4／8 B 对齐，函数使用独立输出槽，正常返回后按参数顺序以真实类型和宽度复制；这些外部输出仍可同址或覆盖输入／可写视图。源码函数内继续遵守独占规则，外部参数不获得 noalias 假设。调用者负责区域有效性、权限与固定；描述符违规在函数体前以 panic 70 终止。仅含只读 byte／char 视图的既有接口保持原检查路径。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md)、[RFC 0042](docs/rfcs/0042-copyout-int-exports.md)、[RFC 0043](docs/rfcs/0043-char-utf16-exports.md)、[RFC 0088](docs/rfcs/0088-writable-buffer-exports.md) 与 [RFC 0103](docs/rfcs/0103-int32-buffer-exports.md)，不代表完整 FFI 已完成。
+当前导出契约接受按值 byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double 及这些数值元素类型的 ReadOnlySpan<T>／Span<T>，另接受上述数值标量的 in/ref 同步借用及 out 复制输出，返回上述数值标量或 void。数值映射与固定参数的 Windows x64 调用约定见 [RFC 0250](docs/rfcs/0250-numeric-scalar-exports.md)和[宿主示例](examples/numeric-exports/README.md)。数值视图按 [RFC 0251](docs/rfcs/0251-numeric-buffer-exports.md) 展开为指针和有符号 32 位元素数量，存储采用目标小端表示，char 按 UTF-16 码元计量；非空指针即使零长度也须满足元素的 1／2／4／8 B 对齐，全部输入/输出形状先于任何外部存储访问统一检查。除全部为只读 byte／char 的既有接口外，导出另以 64 位整数检查全部视图字节范围不回绕；非空可写范围必须与其他视图不重叠，跨元素类型亦按字节检查，允许相邻区域、空视图及只读视图间重叠。宿主提供已初始化的有效存储，保持同步借用期间地址和访问权限；Span 直接修改存储，任意函数失败不自动回滚。数值 out 按 [RFC 0252](docs/rfcs/0252-numeric-copyout-exports.md) 要求非空指针及目标类型的 1／2／4／8 B 对齐，函数使用独立输出槽，正常返回后按参数顺序以真实类型和宽度复制；这些外部输出仍可同址或覆盖输入／可写视图。源码函数内继续遵守独占规则，外部参数不获得 noalias 假设。调用者负责区域有效性、权限与固定；描述符违规在函数体前以 panic 70 终止。仅含只读 byte／char 视图的既有接口保持原检查路径。详见 [RFC 0041](docs/rfcs/0041-readonly-buffer-exports.md)、[RFC 0042](docs/rfcs/0042-copyout-int-exports.md)、[RFC 0043](docs/rfcs/0043-char-utf16-exports.md)、[RFC 0088](docs/rfcs/0088-writable-buffer-exports.md) 与 [RFC 0103](docs/rfcs/0103-int32-buffer-exports.md)，不代表完整 FFI 已完成。
+
+标量in/ref导出按[RFC 0324](docs/rfcs/0324-native-reference-exports.md)直接传递单个数值／枚举位置地址，不做输入复制或ref回写包装。in只读、ref独占，全部地址先检查非空和目标对齐；与全部视图统一计算不回绕字节范围，ref不能与其他活跃输入重叠，只读输入可共享，相邻及空视图合法。out沿独立槽在借用访问结束后复制，仍可覆盖原本可写的输入存储。宿主负责已初始化区域的有效性、固定及同步权限；地址检查不证明实际存储有效。
 
 ### 14.4 Sharpest 调用 .NET
 

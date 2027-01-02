@@ -24,8 +24,6 @@ public sealed class CopyOutExportTests
         """;
 
     [Theory]
-    [InlineData("ref int","value=0;")]
-    [InlineData("in int","")]
     [InlineData("out int?","value=null;")]
     [InlineData("out bool","value=false;")]
     [InlineData("out Pair","value=default;")]

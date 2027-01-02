@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>reference_exports</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeExport Include="accumulate" Method="Sharpest.Native.Api.Accumulate" />
+    <NativeExport Include="shared" Method="Sharpest.Native.Api.Shared" />
+  </ItemGroup>
+</Project>

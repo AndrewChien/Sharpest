@@ -24,11 +24,11 @@ public sealed record NativeExport(string Name, string Function)
             if (function.Receiver is not null)
                 throw new ArgumentException($"实例方法不能直接导出；请提供 static C ABI 包装函数：{export.Function}", nameof(exports));
             if (function.ReturnMode != ParameterMode.Value || function.Parameters.Any(p =>
-                    p.Mode == ParameterMode.Out ? !NativeAbi.IsScalar(p.Type) : p.Mode != ParameterMode.Value ||
+                    p.Mode != ParameterMode.Value ? !NativeAbi.IsScalar(p.Type) :
                     !NativeAbi.IsScalar(p.Type) && (p.Type is not SpanTypeSymbol span ||
                         !NativeAbi.IsScalar(span.ElementType))) ||
                 (!NativeAbi.IsScalar(function.ReturnType) && function.ReturnType != TypeSymbol.Void))
-                throw new ArgumentException($"当前 C ABI 只支持数值／枚举标量的按值、Span/ReadOnlySpan 或复制输出 out 参数及数值／枚举标量/void 返回值：{export.Function}", nameof(exports));
+                throw new ArgumentException($"当前 C ABI 只支持数值／枚举标量的按值、in/ref、Span/ReadOnlySpan 或复制输出 out 参数及数值／枚举标量/void 返回值：{export.Function}", nameof(exports));
             functions.Add(function);
         }
         return functions;

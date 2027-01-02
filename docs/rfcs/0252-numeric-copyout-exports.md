@@ -45,7 +45,7 @@ int32_t bounds(const double *values, int32_t length, double *min, double *max);
 
 ## 边界与短验证
 
-out整数底层枚举见[RFC 0323](0323-native-enum-abi.md)。仍不开放 out bool、可空、用户 struct／元组、拥有数组／集合／字符串或其他拥有类型；内部 Copy／unmanaged 或数值成员不自动构成外部稳定布局。ref／in 参数、视图句柄的 ref／in／out、借用或聚合返回、任意外部函数导入和其他平台仍按既有边界。原始 out int 协议保持为本 RFC 的 4 B 特例。
+out整数底层枚举见[RFC 0323](0323-native-enum-abi.md)。仍不开放 out bool、可空、用户 struct／元组、拥有数组／集合／字符串或其他拥有类型；内部 Copy／unmanaged 或数值成员不自动构成外部稳定布局。数值／枚举ref／in导出另见[RFC 0324](0324-native-reference-exports.md)，沿直接同步借用而不改变本RFC的out复制协议。视图句柄的 ref／in／out、借用或聚合返回、任意外部函数导入和其他平台仍按既有边界。原始 out int 协议保持为本 RFC 的 4 B 特例。
 
 短验证覆盖十三类型的精确槽、读写宽度、对齐与未开放形状；一个 Release DLL 检查完整位模式、哨兵、同址和输出覆盖尚需读取的输入、空输入正常失败、不同类型的部分重叠、浮点返回及 void 返回。少量独立短进程确认 1／2／4／8 B 输出的代表性 null／对齐失败，在任何输入读取或较早输出复制前退出70，执行设10秒上限。不展开旧保护页矩阵或长时间测量。
 

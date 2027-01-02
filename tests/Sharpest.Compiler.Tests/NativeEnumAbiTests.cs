@@ -85,7 +85,7 @@ public sealed class NativeEnumAbiTests
     }
 
     [Theory]
-    [InlineData("E?","")] [InlineData("in E","")] [InlineData("ref E","")]
+    [InlineData("E?","")]
     [InlineData("out E?","value=null;")] [InlineData("ReadOnlySpan<E?>","")] [InlineData("E[]","")]
     public void Other_enum_shapes_do_not_become_exportable(string parameter,string body)
     {

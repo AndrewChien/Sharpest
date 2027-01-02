@@ -39,8 +39,6 @@ public sealed class NumericScalarExportTests
     [InlineData("int?", "")]
     [InlineData("float[]", "")]
     [InlineData("Span<bool>", "")]
-    [InlineData("ref long", "")]
-    [InlineData("in float", "")]
     [InlineData("out float?", "value = null;")]
     public void Non_scalar_or_reference_parameters_keep_their_existing_boundary(string type, string body)
     {
