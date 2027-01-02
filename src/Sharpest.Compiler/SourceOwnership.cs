@@ -102,6 +102,9 @@ internal static class SourceOwnership
                         case LirListEnsureCapacity reserve:
                             operations.AddRange(Access(reserve.List, new WriteOwner(Name(reserve.List.Canonical.Root), site, Path(reserve.List)), site));
                             break;
+                        case LirListTrimExcess trim:
+                            operations.AddRange(Access(trim.List, new WriteOwner(Name(trim.List.Canonical.Root), site, Path(trim.List)), site));
+                            break;
                         case LirListInsert insert:
                             operations.AddRange(Access(insert.List, new WriteOwner(Name(insert.List.Canonical.Root), site, Path(insert.List)), site));
                             if (!insert.Item.Type.IsCopy && insert.Item.Slot is { } inserted)
@@ -270,7 +273,7 @@ internal static class SourceOwnership
                 { LirListInsertRange insertedBatch => insertedBatch.List, LirListAddRange a => a.List, LirCollectionCopy c => c.Source, LirListInitializeCount c => c.List,
                     LirLoad l => l.Source, LirStore s => s.Target, LirBorrowStart b => b.Source,
                     LirStringSnapshot t => t.Source, LirStringAppend t => t.Target,
-                    LirVariantAddress a => a.Source, LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListInsert insertedList => insertedList.List, LirListAdd a => a.List, LirListClear c => c.List, LirListRemoveAt r => r.List, LirListRemoveRange r => r.List, LirListEnsureCapacity r => r.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirSpanCopy c => c.Source, LirSpanReverse r => r.TargetView, LirSpanFill f => f.TargetView, LirSequenceEqual e => e.Left, LirIndexOfAny s => s.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
+                    LirVariantAddress a => a.Source, LirVariantPeek p => p.Source, LirVariantTest v => v.Source, LirIteratorNext n => n.Iterator, LirIteratorHasNext n => n.Iterator, LirListInsert insertedList => insertedList.List, LirListAdd a => a.List, LirListClear c => c.List, LirListRemoveAt r => r.List, LirListRemoveRange r => r.List, LirListEnsureCapacity r => r.List, LirListTrimExcess r => r.List, LirListCapacity c => c.List, LirElementAddress e => e.Array, LirArrayLength l => l.Array, LirSpanToArray c => c.Source, LirSpanCopy c => c.Source, LirSpanReverse r => r.TargetView, LirSpanFill f => f.TargetView, LirSequenceEqual e => e.Left, LirIndexOfAny s => s.Source, LirNewView v => v.Source, LirViewUse v => v.Source, _ => null })
                 .OfType<Place>().Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSpanCopy>().Select(c => c.TargetView))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirSequenceEqual>().Select(e => e.Right))
                 .Concat(function.Blocks.SelectMany(b => b.Instructions).OfType<LirIndexOfAnyValues>().SelectMany(s => new[] { s.Source, s.Values }))

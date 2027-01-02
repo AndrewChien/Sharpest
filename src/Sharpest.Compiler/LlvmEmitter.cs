@@ -203,6 +203,7 @@ internal sealed partial class LlvmEmitter
                 program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirSpanToArray or LirNewArray { InitializationOverwritten: true }));
             if (appendsStrings) emitter.EmitStringAppendHelper();
             emitter.EmitListEnsureCapacityHelpers(program);
+            emitter.EmitListTrimExcessHelpers(program);
             emitter.EmitListClearHelpers(program);
             emitter.EmitListRemoveAtHelpers(program);
             emitter.EmitListRemoveRangeHelpers(program);
@@ -856,6 +857,9 @@ internal sealed partial class LlvmEmitter
                 break;
             case LirListEnsureCapacity reserve:
                 Store(reserve.Target, Register($"call i32 @sharpest_list_reserve{lists[(ListTypeSymbol)reserve.List.Type]}(ptr {Address(reserve.List)}, i32 {Read(reserve.Capacity)})"));
+                break;
+            case LirListTrimExcess trim:
+                Line($"  call void @sharpest_list_trim{lists[(ListTypeSymbol)trim.List.Type]}(ptr {Address(trim.List)})");
                 break;
             case LirListInsert insert:
                 Line($"  call void @sharpest_list_insert{lists[(ListTypeSymbol)insert.List.Type]}(ptr {Address(insert.List)}, i32 {Read(insert.Index)}, {Type(insert.Item.Type)} {Read(insert.Item)})");
