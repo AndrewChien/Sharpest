@@ -202,6 +202,8 @@ public sealed record HirSpanCopy(HirExpression Receiver, HirExpression Target, b
     : HirExpression(Try ? TypeSymbol.Bool : TypeSymbol.Void, Location);
 public sealed record HirSpanToArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)
     : HirExpression(ArrayType, Location);
+public sealed record HirListGetRange(HirExpression Receiver, IReadOnlyList<HirExpression> Arguments,
+    IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(Receiver.Type, Location);
 public sealed record HirListSlice(ListTypeSymbol ListType, HirExpression Receiver, SourceLocation Location)
     : HirExpression(ListType, Location);
 public sealed record HirIntoArray(ArrayTypeSymbol ArrayType, HirExpression Receiver, SourceLocation Location)

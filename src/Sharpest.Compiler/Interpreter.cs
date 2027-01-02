@@ -623,6 +623,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     rangeFields[i] = RuntimeValue.Uninitialized(((ListTypeSymbol)removeRange.Receiver.Type).ElementType);
                 rangeList.Count = rangeRemaining;
                 return new(TypeSymbol.Void);
+            case HirListGetRange copy: return GetRangeFromList(copy, frame);
             case HirListCopyTo copy: return CopyListToArray(copy, frame);
             case HirArrayCopy copy: return CopyArray(copy, frame);
             case HirArrayReverse reverse: return ReverseArray(reverse, frame);

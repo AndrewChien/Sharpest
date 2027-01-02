@@ -419,6 +419,7 @@
 | [List.ForEach 有效前缀遍历](rfcs/0286-list-for-each.md) | Count边界、Copy参数、只读泛型、共享来源与回调效果 |
 | [Array.Copy 重叠安全复制](rfcs/0287-array-copy.md) | Copy元素、源码参数顺序、双侧范围、稳定自身路径与memmove |
 | [List.TrimExcess 显式收缩](rfcs/0288-list-trim-excess.md) | 九成阈值、拥有前缀保留、空缓冲区释放与重分配 |
+| [List.GetRange 独立范围副本](rfcs/0289-list-get-range.md) | 有效前缀检查、精确容量、Copy 元素批量复制与共享来源借用 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

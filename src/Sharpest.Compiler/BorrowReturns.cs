@@ -378,6 +378,10 @@ internal static class BorrowReturns
                     break;
                 case HirSpanCopy copy: Expression(copy.Receiver); Expression(copy.Target); break;
                 case HirSpanToArray copy: Expression(copy.Receiver); break;
+                case HirListGetRange copy:
+                    Expression(copy.Receiver);
+                    foreach (var position in copy.ArgumentEvaluationOrder) Expression(copy.Arguments[position]);
+                    break;
                 case HirListSlice copy: Expression(copy.Receiver); break;
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
                 case HirStackAlloc stack: Expression(stack.Length); foreach (var value in stack.Initializers) Expression(value); break;
