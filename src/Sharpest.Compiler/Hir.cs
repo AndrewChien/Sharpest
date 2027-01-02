@@ -82,6 +82,8 @@ public sealed record HirConstant(long Value, TypeSymbol ConstantType, SourceLoca
     : HirExpression(ConstantType, Location);
 public sealed record HirSizeOf(TypeSymbol OperandType, SourceLocation Location) : HirExpression(TypeSymbol.Int, Location);
 public sealed record HirStringLiteral(byte[] Utf8, SourceLocation Location) : HirExpression(TypeSymbol.String, Location);
+public sealed record HirConsoleWrite(HirExpression Value, SourceLocation Location)
+    : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirStringInterpolation(IReadOnlyList<HirExpression> Parts, SourceLocation Location)
     : HirExpression(TypeSymbol.String, Location);
 public sealed record HirStringFromUtf8(VariantTypeSymbol ResultType, HirExpression Bytes, FunctionSymbol Validator, SourceLocation Location)

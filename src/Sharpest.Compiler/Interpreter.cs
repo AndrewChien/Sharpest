@@ -3,11 +3,16 @@ namespace Sharpest.Compiler;
 public sealed class SharpestPanicException(string message) : Exception(message);
 public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Events, int AllocationCount,
     int DropCount, int PeakLiveObjects, long TotalAllocatedPayloadBytes, long PeakLivePayloadBytes,
-    int ReallocationCount, long TotalReallocatedPayloadBytes);
+    int ReallocationCount, long TotalReallocatedPayloadBytes)
+{
+    public string StandardOutput { get; init; } = "";
+}
 
 // Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
-public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000)
+public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000, TextWriter? output = null)
 {
+    private readonly System.Text.StringBuilder standardOutput = new();
+    public string StandardOutput => standardOutput.ToString();
     private int remaining = stepLimit;
     private int depth;
     private bool panicking;
@@ -121,7 +126,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var result = Run(arguments);
         if (live != 0 || livePayloadBytes != 0) throw new InvalidOperationException("参考执行器检测到拥有对象泄漏。");
         return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes,
-            reallocations, totalReallocatedPayloadBytes);
+            reallocations, totalReallocatedPayloadBytes) { StandardOutput = this.StandardOutput };
     }
 
     private void Step()
@@ -556,6 +561,15 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirCollection collection: return EvaluateCollection(collection, frame);
             case HirStringLiteral literal:
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
+            case HirConsoleWrite write:
+                var consoleValue = BorrowPlace(write.Value, frame).Read().RequireInitialized();
+                var consoleBytes = (consoleValue.Object?.Fields ?? consoleValue.Fields!).Take(SequenceLength(consoleValue)).Select(b => (byte)b.Scalar).ToArray();
+                if (consoleBytes.Length == 0) return RuntimeValue.Default(TypeSymbol.Void);
+                var consoleContent = new System.Text.UTF8Encoding(false, true).GetString(consoleBytes);
+                try { output?.Write(consoleContent); }
+                catch (IOException error) { throw new SharpestPanicException($"标准输出写入失败：{error.Message}"); }
+                standardOutput.Append(consoleContent);
+                return RuntimeValue.Default(TypeSymbol.Void);
             case HirStringInterpolation text: return Interpolate(text, frame);
             case HirStringFromUtf8 text:
                 var utf8Buffer = Evaluate(text.Bytes, frame);

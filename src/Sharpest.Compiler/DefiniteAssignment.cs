@@ -117,6 +117,7 @@ internal static class DefiniteAssignment
                 if (instruction is LirListTrimExcess trim) CheckPlace(trim.List, initialized, trim.Location, diagnostics);
                 if (instruction is LirStringInterpolation interpolation)
                     foreach (var part in interpolation.TextInputs) CheckPlace(part, initialized, interpolation.Location, diagnostics);
+                if (instruction is LirConsoleWrite consoleWrite) CheckPlace(consoleWrite.Source, initialized, consoleWrite.Location, diagnostics);
                 if (instruction is LirStringSnapshot text) CheckPlace(text.Source, initialized, text.Location, diagnostics);
                 if (instruction is LirStringAppend append) CheckPlace(append.Target, initialized, append.Location, diagnostics);
                 if (instruction is LirListCapacity capacity) CheckPlace(capacity.List, initialized, capacity.Location, diagnostics);

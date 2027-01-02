@@ -3,6 +3,7 @@
     <InternalsVisibleTo Include="Sharpest.Compiler.Tests" />
     <EmbeddedResource Include="../../lib/Sharpest.Text/Utf8.sp" LogicalName="Sharpest.Compiler.Utf8.sp" />
     <EmbeddedResource Include="Runtime/Text.sp" LogicalName="Sharpest.Compiler.Text.sp" />
+    <EmbeddedResource Include="Runtime/Console.sp" LogicalName="Sharpest.Compiler.Console.sp" />
     <EmbeddedResource Include="Runtime/Array.sp" LogicalName="Sharpest.Compiler.Array.sp" />
     <EmbeddedResource Include="Runtime/Math.sp" LogicalName="Sharpest.Compiler.Math.sp" />
     <EmbeddedResource Include="Runtime/MathF.sp" LogicalName="Sharpest.Compiler.MathF.sp" />

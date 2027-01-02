@@ -221,6 +221,8 @@ internal sealed partial class LlvmEmitter
         emitter.EmitSortHelpers(program);
         emitter.EmitFloatingSequenceEqualHelpers(program);
         emitter.EmitInterpolationRuntime(program);
+        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirConsoleWrite))
+            emitter.EmitConsoleRuntime();
         foreach (var function in program.Functions) emitter.EmitFunction(function);
         return emitter;
     }
@@ -771,6 +773,12 @@ internal sealed partial class LlvmEmitter
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
+            case LirConsoleWrite output:
+                var outputValue = Register($"load %sharpest.string, ptr {Address(output.Source)}");
+                var outputData = Register($"extractvalue %sharpest.string {outputValue}, 0");
+                var outputLength = Register($"extractvalue %sharpest.string {outputValue}, 1");
+                Line($"  call void @sharpest_console_write(ptr {outputData}, i32 {outputLength})");
+                break;
             case LirStringConcat text: EmitStringConcat(text); break;
             case LirStringInterpolation text: EmitStringInterpolation(text); break;
             case LirStringSnapshot text:

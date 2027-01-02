@@ -64,27 +64,27 @@ public sealed class Compilation
         return ir;
     }
 
-    public int Interpret(int stepLimit = 1_000_000)
+    public int Interpret(int stepLimit = 1_000_000, TextWriter? output = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit).Run();
+        return new Interpreter(Hir!, stepLimit, output).Run();
     }
 
-    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000)
+    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000, TextWriter? output = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit).RunWithResources();
+        return new Interpreter(Hir!, stepLimit, output).RunWithResources();
     }
 
-    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000)
+    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit).Run(arguments);
+        return new Interpreter(Hir!, stepLimit, output).Run(arguments);
     }
 
-    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000)
+    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit).RunWithResources(arguments);
+        return new Interpreter(Hir!, stepLimit, output).RunWithResources(arguments);
     }
 }

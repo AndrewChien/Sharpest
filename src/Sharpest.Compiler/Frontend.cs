@@ -59,12 +59,18 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 .Any(directive => directive.Alias is not null && directive.NamespaceOrType is PredefinedTypeSyntax target && target.Keyword.IsKind(SyntaxKind.StringKeyword)));
             var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
                 m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
-            if (usesStrings) AddRuntime("Text");
+            var mentionsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Console"));
+            if (usesStrings || mentionsConsole) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             CollectTypeParts(roots);
             if (diagnostics.HasErrors) return null;
             foreach (var root in roots) CollectTypes(root.Members, "");
             // Source declarations shadow the built-in facade just as they shadow metadata types.
+            if (mentionsConsole && !types.ContainsKey("System.Console") && !nameOfNamespaces.Contains("System.Console"))
+            {
+                AddRuntime("Console");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.Array") && !nameOfNamespaces.Contains("System.Array") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Array")))
             {
@@ -386,6 +392,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill" or "Clear" or "ConvertAll" or "ForEach" or "Copy" ||
                     ArrayPredicateKind(method.Identifier.ValueText) is not null));
+            if (name == "Console") consoleWriteDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText == "Write"));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name is "Index" or "Range") indexRangeGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()

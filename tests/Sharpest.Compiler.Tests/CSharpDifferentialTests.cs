@@ -90,14 +90,20 @@ public sealed class CSharpDifferentialTests
     }
 
     internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null)
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null, TextWriter? output = null)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
         var trees = (referenceSupport is null ? new[] { tree } : new[] { tree, CSharpSyntaxTree.ParseText(referenceSupport, options) })
             .Concat((additionalSources ?? []).Select(text => CSharpSyntaxTree.ParseText(text, options)));
+        var references = new List<MetadataReference> { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
+        if (output is not null)
+        {
+            references.Add(MetadataReference.CreateFromFile(typeof(Console).Assembly.Location));
+            references.Add(MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")));
+        }
         var compiler = CSharpCompilation.Create("CSharpReference_" + Guid.NewGuid().ToString("N"), trees,
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: false,
                 optimizationLevel: optimizationLevel, allowUnsafe: allowUnsafe));
         using var buffer = new MemoryStream();
@@ -105,6 +111,8 @@ public sealed class CSharpDifferentialTests
         Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
         buffer.Position = 0;
         var context = new AssemblyLoadContext("CSharpReference", isCollectible: true);
+        var previousOutput = Console.Out;
+        if (output is not null) Console.SetOut(output);
         try
         {
             var assembly = context.LoadFromStream(buffer);
@@ -112,6 +120,10 @@ public sealed class CSharpDifferentialTests
                 .Single(m => m.Name == "Main" && m.GetParameters().Length == (programArguments is null ? 0 : 1));
             return entry.Invoke(null, programArguments is null ? null : [programArguments]) is int result ? result : 0;
         }
-        finally { context.Unload(); }
+        finally
+        {
+            if (output is not null) Console.SetOut(previousOutput);
+            context.Unload();
+        }
     }
 }

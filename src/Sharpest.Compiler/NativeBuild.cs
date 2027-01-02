@@ -170,13 +170,15 @@ public static class NativeBuild
 public static class ProcessRunner
 {
     public static async Task<ProcessResult> RunAsync(string executable, IEnumerable<string> arguments,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null, System.Text.Encoding? outputEncoding = null)
     {
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardOutputEncoding = outputEncoding ?? System.Text.Encoding.UTF8,
+            StandardErrorEncoding = outputEncoding ?? System.Text.Encoding.UTF8,
             CreateNoWindow = true
         };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);

@@ -392,6 +392,7 @@ internal static class BorrowReturns
                 case HirNewArray array: Expression(array.Length); foreach (var value in array.Initializers) Expression(value); break;
                 case HirStackAlloc stack: Expression(stack.Length); foreach (var value in stack.Initializers) Expression(value); break;
                 case HirStringInterpolation text: foreach (var part in text.Parts) Expression(part); break;
+                case HirConsoleWrite output: Expression(output.Value); break;
                 case HirStringFromUtf8 text: Expression(text.Bytes); break;
                 case HirStringDiscriminant text: Expression(text.Input); break;
                 case HirIsPattern pattern: Expression(pattern.Input); break;
