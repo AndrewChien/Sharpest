@@ -34,7 +34,7 @@ ref struct Cursor
 
 ## 同步枚举与生命周期
 
-GetEnumerator可按值返回受支持的ref struct；借用聚合也可提供GetEnumerator实例或按值扩展入口。返回引用句柄仍拒绝；接口来源契约返回具体借用枚举器时必须声明BorrowedFrom。借用类型仍不能作为普通泛型类型实参，但泛型拥有者可包含普通元素参数，受约束来源也可返回具体命名借用枚举器。MoveNext与Current保持原有形状选择和模板保持规则；借用视图／聚合本身作为Current元素仍未开放。
+GetEnumerator可按值返回受支持的ref struct；借用聚合也可提供GetEnumerator实例或按值扩展入口。返回引用句柄仍拒绝；接口来源契约返回具体借用枚举器时必须声明BorrowedFrom。借用类型仍不能作为普通泛型类型实参，但泛型拥有者可包含普通元素参数，受约束来源也可返回具体命名借用枚举器。MoveNext与Current保持原有形状选择和模板保持规则；借用视图／聚合本身作为按值Current元素见[RFC 0312](0312-borrowed-current-foreach.md)。
 
 来源求值一次，临时来源保存到循环退出；GetEnumerator返回借用通过既有来源推断传播。隐式枚举器保存真实Copy状态，每轮调用同一槽的MoveNext。Current按值或ref readonly均可使用；ReadOnlySpan字段不提供可写元素地址。借用聚合不拥有缓冲区，离开循环只结束相关借用，不释放来源对象。
 

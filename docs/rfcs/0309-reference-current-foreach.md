@@ -12,7 +12,7 @@
 | ref T | Copy值复制；拥有值共享只读借用 | 可写借用 | 共享只读借用 |
 | ref readonly T | Copy值复制；拥有值共享只读借用 | 拒绝SHP3006 | 共享只读借用 |
 
-Current仍须为public可读实例属性。按值的Copy自动属性继续可用，但不能提供ref地址；拥有自动属性投影也不能隐式移出。借用视图或借用聚合句柄作为Current元素仍拒绝，本RFC不开放ref Span／ref借用聚合句柄。MoveNext和GetEnumerator的成员形状保持原契约。
+Current仍须为public可读实例属性。按值的Copy自动属性继续可用，但不能提供ref地址；拥有自动属性投影也不能隐式移出。借用视图或借用聚合按值Current按[RFC 0312](0312-borrowed-current-foreach.md)接通，ref Span／ref借用聚合句柄仍未开放。MoveNext和GetEnumerator的成员形状保持原契约。
 
 ## 单次求值和每轮借用
 

@@ -6,7 +6,7 @@
 
 非接口命名class／struct可声明public实例GetEnumerator()，按值返回非接口命名枚举器；借用ref struct来源与枚举器按[RFC 0311](0311-borrowed-pattern-foreach.md)的固定字段及来源契约检查。枚举器提供public实例bool MoveNext()及显式声明的public可读实例属性Current。方法必须非泛型、没有显式参数；同名带参数重载不参与隐式枚举选择。仅有可选参数或params的方法也不当作本阶段的无参数模式。
 
-GetEnumerator和MoveNext须各有唯一匹配形状，返回模式须为按值。Current可使用已有用户getter或Copy自动属性；字段、仅set属性、非public属性不能替代它。Current的ref／ref readonly结果按[RFC 0309](0309-reference-current-foreach.md)接通，借用视图／聚合值结果仍拒绝。拥有型自动属性提供的只读投影不能隐式移出，报SHP3017；需要拥有元素时，使用合法getter显式创建或转交独立结果，并继续接受函数体所有权检查。
+GetEnumerator和MoveNext须各有唯一匹配形状，返回模式须为按值。Current可使用已有用户getter或Copy自动属性；字段、仅set属性、非public属性不能替代它。Current的ref／ref readonly结果按[RFC 0309](0309-reference-current-foreach.md)接通，按值借用视图／聚合结果按[RFC 0312](0312-borrowed-current-foreach.md)接通。拥有型自动属性提供的只读投影不能隐式移出，报SHP3017；需要拥有元素时，使用合法getter显式创建或转交独立结果，并继续接受函数体所有权检查。
 
 支持普通及泛型拥有者，包括开放函数中形状已确定的Range<T>等命名类型；成员仍直接绑定到相应类型。类型参数自身的接口约束枚举由[RFC 0308](0308-constrained-pattern-foreach.md)接通；扩展GetEnumerator由[RFC 0310](0310-extension-pattern-foreach.md)接通；ref struct枚举器由[RFC 0311](0311-borrowed-pattern-foreach.md)接通；接口值枚举、继承查找、记录位置参数合成的Current、异步枚举留待后续；ref／ref readonly foreach见RFC0309；不转换到IEnumerable，也不装箱。无可用模式或不支持的结果形状报SHP3017；await沿原SHP0002拒绝，既有类型、访问权限、只读接收者和所有权诊断仍有效。
 

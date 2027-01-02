@@ -101,9 +101,9 @@ internal sealed partial class Frontend
             }
             var getter = FindPatternMethod(receiver.Type, "Current", loop, getter: true);
             if (getter is null) return null;
-            if (getter.ReturnType.IsBorrowedValue || getter.ReturnType == TypeSymbol.Void)
+            if (getter.ReturnType == TypeSymbol.Void || getter.ReturnType.IsBorrowedValue && getter.ReturnMode != ParameterMode.Value)
             {
-                diagnostics.Report("SHP3017", "枚举器 Current 不能返回借用视图或借用聚合句柄。", loop);
+                diagnostics.Report("SHP3017", "枚举器 Current 必须返回值或元素引用；借用视图与聚合句柄只支持按值返回。", loop);
                 return null;
             }
             return ReadInstanceProperty(getter, receiver, [], loop);

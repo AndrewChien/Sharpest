@@ -113,7 +113,6 @@ public sealed class ConstrainedPatternIterationTests
     [InlineData("interface IOther{bool MoveNext();}", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:ICursor,IOther{foreach(var item in source){}}", "SHP3042")]
     [InlineData("interface IOther{int Current{get;}}", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:ICursor,IOther{foreach(var item in source){}}", "SHP3042")]
     [InlineData("interface IBad{int MoveNext();int Current{get;}}", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:IBad{foreach(var item in source){}}", "SHP3017")]
-    [InlineData("interface IBad{bool MoveNext();[BorrowedFrom(\"this\")]ReadOnlySpan<int> Current{get;}}", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:IBad{foreach(var item in source){}}", "SHP3017")]
     [InlineData("", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:ICursor{foreach(ref var item in source){}}", "SHP3017")]
     [InlineData("", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:ICursor{foreach(var item in source)item++;}", "SHP3006")]
     [InlineData("", "static void Bad<S,E>(ref S source)where S:ISource<E>where E:ICursor{foreach(var item in source){ref int alias=ref item;}}", "SHP3006")]
