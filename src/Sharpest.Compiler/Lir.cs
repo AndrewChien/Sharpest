@@ -113,6 +113,11 @@ public sealed record LirStringInterpolation(Slot Target, IReadOnlyList<StringInt
     public IEnumerable<Place> TextInputs => Parts.Select(p => p.Text).OfType<Place>();
     public override IEnumerable<Operand> Inputs => Parts.Where(p => p.Value.HasValue).Select(p => p.Value!.Value);
 }
+public sealed record LirConsoleReadLine(Slot Target, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot Destination => Target;
+    public override IEnumerable<Operand> Inputs => [];
+}
 public sealed record LirConsoleWrite(Place Source, SourceLocation Location, Operand? IsError = null) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -955,6 +960,10 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 return Operand.From(text);
             case HirStringInterpolation interpolation:
                 return LowerStringAssembly(interpolation.Parts, interpolation.Location);
+            case HirConsoleReadLine input:
+                var lineResult = Temporary(input.Type, input.Location);
+                current.Instructions.Add(new LirConsoleReadLine(lineResult, input.Location));
+                return Operand.From(lineResult);
             case HirConsoleWrite output:
                 current.Instructions.Add(new LirConsoleWrite(LowerBorrowPlace(output.Value), output.Location, output.IsError is null ? null : LowerExpression(output.IsError)));
                 return new Operand(TypeSymbol.Void, null, 0);

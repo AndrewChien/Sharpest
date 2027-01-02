@@ -10,7 +10,7 @@ public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Ev
 }
 
 // Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
-public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
+public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
 {
     private readonly System.Text.StringBuilder standardOutput = new();
     public string StandardOutput => standardOutput.ToString();
@@ -567,6 +567,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
             case HirCollection collection: return EvaluateCollection(collection, frame);
             case HirStringLiteral literal:
                 return new(TypeSymbol.String, Fields: literal.Utf8.Select(b => new RuntimeValue(TypeSymbol.Byte, b)).ToArray());
+            case HirConsoleReadLine line: return ReadConsoleLine(line);
             case HirConsoleWrite write:
                 var consoleValue = BorrowPlace(write.Value, frame).Read().RequireInitialized();
                 var consoleContent = consoleValue.Type == TypeSymbol.String

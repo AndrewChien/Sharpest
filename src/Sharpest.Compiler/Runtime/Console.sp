@@ -2,6 +2,8 @@ namespace System
 {
     public static class Console
     {
+        public static string? ReadLine() => null;
+
         public static Sharpest.IO.ConsoleWriter Out => new(false);
         public static Sharpest.IO.ConsoleWriter Error => new(true);
 

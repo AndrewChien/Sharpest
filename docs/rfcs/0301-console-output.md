@@ -59,6 +59,6 @@ CLI统一使用无BOM的UTF-8标准输出，ProcessRunner默认按UTF-8捕获std
 
 控制台路径使用实际Windows转码器及小型原生sink测试桩，覆盖1024字节附近的UTF-8码点边界，并强制每次只接受3个UTF-16码元；重定向路径的对应测试桩强制短字节写入。测试桩没有创建可见窗口，不等同于真实终端显示验收。本轮未做真实终端视觉检查、原生无效句柄／系统错误注入、长输出吞吐、RSS或Rust性能测量，实际批次与失败记录进入进度文档。
 
-Console.Out／Error、可复制的输出句柄及独立标准错误捕获由[RFC 0303](0303-console-error-streams.md)扩展。后续再实现更多格式化重载、输入流、可恢复IO错误与跨平台支持。Rust仍为运行性能、内存和生成代码质量主对照，C#输出差分只验证共同语义。
+Console.Out／Error、可复制的输出句柄及独立标准错误捕获由[RFC 0303](0303-console-error-streams.md)扩展。Console.ReadLine及拥有型行输入由[RFC 0304](0304-console-line-input.md)扩展；后续再实现更多格式化重载、完整输入流、可恢复IO错误与跨平台支持。Rust仍为运行性能、内存和生成代码质量主对照，C#输出差分只验证共同语义。
 
 Windows API参考：[GetStdHandle](https://learn.microsoft.com/en-us/windows/console/getstdhandle)、[GetConsoleMode](https://learn.microsoft.com/en-us/windows/console/getconsolemode)、[WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)、[WriteConsole](https://learn.microsoft.com/en-us/windows/console/writeconsole)、[MultiByteToWideChar](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-multibytetowidechar)。

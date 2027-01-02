@@ -48,6 +48,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
         CollectUsingAliases(roots);
         CollectStaticImports(roots);
         if (diagnostics.HasErrors) return null;
+        var readsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "ReadLine"));
         FunctionSymbol[] entries;
         using (timings?.Measure("frontend.declarations"))
         {
@@ -392,8 +393,23 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill" or "Clear" or "ConvertAll" or "ForEach" or "Copy" ||
                     ArrayPredicateKind(method.Identifier.ValueText) is not null));
-            if (name == "Console") consoleWriteDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText == "Write"));
+            if (name == "Console")
+            {
+                // Omit the input declaration when it is not named, so output-only programs
+                // do not acquire a buffered input runtime merely by importing the facade.
+                if (!readsConsole)
+                {
+                    root = root.RemoveNodes(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                        .Where(method => method.Identifier.ValueText == "ReadLine"), SyntaxRemoveOptions.KeepNoTrivia)!;
+                    root = CSharpSyntaxTree.Create(root, new CSharpParseOptions(LanguageVersion.CSharp12),
+                        "<sharpest-runtime>/Console.sp").GetCompilationUnitRoot();
+                    roots[^1] = root;
+                }
+                consoleWriteDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                    .Where(method => method.Identifier.ValueText == "Write"));
+                consoleReadDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                    .Where(method => method.Identifier.ValueText == "ReadLine"));
+            }
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name is "Index" or "Range") indexRangeGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()

@@ -90,14 +90,14 @@ public sealed class CSharpDifferentialTests
     }
 
     internal static int ExecuteCSharp(string source, string? referenceSupport = null, LanguageVersion languageVersion = LanguageVersion.CSharp12,
-        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null, TextWriter? output = null, TextWriter? error = null)
+        OptimizationLevel optimizationLevel = OptimizationLevel.Release, bool allowUnsafe = false, IReadOnlyList<string>? additionalSources = null, string[]? programArguments = null, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
     {
         var options = new CSharpParseOptions(languageVersion);
         var tree = CSharpSyntaxTree.ParseText(source, options);
         var trees = (referenceSupport is null ? new[] { tree } : new[] { tree, CSharpSyntaxTree.ParseText(referenceSupport, options) })
             .Concat((additionalSources ?? []).Select(text => CSharpSyntaxTree.ParseText(text, options)));
         var references = new List<MetadataReference> { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
-        if (output is not null || error is not null)
+        if (output is not null || error is not null || input is not null)
         {
             references.Add(MetadataReference.CreateFromFile(typeof(Console).Assembly.Location));
             references.Add(MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")));
@@ -113,8 +113,10 @@ public sealed class CSharpDifferentialTests
         var context = new AssemblyLoadContext("CSharpReference", isCollectible: true);
         var previousOutput = Console.Out;
         var previousError = Console.Error;
+        var previousInput = Console.In;
         if (output is not null) Console.SetOut(output);
         if (error is not null) Console.SetError(error);
+        if (input is not null) Console.SetIn(input);
         try
         {
             var assembly = context.LoadFromStream(buffer);
@@ -126,6 +128,7 @@ public sealed class CSharpDifferentialTests
         {
             if (output is not null) Console.SetOut(previousOutput);
             if (error is not null) Console.SetError(previousError);
+            if (input is not null) Console.SetIn(previousInput);
             context.Unload();
         }
     }

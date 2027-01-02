@@ -56,6 +56,6 @@ CLI interpret把目标stdout送到Console.Out、stderr送到Console.Error，正�
 
 短测试核对动态选择两条流、临时属性接收者、具名参数、句柄复制／字段／in借用／默认值／泛型传递、所有权和不支持接口诊断、用户声明隔离、独立sink与资源捕获。共同C#差分只比较两条流各自的共同文本语义；dev／release原生程序及CLI检查真实stdout／stderr分流。
 
-控制台固定窗口和短写路径沿用RFC0301的小型测试桩；没有新做真实终端视觉检查、原生无效句柄／写入失败注入、长输出吞吐、RSS或Rust性能测量。完整TextWriter、重定向设置、输入、可恢复IO及跨平台能力后续独立设计。实际批次、失败和范围限制记入进度，不以局部测试替代完整语言验收。
+控制台固定窗口和短写路径沿用RFC0301的小型测试桩；没有新做真实终端视觉检查、原生无效句柄／写入失败注入、长输出吞吐、RSS或Rust性能测量。按行输入由[RFC 0304](0304-console-line-input.md)扩展；完整TextWriter、重定向设置、其他输入、可恢复IO及跨平台能力后续独立设计。实际批次、失败和范围限制记入进度，不以局部测试替代完整语言验收。
 
 示例见[console-streams](../../examples/console-streams/README.md)。

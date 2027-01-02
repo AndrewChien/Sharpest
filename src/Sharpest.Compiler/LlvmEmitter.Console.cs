@@ -47,11 +47,8 @@ internal sealed partial class LlvmEmitter
         // Redirected output is UTF-8 without a BOM. Console output uses bounded UTF-16
         // stack storage so Unicode display does not depend on the active console code page.
         Line("""
-            declare dllimport ptr @GetStdHandle(i32)
-            declare dllimport i32 @GetConsoleMode(ptr, ptr)
             declare dllimport i32 @WriteFile(ptr, ptr, i32, ptr, ptr)
             declare dllimport i32 @WriteConsoleW(ptr, ptr, i32, ptr, ptr)
-            declare dllimport i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)
             define internal void @sharpest_console_write(ptr %data, i32 %length, i1 %is_error) {
             entry:
               %mode = alloca i32, align 4

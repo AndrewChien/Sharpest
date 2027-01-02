@@ -6,9 +6,15 @@ internal sealed partial class Frontend
 {
     // As with other runtime intrinsics, syntax identity prevents source/path impersonation.
     private readonly HashSet<MethodDeclarationSyntax> consoleWriteDeclarations = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<MethodDeclarationSyntax> consoleReadDeclarations = new(ReferenceEqualityComparer.Instance);
 
     private HirFunction? BindConsoleWriteBody(FunctionSymbol symbol, MethodDeclarationSyntax syntax)
     {
+        if (consoleReadDeclarations.Contains(syntax))
+        {
+            var site = SourceLocation.At(syntax);
+            return new(symbol, new HirBlock([new HirReturn(new HirConsoleReadLine(symbol.ReturnType, site), site)], site));
+        }
         if (!consoleWriteDeclarations.Contains(syntax)) return null;
         var location = SourceLocation.At(syntax);
         var value = new HirVariable(symbol.Parameters[^1], location);

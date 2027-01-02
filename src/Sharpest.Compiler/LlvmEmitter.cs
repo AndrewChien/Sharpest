@@ -194,7 +194,7 @@ internal sealed partial class LlvmEmitter
         }
         if (valueTypes.OfType<SequenceTypeSymbol>().Any(t => TargetLayout.Get(t.ElementType).Size == 0))
             emitter.Line("@sharpest_zst = private global i8 0, align 1");
-        var appendsStrings = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringAppend);
+        var appendsStrings = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirStringAppend or LirConsoleReadLine);
         if (appendsStrings || emitter.lists.Count != 0 || program.Functions.Any(f => f.Slots.Any(s => s.OwnsValue)))
         {
             emitter.EmitHeapRuntime();
@@ -221,8 +221,17 @@ internal sealed partial class LlvmEmitter
         emitter.EmitSortHelpers(program);
         emitter.EmitFloatingSequenceEqualHelpers(program);
         emitter.EmitInterpolationRuntime(program);
-        if (program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).Any(i => i is LirConsoleWrite))
-            emitter.EmitConsoleRuntime();
+        var consoleInstructions = program.Functions.SelectMany(f => f.Blocks).SelectMany(b => b.Instructions).ToArray();
+        var writesConsole = consoleInstructions.Any(i => i is LirConsoleWrite);
+        var readsConsole = consoleInstructions.Any(i => i is LirConsoleReadLine);
+        if (writesConsole || readsConsole)
+        {
+            emitter.Line("declare dllimport ptr @GetStdHandle(i32)");
+            emitter.Line("declare dllimport i32 @GetConsoleMode(ptr, ptr)");
+            emitter.Line("declare dllimport i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)");
+        }
+        if (writesConsole) emitter.EmitConsoleRuntime();
+        if (readsConsole) emitter.EmitConsoleInputRuntime(program.EntryPoint?.Parameters.Count == 1);
         foreach (var function in program.Functions) emitter.EmitFunction(function);
         return emitter;
     }
@@ -777,6 +786,7 @@ internal sealed partial class LlvmEmitter
             case LirSpanCopy copy: EmitSpanCopy(copy); break;
             case LirSpanToArray copy: EmitSpanToArray(copy); break;
             case LirStringLiteral literal: EmitStringLiteral(literal); break;
+            case LirConsoleReadLine input: EmitConsoleReadLine(input); break;
             case LirConsoleWrite output: EmitConsoleWrite(output); break;
             case LirStringConcat text: EmitStringConcat(text); break;
             case LirStringInterpolation text: EmitStringInterpolation(text); break;

@@ -64,27 +64,27 @@ public sealed class Compilation
         return ir;
     }
 
-    public int Interpret(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
+    public int Interpret(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output, error).Run();
+        return new Interpreter(Hir!, stepLimit, output, error, input).Run();
     }
 
-    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
+    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output, error).RunWithResources();
+        return new Interpreter(Hir!, stepLimit, output, error, input).RunWithResources();
     }
 
-    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
+    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output, error).Run(arguments);
+        return new Interpreter(Hir!, stepLimit, output, error, input).Run(arguments);
     }
 
-    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
+    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null, TextReader? input = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output, error).RunWithResources(arguments);
+        return new Interpreter(Hir!, stepLimit, output, error, input).RunWithResources(arguments);
     }
 }
