@@ -398,6 +398,7 @@
 | [结构体 IComparer 原地排序](rfcs/0265-comparer-sort.md) | 排序／查询复用、委托重载、统一私有状态及 introsort 静态调用 |
 | [IComparable 元素默认排序与查询](rfcs/0266-comparable-sequences.md) | Copy 结构体默认顺序、CompareTo 静态分派、接收者快照与迁移差异 |
 | [IEquatable 元素搜索与序列相等](rfcs/0267-equatable-sequences.md) | 默认相等静态分派、多候选短路、List 删除与逐次完整快照 |
+| [Span 前后缀判断](rfcs/0292-span-affixes.md) | StartsWith／EndsWith 的只读窗口、默认值相等、短路与零中间分配 |
 | [Contains 与反向序列搜索](rfcs/0268-reverse-sequence-search.md) | 有界逆向向量扫描、List 范围绝对下标与默认相等静态调用 |
 | [LastIndexOfAny 反向多候选搜索](rfcs/0269-last-index-of-any.md) | 双值／三值／候选视图、最大匹配下标与有界逆向扫描 |
 | [List.IndexOf 范围搜索](rfcs/0270-list-index-ranges.md) | 起点／计数重载、绝对下标、末端空窗口与来源借用 |
