@@ -787,7 +787,9 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 同步文件流按[RFC 0331](docs/rfcs/0331-synchronous-file-streams.md)提供独立原生System.IO.FileStream：Span读写、ReadExactly、64位Length／Position／Seek、创建／截断／追加和Try失败返回。流唯一拥有磁盘句柄，自动drop／using／显式Dispose复用既有资源消费协议，正常清理关闭句柄并释放class；Dispose后访问为编译错误。Append禁止定位到打开时末尾之前，不承诺并发原子追加；部分读写失败保留已发生效果。每个流仍有class分配，路径转换另有临时数组，不配置内部数据缓冲区；调用者可提供固定栈窗口，不据此宣称固定RSS、零分配或Rust性能已达标。完整Stream继承、异步与缓冲／落盘接口沿独立边界。
 
-文件文本按[RFC 0332](docs/rfcs/0332-utf8-file-text.md)提供File.ReadAllText／WriteAllText及Try入口：严格UTF-8读取只跳过开头一份BOM，借助3 B栈前缀窗口直接形成最终缓冲区，校验后由string接管而不复制整份文本。写入借用已有字符串字节，不自动添加BOM或换行；编码／IO失败的Try读取输出为空string。初始文件长度仍受32位上限限制，路径转换仍有临时数组成本；不自动识别UTF-16／UTF-32，不替换非法序列，不宣称完整.NET编码兼容。字节／仅文本写入的程序不因门面存在而加载UTF-8解码器；完整编码、按行文件及异步接口继续独立推进。
+文件文本按[RFC 0332](docs/rfcs/0332-utf8-file-text.md)提供File.ReadAllText／WriteAllText及Try入口：严格UTF-8读取只跳过开头一份BOM，借助3 B栈前缀窗口直接形成最终缓冲区，校验后由string接管而不复制整份文本。写入借用已有字符串字节，不自动添加BOM或换行；编码／IO失败的Try读取输出为空string。初始文件长度仍受32位上限限制，路径转换仍有临时数组成本；不自动识别UTF-16／UTF-32，不替换非法序列，不宣称完整.NET编码兼容。字节／仅文本写入的程序不因门面存在而加载UTF-8解码器；完整编码及异步接口继续独立推进。
+
+同步按行文件读取按[RFC 0333](docs/rfcs/0333-synchronous-stream-reader.md)提供原生StreamReader。它拥有FileStream及4096 B读取窗口，ReadLine返回独立拥有string?，空行与EOF区分；TryReadLine以false／null报告IO或UTF-8错误，并保持后续调用失败，正常EOF为true／null。CR／LF／CRLF及跨块UTF-8按完整行处理，只跳过文件开头一份UTF-8 BOM。短行直接形成结果，跨块长行使用可复用List工作区并复制到最终结果，内存随最长长行和调用者保留的结果增长，不能宣称固定总内存。自动drop／using沿拥有字段清理关闭文件；完整TextReader、其他编码、外部流及异步接口仍独立设计。
 
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 

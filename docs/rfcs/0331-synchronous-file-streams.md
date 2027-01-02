@@ -85,6 +85,6 @@ CanRead／CanWrite／CanSeek、Length及TryGetLength／TryGetPosition允许只�
 
 ## 范围与验证
 
-尚不开放Stream继承、Flush、SetLength、ReadByte、Close、字节数组offset／count重载、缓冲大小／FileOptions构造、外部句柄、异步、文本流、目录、完整错误分类或其他平台。一次性UTF-8文件文本另见[RFC 0332](0332-utf8-file-text.md)。File的一次性读写仍直接实现，不为共享路径助手引入额外流对象。
+尚不开放Stream继承、Flush、SetLength、ReadByte、Close、字节数组offset／count重载、缓冲大小／FileOptions构造、外部句柄、异步、目录、完整错误分类或其他平台。一次性UTF-8文件文本另见[RFC 0332](0332-utf8-file-text.md)，按行读取另见[RFC 0333](0333-synchronous-stream-reader.md)。File的一次性读写仍直接实现，不为共享路径助手引入额外流对象。
 
 运行入口见[file-stream](../../examples/file-stream/README.md)。短验证覆盖模式、权限、共享默认值、EOF及部分效果、64位定位、追加边界、Span窗口、资源消费与同进程排他重开；Rust消费者核对优化原生复制程序的实际字节和退出码。结果与修正记录在[进度](../进度.md)。这些检查只验证功能，Rust性能、内存和生成代码质量仍需独立验收。

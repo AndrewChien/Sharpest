@@ -4,6 +4,8 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../examples/stream-reader/Program.sp" Link="TestInputs/StreamReader/Program.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/stream-reader/consumer.rs" Link="TestInputs/StreamReader/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/file-text/Program.sp" Link="TestInputs/FileText/Program.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/file-text/consumer.rs" Link="TestInputs/FileText/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/file-stream/Program.sp" Link="TestInputs/FileStream/Program.sp" CopyToOutputDirectory="PreserveNewest" />

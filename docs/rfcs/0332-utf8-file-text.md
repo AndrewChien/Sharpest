@@ -47,7 +47,7 @@ Runtime/File.sp以普通源码实现四个入口，无新增HIR／LIR指令。�
 
 UTF-8验证器身份继续受现有重复声明检查保护，源码不能替换其验证函数。原生路径使用.sp验证器，独立解释器使用既有Rune解码参考语义；两者均通过本功能的真实文件输入核对。
 
-ReadAllLines／WriteAllLines、追加文本、StreamReader／StreamWriter、编码参数、替换解码、异步及其他平台尚未开放。需要固定数据窗口时使用[RFC 0331](0331-synchronous-file-streams.md)的FileStream；本API仍读取完整内容。
+按行读取另见[RFC 0333](0333-synchronous-stream-reader.md)的StreamReader。ReadAllLines／WriteAllLines、追加文本、StreamWriter、编码参数、替换解码、异步及其他平台尚未开放。需要固定数据窗口时使用[RFC 0331](0331-synchronous-file-streams.md)的FileStream；本API仍读取完整内容。
 
 ## 使用与验证
 
