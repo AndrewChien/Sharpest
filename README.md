@@ -32,7 +32,7 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 集合也支持[显式消费迭代器来源](docs/rfcs/0318-consuming-collection-sources.md)：数组／List的展开，以及List构造、AddRange、InsertRange可直接消费OwnedIterator<T>。使用IntoIter明确转交已有拥有元素，按已知剩余长度预留目标容量，耗尽后释放来源缓冲区，见[消费示例](examples/consuming-collections/README.md)。
 
-支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。
+支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。另支持[标量in/ref/out借用](docs/rfcs/0321-native-scalar-borrows.md)，在同步调用期间直接读取／修改调用者的数值位置，见[Rust引用示例](examples/native-references/README.md)。
 
 ## 设计目标
 

@@ -23,7 +23,8 @@ public sealed partial class Interpreter
                 nativeLibraries.Add(path, library);
             }
             var address = NativeLibrary.GetExport(library, import.EntryPoint);
-            var inputs = function.Parameters.Select(parameter => NativeScalarType(parameter.Type)).ToArray();
+            var inputs = function.Parameters.Select(parameter => parameter.Mode == ParameterMode.Value
+                ? NativeScalarType(parameter.Type) : NativeScalarType(parameter.Type).MakeByRefType()).ToArray();
             var result = function.ReturnType == TypeSymbol.Void ? typeof(void) : NativeScalarType(function.ReturnType);
             var bridge = new DynamicMethod("SharpestNativeImport", typeof(object), [typeof(object[])]);
             var il = bridge.GetILGenerator();
@@ -32,7 +33,15 @@ public sealed partial class Interpreter
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldc_I4, index);
                 il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Unbox_Any, inputs[index]);
+                if (function.Parameters[index].Mode == ParameterMode.Value) il.Emit(OpCodes.Unbox_Any, inputs[index]);
+                else
+                {
+                    // Pin the scalar box while unmanaged code holds its interior address.
+                    var pinned = il.DeclareLocal(inputs[index], pinned: true);
+                    il.Emit(OpCodes.Unbox, inputs[index].GetElementType()!);
+                    il.Emit(OpCodes.Stloc, pinned);
+                    il.Emit(OpCodes.Ldloc, pinned);
+                }
             }
             il.Emit(OpCodes.Ldc_I8, (long)address);
             il.Emit(OpCodes.Conv_I);
@@ -43,9 +52,51 @@ public sealed partial class Interpreter
             call = bridge.CreateDelegate<Func<object?[], object?>>();
             nativeCalls.Add(function.Id, call);
         }
-        var values = arguments.Select((argument, index) => NativeScalarValue(argument.Value!, function.Parameters[index].Type)).ToArray();
+        var values = new object?[arguments.Length];
+        var borrowed = new Dictionary<(object Root, string Fields), object>();
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            var parameter = function.Parameters[index];
+            if (parameter.Mode == ParameterMode.Value) values[index] = NativeScalarValue(arguments[index].Value!, parameter.Type);
+            else
+            {
+                var place = arguments[index].Reference!;
+                var identity = NativePlaceIdentity(place);
+                if (!borrowed.TryGetValue(identity, out var value))
+                {
+                    value = NativeScalarValue(parameter.Mode == ParameterMode.Out
+                        ? RuntimeValue.Default(parameter.Type) : place.Read().RequireInitialized(), parameter.Type);
+                    borrowed.Add(identity, value);
+                }
+                values[index] = value;
+            }
+        }
         var returned = call(values);
+        for (var index = 0; index < arguments.Length; index++)
+            if (function.Parameters[index].Mode is ParameterMode.Ref or ParameterMode.Out)
+            {
+                var type = function.Parameters[index].Type;
+                arguments[index].Reference!.Write(new(type, NativeScalarBits(values[index], type)));
+            }
         return new(function.ReturnType, NativeScalarBits(returned, function.ReturnType));
+    }
+
+    private static (object Root, string Fields) NativePlaceIdentity(RuntimePlace place)
+    {
+        object root = place.Root;
+        var fields = new List<int>();
+        var value = place.Root.Value;
+        foreach (var field in place.Fields)
+        {
+            if ((value.Object ?? value.List?.Buffer.Object) is { } storage)
+            {
+                root = storage;
+                fields.Clear();
+            }
+            fields.Add(field);
+            value = field == -1 ? value.Variant!.Payload! : value.ReadField(field);
+        }
+        return (root, string.Join(".", fields));
     }
 
     private void ReleaseNativeImports()

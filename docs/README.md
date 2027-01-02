@@ -478,6 +478,7 @@
 | [集合的显式消费来源](rfcs/0318-consuming-collection-sources.md) | OwnedIterator、已知剩余长度预留、拥有转交与泛型协议保持 |
 | [跨文件 partial 方法](rfcs/0319-partial-methods.md) | 定义／实现配对、原始词法上下文、泛型改名及无实现钩子省略 |
 | [标量原生库导入](rfcs/0320-native-scalar-imports.md) | DllImport、Windows x64数值ABI、unsafe调用与EXE／DLL导入表链接 |
+| [原生标量引用参数](rfcs/0321-native-scalar-borrows.md) | 同步in/ref/out、单个数值位置、初始化及不逃逸契约 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。

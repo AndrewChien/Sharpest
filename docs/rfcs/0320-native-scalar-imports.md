@@ -1,6 +1,6 @@
 # RFC 0320：Windows x64标量原生导入
 
-状态：原型。落实根设计第14.1／14.2节的首批入站调用能力，接续[RFC 0250](0250-numeric-scalar-exports.md)的数值C ABI，使Sharpest能调用C／Rust导出的原生DLL。
+状态：原型。落实根设计第14.1／14.2节的首批入站调用能力，接续[RFC 0250](0250-numeric-scalar-exports.md)的数值C ABI，使Sharpest能调用C／Rust导出的原生DLL。数值引用参数扩展见[RFC 0321](0321-native-scalar-borrows.md)。
 
 ## 声明和绑定
 
@@ -27,7 +27,7 @@ static class Program
 
 ## 数值与外部契约
 
-参数限按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void。不接受bool、枚举、字符串、数组、视图、聚合、委托、params、__arglist、参数属性或in/ref/out；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
+参数支持按值byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double，返回相同数值类型或void；这些数值的同步in/ref/out借用见RFC0321。不接受bool、枚举、字符串、数组、视图、聚合、委托、params、__arglist或参数属性；这些类型不能自动进入CLR封送或隐式复制路径。char须显式CharSet.Unicode，传递原始16位码元而不转码；nint／nuint为本目标64位有符号／无符号整数。
 
 每个实际导入调用需要unsafe词法范围。声明作者和调用者保证真实DLL的函数签名、调用约定、外部状态及线程要求与声明一致；错误ABI可破坏进程，编译器只检查源码契约，不能从一个入口名证明外部实现。不得让Rust panic、C++异常或其他未约定展开穿过边界。nint／nuint可作为显式整数句柄，不因此获得safe指针解引用或托管对象固定能力。
 

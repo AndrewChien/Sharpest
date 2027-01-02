@@ -74,13 +74,24 @@ internal sealed partial class Frontend
                 continue;
             }
             var type = BindType(parameter.Type, false, owner.FullName);
-            if (!NumericTypes.IsNumeric(type) || parameter.Modifiers.Count != 0 || parameter.AttributeLists.Count != 0 ||
+            var modifiers = parameter.Modifiers.Where(modifier => !modifier.IsKind(SyntaxKind.ScopedKeyword)).ToArray();
+            var mode = modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.InKeyword) ? ParameterMode.In
+                : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.RefKeyword) ? ParameterMode.Ref
+                : modifiers.Length == 1 && modifiers[0].IsKind(SyntaxKind.OutKeyword) ? ParameterMode.Out : ParameterMode.Value;
+            if (!NumericTypes.IsNumeric(type) || modifiers.Length != 0 && mode == ParameterMode.Value || parameter.AttributeLists.Count != 0 ||
                 type == TypeSymbol.Char && !unicode)
-                diagnostics.Report("SHP3072", "原生导入只支持无修饰符的按值数值标量；char 须显式 CharSet.Unicode。", parameter);
+                diagnostics.Report("SHP3072", "原生导入只支持按值或 in/ref/out 数值标量；char 须显式 CharSet.Unicode。", parameter);
+            var scoped = BindScopedModifier(parameter, type, mode);
             if (parameters.Any(input => input.Name == parameter.Identifier.ValueText)) diagnostics.Report("SHP1003", "参数名称重复。", parameter);
-            if (parameter.Default is not null) optionalSeen = true;
+            if (parameter.Default is not null)
+            {
+                optionalSeen = true;
+                if (mode is ParameterMode.Ref or ParameterMode.Out)
+                    diagnostics.Report("SHP3050", "ref/out 参数不能声明默认值。", parameter);
+            }
             else if (optionalSeen) diagnostics.Report("SHP3050", "必需参数不能出现在可选参数之后。", parameter);
-            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter)));
+            parameters.Add(new(nextVariable++, parameter.Identifier.ValueText, type, SourceLocation.At(parameter), mode)
+                { IsScoped = scoped || mode != ParameterMode.Value });
         }
         if (result != TypeSymbol.Void && !NumericTypes.IsNumeric(result) || result == TypeSymbol.Char && !unicode)
             diagnostics.Report("SHP3072", "原生导入返回需要数值标量或 void；char 须显式 CharSet.Unicode。", method.ReturnType);
@@ -98,7 +109,7 @@ internal sealed partial class Frontend
         if (nativeEntryPoints.TryGetValue(entry, out var previous))
         {
             if (!library.Equals(previous.NativeImport!.Library, StringComparison.OrdinalIgnoreCase) || result != previous.ReturnType ||
-                !parameters.Select(parameter => parameter.Type).SequenceEqual(previous.Parameters.Select(parameter => parameter.Type)))
+                !parameters.Select(parameter => (parameter.Type, parameter.Mode)).SequenceEqual(previous.Parameters.Select(parameter => (parameter.Type, parameter.Mode))))
                 diagnostics.Report("SHP3072", "同一原生入口必须来自同一 DLL 并使用相同 ABI 签名。", method);
         }
         else nativeEntryPoints.Add(entry, symbol);
