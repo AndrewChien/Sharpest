@@ -467,6 +467,7 @@
 | [同步用户枚举模式](rfcs/0307-pattern-foreach.md) | 静态GetEnumerator／MoveNext／Current、按值拥有元素及统一清理 |
 | [接口约束的同步枚举](rfcs/0308-constrained-pattern-foreach.md) | 泛型来源／枚举器／Current、已选契约及静态实现映射 |
 | [引用Current与自定义ref foreach](rfcs/0309-reference-current-foreach.md) | 实际地址写回、只读借用、泛型引用元素及正常清理 |
+| [扩展GetEnumerator与同步foreach](rfcs/0310-extension-pattern-foreach.md) | 按值／in入口、接收者推断、重载及模板选择保持 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。

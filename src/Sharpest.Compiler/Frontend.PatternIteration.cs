@@ -19,9 +19,9 @@ internal sealed partial class Frontend
         {
             var location = SourceLocation.At(loop);
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
-            if (!IsPatternIterationType(source.Type))
-                return Invalid("用户枚举模式需要非接口、非借用聚合的命名类型或具有相应接口约束的类型参数。");
-            var getEnumerator = FindPatternMethod(source.Type, "GetEnumerator", loop);
+            if (source.Type is NamedTypeSymbol { IsInterface: true } || source.Type.IsBorrowedValue)
+                return Invalid("用户枚举来源不能是动态接口值或借用聚合。");
+            var getEnumerator = FindPatternGetEnumerator(source, loop, out var extension);
             if (getEnumerator is null) return new HirEmpty(location);
             var enumeratorType = getEnumerator.ReturnType;
             if (getEnumerator.HasBorrowedResult || !IsPatternIterationType(enumeratorType))
@@ -41,7 +41,9 @@ internal sealed partial class Frontend
                 source = new HirVariable(temporary, location);
             }
             var enumerator = new VariableSymbol(frontend.nextVariable++, "<enumerator>", enumeratorType, location);
-            statements.Add(new HirDeclare(enumerator, ReadInstanceProperty(getEnumerator, source, [], loop.Expression), location));
+            var initial = extension ? BindExtensionEnumerator(getEnumerator, source, loop)
+                : ReadInstanceProperty(getEnumerator, source, [], loop.Expression);
+            statements.Add(new HirDeclare(enumerator, initial, location));
             var receiver = new HirVariable(enumerator, location);
             var current = BindPatternCurrent(receiver, loop);
             if (current is null) return new HirEmpty(location);
@@ -107,7 +109,7 @@ internal sealed partial class Frontend
             return ReadInstanceProperty(getter, receiver, [], loop);
         }
 
-        private FunctionSymbol? FindPatternMethod(TypeSymbol owner, string name, CommonForEachStatementSyntax loop, bool getter = false)
+        private FunctionSymbol? FindPatternMethod(TypeSymbol owner, string name, CommonForEachStatementSyntax loop, bool getter = false, bool reportMissing = true)
         {
             if (frontend.IsConcreteGenericFunction(function) && owner is NamedTypeSymbol implementation &&
                 frontend.patternIterationBindings.TryGetValue((loop, name), out var binding))
@@ -123,6 +125,7 @@ internal sealed partial class Frontend
                     !frontend.genericMethods.ContainsKey(method) && (frontend.constraintDeclarations.ContainsKey(method) ||
                         (getter ? frontend.propertyDeclarations.Any(item => item.Symbol.Location == method.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
                             : frontend.declarations.Any(item => item.Symbol.Location == method.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))).ToArray();
+            if (candidates.Length == 0 && !reportMissing) return null;
             if (candidates.Length != 1)
             {
                 diagnostics.Report("SHP3017", getter ? $"枚举器需要唯一的 public 可读实例属性 {owner}.{name}；字段不能替代该属性。"

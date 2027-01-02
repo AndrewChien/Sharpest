@@ -34,7 +34,7 @@ Current仍须为public可读实例属性。按值的Copy自动属性继续可用
 
 GetEnumerator仍按值返回非借用命名枚举器，或具有相应接口约束的类型参数。本功能不允许枚举器暗中保存对来源的未经检查借用；用户定义的GetEnumerator若显式取走拥有缓冲区，须按原所有权规则恢复其借用接收者。示例中的来源变空是其函数体显式实现的转交效果，不是foreach对所有来源新增的隐式消费行为。
 
-借用聚合枚举器、扩展枚举、异步、接口值／动态IEnumerable和struct释放钩子继续独立推进；ref解构foreach及已有变量解构头部没有开放。没有新增HIR／LIR指令、运行时借用表、接口分派、装箱或遍历堆包装。按值Current已有的独立拥有输出行为保持。
+扩展GetEnumerator见[RFC 0310](0310-extension-pattern-foreach.md)；借用聚合枚举器、异步、接口值／动态IEnumerable和struct释放钩子继续独立推进；ref解构foreach及已有变量解构头部没有开放。没有新增HIR／LIR指令、运行时借用表、接口分派、装箱或遍历堆包装。按值Current已有的独立拥有输出行为保持。
 
 ## 必要验证
 
