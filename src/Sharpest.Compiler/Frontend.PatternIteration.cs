@@ -6,6 +6,13 @@ namespace Sharpest.Compiler;
 
 internal sealed partial class Frontend
 {
+    // These are three implicit calls at one source site. Keep their template
+    // choices separate from each other and from calls in the source expression.
+    private readonly Dictionary<(CommonForEachStatementSyntax Loop, string Member), ConstraintCallBinding> patternIterationBindings = [];
+
+    private static bool IsPatternIterationType(TypeSymbol type) =>
+        type is NamedTypeSymbol { IsInterface: false, IsRefLike: false } or TypeParameterSymbol;
+
     private sealed partial class BodyBinder
     {
         private HirStatement BindPatternForEach(CommonForEachStatementSyntax loop, HirExpression source)
@@ -14,12 +21,13 @@ internal sealed partial class Frontend
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
             if (loop is ForEachStatementSyntax { Type: RefTypeSyntax })
                 diagnostics.Report("SHP3017", "用户枚举模式当前仅支持按值 foreach；ref Current 尚未开放。", loop);
-            if (source.Type is not NamedTypeSymbol { IsInterface: false, IsRefLike: false } owner)
-                return Invalid("用户枚举模式需要非接口、非借用聚合的命名类型。");
-            var getEnumerator = FindPatternMethod(owner, "GetEnumerator", loop);
+            if (!IsPatternIterationType(source.Type))
+                return Invalid("用户枚举模式需要非接口、非借用聚合的命名类型或具有相应接口约束的类型参数。");
+            var getEnumerator = FindPatternMethod(source.Type, "GetEnumerator", loop);
             if (getEnumerator is null) return new HirEmpty(location);
-            if (getEnumerator.HasBorrowedResult || getEnumerator.ReturnType is not NamedTypeSymbol { IsInterface: false, IsRefLike: false } enumeratorType)
-                return Invalid("GetEnumerator 必须按值返回非接口、非借用聚合的枚举器。");
+            var enumeratorType = getEnumerator.ReturnType;
+            if (getEnumerator.HasBorrowedResult || !IsPatternIterationType(enumeratorType))
+                return Invalid("GetEnumerator 必须按值返回非接口、非借用聚合的枚举器或受约束的枚举器类型参数。");
             var moveNext = FindPatternMethod(enumeratorType, "MoveNext", loop);
             if (moveNext is null) return new HirEmpty(location);
             if (moveNext.HasBorrowedResult || moveNext.ReturnType != TypeSymbol.Bool)
@@ -37,24 +45,8 @@ internal sealed partial class Frontend
             var enumerator = new VariableSymbol(frontend.nextVariable++, "<enumerator>", enumeratorType, location);
             statements.Add(new HirDeclare(enumerator, ReadInstanceProperty(getEnumerator, source, [], loop.Expression), location));
             var receiver = new HirVariable(enumerator, location);
-            HirExpression current;
-            if (enumeratorType.Fields.FirstOrDefault(field => field.Name == "Current" && field.IsAutoProperty) is { } property &&
-                frontend.typeDeclarations.SelectMany(item => frontend.TypeMembers(item.Syntax)).OfType<PropertyDeclarationSyntax>()
-                    .Any(syntax => SourceLocation.At(syntax) == property.Location && syntax.Modifiers.Any(SyntaxKind.PublicKeyword)))
-            {
-                if (!property.Type.IsCopy)
-                    return Invalid("Current 自动属性不能按值移出拥有字段；请用 getter 显式创建新的拥有结果。");
-                current = ReadField(receiver, property, location);
-            }
-            else if (frontend.instanceProperties.GetValueOrDefault(Join(enumeratorType.FullName, "Current")) is { } getter &&
-                frontend.propertyDeclarations.Any(item => item.Symbol.Location == getter.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword)))
-            {
-                if (getter.HasBorrowedResult) return Invalid("枚举器 Current 当前须按值返回，不能返回引用或借用值。");
-                current = ReadInstanceProperty(getter, receiver, [], loop);
-            }
-            else return Invalid("枚举器需要 public 可读实例属性 Current；字段不能替代该属性。");
-            if (current.Type == TypeSymbol.Void || current.Type.IsBorrowedValue)
-                return Invalid("枚举器 Current 当前须返回非借用值。");
+            var current = BindPatternCurrent(receiver, loop);
+            if (current is null) return new HirEmpty(location);
             var (variable, body) = loop is ForEachStatementSyntax simple
                 ? BindForEachBody(simple, current.Type, ParameterMode.Value)
                 : BindTupleForEachBody((ForEachVariableStatementSyntax)loop, current.Type, ParameterMode.Value);
@@ -71,16 +63,65 @@ internal sealed partial class Frontend
             }
         }
 
-        private FunctionSymbol? FindPatternMethod(NamedTypeSymbol owner, string name, SyntaxNode site)
+        private HirExpression? BindPatternCurrent(HirExpression receiver, CommonForEachStatementSyntax loop)
         {
-            var target = frontend.functions.GetValueOrDefault(Join(owner.FullName, name));
+            FieldSymbol? property = null;
+            if (receiver.Type is NamedTypeSymbol owner)
+            {
+                if (frontend.IsConcreteGenericFunction(function) && frontend.patternIterationBindings.TryGetValue((loop, "Current"), out var binding))
+                {
+                    var (required, _) = frontend.ConstraintSignature(binding, ConstraintTypeContext(), loop);
+                    property = frontend.FindInterfaceAutoProperty(owner, required);
+                }
+                else if (frontend.TypeMembers(owner).OfType<PropertyDeclarationSyntax>().Any(syntax =>
+                    syntax.Identifier.ValueText == "Current" && syntax.Modifiers.Any(SyntaxKind.PublicKeyword)))
+                    property = owner.Fields.FirstOrDefault(field => field.Name == "Current" && field.IsAutoProperty);
+            }
+            if (property is not null)
+            {
+                if (!property.Type.IsCopy)
+                {
+                    diagnostics.Report("SHP3017", "Current 自动属性不能按值移出拥有字段；请用 getter 显式创建新的拥有结果。", loop);
+                    return null;
+                }
+                return ReadField(receiver, property, SourceLocation.At(loop));
+            }
+            var getter = FindPatternMethod(receiver.Type, "Current", loop, getter: true);
+            if (getter is null) return null;
+            if (getter.HasBorrowedResult || getter.ReturnType == TypeSymbol.Void)
+            {
+                diagnostics.Report("SHP3017", "枚举器 Current 当前须按值返回，不能返回引用或借用值。", loop);
+                return null;
+            }
+            return ReadInstanceProperty(getter, receiver, [], loop);
+        }
+
+        private FunctionSymbol? FindPatternMethod(TypeSymbol owner, string name, CommonForEachStatementSyntax loop, bool getter = false)
+        {
+            if (frontend.IsConcreteGenericFunction(function) && owner is NamedTypeSymbol implementation &&
+                frontend.patternIterationBindings.TryGetValue((loop, name), out var binding))
+                return frontend.ResolveConstraintImplementation(implementation, binding, ConstraintTypeContext(), loop);
+            var target = owner switch
+            {
+                TypeParameterSymbol parameter => frontend.ResolveConstraintMethod(parameter, name, loop, getter),
+                NamedTypeSymbol named => (getter ? frontend.instanceProperties : frontend.functions).GetValueOrDefault(Join(named.FullName, name)),
+                _ => null
+            };
             var candidates = target is null ? [] : (frontend.MethodOverloads(target) ?? [target])
                 .Where(method => method.Receiver is not null && method.Parameters.Count == 1 &&
-                    !frontend.genericMethods.ContainsKey(method) && frontend.declarations.Any(item =>
-                        item.Symbol.Location == method.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))).ToArray();
-            if (candidates.Length == 1) return candidates[0];
-            diagnostics.Report("SHP3017", $"枚举模式需要唯一的 public 无显式参数、非泛型实例方法 {owner}.{name}。", site);
-            return null;
+                    !frontend.genericMethods.ContainsKey(method) && (frontend.constraintDeclarations.ContainsKey(method) ||
+                        (getter ? frontend.propertyDeclarations.Any(item => item.Symbol.Location == method.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))
+                            : frontend.declarations.Any(item => item.Symbol.Location == method.Location && item.Syntax.Modifiers.Any(SyntaxKind.PublicKeyword))))).ToArray();
+            if (candidates.Length != 1)
+            {
+                diagnostics.Report("SHP3017", getter ? $"枚举器需要唯一的 public 可读实例属性 {owner}.{name}；字段不能替代该属性。"
+                    : $"枚举模式需要唯一的 public 无显式参数、非泛型实例方法 {owner}.{name}。", loop);
+                return null;
+            }
+            var selected = candidates[0];
+            if (frontend.IsOpenFunction(function) && frontend.constraintDeclarations.TryGetValue(selected, out var contract))
+                frontend.patternIterationBindings.TryAdd((loop, name), new(contract, ConstraintTypeContext()));
+            return selected;
         }
     }
 }

@@ -42,7 +42,7 @@ internal sealed partial class Frontend
             var result=BindOutputStatement(()=>
             {
                 var source=BindExpression(loop.Expression);
-                if (source.Type is NamedTypeSymbol) return BindPatternForEach(loop,source);
+                if (source.Type is NamedTypeSymbol or TypeParameterSymbol) return BindPatternForEach(loop,source);
                 return loop is ForEachStatementSyntax simple ? BindForEachCore(simple,source) : BindTupleForEach((ForEachVariableStatementSyntax)loop,source);
             },createsScope:true);
             PopScope();return result;
