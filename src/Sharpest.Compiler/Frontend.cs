@@ -74,6 +74,12 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Console");
                 CollectTypes(roots[^1].Members, "");
             }
+            if (!types.ContainsKey("System.Buffers.Binary.BinaryPrimitives") && !nameOfNamespaces.Contains("System.Buffers.Binary.BinaryPrimitives") &&
+                roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "BinaryPrimitives")))
+            {
+                AddRuntime("BinaryPrimitives");
+                CollectTypes(roots[^1].Members, "");
+            }
             if (!types.ContainsKey("System.Array") && !nameOfNamespaces.Contains("System.Array") &&
                 roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Array")))
             {
@@ -420,7 +426,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 consoleReadDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .Where(method => method.Identifier.ValueText == "ReadLine"));
             }
-            if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+            if (name == "BitConverter") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
+            if (name == "BinaryPrimitives") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText is "SingleBits" or "SingleFromBits" or "DoubleBits" or "DoubleFromBits"));
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name is "Index" or "Range") indexRangeGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText is "CheckValue" or "CheckLength"));

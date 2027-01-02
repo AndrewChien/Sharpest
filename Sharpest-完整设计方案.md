@@ -248,6 +248,8 @@ switch 表达式按 [RFC 0187](docs/rfcs/0187-switch-conversions.md) 从已有�
 
 保留从左到右的参数求值顺序。方法重载、扩展方法、`in` 可省略写法必须先在绑定层确定，再做所有权判定，防止优化或借用推断改变调用目标。
 
+System.Buffers.Binary.BinaryPrimitives按[RFC 0328](docs/rfcs/0328-binary-primitives.md)提供short／ushort／int／uint／long／ulong／nint／nuint／float／double的大小端读取、写入及Try版本，以及byte／sbyte和整数的标量字节反转。输入为ReadOnlySpan<byte>，输出为Span<byte>，支持任意字节偏移并保留窗口外内容；浮点保留完整位模式，TryRead短输入输出默认值，TryWrite短输出不改目标，普通短读写走既有边界失败。主体复用普通Sharpest源码及可信位转换，不增加拥有数组或堆分配；批量反转、任意结构重解释和其他数值类型仍未开放。
+
 <a id="s05"></a>
 ## 5. 类型、对象与数据布局
 

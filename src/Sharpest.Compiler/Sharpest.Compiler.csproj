@@ -9,6 +9,7 @@
     <EmbeddedResource Include="Runtime/MathF.sp" LogicalName="Sharpest.Compiler.MathF.sp" />
     <EmbeddedResource Include="Runtime/BitConverter.sp" LogicalName="Sharpest.Compiler.BitConverter.sp" />
     <EmbeddedResource Include="Runtime/BitOperations.sp" LogicalName="Sharpest.Compiler.BitOperations.sp" />
+    <EmbeddedResource Include="Runtime/BinaryPrimitives.sp" LogicalName="Sharpest.Compiler.BinaryPrimitives.sp" />
     <EmbeddedResource Include="Runtime/Disposal.sp" LogicalName="Sharpest.Compiler.Disposal.sp" />
     <EmbeddedResource Include="Runtime/Comparison.sp" LogicalName="Sharpest.Compiler.Comparison.sp" />
     <EmbeddedResource Include="Runtime/Comparable.sp" LogicalName="Sharpest.Compiler.Comparable.sp" />

@@ -4,6 +4,8 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../examples/binary-primitives/Api.sp" Link="TestInputs/BinaryPrimitives/Api.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/binary-primitives/consumer.rs" Link="TestInputs/BinaryPrimitives/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/native-struct-values/Api.sp" Link="TestInputs/NativeStructValues/Api.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/native-struct-values/math.rs" Link="TestInputs/NativeStructValues/math.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/native-struct-values/consumer.rs" Link="TestInputs/NativeStructValues/consumer.rs" CopyToOutputDirectory="PreserveNewest" />

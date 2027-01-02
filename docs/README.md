@@ -485,6 +485,7 @@
 | [顺序布局结构导出](rfcs/0325-sequential-native-struct-exports.md) | 显式StructLayout、自然对齐、嵌套结构及引用／Span ABI |
 | [顺序布局结构导入](rfcs/0326-sequential-native-struct-imports.md) | DllImport结构引用／Span、递归Unicode要求与共享目标布局桥 |
 | [结构按值参数与返回](rfcs/0327-native-struct-values.md) | Windows x64整数载体、独立结构副本、隐藏返回缓冲区及双向互操作 |
+| [BinaryPrimitives字节序操作](rfcs/0328-binary-primitives.md) | 整数／浮点大小端读写、Try失败协议及标量字节反转 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。

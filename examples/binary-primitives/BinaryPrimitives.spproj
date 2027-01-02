@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>binary</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeExport Include="read32le" Method="Sharpest.Binary.Api.Read32Little" />
+    <NativeExport Include="read32be" Method="Sharpest.Binary.Api.Read32Big" />
+    <NativeExport Include="try_decode" Method="Sharpest.Binary.Api.TryDecode" />
+    <NativeExport Include="try_encode" Method="Sharpest.Binary.Api.TryEncode" />
+    <NativeExport Include="reverse" Method="Sharpest.Binary.Api.Reverse" />
+    <NativeExport Include="run" Method="Sharpest.Binary.Api.Run" />
+  </ItemGroup>
+</Project>
