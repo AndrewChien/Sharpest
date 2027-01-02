@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Sharpest.Compiler;
+using Sharpest.Cli;
 
 return await MainAsync(args);
 
@@ -62,6 +63,8 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
               sharpest build-library <file.sp> [more.sp ...] --export name=Full.Type.Method [-o path.dll] [--profile dev|release]
               sharpest run <file.sp> [more.sp ...] [-o path.exe] [--profile dev|release]
 
+            以上命令可用单个 <project.spproj> 替代源码列表；build 按项目 OutputType 生成 EXE 或 DLL。
+            项目默认输出到项目目录 bin/<profile>/；-o 和 --profile 可覆盖默认配置。
             任意命令可附加 --timings path.json，记录分阶段诊断（不含进程启动）。
             build/build-library/run 可附加 --cache-dir path，复用已验证的原生对象；默认禁用。
 
@@ -75,10 +78,10 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         var command = args[0];
         if (command is not ("check" or "interpret" or "emit-llvm" or "layout" or "build" or "build-library" or "run"))
             throw new ArgumentException($"未知命令 {command}。使用 --help 查看帮助。");
-        var sources = new List<SourceFile>();
+        var inputs = new List<string>();
         var exports = new List<NativeExport>();
         string? output = null;
-        var optimize = false;
+        string? profile = null;
         NativeObjectCache? cache = null;
         for (var i = 1; i < args.Length; i++)
         {
@@ -91,7 +94,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
             {
                 if (++i == args.Length || args[i] is not ("dev" or "release"))
                     throw new ArgumentException("--profile 必须为 dev 或 release。");
-                optimize = args[i] == "release";
+                profile = args[i];
             }
             else if (args[i] == "--cache-dir")
             {
@@ -112,22 +115,44 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
             else
             {
                 var path = Path.GetFullPath(args[i]);
-                if (!Path.GetExtension(path).Equals(".sp", StringComparison.OrdinalIgnoreCase))
-                    throw new ArgumentException($"输入必须为 .sp 文件：{path}");
-                using (timings?.Measure("source.read")) sources.Add(new(path, await File.ReadAllTextAsync(path)));
+                if (!Path.GetExtension(path).Equals(".sp", StringComparison.OrdinalIgnoreCase) && !IsProject(path))
+                    throw new ArgumentException($"输入必须为 .sp 文件或单个 .spproj 项目：{path}");
+                inputs.Add(path);
             }
         }
-        if (sources.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件。");
-        if (command != "build-library" && exports.Count != 0)
-            throw new ArgumentException("--export 只用于 build-library。");
+        if (inputs.Count == 0) throw new ArgumentException("至少需要一个 .sp 文件或单个 .spproj 项目。");
+        if (inputs.Any(IsProject) && inputs.Count != 1)
+            throw new ArgumentException(".spproj 项目必须单独指定，不能混入源码列表或其他项目。");
+        SharpestProject? project = null;
+        if (IsProject(inputs[0]))
+            using (timings?.Measure("project.load")) project = SharpestProject.Load(inputs[0]);
+        var isLibrary = project?.IsLibrary ?? (command == "build-library");
+        if (project is not null && command == "build-library" && !isLibrary)
+            throw new ArgumentException("build-library 需要 OutputType=Library 的项目。");
+        if (isLibrary && command is "run" or "interpret")
+            throw new ArgumentException("Library 项目不能直接 run 或 interpret；请使用原生导出函数。");
+        if (exports.Count != 0 && command != "build-library" && !(command == "build" && isLibrary))
+            throw new ArgumentException("--export 只用于 build-library 或 Library 项目的 build。");
+        if (project is not null) exports.InsertRange(0, project.Exports);
+        profile ??= project?.Profile ?? "dev";
+        var optimize = profile == "release";
         if (cache is not null && command is not ("build" or "build-library" or "run"))
             throw new ArgumentException("--cache-dir 只用于 build/build-library/run。");
+        var sources = new List<SourceFile>();
+        foreach (var path in project?.SourcePaths ?? inputs)
+            using (timings?.Measure("source.read")) sources.Add(new(path, await File.ReadAllTextAsync(path)));
         var stopwatch = Stopwatch.StartNew();
-        var compilation = command == "build-library"
+        var compilation = isLibrary
             ? Compilation.CreateLibraryWithTimings(timings, sources.ToArray())
             : Compilation.CreateWithTimings(timings, sources.ToArray());
         foreach (var diagnostic in compilation.Diagnostics) Console.Error.WriteLine(diagnostic);
         if (!compilation.Success) return 1;
+        if (isLibrary)
+        {
+            try { compilation.ValidateNativeExports(exports); }
+            catch (ArgumentException error) when (project is not null)
+            { throw new ArgumentException($"{project.ProjectPath}: {error.Message}", error); }
+        }
         switch (command)
         {
             case "check":
@@ -137,7 +162,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 Console.WriteLine(compilation.Interpret());
                 return 0;
             case "emit-llvm":
-                Console.Write(compilation.EmitLlvm());
+                Console.Write(isLibrary ? compilation.EmitLibraryLlvm(exports) : compilation.EmitLlvm());
                 return 0;
             case "layout":
                 if (compilation.Lir!.LayoutTypes.Contains(TypeSymbol.String))
@@ -184,15 +209,15 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 }
                 return 0;
             default:
-                if (command == "build-library")
+                if (isLibrary)
                 {
-                    output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".dll");
+                    output ??= project?.DefaultOutputPath(profile) ?? Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".dll");
                     var library = await NativeBuild.BuildLibraryAsync(compilation, output, exports, optimize, cache: cache);
                     Console.WriteLine($"已生成 {library.LibraryPath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
                     PrintCacheStatus(cache);
                     return 0;
                 }
-                output ??= Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".exe");
+                output ??= project?.DefaultOutputPath(profile) ?? Path.Combine("artifacts", Path.GetFileNameWithoutExtension(sources[0].Path) + ".exe");
                 var result = await NativeBuild.BuildAsync(compilation, output, optimize, cache: cache);
                 Console.WriteLine($"已生成 {result.ExecutablePath}（{stopwatch.Elapsed.TotalMilliseconds:F0} ms）。");
                 PrintCacheStatus(cache);
@@ -215,6 +240,8 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
         return 2;
     }
 }
+
+static bool IsProject(string path) => Path.GetExtension(path).Equals(".spproj", StringComparison.OrdinalIgnoreCase);
 
 static void PrintCacheStatus(NativeObjectCache? cache)
 {

@@ -106,6 +106,8 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/cont
 | `run <file.sp> [more.sp ...]` | 编译并运行原生程序 |
 | `--help` | 查看参数与选项 |
 
+也可以将源码列表替换为单个 `.spproj` 项目，例如 `sharpest build examples/projects/console/Hello.spproj`；项目集中声明源码、目标类型和原生导出，默认输出到项目目录的 `bin/<profile>/`。格式与边界见[基础项目文件](docs/rfcs/0299-basic-project-files.md)及[项目示例](examples/projects/README.md)。
+
 构建与运行支持 `--profile dev|release` 和 `-o <输出路径>`。`build`、`build-library`、`run` 可通过 `--cache-dir <目录>` 启用[原生对象缓存](docs/原生对象缓存.md)，默认禁用，前端和安全检查仍每次执行。多文件输入、库导出和各语言特性示例见[使用指南](docs/使用指南.md#命令与示例)。
 
 ## 文档

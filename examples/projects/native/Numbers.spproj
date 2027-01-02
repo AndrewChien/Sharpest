@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Sharpest.Numbers</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Api.sp" />
+    <Compile Include="../console/Core/Numbers.sp" />
+    <NativeExport Include="sum" Method="Demo.Api.Sum" />
+  </ItemGroup>
+</Project>

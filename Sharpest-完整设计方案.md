@@ -1126,7 +1126,7 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 ### 15.1 命令行
 
-以下是拟定命令，尚未实现：
+以下是最终拟定的命令形态。当前已有显式源码和基础.spproj项目入口，详细命令见使用指南；无参数项目发现、new／test／fmt／migrate及SDK集成仍待实现：
 
 ```text
 sharpest new console
@@ -1144,6 +1144,8 @@ sharpest build --timings --explain-cache
 初期可以作为 `dotnet` 工具分发驱动，但目标程序不依赖 `dotnet`。包管理和项目结构应保持 .NET 开发习惯，避免同时发明与语言价值无关的新格式。
 
 ### 15.2 项目配置
+
+当前按[RFC 0299](docs/rfcs/0299-basic-project-files.md)提供基础.spproj XML读取：统一组织同次编译的.sp输入、Exe／Library、dev／release、目标名称和显式原生导出，复用现有check／build／run等入口。支持默认源码发现及顺序显式列表，路径相对项目目录，默认输出进入bin/<profile>；命令行可覆盖配置。Library的check验证实际C ABI契约，不要求Main。此阶段不执行MSBuild，Sdk／Import／Target、条件表达式、通配符、包与项目引用均明确拒绝。
 
 建议复用 XML/MSBuild 项目外形，用专用 SDK 明确选择 Sharpest。下面仅是未来的配置示意，`Sharpest.Sdk/0.1.0` 并不表示已发布：
 

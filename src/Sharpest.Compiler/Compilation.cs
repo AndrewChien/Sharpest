@@ -49,6 +49,12 @@ public sealed class Compilation
         return ir;
     }
 
+    public void ValidateNativeExports(IReadOnlyList<NativeExport> exports)
+    {
+        if (!Success) throw new InvalidOperationException("有编译错误，不能验证原生导出。");
+        NativeExport.Resolve(Lir!, exports);
+    }
+
     public string EmitLibraryLlvm(IReadOnlyList<NativeExport> exports)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能生成 LLVM IR。");
