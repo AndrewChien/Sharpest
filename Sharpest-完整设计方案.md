@@ -791,6 +791,8 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 同步按行文件读取按[RFC 0333](docs/rfcs/0333-synchronous-stream-reader.md)提供原生StreamReader。它拥有FileStream及4096 B读取窗口，ReadLine返回独立拥有string?，空行与EOF区分；TryReadLine以false／null报告IO或UTF-8错误，并保持后续调用失败，正常EOF为true／null。CR／LF／CRLF及跨块UTF-8按完整行处理，只跳过文件开头一份UTF-8 BOM。短行直接形成结果，跨块长行使用可复用List工作区并复制到最终结果，内存随最长长行和调用者保留的结果增长，不能宣称固定总内存。自动drop／using沿拥有字段清理关闭文件；完整TextReader、其他编码、外部流及异步接口仍独立设计。
 
+同步缓冲文本输出按[RFC 0334](docs/rfcs/0334-synchronous-stream-writer.md)提供原生StreamWriter：拥有FileStream及4096 B字节窗口，Write借用已有UTF-8，WriteLine追加CRLF，不自动添加BOM；短内容合并，大块在空窗口时直接借用写出。Flush提交窗口，正常Dispose先刷新再关闭；已报告写入错误后停止重试，防止部分写入重复。TryWrite成功可能仍有内容留在窗口，业务应显式检查TryFlush后决定成功；刷新不承诺掉电持久化或回滚。窗口及对象有固定请求成本，路径转换另有临时数组，连续写已有文本不新增每次调用的拥有缓冲区；仅写入器不加载UTF-8验证器。完整TextWriter、AutoFlush、其他编码、外部流和异步仍独立推进。
+
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 
 ### 8.5 分配器

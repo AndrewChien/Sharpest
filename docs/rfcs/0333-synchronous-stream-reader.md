@@ -20,7 +20,7 @@ namespace System.IO
 
 这是Sharpest独立原生类型，不继承完整TextReader，也不转发CLR。路径构造、ReadLine、using的调用拼写沿用C#；路径共享借用，不消费原字符串。支持普通／全局导入及类型／命名空间别名。TryOpen／TryReadLine是Sharpest扩展。
 
-内部以FileMode.Open、FileAccess.Read、FileShare.Read打开同步磁盘文件，独占拥有该FileStream，不向外暴露底层对象或句柄。TryOpen失败输出null，普通构造失败panic。其他编码、现有Stream参数、缓冲大小、leaveOpen、Read／Peek／ReadToEnd、EndOfStream、BaseStream、Close及异步接口当前未开放。
+内部以FileMode.Open、FileAccess.Read、FileShare.Read打开同步磁盘文件，独占拥有该FileStream，不向外暴露底层对象或句柄。TryOpen失败输出null，普通构造失败panic。其他编码、现有Stream参数、缓冲大小、leaveOpen、Read／Peek／ReadToEnd、EndOfStream、BaseStream、Close及异步接口当前未开放。对应缓冲文本写入见[RFC 0334](0334-synchronous-stream-writer.md)。
 
 ## 行、EOF与错误
 

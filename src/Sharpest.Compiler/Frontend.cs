@@ -68,7 +68,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var mentionsFileStream = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) &&
                 token.ValueText is "FileStream" or "FileMode" or "FileAccess" or "FileShare" or "SeekOrigin"));
             var mentionsStreamReader = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "StreamReader"));
-            if (usesStrings || mentionsConsole || mentionsFile || mentionsFileStream || mentionsStreamReader || topLevelRoot is not null) AddRuntime("Text");
+            var mentionsStreamWriter = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "StreamWriter"));
+            if (usesStrings || mentionsConsole || mentionsFile || mentionsFileStream || mentionsStreamReader || mentionsStreamWriter || topLevelRoot is not null) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             var hasUtf8Runtime = constructsUtf8;
             CollectTypeParts(roots);
@@ -99,12 +100,13 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 CollectTypes(roots[^1].Members, "");
             }
             var usesStreamReader = mentionsStreamReader && !types.ContainsKey("System.IO.StreamReader") && !nameOfNamespaces.Contains("System.IO.StreamReader");
-            if (usesStreamReader && (types.ContainsKey("System.IO.FileStream") || nameOfNamespaces.Contains("System.IO.FileStream")))
+            var usesStreamWriter = mentionsStreamWriter && !types.ContainsKey("System.IO.StreamWriter") && !nameOfNamespaces.Contains("System.IO.StreamWriter");
+            if ((usesStreamReader || usesStreamWriter) && (types.ContainsKey("System.IO.FileStream") || nameOfNamespaces.Contains("System.IO.FileStream")))
             {
-                diagnostics.Report("SHP3070", "原生 StreamReader 需要编译器提供的 System.IO.FileStream；源码同名类型不能替代其资源协议。", roots[0]);
+                diagnostics.Report("SHP3070", "原生文本流需要编译器提供的 System.IO.FileStream；源码同名类型不能替代其资源协议。", roots[0]);
                 return null;
             }
-            if ((mentionsFileStream || usesStreamReader) && !types.ContainsKey("System.IO.FileStream") && !nameOfNamespaces.Contains("System.IO.FileStream"))
+            if ((mentionsFileStream || usesStreamReader || usesStreamWriter) && !types.ContainsKey("System.IO.FileStream") && !nameOfNamespaces.Contains("System.IO.FileStream"))
             {
                 if (types.ContainsKey("System.IDisposable") || nameOfNamespaces.Contains("System.IDisposable"))
                 {
@@ -122,6 +124,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     CollectTypes(roots[^1].Members, "");
                 }
                 AddRuntime("StreamReader");
+                CollectTypes(roots[^1].Members, "");
+            }
+            if (usesStreamWriter)
+            {
+                AddRuntime("StreamWriter");
                 CollectTypes(roots[^1].Members, "");
             }
             if (!types.ContainsKey("System.Array") && !nameOfNamespaces.Contains("System.Array") &&
@@ -479,7 +486,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "<sharpest-runtime>/File.sp").GetCompilationUnitRoot();
                 roots[^1] = root;
             }
-            if (name is "File" or "FileStream" or "StreamReader") fileGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            if (name is "File" or "FileStream" or "StreamReader" or "StreamWriter") fileGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText == "Check"));
             if (name == "BitConverter") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BinaryPrimitives") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()

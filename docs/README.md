@@ -491,6 +491,7 @@
 | [同步原生文件流](rfcs/0331-synchronous-file-streams.md) | FileStream、Span流式读写、64位定位、追加边界与using释放 |
 | [严格UTF-8文件文本](rfcs/0332-utf8-file-text.md) | ReadAllText／WriteAllText、BOM、Try失败返回与缓冲区接管 |
 | [同步UTF-8按行文件读取器](rfcs/0333-synchronous-stream-reader.md) | StreamReader、空行／EOF／错误、跨块换行与资源清理 |
+| [同步UTF-8缓冲文件写入器](rfcs/0334-synchronous-stream-writer.md) | StreamWriter、短写合并、大块直写、刷新／追加及确定性关闭 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。
