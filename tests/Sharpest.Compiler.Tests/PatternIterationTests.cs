@@ -120,7 +120,7 @@ public sealed class PatternIterationTests
     [InlineData("struct R{public E GetEnumerator()=>new E();}", "struct E{public bool MoveNext()=>false;public int Current;}")]
     [InlineData("struct R{public E GetEnumerator()=>new E();}", "struct E{public bool MoveNext()=>false;internal int Current=>0;}")]
     [InlineData("struct R{public E GetEnumerator()=>new E();}", "struct E{public bool MoveNext()=>false;public int Current{set{}}}")]
-    [InlineData("struct R{public E GetEnumerator()=>new E();}", "struct E{int i;public bool MoveNext()=>false;public ref int Current=>ref i;}")]
+    [InlineData("struct R{public E GetEnumerator()=>new E();}", "struct E{public bool MoveNext()=>false;public System.ReadOnlySpan<int> Current=>System.ReadOnlySpan<int>.Empty;}")]
     public void Unsupported_pattern_shapes_are_diagnosed(string range, string enumerator)
         => Reject(range + enumerator + "static class Program{public static int Main(){foreach(var n in new R()){}return 0;}}", "SHP3017");
 

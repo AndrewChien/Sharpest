@@ -10,4 +10,4 @@ dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll interpret examples/cons
 dotnet src/Sharpest.Cli/bin/Release/net10.0/sharpest.dll run examples/constrained-pattern-foreach/ConstrainedForEach.spproj --profile release
 ~~~
 
-目标标准输出为一行18，interpret另显示入口结果0。约束不产生动态接口值；ref／借用枚举器、扩展枚举、异步及struct释放钩子尚未开放。本例仅展示泛型语义，不是运行性能或内存验收结果。
+目标标准输出为一行18，interpret另显示入口结果0。约束不产生动态接口值；引用Current与ref／ref readonly遍历见[RFC 0309](../../docs/rfcs/0309-reference-current-foreach.md)；借用聚合枚举器、扩展枚举、异步及struct释放钩子尚未开放。本例仅展示泛型语义，不是运行性能或内存验收结果。

@@ -763,7 +763,7 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 `List<T>` 不默认使用每元素堆盒子。若 T 本身是 `class`，元素仍是拥有对象的句柄；需要完全内嵌元素时使用适当的 struct。分配次数由数据模型决定，编译器不能替开发者消除所有对象层级。
 
-`foreach` 优先采用静态、无分配枚举器。[RFC 0307](docs/rfcs/0307-pattern-foreach.md)接通public无显式参数GetEnumerator／MoveNext和按值Current的同步实例模式；命名class／struct及其泛型拥有者直接静态调用，来源仅求值一次，可变枚举器保留同一槽，简单／解构头部复用正常作用域清理。Copy自动属性与独立拥有getter结果可用；[RFC 0308](docs/rfcs/0308-constrained-pattern-foreach.md)接通来源与枚举器类型参数的接口约束，三个隐式成员分别保存开放契约并按完整替换签名静态具体化；泛型Current与Copy自动属性映射沿既有接口和所有权规则。ref／借用枚举器、扩展及接口值来源继续单独定义，struct释放钩子仍拒绝。遍历中不允许会使元素引用失效的修改。完整 `IEnumerable<T>` 与 LINQ 的延迟执行、闭包和共享生命周期要逐项实现，不能仅因方法名一致就宣称兼容。
+`foreach` 优先采用静态、无分配枚举器。[RFC 0307](docs/rfcs/0307-pattern-foreach.md)接通public无显式参数GetEnumerator／MoveNext和按值Current的同步实例模式；命名class／struct及其泛型拥有者直接静态调用，来源仅求值一次，可变枚举器保留同一槽，简单／解构头部复用正常作用域清理。Copy自动属性与独立拥有getter结果可用；[RFC 0308](docs/rfcs/0308-constrained-pattern-foreach.md)接通来源与枚举器类型参数的接口约束，三个隐式成员分别保存开放契约并按完整替换签名静态具体化；泛型Current与Copy自动属性映射沿既有接口和所有权规则。[RFC 0309](docs/rfcs/0309-reference-current-foreach.md)接通引用Current及ref／ref readonly头部：Copy读取为值快照，拥有引用元素的普通读取为共享只读借用，引用不能逃出枚举器寿命，当前轮借用在下一次MoveNext前结束。借用聚合枚举器、扩展及接口值来源继续单独定义，struct释放钩子仍拒绝。遍历中不允许会使元素引用失效的修改。完整 `IEnumerable<T>` 与 LINQ 的延迟执行、闭包和共享生命周期要逐项实现，不能仅因方法名一致就宣称兼容。
 
 ### 8.4 标准库分层
 

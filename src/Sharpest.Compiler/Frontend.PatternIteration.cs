@@ -19,8 +19,6 @@ internal sealed partial class Frontend
         {
             var location = SourceLocation.At(loop);
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
-            if (loop is ForEachStatementSyntax { Type: RefTypeSyntax })
-                diagnostics.Report("SHP3017", "用户枚举模式当前仅支持按值 foreach；ref Current 尚未开放。", loop);
             if (!IsPatternIterationType(source.Type))
                 return Invalid("用户枚举模式需要非接口、非借用聚合的命名类型或具有相应接口约束的类型参数。");
             var getEnumerator = FindPatternMethod(source.Type, "GetEnumerator", loop);
@@ -47,11 +45,24 @@ internal sealed partial class Frontend
             var receiver = new HirVariable(enumerator, location);
             var current = BindPatternCurrent(receiver, loop);
             if (current is null) return new HirEmpty(location);
+            var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
+            var reference = (loop as ForEachStatementSyntax)?.Type as RefTypeSyntax;
+            var mode = reference is null
+                ? returnedMode != ParameterMode.Value && !current.Type.IsCopy ? ParameterMode.In : ParameterMode.Value
+                : reference.ReadOnlyKeyword.IsKind(SyntaxKind.ReadOnlyKeyword) ? ParameterMode.In : ParameterMode.Ref;
+            if (reference is not null && returnedMode == ParameterMode.Value)
+                return Invalid("ref foreach 需要引用返回的 Current；按值属性不能提供迭代地址。");
+            if (mode == ParameterMode.Ref && returnedMode == ParameterMode.In)
+            {
+                diagnostics.Report("SHP3006", "ref readonly Current 不能用于可写 ref foreach。", loop);
+                return new HirEmpty(location);
+            }
             var (variable, body) = loop is ForEachStatementSyntax simple
-                ? BindForEachBody(simple, current.Type, ParameterMode.Value)
-                : BindTupleForEachBody((ForEachVariableStatementSyntax)loop, current.Type, ParameterMode.Value);
+                ? BindForEachBody(simple, current.Type, mode)
+                : BindTupleForEachBody((ForEachVariableStatementSyntax)loop, current.Type, mode);
+            HirExpression initializer = mode == ParameterMode.Value ? current : new HirBorrowArgument(current, mode, location);
             statements.Add(new HirWhile(ReadInstanceProperty(moveNext, receiver, [], loop),
-                new HirBlock([new HirDeclare(variable, current, location), body], location), location));
+                new HirBlock([new HirDeclare(variable, initializer, location), body], location), location));
             // Ordinary scope cleanup covers exhaustion, break and return, including
             // an owning class enumerator's IDisposable hook and remaining fields.
             return new HirBlock(statements, location);
@@ -88,9 +99,9 @@ internal sealed partial class Frontend
             }
             var getter = FindPatternMethod(receiver.Type, "Current", loop, getter: true);
             if (getter is null) return null;
-            if (getter.HasBorrowedResult || getter.ReturnType == TypeSymbol.Void)
+            if (getter.ReturnType.IsBorrowedValue || getter.ReturnType == TypeSymbol.Void)
             {
-                diagnostics.Report("SHP3017", "枚举器 Current 当前须按值返回，不能返回引用或借用值。", loop);
+                diagnostics.Report("SHP3017", "枚举器 Current 不能返回借用视图或借用聚合句柄。", loop);
                 return null;
             }
             return ReadInstanceProperty(getter, receiver, [], loop);
