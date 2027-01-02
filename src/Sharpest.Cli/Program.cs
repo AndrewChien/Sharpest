@@ -172,7 +172,7 @@ static async Task<int> RunCommandAsync(string[] args, BuildTimings? timings)
                 Console.WriteLine($"检查通过：{sources.Count} 个文件。");
                 return 0;
             case "interpret":
-                Console.WriteLine(compilation.Interpret(programArguments, output: Console.Out));
+                Console.WriteLine(compilation.Interpret(programArguments, output: Console.Out, error: Console.Error));
                 return 0;
             case "emit-llvm":
                 Console.Write(isLibrary ? compilation.EmitLibraryLlvm(exports) : compilation.EmitLlvm());

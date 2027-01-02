@@ -110,7 +110,7 @@ dotnet run --project src/Sharpest.Cli -c Release --no-build -- run examples/cont
 
 可执行入口支持 `static int/void Main(string[] args)`；`run` 与 `interpret` 用 `--` 透传目标参数，例如 `sharpest interpret examples/command-line/Program.sp -- --byte-length "A中😀"`。参数采用现有拥有数组和 UTF-8 字符串语义，详见[命令行参数示例](examples/command-line/README.md)与[RFC 0300](docs/rfcs/0300-command-line-arguments.md)。
 
-原生文本输出支持 `System.Console.Write(string)`、`WriteLine(string)` 和 `WriteLine()`：只读借用已有字符串，重定向时输出无BOM UTF-8，Windows控制台处理Unicode。另支持int／uint／long／ulong／bool／char重载，标量格式化复用固定栈字节区，详见[标量示例](examples/console-scalars/README.md)与[RFC 0302](docs/rfcs/0302-console-scalar-output.md)；字符串及平台输出契约见[RFC 0301](docs/rfcs/0301-console-output.md)。
+原生文本输出支持 `System.Console.Write(string)`、`WriteLine(string)` 和 `WriteLine()`：只读借用已有字符串，重定向时输出无BOM UTF-8，Windows控制台处理Unicode。另支持int／uint／long／ulong／bool／char重载，标量格式化复用固定栈字节区，详见[标量示例](examples/console-scalars/README.md)与[RFC 0302](docs/rfcs/0302-console-scalar-output.md)；字符串及平台输出契约见[RFC 0301](docs/rfcs/0301-console-output.md)。`Console.Out / Console.Error` 支持分别写标准输出和标准错误，返回可保存和复制的 `Sharpest.IO.ConsoleWriter` 句柄；类型兼容边界见[RFC 0303](docs/rfcs/0303-console-error-streams.md)与[标准流示例](examples/console-streams/README.md)。
 
 构建与运行支持 `--profile dev|release` 和 `-o <输出路径>`。`build`、`build-library`、`run` 可通过 `--cache-dir <目录>` 启用[原生对象缓存](docs/原生对象缓存.md)，默认禁用，前端和安全检查仍每次执行。多文件输入、库导出和各语言特性示例见[使用指南](docs/使用指南.md#命令与示例)。
 

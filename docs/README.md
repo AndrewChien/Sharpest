@@ -460,6 +460,7 @@
 | [程序入口参数与 CLI 透传](rfcs/0300-command-line-arguments.md) | Main(string[] args)、拥有参数清理、Windows UTF-8 引导与--边界 |
 | [基础控制台输出](rfcs/0301-console-output.md) | Console字符串输出、UTF-8重定向、固定栈转码及输出捕获 |
 | [Console标量输出](rfcs/0302-console-scalar-output.md) | 整数／bool／char重载、固定栈格式化与UTF-8字符边界 |
+| [Console标准流与输出句柄](rfcs/0303-console-error-streams.md) | Out／Error、可复制的ConsoleWriter与独立stderr捕获 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 
 设计方案包含尚待实现的目标；判断当前支持范围时应结合使用指南与对应 RFC。进度和历史记录中的测试计数、性能数字只适用于各自注明的批次。原始实验报告、源码快照、二进制与指纹保存在本机 `benchmarks/results/`，不再进入 Git；普通克隆不含这些原始产物，历史回放需要独立归档。该路径以仓库根目录为基准，详见[基准证据与归档](基准证据与归档.md)。

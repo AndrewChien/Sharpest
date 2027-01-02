@@ -64,27 +64,27 @@ public sealed class Compilation
         return ir;
     }
 
-    public int Interpret(int stepLimit = 1_000_000, TextWriter? output = null)
+    public int Interpret(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output).Run();
+        return new Interpreter(Hir!, stepLimit, output, error).Run();
     }
 
-    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000, TextWriter? output = null)
+    public InterpretationResult InterpretWithResources(int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output).RunWithResources();
+        return new Interpreter(Hir!, stepLimit, output, error).RunWithResources();
     }
 
-    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null)
+    public int Interpret(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output).Run(arguments);
+        return new Interpreter(Hir!, stepLimit, output, error).Run(arguments);
     }
 
-    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null)
+    public InterpretationResult InterpretWithResources(IReadOnlyList<string> arguments, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
     {
         if (!Success) throw new InvalidOperationException("有编译错误，不能执行。");
-        return new Interpreter(Hir!, stepLimit, output).RunWithResources(arguments);
+        return new Interpreter(Hir!, stepLimit, output, error).RunWithResources(arguments);
     }
 }

@@ -59,7 +59,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 .Any(directive => directive.Alias is not null && directive.NamespaceOrType is PredefinedTypeSyntax target && target.Keyword.IsKind(SyntaxKind.StringKeyword)));
             var constructsUtf8 = roots.Any(r => r.DescendantNodes(n => n is not AttributeListSyntax).OfType<MemberAccessExpressionSyntax>().Any(m =>
                 m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
-            var mentionsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Console"));
+            var mentionsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "Console" or "ConsoleWriter"));
             if (usesStrings || mentionsConsole) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             CollectTypeParts(roots);

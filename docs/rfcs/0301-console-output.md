@@ -13,7 +13,7 @@ Console.WriteLine();
 
 按已有源码门面模式提供 System.Console，仅支持 Write(string)、WriteLine(string) 和 WriteLine() 的调用形状。字符串形参实际为 in string value，沿 Sharpest 普通隐式只读借用；具名实参 value、显式 in 及现有类型别名／静态导入／global using 均沿普通方法绑定。不隐式消费拥有字符串，调用后可继续读取、移动或覆盖它。空字符串 Write 不输出，WriteLine 总是追加目标 Windows 的CRLF（\r\n）。
 
-包含Console标识符的源码可触发门面注入；源码已声明System.Console类型或同名命名空间时不注入，其他局部／类型遮蔽仍按普通名称解析。仅嵌入声明的语法节点身份可以绑定输出原语，用户提供相同文件路径或相同方法名称不能取得内建效果。无需完整BCL元数据或CLR。
+包含Console或ConsoleWriter标识符的源码可触发门面注入；源码已声明System.Console类型或同名命名空间时不注入，其他局部／类型遮蔽仍按普通名称解析。仅嵌入声明的语法节点身份可以绑定输出原语，用户提供相同文件路径或相同方法名称不能取得内建效果。无需完整BCL元数据或CLR。
 
 整数、bool和char重载由[RFC 0302](0302-console-scalar-output.md)扩展；本RFC维护字符串与平台输出契约。浮点、对象、char[]、格式字符串及params等重载尚未开放。已有插值仍可调用，例如 Console.WriteLine($"count={count}")，保留原分配及清理规则。字符串方法组遵循实际in string契约，不承诺BCL的Action<string>适配。
 
@@ -59,6 +59,6 @@ CLI统一使用无BOM的UTF-8标准输出，ProcessRunner默认按UTF-8捕获std
 
 控制台路径使用实际Windows转码器及小型原生sink测试桩，覆盖1024字节附近的UTF-8码点边界，并强制每次只接受3个UTF-16码元；重定向路径的对应测试桩强制短字节写入。测试桩没有创建可见窗口，不等同于真实终端显示验收。本轮未做真实终端视觉检查、原生无效句柄／系统错误注入、长输出吞吐、RSS或Rust性能测量，实际批次与失败记录进入进度文档。
 
-后续再实现更多格式化重载、标准错误、输入流、可恢复IO错误与跨平台支持。Rust仍为运行性能、内存和生成代码质量主对照，C#输出差分只验证共同语义。
+Console.Out／Error、可复制的输出句柄及独立标准错误捕获由[RFC 0303](0303-console-error-streams.md)扩展。后续再实现更多格式化重载、输入流、可恢复IO错误与跨平台支持。Rust仍为运行性能、内存和生成代码质量主对照，C#输出差分只验证共同语义。
 
 Windows API参考：[GetStdHandle](https://learn.microsoft.com/en-us/windows/console/getstdhandle)、[GetConsoleMode](https://learn.microsoft.com/en-us/windows/console/getconsolemode)、[WriteFile](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefile)、[WriteConsole](https://learn.microsoft.com/en-us/windows/console/writeconsole)、[MultiByteToWideChar](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-multibytetowidechar)。

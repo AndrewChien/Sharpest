@@ -18,7 +18,7 @@ Console.Write(char value);
 
 以上是签名示意。调用可使用普通实参、具名value、既有类型别名与静态导入，也可按对应签名取得Action<T>等方法组。实参沿普通方法绑定求值一次，在执行输出前保存传值快照。数值重载不接受显式in／ref／out，不加入隐式装箱、用户ToString、运行时类型分派或文化对象。
 
-sbyte／byte／short／ushort沿既有隐式数值转换选择int重载，nint／nuint分别选择long／ulong重载，保留实际有符号性和完整Windows x64值域。char的精确重载优先于数值转换，不输出其码元十进制数。字符串继续使用RFC0301的in string借用重载，WriteLine()继续只写空行。
+sbyte／byte／short／ushort沿既有隐式数值转换选择int重载，nint／nuint分别选择long／ulong重载，保留实际有符号性和完整Windows x64值域。char的精确重载优先于数值转换，不输出其码元十进制数。字符串继续使用RFC0301的in string借用重载，WriteLine()继续只写空行。上述重载也适用于[RFC 0303](0303-console-error-streams.md)的Console.Out／Error输出句柄，两条流沿用相同文本与固定栈格式化契约。
 
 float／double、对象、char[]、枚举、可空值及格式字符串／params重载尚未开放；没有可用普通转换时诊断，不静默转交CLR。
 

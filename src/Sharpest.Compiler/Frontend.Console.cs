@@ -11,7 +11,11 @@ internal sealed partial class Frontend
     {
         if (!consoleWriteDeclarations.Contains(syntax)) return null;
         var location = SourceLocation.At(syntax);
-        var output = new HirConsoleWrite(new HirVariable(symbol.Parameters[0], location), location);
+        var value = new HirVariable(symbol.Parameters[^1], location);
+        HirExpression? isError = symbol.Receiver is { } receiver
+            ? new HirField(new HirVariable(receiver, location), ((NamedTypeSymbol)receiver.Type).Fields.Single(field => field.Name == "isError"), location)
+            : null;
+        var output = new HirConsoleWrite(value, location, isError);
         return new(symbol, new HirBlock([new HirExpressionStatement(output, location)], location));
     }
 }

@@ -39,7 +39,7 @@ internal sealed partial class LlvmEmitter
                 Line($"  call void @sharpest_write_decimal{suffix}(ptr {data}, {Type(type)} {value}, i32 {length}, i1 {signed})");
             }
         }
-        Line($"  call void @sharpest_console_write(ptr {data}, i32 {length})");
+        Line($"  call void @sharpest_console_write(ptr {data}, i32 {length}, i1 {(output.IsError is { } stream ? Read(stream) : "false")})");
     }
 
     private void EmitConsoleRuntime()
@@ -52,13 +52,14 @@ internal sealed partial class LlvmEmitter
             declare dllimport i32 @WriteFile(ptr, ptr, i32, ptr, ptr)
             declare dllimport i32 @WriteConsoleW(ptr, ptr, i32, ptr, ptr)
             declare dllimport i32 @MultiByteToWideChar(i32, i32, ptr, i32, ptr, i32)
-            define internal void @sharpest_console_write(ptr %data, i32 %length) {
+            define internal void @sharpest_console_write(ptr %data, i32 %length, i1 %is_error) {
             entry:
               %mode = alloca i32, align 4
               %empty = icmp eq i32 %length, 0
               br i1 %empty, label %done, label %handle
             handle:
-              %stdout = call ptr @GetStdHandle(i32 -11)
+              %stream = select i1 %is_error, i32 -12, i32 -11
+              %stdout = call ptr @GetStdHandle(i32 %stream)
               %missing = icmp eq ptr %stdout, null
               %invalid = icmp eq ptr %stdout, inttoptr (i64 -1 to ptr)
               %bad_handle = or i1 %missing, %invalid

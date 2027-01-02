@@ -777,7 +777,7 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 当前原型按 [RFC 0214](docs/rfcs/0214-integer-math.md) 以嵌入的 Sharpest 源码提供 System.Math.Min／Max／Abs／Sign 的现有整数重载，沿用普通名称解析、转换、参数求值与原生代码生成。源码同名声明仍可遮蔽门面；Abs 的有符号最小值按既有溢出 panic 处理，未知 API 不转发 CLR。商／余数联合计算按 [RFC 0215](docs/rfcs/0215-integer-divrem.md) 支持现有整数的具名元组和 int 的 out 形式，保留窄有符号回绕、int 溢出及内嵌结果布局。完整 Math／数值标准库仍待逐项接入。
 
-基础标准输出按[RFC 0301](docs/rfcs/0301-console-output.md)提供System.Console.Write／WriteLine的字符串与空行入口，沿普通in string只读借用和显式IO效果降低。Windows原生重定向写无BOM UTF-8，控制台以固定栈窗口严格转码后调用WriteConsoleW，均处理部分写入，失败按致命panic处理；不新增字符串堆副本或CLR依赖。解释器可流式输出及捕获，驱动和进程文本边界统一UTF-8。整数／bool／char重载按[RFC 0302](docs/rfcs/0302-console-scalar-output.md)直接格式化到固定栈字节区，复用既有十进制和字符编码，不构造临时拥有字符串。整数文化无关，孤立代理char在输出前panic；浮点／对象等其他重载、输入、标准错误、异步及可恢复IO仍待后续接入。
+基础标准输出按[RFC 0301](docs/rfcs/0301-console-output.md)提供System.Console.Write／WriteLine的字符串与空行入口，沿普通in string只读借用和显式IO效果降低。Windows原生重定向写无BOM UTF-8，控制台以固定栈窗口严格转码后调用WriteConsoleW，均处理部分写入，失败按致命panic处理；不新增字符串堆副本或CLR依赖。解释器可流式输出及捕获，驱动和进程文本边界统一UTF-8。整数／bool／char重载按[RFC 0302](docs/rfcs/0302-console-scalar-output.md)直接格式化到固定栈字节区，复用既有十进制和字符编码，不构造临时拥有字符串。整数文化无关，孤立代理char在输出前panic。Console.Out／Error按[RFC 0303](docs/rfcs/0303-console-error-streams.md)返回可复制的Sharpest.IO.ConsoleWriter值句柄，两条流共用输出助手并可独立捕获；当前不实现完整BCL TextWriter协议，不承诺跨流观察顺序。浮点／对象等其他重载、输入、流重设、异步及可恢复IO仍待后续接入。
 
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 

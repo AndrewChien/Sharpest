@@ -6,13 +6,16 @@ public sealed record InterpretationResult(int ExitCode, IReadOnlyList<string> Ev
     int ReallocationCount, long TotalReallocatedPayloadBytes)
 {
     public string StandardOutput { get; init; } = "";
+    public string StandardError { get; init; } = "";
 }
 
 // Executes HIR directly: it deliberately does not consume LLVM's lowered control-flow graph.
-public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000, TextWriter? output = null)
+public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_000_000, TextWriter? output = null, TextWriter? error = null)
 {
     private readonly System.Text.StringBuilder standardOutput = new();
     public string StandardOutput => standardOutput.ToString();
+    private readonly System.Text.StringBuilder standardError = new();
+    public string StandardError => standardError.ToString();
     private int remaining = stepLimit;
     private int depth;
     private bool panicking;
@@ -126,7 +129,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
         var result = Run(arguments);
         if (live != 0 || livePayloadBytes != 0) throw new InvalidOperationException("参考执行器检测到拥有对象泄漏。");
         return new(result, events.ToArray(), allocations, drops, peakLive, totalAllocatedPayloadBytes, peakLivePayloadBytes,
-            reallocations, totalReallocatedPayloadBytes) { StandardOutput = this.StandardOutput };
+            reallocations, totalReallocatedPayloadBytes) { StandardOutput = this.StandardOutput, StandardError = this.StandardError };
     }
 
     private void Step()
@@ -571,9 +574,10 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                         .Take(SequenceLength(consoleValue)).Select(b => (byte)b.Scalar).ToArray())
                     : FormatTextScalar(consoleValue);
                 if (consoleContent.Length == 0) return RuntimeValue.Default(TypeSymbol.Void);
-                try { output?.Write(consoleContent); }
-                catch (IOException error) { throw new SharpestPanicException($"标准输出写入失败：{error.Message}"); }
-                standardOutput.Append(consoleContent);
+                var isError = write.IsError is { } stream && Evaluate(stream, frame).Scalar != 0;
+                try { (isError ? error : output)?.Write(consoleContent); }
+                catch (IOException failure) { throw new SharpestPanicException($"{(isError ? "标准错误" : "标准输出")}写入失败：{failure.Message}"); }
+                (isError ? standardError : standardOutput).Append(consoleContent);
                 return RuntimeValue.Default(TypeSymbol.Void);
             case HirStringInterpolation text: return Interpolate(text, frame);
             case HirStringFromUtf8 text:
