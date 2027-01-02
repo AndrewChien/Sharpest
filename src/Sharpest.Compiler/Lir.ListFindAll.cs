@@ -5,11 +5,19 @@ internal sealed partial class Lowering
     private Operand LowerListFindAll(HirListPredicateQuery query)
     {
         var location = query.Location;
-        var source = LowerBorrowPlace(query.Receiver);
         var reservation = $"findAll{loan++}";
-        current.Instructions.Add(new LirBorrowStart(reservation, source, location));
-        source = source with { ThroughLoan = reservation };
-        var match = LowerExpression(query.Arguments[0]);
+        Place source = null!;
+        Operand match = default;
+        void BorrowSource()
+        {
+            source = LowerBorrowPlace(query.Receiver);
+            current.Instructions.Add(new LirBorrowStart(reservation, source, location));
+            source = source with { ThroughLoan = reservation };
+        }
+        if (query.Receiver.Type is not ArrayTypeSymbol) BorrowSource();
+        foreach (var position in query.ArgumentEvaluationOrder)
+            if (position == -1) BorrowSource();
+            else match = LowerExpression(query.Arguments[position]);
         var count = SequenceLength(source, location);
         var result = Temporary(query.Type, location);
         current.Instructions.Add(new LirNewList(result, Operand.Int(0), location));

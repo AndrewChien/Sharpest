@@ -12,6 +12,7 @@ internal sealed partial class Frontend
         "FindLast" => ListPredicateQueryKind.FindLast,
         "FindIndex" => ListPredicateQueryKind.FindIndex,
         "FindLastIndex" => ListPredicateQueryKind.FindLastIndex,
+        "FindAll" => ListPredicateQueryKind.FindAll,
         _ => null
     };
 
@@ -26,8 +27,11 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP3057", "Array 谓词查询需要非借用 Copy 元素。", syntax);
             if (kind is ListPredicateQueryKind.Find or ListPredicateQueryKind.FindLast && !element.HasDefaultValue)
                 diagnostics.Report("SHP3005", "Array.Find／FindLast 未命中时需要合法默认值。", syntax);
-            return new HirListPredicateQuery(arguments[0], kind, arguments.Skip(1).ToArray(),
-                order.Select(position => position - 1).ToArray(), location);
+            var query = new HirListPredicateQuery(arguments[0], kind, arguments.Skip(1).ToArray(),
+                order.Select(position => position - 1).ToArray(), location,
+                kind == ListPredicateQueryKind.FindAll ? frontend.ListOf(element) : null);
+            return kind == ListPredicateQueryKind.FindAll
+                ? new HirIntoArray((ArrayTypeSymbol)arguments[0].Type, query, location) : query;
         }
     }
 }

@@ -4,6 +4,14 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static T[] FindAll<T>(T[] array, Predicate<T> match)
+        {
+            System.Collections.Generic.List<T> result = new();
+            for (int i = 0; i < array.Length; i++)
+                if (match(array[i])) result.Add(array[i]);
+            return result.IntoArray();
+        }
+
         public static TOutput[] ConvertAll<TInput, TOutput>(TInput[] array, Converter<TInput, TOutput> converter)
         {
             System.Collections.Generic.List<TOutput> result = new(array.Length);

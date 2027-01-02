@@ -40,4 +40,4 @@ Lowering 保存来源、函数地址与原 Count，并建立共享借用；新�
 
 ## 验证与入口
 
-固定 Roslyn4.14.0／C#12 实执行核对共同结果；独立 HIR 检查稳定顺序、原始 Copy 快照、结果独立性、回调次数、分配／重分配／drop 和 panic 次序。稀疏匹配单独核对结果增长与 payload，不把来源容量当作输出需求。少量 release 原生组合检查增长、正常使用、泛型与零大小结果；具体短测和失败记录见[进度](../进度.md)，示例见 [list-find-all](../../examples/list-find-all/README.md)。改变输出元素类型及转交拥有结果见后续 [RFC 0221](0221-list-convert-all.md)。
+固定 Roslyn4.14.0／C#12 实执行核对共同结果；独立 HIR 检查稳定顺序、原始 Copy 快照、结果独立性、回调次数、分配／重分配／drop 和 panic 次序。稀疏匹配单独核对结果增长与 payload，不把来源容量当作输出需求。少量 release 原生组合检查增长、正常使用、泛型与零大小结果；具体短测和失败记录见[进度](../进度.md)，示例见 [list-find-all](../../examples/list-find-all/README.md)。改变输出元素类型及转交拥有结果见后续 [RFC 0221](0221-list-convert-all.md)；数组来源与精确长度数组结果入口见 [RFC 0284](0284-array-find-all.md)。
