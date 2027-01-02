@@ -43,6 +43,7 @@ internal sealed partial class Frontend
             {
                 "Sort" => BindArraySort(arguments, order, syntax),
                 "BinarySearch" => BindArrayBinarySearch(arguments, order, syntax),
+                "Fill" => BindArrayFill(arguments, order, syntax),
                 "IndexOf" or "LastIndexOf" => BindArrayIndexSearch(arguments, order, syntax, name == "LastIndexOf"),
                 _ => new HirArrayReverse(arguments, order, SourceLocation.At(syntax))
             };

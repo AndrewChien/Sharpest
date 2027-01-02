@@ -1,6 +1,6 @@
 # RFC 0083：Span 原地填充与清空
 
-状态：原型。沿用 C# 的 `Span<T>.Fill(T value)` 与 `Span<T>.Clear()`，复用现有连续存储。仅支持 Copy 元素。
+状态：原型。沿用 C# 的 `Span<T>.Fill(T value)` 与 `Span<T>.Clear()`，复用现有连续存储。仅支持 Copy 元素。System.Array.Fill 的完整与范围静态入口另见 [RFC 0280](0280-array-fill.md)，共用本后端，参数和数组借用契约由该入口单独定义。
 
 ## 值与求值契约
 

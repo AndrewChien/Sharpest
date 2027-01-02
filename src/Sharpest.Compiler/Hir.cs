@@ -185,7 +185,9 @@ public sealed record HirArrayReverse(IReadOnlyList<HirExpression> Arguments,
     IReadOnlyList<int> ArgumentEvaluationOrder, SourceLocation Location) : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSpanReverse(HirExpression Receiver, SourceLocation Location)
     : HirExpression(TypeSymbol.Void, Location);
-public sealed record HirSpanFill(HirExpression Receiver, HirExpression Value, SourceLocation Location)
+// Array static calls preserve parameter positions: array/value/startIndex/count.
+public sealed record HirSpanFill(HirExpression Receiver, HirExpression Value, SourceLocation Location,
+    HirExpression? StartIndex = null, HirExpression? Count = null, IReadOnlyList<int>? ArgumentEvaluationOrder = null)
     : HirExpression(TypeSymbol.Void, Location);
 public sealed record HirSpanCopy(HirExpression Receiver, HirExpression Target, bool Try, SourceLocation Location)
     : HirExpression(Try ? TypeSymbol.Bool : TypeSymbol.Void, Location);

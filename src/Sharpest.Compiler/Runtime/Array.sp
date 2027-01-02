@@ -4,6 +4,18 @@ namespace System
     {
         public static T[] Empty<T>() => new T[0];
 
+        public static void Fill<T>(T[] array, T value)
+        {
+            Span<T> view = array;
+            view.Fill(value);
+        }
+
+        public static void Fill<T>(T[] array, T value, int startIndex, int count)
+        {
+            Span<T> view = array;
+            view.Slice(startIndex, count).Fill(value);
+        }
+
         public static int IndexOf<T>(T[] array, T value)
         {
             ReadOnlySpan<T> view = array;

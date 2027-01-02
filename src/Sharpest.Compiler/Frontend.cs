@@ -320,7 +320,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 $"<sharpest-runtime>/{name}.sp").GetCompilationUnitRoot();
             roots.Add(root);
             if (name == "Array") arrayAlgorithmDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf"));
+                .Where(method => method.Identifier.ValueText is "Reverse" or "Sort" or "BinarySearch" or "IndexOf" or "LastIndexOf" or "Fill"));
             if (name == "BitConverter") bitConverterDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
         }
@@ -2292,7 +2292,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 {
                     var args = invocation.ArgumentList.Arguments;
                     var clear = fillName.Identifier.ValueText == "Clear";
-                    if (!span.ElementType.IsCopy || args.Count != (clear ? 0 : 1) || args.Any(a =>
+                    var arrayTemplate = !clear && frontend.bindingOpenTemplate && span.ElementType is TypeParameterSymbol && frontend.IsArrayAlgorithm(function, "Fill");
+                    if (!arrayTemplate && !span.ElementType.IsCopy || args.Count != (clear ? 0 : 1) || args.Any(a =>
                         a.NameColon is not null && a.NameColon.Name.Identifier.ValueText != "value" || !a.RefKindKeyword.IsKind(SyntaxKind.None)))
                     {
                         diagnostics.Report("SHP3046", "Span.Fill 需要一个按值 value 实参，Clear 不接受实参；两者仅支持 Copy 元素。", invocation);

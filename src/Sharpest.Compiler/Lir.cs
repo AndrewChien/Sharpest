@@ -1021,6 +1021,7 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 var reversedView = LowerBorrowPlace(reverse.Receiver);
                 current.Instructions.Add(new LirSpanReverse(reversedView, reverse.Location));
                 return new(TypeSymbol.Void, null, 0);
+            case HirSpanFill { Receiver.Type: ArrayTypeSymbol } fill: return LowerArrayFill(fill);
             case HirSpanFill fill:
                 var filledView = LowerBorrowPlace(fill.Receiver);
                 // Keep the target loan alive through value evaluation; store only afterwards.

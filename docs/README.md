@@ -410,6 +410,7 @@
 | [枚举默认排序与查询](rfcs/0277-enum-default-order.md) | 底层整数数值顺序、开放枚举值域、helper 共享与 Span 迁移边界 |
 | [Array 首末匹配查询](rfcs/0278-array-index-search.md) | IndexOf／LastIndexOf 三种泛型重载、绝对下标及空反向范围 |
 | [只读记录自动相等契约](rfcs/0279-record-equatable-contract.md) | 闭合 Copy 记录、名义 IEquatable、自身接口去重与静态分派 |
+| [Array.Fill 原地填充](rfcs/0280-array-fill.md) | Copy 值快照、完整／范围重载、源码参数顺序与临时可写借用 |
 | [scoped 局部变量](rfcs/0259-scoped-locals.md) | 引用／视图及聚合局部、var／for、来源保留与编译期擦除 |
 | [scoped 参数与不逃逸承诺](rfcs/0258-scoped-parameters.md) | 参数寿命、返回／借用字段拒绝、接口及委托契约与编译期擦除 |
 | [params 参数数组](rfcs/0257-parameter-arrays.md) | 正常／展开形式、泛型与集合推断、静态调用契约及拥有数组清理 |

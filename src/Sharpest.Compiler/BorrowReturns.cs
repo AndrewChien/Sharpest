@@ -351,7 +351,20 @@ internal static class BorrowReturns
                     break;
                 case HirSequenceEqual equal: Expression(equal.Left); Expression(equal.Right); break;
                 case HirSpanReverse reverse: Expression(reverse.Receiver); break;
-                case HirSpanFill fill: Expression(fill.Receiver); Expression(fill.Value); break;
+                case HirSpanFill fill:
+                    if (fill.ArgumentEvaluationOrder is { } fillOrder)
+                    {
+                        foreach (var position in fillOrder)
+                            switch (position)
+                            {
+                                case 0: Expression(fill.Receiver); break;
+                                case 1: Expression(fill.Value); break;
+                                case 2: Expression(fill.StartIndex!); break;
+                                case 3: Expression(fill.Count!); break;
+                            }
+                    }
+                    else { Expression(fill.Receiver); Expression(fill.Value); }
+                    break;
                 case HirSpanCopy copy: Expression(copy.Receiver); Expression(copy.Target); break;
                 case HirSpanToArray copy: Expression(copy.Receiver); break;
                 case HirListSlice copy: Expression(copy.Receiver); break;

@@ -698,6 +698,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                     reverseView.Storage.WithField(last, saved);
                 }
                 return new(TypeSymbol.Void);
+            case HirSpanFill { Receiver.Type: ArrayTypeSymbol } fill: return FillArray(fill, frame);
             case HirSpanFill fill:
                 var fillView = BorrowPlace(fill.Receiver, frame).Read().RequireInitialized().View!;
                 var filledValue = Evaluate(fill.Value, frame);
