@@ -19,7 +19,7 @@ dotnet run --project src/Sharpest.Cli -c Release -- build examples/file-bytes/Fi
 
 默认模式使用ReadAllBytes／WriteAllBytes：成功退出0，文件操作失败panic70。加--try使用Sharpest扩展TryReadAllBytes／TryWriteAllBytes，失败正常退出1；参数数量错误退出2。程序不输出文件内容。写入失败可能已经创建、截断或部分修改目标，不提供回滚。
 
-读取返回独立拥有byte[]，写入以ReadOnlySpan<byte>借用该数组，正常退出自动释放；路径也是只读借用。内部以严格UTF-16路径调用Win32，支持中文、非BMP和空格，拒绝空路径及嵌入NUL。当前读取上限为2147483647字节，OOM仍是致命错误；尚不提供流式或异步文件API。详见[RFC 0330](../../docs/rfcs/0330-file-bytes.md)。
+读取返回独立拥有byte[]，写入以ReadOnlySpan<byte>借用该数组，正常退出自动释放；路径也是只读借用。内部以严格UTF-16路径调用Win32，支持中文、非BMP和空格，拒绝空路径及嵌入NUL。当前读取上限为2147483647字节，OOM仍是致命错误；需要流式处理时见[file-stream](../file-stream/README.md)，异步文件API尚未开放。详见[RFC 0330](../../docs/rfcs/0330-file-bytes.md)。
 
 [consumer.rs](consumer.rs)使用Rust std::fs创建测试输入，再调用已构建Sharpest EXE并核对完整字节、空文件、覆盖截断、同路径读后写、Unicode路径、Try失败及panic退出。输入、输出和编译产物应放在忽略的artifacts下：
 

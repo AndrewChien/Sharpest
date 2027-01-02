@@ -783,7 +783,9 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 基础标准输出按[RFC 0301](docs/rfcs/0301-console-output.md)提供System.Console.Write／WriteLine的字符串与空行入口，沿普通in string只读借用和显式IO效果降低。Windows原生重定向写无BOM UTF-8，控制台以固定栈窗口严格转码后调用WriteConsoleW，均处理部分写入，失败按致命panic处理；不新增字符串堆副本或CLR依赖。解释器可流式输出及捕获，驱动和进程文本边界统一UTF-8。整数／bool／char重载按[RFC 0302](docs/rfcs/0302-console-scalar-output.md)直接格式化到固定栈字节区，复用既有十进制和字符编码，不构造临时拥有字符串。整数文化无关，孤立代理char在输出前panic。Console.Out／Error按[RFC 0303](docs/rfcs/0303-console-error-streams.md)返回可复制的Sharpest.IO.ConsoleWriter值句柄，两条流共用输出助手并可独立捕获；当前不实现完整BCL TextWriter协议，不承诺跨流观察顺序。Console.ReadLine按[RFC 0304](docs/rfcs/0304-console-line-input.md)返回拥有型string?，区分空行与EOF；原生以固定输入窗口处理严格UTF-8重定向或控制台UTF-16，返回行缓冲区交由普通所有权清理，解释器支持显式TextReader输入。浮点／对象等其他重载、完整输入流、流重设、异步及可恢复IO仍待后续接入。
 
-同步文件字节读写按[RFC 0330](docs/rfcs/0330-file-bytes.md)提供System.IO.File.ReadAllBytes／WriteAllBytes及Sharpest扩展TryReadAllBytes／TryWriteAllBytes。路径与写入输入只读借用，读取返回独立拥有byte[]；Windows x64以严格UTF-16路径调用原生磁盘文件接口，读取初始长度上限为2147483647字节，写入创建或截断并处理部分进展。Try将预期IO失败正常返回，读取失败输出空数组；非Try失败沿既有panic。有效句柄在已检查的成功／失败返回前尝试关闭，写入不承诺回滚或持久化事务；OOM、流式／文本／异步、完整错误分类和其他平台沿独立边界。
+同步文件字节读写按[RFC 0330](docs/rfcs/0330-file-bytes.md)提供System.IO.File.ReadAllBytes／WriteAllBytes及Sharpest扩展TryReadAllBytes／TryWriteAllBytes。路径与写入输入只读借用，读取返回独立拥有byte[]；Windows x64以严格UTF-16路径调用原生磁盘文件接口，读取初始长度上限为2147483647字节，写入创建或截断并处理部分进展。Try将预期IO失败正常返回，读取失败输出空数组；非Try失败沿既有panic。有效句柄在已检查的成功／失败返回前尝试关闭，写入不承诺回滚或持久化事务；OOM、文本／异步、完整错误分类和其他平台沿独立边界。
+
+同步文件流按[RFC 0331](docs/rfcs/0331-synchronous-file-streams.md)提供独立原生System.IO.FileStream：Span读写、ReadExactly、64位Length／Position／Seek、创建／截断／追加和Try失败返回。流唯一拥有磁盘句柄，自动drop／using／显式Dispose复用既有资源消费协议，正常清理关闭句柄并释放class；Dispose后访问为编译错误。Append禁止定位到打开时末尾之前，不承诺并发原子追加；部分读写失败保留已发生效果。每个流仍有class分配，路径转换另有临时数组，不配置内部数据缓冲区；调用者可提供固定栈窗口，不据此宣称固定RSS、零分配或Rust性能已达标。完整Stream继承、异步与缓冲／落盘接口沿独立边界。
 
 标准库优先复用成熟的原生 OS 接口和经审核的依赖，不同时重写 Unicode、TLS、压缩和所有协议栈。敏感功能通过既有安全库提供绑定。
 

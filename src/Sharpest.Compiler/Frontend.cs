@@ -63,7 +63,9 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 m.Name.Identifier.ValueText == "FromUtf8" && (aliasesString || m.Expression is PredefinedTypeSyntax t && t.Keyword.IsKind(SyntaxKind.StringKeyword))));
             var mentionsConsole = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText is "Console" or "ConsoleWriter"));
             var mentionsFile = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "File"));
-            if (usesStrings || mentionsConsole || mentionsFile || topLevelRoot is not null) AddRuntime("Text");
+            var mentionsFileStream = roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) &&
+                token.ValueText is "FileStream" or "FileMode" or "FileAccess" or "FileShare" or "SeekOrigin"));
+            if (usesStrings || mentionsConsole || mentionsFile || mentionsFileStream || topLevelRoot is not null) AddRuntime("Text");
             if (constructsUtf8) AddRuntime("Utf8");
             CollectTypeParts(roots);
             if (diagnostics.HasErrors) return null;
@@ -84,6 +86,16 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (mentionsFile && !types.ContainsKey("System.IO.File") && !nameOfNamespaces.Contains("System.IO.File"))
             {
                 AddRuntime("File");
+                CollectTypes(roots[^1].Members, "");
+            }
+            if (mentionsFileStream && !types.ContainsKey("System.IO.FileStream") && !nameOfNamespaces.Contains("System.IO.FileStream"))
+            {
+                if (types.ContainsKey("System.IDisposable") || nameOfNamespaces.Contains("System.IDisposable"))
+                {
+                    diagnostics.Report("SHP3070", "原生 FileStream 需要编译器提供的 System.IDisposable；源码同名契约不能替代其资源释放协议。", roots[0]);
+                    return null;
+                }
+                AddRuntime("FileStream");
                 CollectTypes(roots[^1].Members, "");
             }
             if (!types.ContainsKey("System.Array") && !nameOfNamespaces.Contains("System.Array") &&
@@ -432,7 +444,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 consoleReadDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .Where(method => method.Identifier.ValueText == "ReadLine"));
             }
-            if (name == "File") fileGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            if (name is "File" or "FileStream") fileGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText == "Check"));
             if (name == "BitConverter") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name == "BinaryPrimitives") bitCastDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()

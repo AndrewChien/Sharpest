@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>file-stream</AssemblyName>
+  </PropertyGroup>
+</Project>
