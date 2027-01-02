@@ -659,6 +659,22 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
                 if (requested < 0) throw new SharpestPanicException("List 容量不能为负数。");
                 ReserveList((ListTypeSymbol)reserve.Receiver.Type, reserved, requested);
                 return new(TypeSymbol.Int, ListCapacity(reserved));
+            case HirListSetCapacity setCapacity:
+                var capacityList = BorrowPlace(setCapacity.Receiver, frame).Read().RequireInitialized().List!;
+                var exactCapacity = (int)Evaluate(setCapacity.Capacity, frame).Scalar;
+                if (exactCapacity < capacityList.Count) throw new SharpestPanicException("List 容量不能小于 Count。");
+                if (exactCapacity != ListCapacity(capacityList))
+                {
+                    var capacityType = (ListTypeSymbol)setCapacity.Receiver.Type;
+                    if (exactCapacity == 0)
+                    {
+                        Drop(capacityList.Buffer.Object, 0);
+                        capacityList.Buffer = new(capacityType, Fields: []);
+                    }
+                    else if (ListCapacity(capacityList) == 0) capacityList.Buffer = AllocateListBuffer(capacityType, exactCapacity);
+                    else ResizeBuffer(capacityList.Buffer, exactCapacity, capacityType.ElementType);
+                }
+                return new(TypeSymbol.Void);
             case HirListTrimExcess trim:
                 var trimmed = BorrowPlace(trim.Receiver, frame).Read().RequireInitialized().List!;
                 if (trimmed.Count < (long)ListCapacity(trimmed) * 9 / 10)

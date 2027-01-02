@@ -113,6 +113,7 @@ internal static class DefiniteAssignment
                     CheckPlace(collection.Target, initialized, collection.Location, diagnostics);
                 }
                 if (instruction is LirListEnsureCapacity reserve) CheckPlace(reserve.List, initialized, reserve.Location, diagnostics);
+                if (instruction is LirListSetCapacity set) CheckPlace(set.List, initialized, set.Location, diagnostics);
                 if (instruction is LirListTrimExcess trim) CheckPlace(trim.List, initialized, trim.Location, diagnostics);
                 if (instruction is LirStringInterpolation interpolation)
                     foreach (var part in interpolation.TextInputs) CheckPlace(part, initialized, interpolation.Location, diagnostics);

@@ -314,6 +314,7 @@ internal static class BorrowReturns
                 case HirListRemoveAt remove: Expression(remove.Receiver); Expression(remove.Index); break;
                 case HirListClear clear: Expression(clear.Receiver); break;
                 case HirListCapacity capacity: Expression(capacity.Receiver); break;
+                case HirListSetCapacity set: Expression(set.Receiver); Expression(set.Capacity); break;
                 case HirListTrimExcess trim: Expression(trim.Receiver); break;
                 case HirListEnsureCapacity reserve: Expression(reserve.Receiver); Expression(reserve.Capacity); break;
                 case HirVariant variant: if (variant.Payload is not null) Expression(variant.Payload); break;

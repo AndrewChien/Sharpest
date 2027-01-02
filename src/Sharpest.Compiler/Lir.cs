@@ -258,6 +258,11 @@ public sealed record LirListCapacity(Slot Target, Place List, SourceLocation Loc
     public override Slot Destination => Target;
     public override IEnumerable<Operand> Inputs => [];
 }
+public sealed record LirListSetCapacity(Place List, Operand Capacity, SourceLocation Location) : LirInstruction(Location)
+{
+    public override Slot? Destination => null;
+    public override IEnumerable<Operand> Inputs => [Capacity];
+}
 public sealed record LirListTrimExcess(Place List, SourceLocation Location) : LirInstruction(Location)
 {
     public override Slot? Destination => null;
@@ -1107,6 +1112,11 @@ internal sealed partial class Lowering(DiagnosticBag diagnostics)
                 current.Instructions.Add(new LirListEnsureCapacity(reservedCapacity, reservedList with { ThroughLoan = reserveLoan }, requestedCapacity, reserve.Location));
                 current.Instructions.Add(new LirBorrowEnd(reserveLoan, reserve.Location));
                 return Operand.From(reservedCapacity);
+            case HirListSetCapacity setCapacity:
+                var capacityTarget = LowerBorrowPlace(setCapacity.Receiver);
+                var capacityValue = LowerExpression(setCapacity.Capacity);
+                current.Instructions.Add(new LirListSetCapacity(capacityTarget, capacityValue, setCapacity.Location));
+                return new(TypeSymbol.Void, null, 0);
             case HirListTrimExcess trim:
                 current.Instructions.Add(new LirListTrimExcess(LowerBorrowPlace(trim.Receiver), trim.Location));
                 return new(TypeSymbol.Void, null, 0);

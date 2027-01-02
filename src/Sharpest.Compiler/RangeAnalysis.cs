@@ -220,6 +220,9 @@ internal static class RangeAnalysis
                     foreach (var candidate in reserve.List.Sources) Write(candidate.Root, IntRange.Full);
                     Write(reserve.Target, new(0, int.MaxValue));
                     break;
+                case LirListSetCapacity set:
+                    foreach (var candidate in set.List.Sources) Write(candidate.Root, IntRange.Full);
+                    break;
                 case LirListTrimExcess trim:
                     foreach (var candidate in trim.List.Sources) Write(candidate.Root, IntRange.Full);
                     break;

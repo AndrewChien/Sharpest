@@ -42,6 +42,8 @@ internal sealed partial class Frontend
                 else
                 {
                     var receiver = BindExpression(access.Expression);
+                    if (receiver.Type is ListTypeSymbol list && member.Identifier.ValueText == "Capacity")
+                        return PropertyTarget(frontend.ListCapacitySetter(list, SourceLocation.At(syntax)), receiver, null, syntax);
                     if (RebindConstraintSetter(receiver, syntax) is { } rebound) return rebound;
                     if (receiver.Type is TypeParameterSymbol parameter &&
                         frontend.ResolveConstraintSetter(parameter, member.Identifier.ValueText, syntax) is { } constrained)
@@ -103,7 +105,7 @@ internal sealed partial class Frontend
                     diagnostics.Report("SHP1004", "实例 setter 需要对象接收者。", syntax);
                 else
                 {
-                    if (!IsBorrowPlace(receiver)) diagnostics.Report("SHP3004", "用户 setter 接收者需要稳定可写位置；请先保存临时值。", syntax);
+                    if (!IsBorrowPlace(receiver) && receiver.Type is not ListTypeSymbol) diagnostics.Report("SHP3004", "用户 setter 接收者需要稳定可写位置；请先保存临时值。", syntax);
                     if (IsReadOnlyPlace(receiver) || IsIterationStorage(receiver))
                         diagnostics.Report("SHP3006", "不能通过只读接收者调用 setter。", syntax);
                 }

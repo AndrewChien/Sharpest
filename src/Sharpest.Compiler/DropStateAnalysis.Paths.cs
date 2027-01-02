@@ -192,6 +192,7 @@ internal sealed partial class DropStateAnalysis
                 case LirListAddRange range: Write(range.List, state); break;
                 case LirListInsertRange range: Write(range.List, state); break;
                 case LirListEnsureCapacity capacity: Write(capacity.List, state); break;
+                case LirListSetCapacity set: Write(set.List, state); break;
                 case LirListTrimExcess trim: Write(trim.List, state); break;
                 case LirStringAppend text: Write(text.Target, state); break;
                 case LirStringFromUtf8 text: Consume(text.Bytes); break;

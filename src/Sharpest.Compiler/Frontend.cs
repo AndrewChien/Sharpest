@@ -282,6 +282,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
+                for (var index = 0; index < listCapacityFunctions.Count; index++)
+                {
+                    var body = listCapacityFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
+                }
                 for (var index = 0; index < nestedFunctions.Count; index++)
                 {
                     var body = nestedFunctions[index];
