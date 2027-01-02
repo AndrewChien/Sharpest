@@ -1103,10 +1103,17 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             return new HirFor(initializer, condition, incrementors, body, SourceLocation.At(loop));
         }
 
-        private HirStatement BindForEachCore(ForEachStatementSyntax loop)
+        private HirStatement BindForEachCore(ForEachStatementSyntax loop, HirExpression input)
+        {
+            var source = BindForEachSource(loop, input, loop.Type as RefTypeSyntax, out var element, out var mode);
+            var (variable, body) = BindForEachBody(loop, element, mode);
+            return new HirForEach(variable, source, body, SourceLocation.At(loop));
+        }
+
+        private (VariableSymbol Variable, HirStatement Body) BindForEachBody(ForEachStatementSyntax loop,
+            TypeSymbol element, ParameterMode mode)
         {
             var reference = loop.Type as RefTypeSyntax;
-            var source = BindForEachSource(loop, reference, out var element, out var mode);
             var typeSyntax = reference?.Type ?? loop.Type;
             var type = typeSyntax.IsVar ? element : frontend.BindType(typeSyntax, false, function.Container);
             if (type != element) diagnostics.Report("SHP1004", "foreach 变量类型必须与元素类型相同。", loop.Type);
@@ -1120,7 +1127,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             var body = BindEmbedded(loop.Statement);
             loopDepth--;
             PopScope();
-            return new HirForEach(variable, source, body, SourceLocation.At(loop));
+            return (variable, body);
         }
 
         private void PopScope()

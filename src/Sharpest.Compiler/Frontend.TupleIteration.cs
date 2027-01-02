@@ -8,11 +8,10 @@ internal sealed partial class Frontend
 {
     private sealed partial class BodyBinder
     {
-        private HirExpression BindForEachSource(CommonForEachStatementSyntax loop, RefTypeSyntax? reference,
+        private HirExpression BindForEachSource(CommonForEachStatementSyntax loop, HirExpression source, RefTypeSyntax? reference,
             out TypeSymbol element, out ParameterMode mode)
         {
             if (!loop.AwaitKeyword.IsKind(SyntaxKind.None)) frontend.Unsupported(loop, "await foreach");
-            var source = BindExpression(loop.Expression);
             element = source.Type switch
             {
                 IteratorTypeSymbol iterator => iterator.ElementType,
@@ -34,13 +33,20 @@ internal sealed partial class Frontend
             }
             else if (source.Type == TypeSymbol.String)
                 diagnostics.Report("SHP3024", "string 不隐式按 char/字节遍历；请选择 AsBytes 或显式 Unicode 标量解码。", loop.Expression);
-            else diagnostics.Report("SHP3017", "foreach 需要数组、List、视图或拥有迭代器。", loop.Expression);
+            else diagnostics.Report("SHP3017", "foreach 需要数组、List、视图、拥有迭代器或可用的实例枚举模式。", loop.Expression);
             return source;
         }
 
-        private HirStatement BindTupleForEach(ForEachVariableStatementSyntax loop)
+        private HirStatement BindTupleForEach(ForEachVariableStatementSyntax loop, HirExpression input)
         {
-            var source = BindForEachSource(loop, null, out var element, out var mode);
+            var source = BindForEachSource(loop, input, null, out var element, out var mode);
+            var (current, body) = BindTupleForEachBody(loop, element, mode);
+            return new HirForEach(current, source, body, SourceLocation.At(loop));
+        }
+
+        private (VariableSymbol Current, HirStatement Body) BindTupleForEachBody(ForEachVariableStatementSyntax loop,
+            TypeSymbol element, ParameterMode mode)
+        {
             var location = SourceLocation.At(loop);
             var current = new VariableSymbol(frontend.nextVariable++, "<each>", element, location,
                 Mode: mode, IsIterationVariable: true);
@@ -57,8 +63,8 @@ internal sealed partial class Frontend
             var body = BindEmbedded(loop.Statement);
             loopDepth--;
             PopScope();
-            return new HirForEach(current, source, new HirBlock([.. declarations,
-                new HirBlock(initializations, location), .. borrowedDeclarations, body], location), location);
+            return (current, new HirBlock([.. declarations,
+                new HirBlock(initializations, location), .. borrowedDeclarations, body], location));
 
             void BindPattern(ExpressionSyntax pattern, HirExpression value, bool borrowedInput)
             {

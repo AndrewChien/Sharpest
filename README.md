@@ -28,6 +28,8 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 原生 class 资源可实现 [System.IDisposable](docs/rfcs/0237-class-disposal-and-using.md)，在自动 drop 时先运行用户钩子，再清理拥有字段；显式 Dispose 消费资源，using 声明／语句复用同一释放机制。支持泛型约束、可空 class 及[直接条件释放](docs/rfcs/0238-conditional-disposal.md) resource?.Dispose()；调用后原位置视为已消费。struct 钩子和 await using 尚未开放，见[资源示例](examples/class-disposal/README.md)。
 
+支持[同步用户枚举模式](docs/rfcs/0307-pattern-foreach.md)：foreach可直接调用用户类型的GetEnumerator／MoveNext／Current，支持值类型枚举器、按值拥有结果及声明解构。普通循环清理覆盖提前退出和class枚举器释放；ref／扩展／接口约束枚举尚未开放，见[示例](examples/pattern-foreach/README.md)。
+
 ## 设计目标
 
 四项目标按以下优先级推进：

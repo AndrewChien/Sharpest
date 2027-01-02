@@ -39,7 +39,12 @@ internal sealed partial class Frontend
         private HirStatement BindForEach(CommonForEachStatementSyntax loop)
         {
             scope=new(scope);
-            var result=BindOutputStatement(()=>loop is ForEachStatementSyntax simple ? BindForEachCore(simple) : BindTupleForEach((ForEachVariableStatementSyntax)loop),createsScope:true);
+            var result=BindOutputStatement(()=>
+            {
+                var source=BindExpression(loop.Expression);
+                if (source.Type is NamedTypeSymbol) return BindPatternForEach(loop,source);
+                return loop is ForEachStatementSyntax simple ? BindForEachCore(simple,source) : BindTupleForEach((ForEachVariableStatementSyntax)loop,source);
+            },createsScope:true);
             PopScope();return result;
         }
 

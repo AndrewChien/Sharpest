@@ -42,6 +42,6 @@ HIR 复用 HirForEach，按来源区分消费迭代器与借用视图。LIR 复�
 
 Rust 主对照为 Box 切片与 Vec 的 iter/iter_mut，保存实际 DLL、优化 IR、反汇编和布局。修正前后证据与尚存代码生成差距见 `benchmarks/codegen/2026-12-24-borrowed-iteration.md`。RFC 初次实现轮没有新增计时和进程内存测量。随后独立 21 进程计时核验 5,244,120 个输出；integers 仍慢 Rust 约 4.8%–7.2%，mutate 未确认回退，五个新降级候选全部撤回，语言语义和本文私有索引实现不变。补证见 `benchmarks/codegen/2026-12-24-borrowed-iteration-costs.md`；不能由局部计时、指令或句柄大小推导 Rust 完整性能/内存目标已完成。
 
-元组声明解构 foreach 已由 [RFC 0126](0126-tuple-foreach.md) 接通，沿用本文的来源寿命和权限；await／ref 解构 foreach、自定义枚举器、用户泛型、视图重新绑定/default、动态路径借用返回、多来源生命周期、ref struct、stackalloc、可恢复失败、用户析构和正式健全性评审继续单独推进。
+元组声明解构 foreach 已由 [RFC 0126](0126-tuple-foreach.md) 接通，沿用本文的来源寿命和权限；用户枚举器的同步按值模式见[RFC 0307](0307-pattern-foreach.md)；await／ref 解构 foreach、用户泛型、视图重新绑定/default、动态路径借用返回、多来源生命周期、ref struct、stackalloc、可恢复失败、用户析构和正式健全性评审继续单独推进。
 
 语法/API 参考：[C# foreach 官方说明](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/iteration-statements#the-foreach-statement)、[CollectionsMarshal.AsSpan 官方契约](https://learn.microsoft.com/en-us/dotnet/api/system.runtime.interopservices.collectionsmarshal.asspan)、[Rust slice 迭代接口](https://doc.rust-lang.org/std/primitive.slice.html#method.iter)。Sharpest 的冻结权限、临时寿命和隐式拥有元素借用以本 RFC 为准。
