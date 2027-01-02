@@ -6,6 +6,8 @@
   <ItemGroup>
     <None Include="../../examples/stream-writer/Program.sp" Link="TestInputs/StreamWriter/Program.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/stream-writer/consumer.rs" Link="TestInputs/StreamWriter/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/stream-reader-to-end/Program.sp" Link="TestInputs/StreamReaderToEnd/Program.sp" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../examples/stream-reader-to-end/consumer.rs" Link="TestInputs/StreamReaderToEnd/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/stream-reader/Program.sp" Link="TestInputs/StreamReader/Program.sp" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/stream-reader/consumer.rs" Link="TestInputs/StreamReader/consumer.rs" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../examples/file-text/Program.sp" Link="TestInputs/FileText/Program.sp" CopyToOutputDirectory="PreserveNewest" />

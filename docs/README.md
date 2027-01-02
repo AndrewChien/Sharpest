@@ -490,7 +490,7 @@
 | [同步文件字节读写](rfcs/0330-file-bytes.md) | File字节读写、Try失败返回、UTF-16路径与句柄关闭 |
 | [同步原生文件流](rfcs/0331-synchronous-file-streams.md) | FileStream、Span流式读写、64位定位、追加边界与using释放 |
 | [严格UTF-8文件文本](rfcs/0332-utf8-file-text.md) | ReadAllText／WriteAllText、BOM、Try失败返回与缓冲区接管 |
-| [同步UTF-8按行文件读取器](rfcs/0333-synchronous-stream-reader.md) | StreamReader、空行／EOF／错误、跨块换行与资源清理 |
+| [同步UTF-8文件读取器](rfcs/0333-synchronous-stream-reader.md) | StreamReader按行／剩余文本、空行／EOF／错误、跨块换行与资源清理；[完整读取示例](../examples/stream-reader-to-end/README.md) |
 | [同步UTF-8缓冲文件写入器](rfcs/0334-synchronous-stream-writer.md) | StreamWriter、短写合并、大块直写、刷新／追加及确定性关闭 |
 | [协作约定](../AGENTS.md) | 根文档与进度记录的维护边界、项目约束与交付要求 |
 

@@ -60,7 +60,7 @@ public sealed class StreamReaderTests
     [Theory]
     [InlineData("new StreamReader();")]
     [InlineData("using StreamReader reader=new(\"unused\",7);")]
-    [InlineData("using StreamReader reader=new(\"unused\");reader.ReadToEnd();")]
+    [InlineData("using StreamReader reader=new(\"unused\");reader.Peek();")]
     public void Unopened_constructor_and_text_reader_shapes_are_rejected(string body) =>
         Assert.False(Compile(body + "return 0;").Success);
 

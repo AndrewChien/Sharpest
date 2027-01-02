@@ -83,6 +83,41 @@ namespace System.IO
             }
         }
 
+        public string ReadToEnd()
+        {
+            bool success = TryReadToEnd(out string contents);
+            Check(!success);
+            return contents;
+        }
+
+        public bool TryReadToEnd(out string contents)
+        {
+            contents = "";
+            if (failed) return false;
+            if (!started && !Start()) return false;
+            pending = new List<byte>();
+            List<byte> remaining = new List<byte>();
+            while (Available())
+            {
+                if (skipLf)
+                {
+                    skipLf = false;
+                    if (buffer[position] == 10) position++;
+                }
+                remaining.AddRange(buffer.AsSpan(position, count - position));
+                position = count;
+            }
+            if (failed) return false;
+            var decoded = string.FromUtf8(remaining.IntoArray());
+            if (decoded.IsErr)
+            {
+                failed = true;
+                return false;
+            }
+            contents = decoded.Unwrap();
+            return true;
+        }
+
         private bool Start()
         {
             started = true;

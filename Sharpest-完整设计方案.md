@@ -789,7 +789,7 @@ RFC 0017 已接通内建 List<T> 的可选容量构造、Add、Count/Capacity、
 
 文件文本按[RFC 0332](docs/rfcs/0332-utf8-file-text.md)提供File.ReadAllText／WriteAllText及Try入口：严格UTF-8读取只跳过开头一份BOM，借助3 B栈前缀窗口直接形成最终缓冲区，校验后由string接管而不复制整份文本。写入借用已有字符串字节，不自动添加BOM或换行；编码／IO失败的Try读取输出为空string。初始文件长度仍受32位上限限制，路径转换仍有临时数组成本；不自动识别UTF-16／UTF-32，不替换非法序列，不宣称完整.NET编码兼容。字节／仅文本写入的程序不因门面存在而加载UTF-8解码器；完整编码及异步接口继续独立推进。
 
-同步按行文件读取按[RFC 0333](docs/rfcs/0333-synchronous-stream-reader.md)提供原生StreamReader。它拥有FileStream及4096 B读取窗口，ReadLine返回独立拥有string?，空行与EOF区分；TryReadLine以false／null报告IO或UTF-8错误，并保持后续调用失败，正常EOF为true／null。CR／LF／CRLF及跨块UTF-8按完整行处理，只跳过文件开头一份UTF-8 BOM。短行直接形成结果，跨块长行使用可复用List工作区并复制到最终结果，内存随最长长行和调用者保留的结果增长，不能宣称固定总内存。自动drop／using沿拥有字段清理关闭文件；完整TextReader、其他编码、外部流及异步接口仍独立设计。
+同步按行文件读取按[RFC 0333](docs/rfcs/0333-synchronous-stream-reader.md)提供原生StreamReader。它拥有FileStream及4096 B读取窗口，ReadLine返回独立拥有string?，空行与EOF区分；TryReadLine以false／null报告IO或UTF-8错误，并保持后续调用失败，正常EOF为true／null。CR／LF／CRLF及跨块UTF-8按完整行处理，只跳过文件开头一份UTF-8 BOM。ReadToEnd／TryReadToEnd另可保留原始换行读取当前位置之后的完整内容，正确消费前一ReadLine的待定LF；EOF返回空string，失败状态与按行读取共享。剩余文本以局部List收集并经IntoArray转交给字符串，增长／收缩仍可重分配，内存随剩余长度增长。短行直接形成结果，跨块长行使用可复用List工作区并复制到最终结果，内存随最长长行和调用者保留的结果增长，不能宣称固定总内存。自动drop／using沿拥有字段清理关闭文件；完整TextReader、其他编码、外部流及异步接口仍独立设计。
 
 同步缓冲文本输出按[RFC 0334](docs/rfcs/0334-synchronous-stream-writer.md)提供原生StreamWriter：拥有FileStream及4096 B字节窗口，Write借用已有UTF-8，WriteLine追加CRLF，不自动添加BOM；短内容合并，大块在空窗口时直接借用写出。Flush提交窗口，正常Dispose先刷新再关闭；已报告写入错误后停止重试，防止部分写入重复。TryWrite成功可能仍有内容留在窗口，业务应显式检查TryFlush后决定成功；刷新不承诺掉电持久化或回滚。窗口及对象有固定请求成本，路径转换另有临时数组，连续写已有文本不新增每次调用的拥有缓冲区；仅写入器不加载UTF-8验证器。完整TextWriter、AutoFlush、其他编码、外部流和异步仍独立推进。
 

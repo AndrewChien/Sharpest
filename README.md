@@ -34,7 +34,7 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 支持[同步文件字节读写](docs/rfcs/0330-file-bytes.md)：File.ReadAllBytes／WriteAllBytes可直接处理原生磁盘文件，TryReadAllBytes／TryWriteAllBytes支持正常失败返回，路径及输入只读借用；见[文件复制示例](examples/file-bytes/README.md)。另支持[同步FileStream](docs/rfcs/0331-synchronous-file-streams.md)的Span读写、64位定位、追加边界及using释放，可用[固定栈窗口流式复制](examples/file-stream/README.md)避免保留完整文件数组。文本文件可用[ReadAllText／WriteAllText](docs/rfcs/0332-utf8-file-text.md)进行严格UTF-8读写，支持开头BOM处理与Try失败返回，见[文本示例](examples/file-text/README.md)。
 
-[同步StreamReader](docs/rfcs/0333-synchronous-stream-reader.md)可用ReadLine／TryReadLine按行处理UTF-8文件，区分空行、EOF和错误，支持跨块换行与多字节字符；使用固定读取窗口及可复用长行工作区，见[按行文件示例](examples/stream-reader/README.md)。[同步StreamWriter](docs/rfcs/0334-synchronous-stream-writer.md)提供UTF-8缓冲Write／WriteLine、显式刷新及正常释放时刷新，支持创建／追加和Try入口，见[缓冲写入示例](examples/stream-writer/README.md)。
+[同步StreamReader](docs/rfcs/0333-synchronous-stream-reader.md)可用ReadLine／TryReadLine按行处理UTF-8文件，区分空行、EOF和错误，支持跨块换行与多字节字符；ReadToEnd／TryReadToEnd可保留原始换行并读取剩余文本，见[完整读取示例](examples/stream-reader-to-end/README.md)；按行读取使用固定窗口及可复用长行工作区，见[按行文件示例](examples/stream-reader/README.md)。[同步StreamWriter](docs/rfcs/0334-synchronous-stream-writer.md)提供UTF-8缓冲Write／WriteLine、显式刷新及正常释放时刷新，支持创建／追加和Try入口，见[缓冲写入示例](examples/stream-writer/README.md)。
 
 支持[BinaryPrimitives字节序操作](docs/rfcs/0328-binary-primitives.md)：现有整数、原生整数和浮点类型可在byte视图上进行大小端读写、Try读写及标量字节反转，保持浮点原始位模式与窗口范围，见[协议字节示例](examples/binary-primitives/README.md)。
 
