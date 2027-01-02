@@ -12,8 +12,10 @@ internal sealed partial class Frontend
         IsCompilerServicesName(method, member.Expression.ToString(), "MethodImplOptions");
 
     private bool IsCompilerServicesName(MethodDeclarationSyntax method, string name, string expected)
+        => IsFrameworkName(method, name, "System.Runtime.CompilerServices", expected);
+
+    private bool IsFrameworkName(MethodDeclarationSyntax method, string name, string ns, string expected)
     {
-        const string ns = "System.Runtime.CompilerServices";
         name = ExpandUsingNamespaceAlias(name, method);
         var global = name.StartsWith("global::", StringComparison.Ordinal);
         if (global) name = name[8..];
@@ -22,9 +24,9 @@ internal sealed partial class Frontend
         // Resolve enclosing namespace/type prefixes before accepting a short name.
         for (var scope = method.Parent is TypeDeclarationSyntax owner ? Join(current, owner.Identifier.ValueText) : current;
             !global && scope.Length > 0; scope = scope.Contains('.') ? scope[..scope.LastIndexOf('.')] : "")
-            if (types.ContainsKey(Join(scope, name)) || expected == "MethodImpl" && types.ContainsKey(Join(scope, name + "Attribute")))
+            if (types.ContainsKey(Join(scope, name)) || expected is "MethodImpl" or "DllImport" && types.ContainsKey(Join(scope, name + "Attribute")))
                 return false;
-        if (types.ContainsKey(name) || expected == "MethodImpl" && types.ContainsKey(name + "Attribute")) return false;
+        if (types.ContainsKey(name) || expected is "MethodImpl" or "DllImport" && types.ContainsKey(name + "Attribute")) return false;
         if (name == ns + "." + expected) return true;
         if (global || name != expected) return false;
         return current == ns || ImportsNamespace(method, ns);

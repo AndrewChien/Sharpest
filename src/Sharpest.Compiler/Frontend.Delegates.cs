@@ -375,6 +375,11 @@ internal sealed partial class Frontend
                 else target = frontend.Instantiate(definition, arguments, syntax) ?? target;
             }
             else if (!constrainedRebind && explicitArguments is not null) diagnostics.Report("SHP1004", "非泛型方法组不能提供类型实参。", syntax);
+            if (target.NativeImport is not null)
+            {
+                diagnostics.Report("SHP3072", "原生导入当前只支持直接调用；请提供显式 unsafe 包装方法再取得委托。", syntax);
+                return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(syntax));
+            }
             if (target.IsErasedPartial)
             {
                 diagnostics.Report("SHP3071", "没有实现的 partial 方法不能转换为委托。", syntax);

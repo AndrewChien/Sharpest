@@ -1093,6 +1093,8 @@ Windows 使用 COFF、平台调用约定和匹配的调试格式；Linux 使用 
 
 沿用 `[DllImport]` 等熟悉的声明外观，Sharpest 自行实现其受支持子集，不依赖 CLR 的 marshaller。首版只自动接受固定宽度标量、明确布局的 blittable 结构、原始指针、长度和显式句柄。
 
+[RFC 0320](docs/rfcs/0320-native-scalar-imports.md)开放首批Windows x64标量导入：非泛型static extern方法使用DllImport声明文件名／精确入口，支持按值既有数值与void，调用点要求unsafe，char须显式Unicode。check只验证声明，解释器可加载真实DLL；EXE／DLL构建由实际调用生成IAT导入库，目标程序不引入托管marshaller。参数先按源码顺序求值，支持已有重载／具名／可选实参，直接方法组及非标量签名拒绝。自有DLL和依赖由使用者部署，不隐式执行Cargo或获得未检查的外部借用能力。
+
 一个完整 FFI 契约必须说明：谁分配、谁释放、指针有效期、可空性、编码、可重入性、线程约束、回调存活期、错误表示。函数名相同与结构字段相同都不足以证明 ABI 兼容。
 
 借用的 `ref/in` 不能直接当作无限期保留的外部指针。外部 API 若保存指针，绑定必须把拥有者固定在足够长的寿命中或显式转移所有权。

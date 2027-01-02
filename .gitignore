@@ -28,6 +28,7 @@ benchmarks/results/
 *.rlib
 *.rmeta
 *.codegen.ll
+*.import[0-9]*.def
 *.entry
 *.trx
 *.binlog

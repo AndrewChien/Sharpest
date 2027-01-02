@@ -93,6 +93,12 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
 
     public int Run(IReadOnlyList<string> arguments)
     {
+        try { return RunCore(arguments); }
+        finally { ReleaseNativeImports(); }
+    }
+
+    private int RunCore(IReadOnlyList<string> arguments)
+    {
         var entry = program.EntryPoint ?? throw new InvalidOperationException("库编译没有可执行 Main。");
         if (entry.Parameters.Count == 0) return (int)Call(entry, []).Value!.Scalar;
         var roots = new List<RuntimeValue>();
@@ -144,6 +150,7 @@ public sealed partial class Interpreter(HirProgram program, int stepLimit = 1_00
     private RuntimeArgument Call(FunctionSymbol function, RuntimeArgument[] arguments)
     {
         Step();
+        if (function.NativeImport is not null) return new(InvokeNativeImport(function, arguments));
         if (++depth > 256)
         {
             panicking = true;

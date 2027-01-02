@@ -158,6 +158,11 @@ internal sealed partial class LlvmEmitter
             emitter.iterators.Add(iterator, emitter.iterators.Count);
         emitter.Line("; Sharpest prototype - generated from checked LIR");
         emitter.Line("target triple = \"x86_64-pc-windows-msvc\"");
+        foreach (var function in NativeImport.Functions(program).DistinctBy(function => function.NativeImport!.EntryPoint))
+        {
+            emitter.Line($"; native import {function.NativeImport!.Library}!{function.NativeImport.EntryPoint}");
+            emitter.Line($"@__imp_{function.NativeImport.EntryPoint} = external global ptr");
+        }
         emitter.Line("declare dllimport void @ExitProcess(i32) noreturn");
         emitter.Line("declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)");
         emitter.Line("declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)");
@@ -1079,7 +1084,9 @@ internal sealed partial class LlvmEmitter
                 // from its arguments and any later assignment destination.
                 if (UsesIndirectVariantReturn(call.Function))
                     arguments = arguments.Prepend($"ptr sret({Type(call.Function.ReturnType)}) %v{call.Target!.Id}").ToArray();
-                var invocation = $"call {ReturnType(call.Function)} {(call.Callable is { } callable ? Read(callable) : $"@s{call.Function.Id}")}({string.Join(", ", arguments)})";
+                var callee = call.Callable is { } callable ? Read(callable) : call.Function.NativeImport is { } import
+                    ? Register($"load ptr, ptr @__imp_{import.EntryPoint}") : $"@s{call.Function.Id}";
+                var invocation = $"call {ReturnType(call.Function)} {callee}({string.Join(", ", arguments)})";
                 if (UsesIndirectVariantReturn(call.Function)) { Line($"  {invocation}"); break; }
                 if (outputIndex >= 0)
                 {

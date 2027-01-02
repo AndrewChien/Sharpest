@@ -223,7 +223,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             BindMethodDefaults();
             if (diagnostics.HasErrors) return null;
             DeclareRecordMembers();
-            entries = functions.Values.Where(f => !f.IsErasedPartial && !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
+            entries = functions.Values.Where(f => !f.IsErasedPartial && f.NativeImport is null && !interfaceMethods.Contains(f) && f.SourceName == "Main" && f.TypeArguments.Count == 0 && !genericTypeOwners.ContainsKey(f.Container) && f.Receiver is null && f.ReturnMode == ParameterMode.Value &&
                 (f.Parameters.Count == 0 || f.Parameters is [{ Mode: ParameterMode.Value, Type: ArrayTypeSymbol { ElementType: StringTypeSymbol } }]) &&
                 (f.ReturnType == TypeSymbol.Int || f.ReturnType == TypeSymbol.Void)).ToArray();
             if (topLevelRoot is not null) entries = [DeclareTopLevelEntry()];
@@ -546,6 +546,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
 
     private void CollectMethod(MethodDeclarationSyntax method, NamedTypeSymbol declaringType, GenericBinding? genericBinding = null)
     {
+        if (method.Modifiers.Any(SyntaxKind.ExternKeyword) || method.AttributeLists.SelectMany(list => list.Attributes).Any(attribute => IsNativeImportAttribute(method, attribute)))
+        {
+            CollectNativeImport(method, declaringType);
+            return;
+        }
         if (method.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
             PreparePartialMethods(declaringType);

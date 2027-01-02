@@ -71,7 +71,7 @@ public sealed record NativeBuildResult(string ExecutablePath, string ObjectPath,
 public sealed record NativeLibraryBuildResult(string LibraryPath, string ObjectPath, string LlvmPath);
 public sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
 
-public static class NativeBuild
+public static partial class NativeBuild
 {
     public static async Task<NativeBuildResult> BuildAsync(Compilation compilation, string outputPath,
         bool optimize = false, NativeToolchain? toolchain = null, NativeObjectCache? cache = null)
@@ -106,6 +106,7 @@ public static class NativeBuild
             "/nologo", "/machine:x64", "/subsystem:console", startup is null ? "/entry:sharpest_entry" : "/entry:sharpest_runtime_entry", "/nodefaultlib",
             "/opt:ref", "/opt:icf", "/Brepro", $"/out:{outputPath}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
+        arguments.AddRange(await BuildImportLibraries(compilation, outputPath, toolchain));
         if (compilation.Lir!.EntryPoint!.Parameters.Count == 1)
         {
             var shell32 = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(toolchain.Kernel32Path))!, "shell32.lib");
@@ -157,6 +158,7 @@ public static class NativeBuild
             $"/out:{outputPath}", $"/implib:{importLibrary}", objectPath, toolchain.Kernel32Path, runtimeLibrary, memoryLibrary
         };
         if (startup is not null) arguments.Add(startup);
+        arguments.AddRange(await BuildImportLibraries(compilation, outputPath, toolchain));
         arguments.AddRange(exports.Select(e => $"/export:{e.Name}=sharpest_export_{e.Name}"));
         ProcessResult result;
         using (compilation.Timings?.Measure("native.link"))

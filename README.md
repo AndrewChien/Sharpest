@@ -32,6 +32,8 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 集合也支持[显式消费迭代器来源](docs/rfcs/0318-consuming-collection-sources.md)：数组／List的展开，以及List构造、AddRange、InsertRange可直接消费OwnedIterator<T>。使用IntoIter明确转交已有拥有元素，按已知剩余长度预留目标容量，耗尽后释放来源缓冲区，见[消费示例](examples/consuming-collections/README.md)。
 
+支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。
+
 ## 设计目标
 
 四项目标按以下优先级推进：
@@ -74,7 +76,7 @@ Sharpest 源码后缀为 **`.sp`**；代码块使用 C# 高亮。当前示例通
 - [.NET SDK 10.0.302](global.json)。编译器固定 SDK 版本。
 - MSVC x64 C++ 构建工具与 Windows 10/11 SDK，用于原生链接。
 
-Roslyn 与 LLVM 通过 NuGet 依赖恢复，编译 Sharpest 程序无需另装 Clang 或 Rust。自定义链接器、SDK 和运行库路径见[使用指南](docs/使用指南.md#环境与构建)。
+Roslyn 与 LLVM 通过 NuGet 依赖恢复，编译 Sharpest 程序无需另装 Clang 或 Rust。Rust互操作测试及Rust基准另需可用的rustc。自定义链接器、SDK 和运行库路径见[使用指南](docs/使用指南.md#环境与构建)。
 
 从仓库根目录执行：
 

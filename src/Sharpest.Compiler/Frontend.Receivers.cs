@@ -258,6 +258,8 @@ internal sealed partial class Frontend
                 diagnostics.Report("SHP1002", $"找不到函数 {invocation.Expression}。", invocation);
                 return new HirConstant(0, TypeSymbol.Int, SourceLocation.At(invocation));
             }
+            if (target.NativeImport is not null && !IsUnsafeContext(invocation))
+                diagnostics.Report("SHP3072", "原生导入调用需要 unsafe 词法范围；外部实现须符合声明的 ABI 和无跨界展开契约。", invocation);
             if (target.Container != function.Container && !target.IsAccessibleOutsideContainer)
                 diagnostics.Report("SHP1006", $"无法从 {function.Container} 访问私有函数 {target.FullName}。", invocation);
             if (callable is null && !extension && arguments.Count == 1 && frontend.IsResourceDisposal(target) && receiver is not null)
