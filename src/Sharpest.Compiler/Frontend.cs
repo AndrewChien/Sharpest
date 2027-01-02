@@ -282,6 +282,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
+                for (var index = 0; index < sequenceCompareFunctions.Count; index++)
+                {
+                    var body = sequenceCompareFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
+                }
                 for (var index = 0; index < spanSequenceSearchFunctions.Count; index++)
                 {
                     var body = spanSequenceSearchFunctions[index];
@@ -2185,7 +2190,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
                     "Contains" or "LastIndexOf" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
-                    "StartsWith" or "EndsWith" => instanceReceiver.Type is not SpanTypeSymbol,
+                    "StartsWith" or "EndsWith" or "SequenceCompareTo" => instanceReceiver.Type is not SpanTypeSymbol,
                     "LastIndexOfAny" => instanceReceiver.Type is not SpanTypeSymbol,
                     "BinarySearch" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "Sort" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
@@ -2198,6 +2203,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
             if (BindSpanAffix(invocation, instanceReceiver) is { } affix) return affix;
+            if (BindSequenceCompare(invocation, instanceReceiver) is { } sequenceComparison) return sequenceComparison;
             if (BindBinarySearch(invocation, instanceReceiver) is { } binarySearch) return binarySearch;
             if (BindSort(invocation, instanceReceiver) is { } sorted) return sorted;
             if (BindSpanSearch(invocation, instanceReceiver) is { } search) return search;

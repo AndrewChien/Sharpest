@@ -355,6 +355,8 @@ RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源�
 
 RFC 0067 接通 int/byte/char/bool 视图的 SequenceEqual：按长度和完整标量值比较，两侧只读借用、无拥有存储，保留求值顺序与原有别名限制。结构体填充、可空非活动负载和用户相等接口不适用本轮字节比较路径，仍待独立实现。
 
+[RFC 0294](docs/rfcs/0294-sequence-compare.md) 接通Span／ReadOnlySpan的SequenceCompareTo(other)，按首个不同元素或公共前缀后的长度决定字典序；默认顺序覆盖已有标量、枚举及非借用Copy的IComparable结构体，浮点NaN在前、正负零相等。两侧共享借用、无中间拥有分配，用户CompareTo使用逐次快照并保留首个非零结果及效果；调用方只依赖结果符号，UTF-8字节／UTF-16码元须显式选择，文化比较不隐式加入。
+
 [RFC 0293](docs/rfcs/0293-span-sequence-search.md) 接通Span／ReadOnlySpan的IndexOf(value)与LastIndexOf(value)连续子序列重载，返回当前视图内完整匹配的首／末起点，允许重叠；空value分别返回0和来源Length。查询共享借用且无中间拥有分配，复用候选起点搜索与默认值相等；既有单元素重载保持，无类型default／new()须显式消歧，用户相等沿逐次快照契约。周期输入下当前最坏时间仍可为O(N×M)，不据此宣称Rust性能目标已经完成。
 
 [RFC 0292](docs/rfcs/0292-span-affixes.md) 接通Span／ReadOnlySpan的StartsWith(value)和EndsWith(value)，共享只读借用并复用SequenceEqual默认值相等，无中间集合分配；空值匹配、超长值不匹配，接收者和实参仍按顺序求值，用户Equals的短路及效果保持。支持已有标量和满足Copy／IEquatable契约的结构体，UTF-8与UTF-16须显式选择视图，父借用和可写冲突规则保持。
