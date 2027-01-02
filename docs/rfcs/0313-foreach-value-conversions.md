@@ -43,4 +43,4 @@ Copy输入可以复制后转换。拥有数组／List元素及引用Current的�
 
 短验证覆盖数值／枚举／可空／元组／视图、内建与用户模式、引用Current快照、消费与拥有结果、in转换、词法checked独立性、类型别名与局部const同名、泛型约束和恒等重合保持、来源与元素两处转换、借用结果返回及局部逃逸拒绝、引用头部和未调用歧义。一个release原生程序同时核对窄化、拓宽和拥有转换输出，进程限时运行；不展开旧原生矩阵。
 
-示例见[foreach-conversions](../../examples/foreach-conversions/README.md)，实际失败修正及批次见[进度](../进度.md)。保留项目当前cast能力边界；集合表达式的静态用户枚举展开另见[RFC 0314](0314-pattern-collection-spreads.md)；List静态用户枚举构造另见[RFC 0315](0315-pattern-list-construction.md)；通用AddRange枚举来源、动态接口、异步及struct释放钩子继续独立推进。没有运行全仓回归、长性能校准或历史回放，局部资源计数和功能通过不等于Rust性能、内存、编译速度或完整语言验收。
+示例见[foreach-conversions](../../examples/foreach-conversions/README.md)，实际失败修正及批次见[进度](../进度.md)。保留项目当前cast能力边界；集合表达式的静态用户枚举展开另见[RFC 0314](0314-pattern-collection-spreads.md)；List静态用户枚举构造另见[RFC 0315](0315-pattern-list-construction.md)；AddRange静态用户枚举来源另见[RFC 0316](0316-pattern-list-add-range.md)；动态接口、异步及struct释放钩子继续独立推进。没有运行全仓回归、长性能校准或历史回放，局部资源计数和功能通过不等于Rust性能、内存、编译速度或完整语言验收。

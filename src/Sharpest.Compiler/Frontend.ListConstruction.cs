@@ -155,25 +155,8 @@ internal sealed partial class Frontend
         {
             var receiver = new VariableSymbol(frontend.nextVariable++, "<enumerated-list>", list, location);
             var target = new HirVariable(receiver, location);
-            var iteration = BindPatternIteration(argument, argument.Expression, source, current =>
-            {
-                var site = current.Location;
-                if (!TupleArrayIdentity.SameElement(current.Type, list.ElementType))
-                {
-                    diagnostics.Report("SHP1004", "List 枚举构造来源的 Current 与目标元素类型必须相同；需要元素转换时请使用集合表达式展开。", argument);
-                    return new HirEmpty(site);
-                }
-                var returnedMode = current is HirCall call ? call.Function.ReturnMode : ParameterMode.Value;
-                var mode = returnedMode != ParameterMode.Value && !current.Type.IsCopy ? ParameterMode.In : ParameterMode.Value;
-                var item = new VariableSymbol(frontend.nextVariable++, "<current>", current.Type, site, mode);
-                var initial = mode == ParameterMode.Value ? current : new HirBorrowArgument(current, mode, site);
-                var value = ConvertExpression(new HirVariable(item, site), argument.Expression, list.ElementType, userConversions:false);
-                RequireType(value, list.ElementType, argument);
-                return new HirBlock([
-                    new HirDeclare(item, initial, site),
-                    new HirExpressionStatement(new HirListAdd(target, value, site), site)
-                ], site);
-            });
+            var iteration = BindPatternIteration(argument, argument.Expression, source,
+                current => BindPatternListItem(target, current, argument));
             return new HirObjectInitialization(new HirNewList(list, new HirConstant(0, TypeSymbol.Int, location), location),
                 receiver, [iteration], location);
         }

@@ -268,6 +268,18 @@ internal static class BorrowReturns
                     break;
                 case HirListAdd add: Expression(add.Receiver); Expression(add.Value); break;
                 case HirListAddRange add: Expression(add.Receiver); Expression(add.Source); break;
+                case HirPatternListAddRange add:
+                    aliases.Add(add.Target.Id, add.Receiver);
+                    // Owning source temporaries survive this entire expression;
+                    // only borrowed handles need their underlying input origins.
+                    if (add.Source.Type.IsBorrowedValue)
+                    {
+                        aliases.Add(add.Input.Id, add.Source);
+                        views.Add(new HirDeclare(add.Input, add.Source, add.Source.Location));
+                    }
+                    Expression(add.Receiver); Expression(add.Source);
+                    Statement(add.Body, returns[visiting.Id]);
+                    break;
                 case HirListInsertRange insert:
                     Expression(insert.Receiver);
                     Expression(insert.SourceFirst ? insert.Source : insert.Index);
