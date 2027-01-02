@@ -18,6 +18,8 @@ Span 实参名为 value；List 依次为 item、index、count。支持具名实�
 
 LastIndexOfAny 的后续双值／三值／候选视图形式见 [RFC 0269](0269-last-index-of-any.md)。List.IndexOf 的后续正向范围重载见 [RFC 0270](0270-list-index-ranges.md)。Array.IndexOf／LastIndexOf 的泛型静态入口另见 [RFC 0278](0278-array-index-search.md)，空数组反向范围沿其独立规则。本 RFC 不新增 MemoryExtensions 静态调用或外置 IEqualityComparer。接口对象、装箱、class／拥有／借用元素、可空元素本身的默认相等仍未开放。
 
+Span的连续子序列LastIndexOf重载另见 [RFC 0293](0293-span-sequence-search.md)：返回完整匹配起点，空value返回来源Length，单元素接口保持。
+
 ## 范围与空集合
 
 非空 List 的 index 必须在 [0, Count)；count 必须在 [0, index + 1]。两参数默认 count 为 index + 1，单参数默认 index 为 Count - 1。count 为零时不调用 Equals，仍验证 index。越界沿 Sharpest 现有致命 panic，不提供 CLR 异常恢复。

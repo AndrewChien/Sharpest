@@ -282,6 +282,11 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     var body = recordFunctions[index];
                     if (ShouldBind(body.Symbol)) bodies.Add(body);
                 }
+                for (var index = 0; index < spanSequenceSearchFunctions.Count; index++)
+                {
+                    var body = spanSequenceSearchFunctions[index];
+                    if (ShouldBind(body.Symbol)) bodies.Add(body);
+                }
                 for (var index = 0; index < spanAffixFunctions.Count; index++)
                 {
                     var body = spanAffixFunctions[index];
@@ -2104,6 +2109,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 RequireType(needles, type, args[0]);
                 return new HirIndexOfAnyValues(source, needles, SourceLocation.At(invocation), equality, reverse);
             }
+            if (single && member.Identifier.ValueText != "Contains" && !arrayFacade)
+                return BindSpanIndexSearch(source, span, args[0].Expression, equality, reverse, invocation);
             // Equality with either needle is symmetric; retain textual evaluation order even for reversed names.
             var first = BindExpression(args[0].Expression, element);
             RequireType(first, element, args[0]);

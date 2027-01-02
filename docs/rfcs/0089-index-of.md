@@ -6,7 +6,7 @@
 
 支持 `Span<T>.IndexOf(value)` 和 `ReadOnlySpan<T>.IndexOf(value)`，T 支持现有整数、bool 和 float／double；浮点默认值相等及有界向量见 [RFC 0247](0247-floating-collections.md)。返回视图内等于 value 的最小下标；空视图和未匹配返回 `-1`。char 按完整 UTF-16 码元比较，包括 NUL、未配对代理项及所有16位值，不转码或规范化。bool 使用既有规范0／1存储。
 
-沿用 C# 实例扩展调用语法，支持按值位置参数或 `value:`。先求值接收者，再求值 value，各一次；即使来源为空也必须求值 value。用户 IEquatable<T> 元素另见 [RFC 0267](0267-equatable-sequences.md)。不支持零值／多值 IndexOf、值序列、自定义比较器、静态 MemoryExtensions 调用和显式方法泛型实参。内建调用形状或元素不支持时报告 `SHP3045`，参数类型不匹配沿用类型诊断；用户类型的同名实例方法继续普通绑定。RFC 0077 的 `IndexOfAny(value0,value1)` 保持，`IndexOfAny(value)` 仍未开放。
+沿用 C# 实例扩展调用语法，支持按值位置参数或 `value:`。先求值接收者，再求值 value，各一次；即使来源为空也必须求值 value。用户 IEquatable<T> 元素另见 [RFC 0267](0267-equatable-sequences.md)。连续子序列重载及无类型default／new()的消歧规则另见 [RFC 0293](0293-span-sequence-search.md)。不支持零值／多值 IndexOf、自定义比较器、静态 MemoryExtensions 调用和显式方法泛型实参。内建调用形状或元素不支持时报告 `SHP3045`，参数类型不匹配沿用类型诊断；用户类型的同名实例方法继续普通绑定。RFC 0077 的 `IndexOfAny(value0,value1)` 保持，`IndexOfAny(value)` 仍未开放。
 
 ## 借用与中间表示
 
