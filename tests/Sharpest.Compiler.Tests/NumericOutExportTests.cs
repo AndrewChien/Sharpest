@@ -38,7 +38,6 @@ public sealed class NumericOutExportTests
 
     [Theory]
     [InlineData("out bool", "value = false;")]
-    [InlineData("out Code", "value = (Code)0;")]
     [InlineData("out long?", "value = null;")]
     [InlineData("out Pair", "value = default;")]
     [InlineData("out double[]", "value = new double[0];")]
@@ -48,7 +47,6 @@ public sealed class NumericOutExportTests
     public void Non_numeric_outputs_and_other_reference_modes_remain_rejected(string parameter, string body)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""
-            enum Code { Zero }
             struct Pair { public double Value; }
             static class Api { public static void Run({{parameter}} value) { {{body}} } }
             """));

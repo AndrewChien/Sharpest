@@ -35,21 +35,17 @@ public sealed class NumericScalarExportTests
 
     [Theory]
     [InlineData("bool", "")]
-    [InlineData("Code", "")]
     [InlineData("Pair", "")]
     [InlineData("int?", "")]
     [InlineData("float[]", "")]
     [InlineData("Span<bool>", "")]
-    [InlineData("ReadOnlySpan<Code>", "")]
     [InlineData("ref long", "")]
     [InlineData("in float", "")]
-    [InlineData("out Code", "value = (Code)0;")]
     [InlineData("out float?", "value = null;")]
     public void Non_scalar_or_reference_parameters_keep_their_existing_boundary(string type, string body)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""
             using System;
-            enum Code { Zero }
             struct Pair { public int Value; }
             static class Api { public static void Run({{type}} value) { {{body}} } }
             """));
@@ -59,14 +55,12 @@ public sealed class NumericScalarExportTests
 
     [Theory]
     [InlineData("bool", "false")]
-    [InlineData("Code", "(Code)0")]
     [InlineData("Pair", "default")]
     [InlineData("float?", "null")]
     [InlineData("double[]", "new double[0]")]
     public void Numeric_members_do_not_make_other_return_types_exportable(string type, string value)
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""
-            enum Code { Zero }
             struct Pair { public double Value; }
             static class Api { public static {{type}} Run() => {{value}}; }
             """));

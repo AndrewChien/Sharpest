@@ -45,7 +45,6 @@ public sealed class NumericBufferExportTests
 
     [Theory]
     [InlineData("Span<bool>")]
-    [InlineData("ReadOnlySpan<Code>")]
     [InlineData("Span<Pair>")]
     [InlineData("ReadOnlySpan<long?>")]
     [InlineData("long[]")]
@@ -53,7 +52,6 @@ public sealed class NumericBufferExportTests
     {
         var compilation = Compilation.CreateLibrary(new SourceFile("invalid.sp", $$"""
             using System;
-            enum Code { Zero }
             struct Pair { public double Value; }
             static class Api { public static int Run({{type}} data) => data.Length; }
             """));

@@ -110,7 +110,7 @@ public sealed partial class Interpreter
         nativeLibraries.Clear();
     }
 
-    private static Type NativeScalarType(TypeSymbol type) => type.Name switch
+    private static Type NativeScalarType(TypeSymbol type) => IntegerTypes.Storage(type).Name switch
     {
         "byte" => typeof(byte), "sbyte" => typeof(sbyte), "short" => typeof(short), "ushort" or "char" => typeof(ushort),
         "int" => typeof(int), "uint" => typeof(uint), "long" => typeof(long), "ulong" => typeof(ulong),
@@ -118,7 +118,7 @@ public sealed partial class Interpreter
         _ => throw new InvalidOperationException("不支持的原生数值类型。")
     };
 
-    private static object NativeScalarValue(RuntimeValue value, TypeSymbol type) => type.Name switch
+    private static object NativeScalarValue(RuntimeValue value, TypeSymbol type) => IntegerTypes.Storage(type).Name switch
     {
         "byte" => (object)(byte)value.Scalar, "sbyte" => (object)(sbyte)value.Scalar, "short" => (object)(short)value.Scalar,
         "ushort" or "char" => (object)(ushort)value.Scalar, "int" => (object)(int)value.Scalar, "uint" => (object)(uint)value.Scalar,
@@ -127,7 +127,7 @@ public sealed partial class Interpreter
         _ => throw new InvalidOperationException("不支持的原生数值类型。")
     };
 
-    private static long NativeScalarBits(object? value, TypeSymbol type) => type.Name switch
+    private static long NativeScalarBits(object? value, TypeSymbol type) => IntegerTypes.Storage(type).Name switch
     {
         "void" => 0, "byte" => (byte)value!, "sbyte" => (sbyte)value!, "short" => (short)value!,
         "ushort" or "char" => (ushort)value!, "int" => (int)value!, "uint" => (uint)value!,

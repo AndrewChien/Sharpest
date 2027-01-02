@@ -14,7 +14,7 @@ static class Native
 }
 ~~~
 
-ReadOnlySpan<T>／Span<T>按值参数支持byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double元素，char仍须显式CharSet.Unicode。每个视图在其形参位置展开为两个连续C ABI参数：数据指针、32位有符号元素数量。多个视图、普通数值及数值in/ref/out按声明顺序组合，具名实参仍先按源码顺序求值。
+ReadOnlySpan<T>／Span<T>按值参数支持byte／sbyte／short／ushort／char／int／uint／long／ulong／nint／nuint／float／double元素，char仍须显式CharSet.Unicode。整数底层枚举元素扩展见[RFC 0323](0323-native-enum-abi.md)。每个视图在其形参位置展开为两个连续C ABI参数：数据指针、32位有符号元素数量。多个视图、普通数值及数值in/ref/out按声明顺序组合，具名实参仍先按源码顺序求值。
 
 上例的C ABI为(source指针, int32长度, destination指针, int32长度, int32 delta)，返回int64。数量按元素计，不是字节数，不是Rust usize；Rust可用*const T／*mut T配i32定义extern "C"函数。没有传递CLR Span对象或把Rust slice内部布局当ABI。相同C#声明的外观不构成CLR P/Invoke封送兼容承诺。
 

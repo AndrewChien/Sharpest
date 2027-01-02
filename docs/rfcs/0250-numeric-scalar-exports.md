@@ -50,7 +50,7 @@ double transform(const int32_t *source, int32_t source_length, double scale,
 
 float／double 按各自 IEEE 位宽传入与返回，不新增边界舍入、NaN 归一化或零符号归一化。只传回原值的包装器不执行浮点运算；涉及算术时继续遵守 RFC 0245／0248／0249 的规则，不据此承诺所有计算都保留 NaN 载荷。宿主调用期间须提供原型要求的默认浮点环境，不得开启次正规数归零或依赖本项目尚未支持的动态舍入环境。
 
-本 RFC 不开放 bool、枚举、可空、元组、struct、class、string、拥有数组／集合／委托、借用返回，或 ref／in／非数值 out 参数。数值视图另由 [RFC 0251](0251-numeric-buffer-exports.md) 定义，元素范围不自动扩展至其他 Copy／unmanaged 类型。数值成员组成的聚合不因成员已开放就自动拥有稳定外部布局。Main 仍只返回 int／void，用户源码原始指针和任意外部函数导入不在本 RFC 范围。
+整数底层枚举的标量、返回及输出扩展见[RFC 0323](0323-native-enum-abi.md)。本 RFC 不开放 bool、可空、元组、struct、class、string、拥有数组／集合／委托、借用返回，或 ref／in／非数值 out 参数。数值视图另由 [RFC 0251](0251-numeric-buffer-exports.md) 定义，元素范围不自动扩展至其他 Copy／unmanaged 类型。数值成员组成的聚合不因成员已开放就自动拥有稳定外部布局。Main 仍只返回 int／void，用户源码原始指针和任意外部函数导入不在本 RFC 范围。
 
 ## 实现与短验证
 

@@ -34,6 +34,8 @@ Sharpest 目前处于早期原型阶段，原生目标为 **Windows x64**。现�
 
 支持[标量原生库导入](docs/rfcs/0320-native-scalar-imports.md)：使用DllImport与static extern直接调用Windows x64的C／Rust DLL，按值数值签名经导入表调用，调用点需要unsafe；支持解释执行及EXE／DLL构建，见[示例](examples/native-imports/README.md)。另支持[标量in/ref/out借用](docs/rfcs/0321-native-scalar-borrows.md)，在同步调用期间直接读取／修改调用者的数值位置，见[Rust引用示例](examples/native-references/README.md)。另支持[数值缓冲区导入](docs/rfcs/0322-native-buffer-imports.md)，Span按数据指针和元素数量直接批量调用，见[Rust缓冲区示例](examples/native-buffers/README.md)。
 
+原生边界也支持[整数底层枚举](docs/rfcs/0323-native-enum-abi.md)的按值、输出及视图，保持底层宽度和未命名值，见[Rust枚举示例](examples/native-enums/README.md)。
+
 ## 设计目标
 
 四项目标按以下优先级推进：
