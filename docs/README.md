@@ -403,6 +403,7 @@
 | [Span 连续子序列搜索](rfcs/0293-span-sequence-search.md) | IndexOf／LastIndexOf 的完整窗口、重叠匹配、空值与默认相等 |
 | [Span 字典序比较](rfcs/0294-sequence-compare.md) | SequenceCompareTo 的默认顺序、公共前缀、快照与只读借用 |
 | [Span 首尾裁剪](rfcs/0295-span-trim.md) | Trim／TrimStart／TrimEnd 的元素、集合、char空白与来源切片 |
+| [字符分割到范围缓冲区](rfcs/0297-span-split-ranges.md) | Split／SplitAny 的有限容量、空项／裁剪选项与来源独立位置 |
 | [Contains 与反向序列搜索](rfcs/0268-reverse-sequence-search.md) | 有界逆向向量扫描、List 范围绝对下标与默认相等静态调用 |
 | [LastIndexOfAny 反向多候选搜索](rfcs/0269-last-index-of-any.md) | 双值／三值／候选视图、最大匹配下标与有界逆向扫描 |
 | [List.IndexOf 范围搜索](rfcs/0270-list-index-ranges.md) | 起点／计数重载、绝对下标、末端空窗口与来源借用 |

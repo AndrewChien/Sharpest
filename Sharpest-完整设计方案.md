@@ -355,6 +355,8 @@ RFC 0063 接通 Copy 元素的 Span/ReadOnlySpan.CopyTo 与 TryCopyTo：来源�
 
 RFC 0067 接通 int/byte/char/bool 视图的 SequenceEqual：按长度和完整标量值比较，两侧只读借用、无拥有存储，保留求值顺序与原有别名限制。结构体填充、可空非活动负载和用户相等接口不适用本轮字节比较路径，仍待独立实现。
 
+[RFC 0297](docs/rfcs/0297-span-split-ranges.md) 接通ReadOnlySpan<char>的Split／SplitAny，将字符、完整码元序列或字符集合的分割结果写入调用者提供的Span<Range>，支持StringSplitOptions的裁剪及去空项组合。输出容量不足时最后一项保留剩余文本，范围只存相对位置、不保留来源借用，分割自身不分配结果缓冲区；实参求值、选项检查和目标权限沿现有调用规则。UTF-8拥有string、字符串候选集合及枚举器形式另行实现。
+
 [RFC 0295](docs/rfcs/0295-span-trim.md) 接通Span／ReadOnlySpan的Trim、TrimStart和TrimEnd，支持单元素、元素集合及char空白形式，返回保留原可写／只读权限的来源切片，不创建拥有结果。结果来源只包含接收者，裁剪集合可独立清理；用户相等沿快照契约，原拥有者仍负责完整集合。char空集合重载、具名参数及稳定借用返回要求显式保留，不把UTF-8字节自动当作Unicode空白。
 
 [RFC 0294](docs/rfcs/0294-sequence-compare.md) 接通Span／ReadOnlySpan的SequenceCompareTo(other)，按首个不同元素或公共前缀后的长度决定字典序；默认顺序覆盖已有标量、枚举及非借用Copy的IComparable结构体，浮点NaN在前、正负零相等。两侧共享借用、无中间拥有分配，用户CompareTo使用逐次快照并保留首个非零结果及效果；调用方只依赖结果符号，UTF-8字节／UTF-16码元须显式选择，文化比较不隐式加入。

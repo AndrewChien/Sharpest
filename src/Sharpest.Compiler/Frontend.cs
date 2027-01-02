@@ -114,7 +114,10 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Comparable");
                 CollectTypes(roots[^1].Members, "");
             }
-            var usesRangeValues = roots.Any(root => root.DescendantNodes().OfType<RangeExpressionSyntax>().Any(NeedsPositionValue) ||
+            var usesSpanSplit = roots.Any(root => root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Any(call => call.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Split" or "SplitAny" } or
+                    MemberBindingExpressionSyntax { Name.Identifier.ValueText: "Split" or "SplitAny" }));
+            var usesRangeValues = usesSpanSplit || roots.Any(root => root.DescendantNodes().OfType<RangeExpressionSyntax>().Any(NeedsPositionValue) ||
                 root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "Range"));
             if ((usesRangeValues || roots.Any(root => root.DescendantNodes().OfType<PrefixUnaryExpressionSyntax>()
                 .Any(node => node.IsKind(SyntaxKind.IndexExpression) && NeedsPositionValue(node)) ||
@@ -130,6 +133,19 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                 AddRuntime("Range");
                 CollectTypes(roots[^1].Members, "");
                 rangeValueType = (NamedTypeSymbol)types["System.Range"];
+            }
+            if ((usesSpanSplit || roots.Any(root => root.DescendantTokens().Any(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == "StringSplitOptions"))) &&
+                !types.ContainsKey("System.StringSplitOptions") && !nameOfNamespaces.Contains("System.StringSplitOptions"))
+            {
+                AddRuntime("StringSplitOptions");
+                CollectTypes(roots[^1].Members, "");
+                splitOptionsType = (EnumTypeSymbol)types["System.StringSplitOptions"];
+            }
+            if (usesSpanSplit && rangeValueType is not null && splitOptionsType is not null)
+            {
+                AddRuntime("SpanSplit");
+                CollectTypes(roots[^1].Members, "");
+                hasSpanSplitRuntime = true;
             }
             if (!types.ContainsKey("System.IEquatable`1") &&
                 (typeDeclarations.Any(declaration => declaration.Symbol.IsReadOnlyRecord) ||
@@ -368,6 +384,8 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (name == "BitOperations") bitOperationsDeclarations.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>());
             if (name is "Index" or "Range") indexRangeGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Where(method => method.Identifier.ValueText is "CheckValue" or "CheckLength"));
+            if (name == "SpanSplit") splitOptionGuards.UnionWith(root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Where(method => method.Identifier.ValueText == "CheckOptions"));
         }
     }
 
@@ -2236,6 +2254,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
                     "IntoArray" or "Add" => instanceReceiver.Type is not ListTypeSymbol,
                     "Slice" => instanceReceiver.Type is not SpanTypeSymbol,
                     "AsSpan" => instanceReceiver.Type is not ArrayTypeSymbol,
+                    "Split" or "SplitAny" => !IsSpanSplitReceiver(instanceReceiver.Type),
                     "Contains" or "LastIndexOf" => instanceReceiver.Type is not (SpanTypeSymbol or ListTypeSymbol),
                     "StartsWith" or "EndsWith" or "SequenceCompareTo" or "Trim" or "TrimStart" or "TrimEnd" => instanceReceiver.Type is not SpanTypeSymbol,
                     "LastIndexOfAny" => instanceReceiver.Type is not SpanTypeSymbol,
@@ -2249,6 +2268,7 @@ internal sealed partial class Frontend(DiagnosticBag diagnostics, BuildTimings? 
             if (BindNullableDefaultCall(invocation, instanceReceiver) is { } nullableDefault) return nullableDefault;
             if (BindTextCall(invocation, instanceReceiver) is { } textCall) return textCall;
             if (BindSequenceEqual(invocation, instanceReceiver) is { } equal) return equal;
+            if (BindSpanSplit(invocation, instanceReceiver) is { } split) return split;
             if (BindSpanTrim(invocation, instanceReceiver) is { } trimmedSpan) return trimmedSpan;
             if (BindSpanAffix(invocation, instanceReceiver) is { } affix) return affix;
             if (BindSequenceCompare(invocation, instanceReceiver) is { } sequenceComparison) return sequenceComparison;

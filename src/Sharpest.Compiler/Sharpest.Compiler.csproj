@@ -14,6 +14,8 @@
     <EmbeddedResource Include="Runtime/Equality.sp" LogicalName="Sharpest.Compiler.Equality.sp" />
     <EmbeddedResource Include="Runtime/Index.sp" LogicalName="Sharpest.Compiler.Index.sp" />
     <EmbeddedResource Include="Runtime/Range.sp" LogicalName="Sharpest.Compiler.Range.sp" />
+    <EmbeddedResource Include="Runtime/StringSplitOptions.sp" LogicalName="Sharpest.Compiler.StringSplitOptions.sp" />
+    <EmbeddedResource Include="Runtime/SpanSplit.sp" LogicalName="Sharpest.Compiler.SpanSplit.sp" />
     <ProjectReference Include="../Sharpest.Ownership/Sharpest.Ownership.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.10" />
